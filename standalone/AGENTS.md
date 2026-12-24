@@ -25,6 +25,7 @@ Use [current state](docs/CURRENT_STATE.md) for ongoing work and [decisions and p
 | Interpret output or debug failure | [Results and debugging](docs/RESULTS_AND_DEBUGGING.md) |
 | Write a fix or add a case | [Development](docs/DEVELOPMENT.md) |
 | Reuse mod physics/constraints | [Mod references](docs/MOD_REFERENCES.md) |
+| How upstream's plan search works and compares with ours | [Upstream's plan search](research/upstream-plan-search/README.md) |
 | Find any document or tracked file | [Documentation index](docs/DOC_INDEX.md), [code map](docs/CODE_MAP.md), `git ls-files -- <dir>` |
 
 ## Working practices

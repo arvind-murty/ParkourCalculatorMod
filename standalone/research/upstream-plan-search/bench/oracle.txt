@@ -1,0 +1,5 @@
+NOT_LISTED wall scene 219 path 14 ticks 24 first 20 | first  wall land nothing leave bumped land stone | on stone, leave@3 jump, wall@21, land@22 nothing 6.5608, leave@22 bumped, land@24 stone 7.0000
+NOT_LISTED clean scene 365 path 24 ticks 6 first 5 | first  step up stone_slab | on stone, step@6 up 6.5000 stone_slab
+all {LANDS=18208, NOT_LISTED=2, RELAXED_MISS=1790}
+with a wall hit {LANDS=4922, NOT_LISTED=1, RELAXED_MISS=880}
+relaxed misses {clean <0.01=906, clean >=0.15=4, wall <0.01=749, wall <0.15=130, wall >=0.15=1}

@@ -1,0 +1,274 @@
+solve  frame 0  leg solve  candidate 88804483
+  branch 4f53cda1  family 4f53cda1  switches []  origin -
+  rows: none
+  feasible / search_exhausted -> hit, objective 5.237139689
+  hit: C X- in tick 8 (stretch from 5) at (2.700000, 6.166109, 1.500001)
+  scene check: C X- in tick 8 phase X at (2.700000, 6.166109, 1.500001)
+  slack switches: []
+  inputs: 17 ticks: run 5, jump 12 onto B
+  state         x          z          y
+      4   1.331610   1.500001   5.000000
+      5   1.604059   1.500001   5.000000
+      6   2.080216   1.500001   5.420000
+      7   2.366198   1.500001   5.753200
+      8   2.652441   1.500001   6.001336
+      9   2.938923   1.500000   6.166109
+     10   3.225621   1.500000   6.249187
+     11   3.512517   1.500000   6.249187
+     12   3.799591   1.500000   6.170787
+
+climb  frame 0  leg solve  candidate 88804483
+  family 4f53cda1 from the root generator
+    switches []: settled, objective 5.237139689, slack []
+  best [], visits none, done
+
+decision  frame 0  leg solve  candidate 88804483
+  top clean points: none
+  candidate 4f53cda1 (C X- in tick 8 (stretch from 5) at (2.700000, 6.166109, 1.500001); 17 ticks, -5.237140, from -)
+  expands 4f53cda1
+
+encounter  frame 0  leg solve  candidate 88804483
+  C X- hit in tick 8, stretch 5-17, switch window [5, 16], start 8
+  stay back run: tick 8 phase X to tick 16 phase Z
+  stay back not built: past at tick 9 phase Z
+  1. corner + #0 at t8 (start), cost 0.640159: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+  2. corner - #0 at t8 (start), cost 0.640161: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+  3. corner + #0 at t9, cost 0.697291: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+  4. corner - #0 at t9, cost 0.697293: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+
+option  frame 0  leg solve  candidate 88804483
+  C X-: offered: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+
+solve  frame 0  leg solve  candidate 88804483
+  branch 5a9b35bc  family 8bc8ad47  switches [8]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+  unknown / search_exhausted -> none
+  proven infeasible: False, oracle rejected: True
+
+option  frame 0  leg solve  candidate 88804483
+  C X-: offered: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+
+solve  frame 0  leg solve  candidate 88804483
+  branch c43716f4  family 261528ea  switches [8]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+  unknown / search_exhausted -> none
+  proven infeasible: False, oracle rejected: True
+
+option  frame 0  leg solve  candidate 88804483
+  C X-: offered: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+
+climb  frame 0  leg solve  candidate 88804483
+  family 8bc8ad47 from hit point 4f53cda1
+    switches [8]: settled, objective -, slack []
+    switches [9]: held, objective -, slack []
+  best None, visits [[9]]
+
+solve  frame 0  leg solve  candidate 88804483
+  branch 2a25c15b  family 8bc8ad47  switches [9]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+  unknown / search_exhausted -> none
+  proven infeasible: False, oracle rejected: True
+
+option  frame 0  leg solve  candidate 88804483
+  C X-: offered: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+
+climb  frame 0  leg solve  candidate 88804483
+  family 261528ea from hit point 4f53cda1
+    switches [8]: settled, objective -, slack []
+    switches [9]: held, objective -, slack []
+  best None, visits [[9]]
+
+solve  frame 0  leg solve  candidate 88804483
+  branch 2c702119  family 261528ea  switches [9]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+  unknown / search_exhausted -> none
+  proven infeasible: False, oracle rejected: True
+
+climb  frame 0  leg solve  candidate 88804483
+  family 8bc8ad47 from hit point 4f53cda1
+    switches [8]: settled, objective -, slack []
+    switches [9]: settled, objective -, slack []
+  best None, visits none, done
+
+climb  frame 0  leg solve  candidate 88804483
+  family 261528ea from hit point 4f53cda1
+    switches [8]: settled, objective -, slack []
+    switches [9]: settled, objective -, slack []
+  best None, visits none, done
+
+walk  frame 0  leg solve  candidate 88804483
+  examined 0, stopped: end, incumbent -
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 4f53cda1  family 4f53cda1  switches []  origin -
+  rows: none
+  feasible / search_exhausted -> hit, objective 5.532831727
+  hit: C X- in tick 8 (stretch from 6) at (2.700000, 6.001336, 1.499999)
+  scene check: C X- in tick 8 phase X at (2.700000, 6.001336, 1.499999)
+  slack switches: []
+  inputs: 18 ticks: run 6, jump 12 onto B
+  state         x          z          y
+      4   1.331610   1.500000   5.000000
+      5   1.604059   1.499999   5.000000
+      6   1.882816   1.499999   5.000000
+      7   2.362418   1.499999   5.420000
+      8   2.650280   1.499999   5.753200
+      9   2.938235   1.499999   6.001336
+     10   3.226274   1.499999   6.166109
+     11   3.514389   1.499999   6.249187
+     12   3.802574   1.499998   6.249187
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 4f53cda1 from the root generator
+    switches []: settled, objective 5.532831727, slack []
+  best [], visits none, done
+
+decision  frame 0  leg solve  candidate a9ddd22d
+  top clean points: none
+  candidate 4f53cda1 (C X- in tick 8 (stretch from 6) at (2.700000, 6.001336, 1.499999); 18 ticks, -5.532832, from -)
+  expands 4f53cda1
+
+encounter  frame 0  leg solve  candidate a9ddd22d
+  C X- hit in tick 8, stretch 6-18, switch window [6, 17], start 8
+  stay back run: tick 8 phase X to tick 17 phase Z
+  stay back not built: past at tick 10 phase Z
+  1. corner - #0 at t8 (start), cost 0.640159: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+  2. corner + #0 at t8 (start), cost 0.640162: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+  3. corner - #0 at t9, cost 0.696962: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+  4. corner + #0 at t9, cost 0.696965: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+  5. corner - #0 at t10, cost 0.917227: C X-: X ≤ 2.6999 at t10; Z ≤ 0.6999 at t10
+  6. corner + #0 at t10, cost 0.917231: C X-: X ≤ 2.6999 at t10; Z ≥ 2.3001 at t10
+
+option  frame 0  leg solve  candidate a9ddd22d
+  C X-: offered: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch c43716f4  family 261528ea  switches [8]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+  feasible / search_exhausted -> accepted, objective 5.248112771
+  scene check: clean
+  slack switches: [0]
+  row slack: C X-: X ≤ 2.6999 at t8: 0.262061; C X-: Z ≤ 0.6999 at t8: 0.000000
+  inputs: 18 ticks: run 6, jump 12 onto B
+
+option  frame 0  leg solve  candidate a9ddd22d
+  C X-: offered: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 5a9b35bc  family 8bc8ad47  switches [8]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+  feasible / search_exhausted -> accepted, objective 5.248112770
+  scene check: clean
+  slack switches: [0]
+  row slack: C X-: X ≤ 2.6999 at t8: 0.262059; C X-: Z ≥ 2.3001 at t8: 0.000000
+  inputs: 18 ticks: run 6, jump 12 onto B
+
+option  frame 0  leg solve  candidate a9ddd22d
+  C X-: offered: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 261528ea from hit point 4f53cda1
+    switches [8]: settled, objective 5.248112771, slack [0]
+    switches [9]: held, objective -, slack []
+  best [8], visits [[9]]
+  no back step on switch 0 (slack)
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 2c702119  family 261528ea  switches [9]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+  feasible / search_exhausted -> accepted, objective 5.255934699
+  scene check: clean
+  slack switches: []
+  row slack: C X-: X ≤ 2.6999 at t9: 0.000000; C X-: Z ≤ 0.6999 at t9: 0.000000
+  inputs: 18 ticks: run 6, jump 12 onto B
+
+option  frame 0  leg solve  candidate a9ddd22d
+  C X-: offered: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 8bc8ad47 from hit point 4f53cda1
+    switches [8]: settled, objective 5.248112770, slack [0]
+    switches [9]: held, objective -, slack []
+  best [8], visits [[9]]
+  no back step on switch 0 (slack)
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 2a25c15b  family 8bc8ad47  switches [9]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+  feasible / search_exhausted -> accepted, objective 5.255934699
+  scene check: clean
+  slack switches: []
+  row slack: C X-: X ≤ 2.6999 at t9: 0.000000; C X-: Z ≥ 2.3001 at t9: 0.000000
+  inputs: 18 ticks: run 6, jump 12 onto B
+
+option  frame 0  leg solve  candidate a9ddd22d
+  C X-: offered: C X-: X ≤ 2.6999 at t10; Z ≤ 0.6999 at t10
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 261528ea from hit point 4f53cda1
+    switches [8]: settled, objective 5.248112771, slack [0]
+    switches [9]: settled, objective 5.255934699, slack []
+    switches [10]: held, objective -, slack []
+  best [9], visits [[10]]
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 343c4f12  family 261528ea  switches [10]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t10; Z ≤ 0.6999 at t10
+  unknown / search_exhausted -> none
+  proven infeasible: False, oracle rejected: True
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 261528ea from hit point 4f53cda1
+    switches [8]: settled, objective 5.248112771, slack [0]
+    switches [9]: settled, objective 5.255934699, slack []
+    switches [10]: settled, objective -, slack []
+  best [9], visits none, done
+
+option  frame 0  leg solve  candidate a9ddd22d
+  C X-: offered: C X-: X ≤ 2.6999 at t10; Z ≥ 2.3001 at t10
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 8bc8ad47 from hit point 4f53cda1
+    switches [8]: settled, objective 5.248112770, slack [0]
+    switches [9]: settled, objective 5.255934699, slack []
+    switches [10]: held, objective -, slack []
+  best [9], visits [[10]]
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 13219ec9  family 8bc8ad47  switches [10]  origin 4f53cda1
+  rows: C X-: X ≤ 2.6999 at t10; Z ≥ 2.3001 at t10
+  unknown / search_exhausted -> none
+  proven infeasible: False, oracle rejected: True
+
+climb  frame 0  leg solve  candidate a9ddd22d
+  family 8bc8ad47 from hit point 4f53cda1
+    switches [8]: settled, objective 5.248112770, slack [0]
+    switches [9]: settled, objective 5.255934699, slack []
+    switches [10]: settled, objective -, slack []
+  best [9], visits none, done
+
+walk  frame 0  leg solve  candidate a9ddd22d
+  1. 2a25c15b relaxed 5.255934699  rows: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+  2. 2c702119 relaxed 5.255934699  rows: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+  3. c43716f4 relaxed 5.248112771  rows: C X-: X ≤ 2.6999 at t8; Z ≤ 0.6999 at t8
+  4. 5a9b35bc relaxed 5.248112770  rows: C X-: X ≤ 2.6999 at t8; Z ≥ 2.3001 at t8
+  examined 3, stopped: limit, incumbent 2a25c15b
+
+solve  frame 0  leg solve  candidate a9ddd22d
+  branch 4f53cda1
+  rows: none
+  inherited avoidance rows: C X-: X ≤ 2.6999 at t9; Z ≥ 2.3001 at t9
+  feasible / search_exhausted -> accepted, objective 5.255934639
+  scene check: clean
+  row slack: C X-: X ≤ 2.6999 at t9: 0.000000; C X-: Z ≥ 2.3001 at t9: 0.000000
+  inputs: 18 ticks: run 6, jump 12 onto B
+
+solve  frame 0  leg solve  candidate 9989a85e
+  branch 4f53cda1
+  rows: none
+  inherited avoidance rows: C X-: X ≤ 2.6999 at t9; Z ≤ 0.6999 at t9
+  feasible / search_exhausted -> accepted, objective 5.255934639
+  scene check: clean
+  row slack: C X-: X ≤ 2.6999 at t9: 0.000000; C X-: Z ≤ 0.6999 at t9: 0.000000
+  inputs: 18 ticks: run 6, jump 12 onto B
+

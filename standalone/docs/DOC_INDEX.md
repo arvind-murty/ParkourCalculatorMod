@@ -181,6 +181,7 @@ current revision; files under `research/` are dated evidence.
 | [research/switch-climb/README.md](../research/switch-climb/README.md) | Frozen source-era evidence; use research guide for reproduction: Choosing obstacle sides by optimizing, with a switch-tick climb |
 | [research/time-progress-labels/DESIGN_RECORD.md](../research/time-progress-labels/DESIGN_RECORD.md) | Frozen source-era evidence; use research guide for reproduction: Time and progress comparisons: two distinct goals |
 | [research/two-goal-comparisons/README.md](../research/two-goal-comparisons/README.md) | Frozen source-era evidence; use research guide for reproduction: Separate spatial-time and fixed-clock comparisons |
+| [research/upstream-plan-search/README.md](../research/upstream-plan-search/README.md) | Frozen source-era evidence; use research guide for reproduction: How upstream's plan search works, and how it compares with ours |
 | [research/virtual-finish/CALLS.md](../research/virtual-finish/CALLS.md) | Frozen source-era evidence; use research guide for reproduction: Numerical request ledger |
 | [research/virtual-finish/PRUNING_AUDIT.md](../research/virtual-finish/PRUNING_AUDIT.md) | Frozen source-era evidence; use research guide for reproduction: Why these requests survived pruning |
 | [research/virtual-finish/README.md](../research/virtual-finish/README.md) | Frozen source-era evidence; use research guide for reproduction: Real11 virtual finish |

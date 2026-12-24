@@ -1,0 +1,13 @@
+24 feasible 115 theirs med/p95 0.002 0.005 ours no-obj 0.309 0.369 ours obj 0.337 0.514 newton 2 iters 8
+24 infeasible 85 theirs med/p95 0.002 0.006 ours no-obj 0.400 0.463 ours obj 0.463 0.598 newton 2 iters 12
+24 all 200 theirs med/p95 0.002 0.006 ours no-obj 0.339 0.458 ours obj 0.440 0.563 newton 2 iters 11
+  miss on feasible max 2.93e-03; infeasible: miss min/med 0.001 0.140, <0.01: 2, <0.15: 45, proven(lower>0): 85 of 85
+48 feasible 115 theirs med/p95 0.008 0.013 ours no-obj 0.620 0.682 ours obj 0.617 0.724 newton 4 iters 7
+48 infeasible 85 theirs med/p95 0.006 0.017 ours no-obj 0.832 0.928 ours obj 0.965 1.118 newton 3 iters 13
+48 all 200 theirs med/p95 0.007 0.015 ours no-obj 0.672 0.916 ours obj 0.676 1.083 newton 3 iters 8
+  miss on feasible max 3.14e-03; infeasible: miss min/med 0.001 0.141, <0.01: 3, <0.15: 46, proven(lower>0): 85 of 85
+96 feasible 118 theirs med/p95 0.013 0.024 ours no-obj 1.339 1.446 ours obj 1.232 1.357 newton 3 iters 7
+96 infeasible 82 theirs med/p95 0.026 0.101 ours no-obj 1.725 2.048 ours obj 2.052 2.411 newton 6 iters 14
+96 all 200 theirs med/p95 0.016 0.070 ours no-obj 1.383 1.946 ours obj 1.337 2.285 newton 4 iters 8
+  miss on feasible max 3.14e-03; infeasible: miss min/med 0.004 0.131, <0.01: 3, <0.15: 47, proven(lower>0): 82 of 82
+{('PrimalInfeasible', 'PrimalInfeasible'), ('Solved', 'Solved')}
