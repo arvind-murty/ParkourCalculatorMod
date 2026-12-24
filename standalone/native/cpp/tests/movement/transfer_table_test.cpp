@@ -261,8 +261,14 @@ std::map<Path, std::int64_t> table_paths(const TransferTable& table) {
 // The path and airtime of each move generation builds with the gate, as production runs it (the gate, each program's
 // launch), from `root` and after each of up to `runs` plain runs, as the take-off search builds its levels: the move's
 // own ending, or, when it ends in the air, its children's. A plain run (one input, no meaningful choice, ending on the
-// face it started on: node.cpp's plain_run) is not a transfer; it is the next level's base.
-std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, const Program& root, int runs) {
+// face it started on: node.cpp's plain_run) is not a transfer; it is the next level's base. Each with the program it
+// ends.
+struct Generated {
+    Path path;
+    std::int64_t airtime;
+    Program end;
+};
+std::vector<Generated> generated_ends(const Scene& scene, const Program& root, int runs) {
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     auto children = [&](const Program& p) {
@@ -305,7 +311,7 @@ std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, cons
         path.ending = path.start == "step" || path.start == "slab_boost" ? "" : "land";
         return path;
     };
-    std::set<std::pair<Path, std::int64_t>> out;
+    std::vector<Generated> out;
     std::vector<Program> bases{root};
     for (int level = 0; level <= runs; ++level) {
         std::vector<Program> next;
@@ -332,7 +338,7 @@ std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, cons
                             path.higher = e.face;
                         }
                     }
-                    out.emplace(path, end.profile.duration - base.profile.duration);
+                    out.push_back({path, end.profile.duration - base.profile.duration, end});
                 }
             }
         bases = std::move(next);
@@ -340,9 +346,16 @@ std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, cons
     return out;
 }
 
+// generated_ends' paths and airtimes.
+std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, const Program& root, int runs) {
+    std::set<std::pair<Path, std::int64_t>> out;
+    for (const Generated& g : generated_ends(scene, root, runs)) out.emplace(g.path, g.airtime);
+    return out;
+}
+
 // Expects every path generated from `root` (after up to `runs` plain runs) in the table from its launch, with the
-// generator's airtime; returns the starts and endings compared. A miss is an entry the table lost or a reach radius
-// tighter than generation's.
+// generator's airtime; returns the starts, endings and start/ending pairs compared. A miss is an entry the table lost
+// or a reach radius tighter than generation's.
 std::set<std::string> expect_generated_in_table(const Scene& scene, const Program& root, int runs) {
     InteractionGate gate(scene);
     const std::map<Path, std::int64_t> table = table_paths(gate.transfers(AnchorScene(scene).launch_of(root)));
@@ -354,7 +367,7 @@ std::set<std::string> expect_generated_in_table(const Scene& scene, const Progra
         if (entry == table.end()) continue;
         EXPECT_EQ(entry->second, airtime);
         compared.insert(path.start);
-        if (!path.ending.empty()) compared.insert(path.ending);
+        if (!path.ending.empty()) compared.insert({path.ending, path.start + "/" + path.ending});
     }
     return compared;
 }
@@ -386,18 +399,98 @@ TEST(TransferTableTests, EachSteppingFixturesMovesAreInTheTable) {
     }
 }
 
+// Start (top 2, x 0..1) by low (top 1.6, x 1..`low_end`) and, past low, high (top `high_top`, a step neighbour of
+// low), all z 0..1, plus `extra` blocks (a low ceiling over start's edge, or a step beside it).
+Scene blip_course(double high_top, double low_end, const std::string& extra) {
+    const std::string h = std::to_string(high_top - 1), x = std::to_string(low_end),
+                      x1 = std::to_string(low_end + 1);
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.9, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "high", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+                   {"id": "low", "boxes": [[1, 0.6, 0, )" + x + R"(, 1.6, 1]]},
+                   {"id": "high", "boxes": [[)" + x + ", " + h + ", 0, " + x1 + ", " + std::to_string(high_top) +
+                              R"(, 1]]})" + extra + "]}"));
+}
+
+// The corner jump cancel fixture's start (top 1, moving +x +z) and thin step (top 1.5), with low (top 0.6) past the
+// step's corner instead of its goal and, past low, high (top `high_top`, a step neighbour of low).
+Scene cancel_course(double high_top, double low_end) {
+    const std::string h = std::to_string(high_top - 1), x = std::to_string(low_end),
+                      x1 = std::to_string(low_end + 1);
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0.1], "yaw": -90},
+        "startBlock": "start", "goalBlock": "high", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[-4, 0, -3, 0.3, 1, 3]]},
+                   {"id": "obstacle", "boxes": [[0.85, 1, 0, 1.15, 1.5, 0.55]]},
+                   {"id": "low", "boxes": [[1, -0.4, 1, )" + x + R"(, 0.6, 3]]},
+                   {"id": "high", "boxes": [[)" + x + ", " + h + ", 1, " + x1 + ", " + std::to_string(high_top) +
+                              R"(, 3]]}]})"));
+}
+
+// The scene's start program, standing on start.
+Program on_start(const Scene& s) {
+    return program_from_value(
+        object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
+}
+
+// A low ceiling over start's +x edge and low (underside 2.2, 0.2 above start's top): a jump under it is a grind or a
+// ceiling hit.
+const char* const kLowLid = R"(, {"id": "lid", "boxes": [[1, 4, 0, 2, 5, 1]]})";
+
+TEST(TransferTableTests, EveryAirborneStartTakesEveryBlipFamilyEnding) {
+    // Each airborne start followed by each blip-family case, built by the generator with the gate and found in the
+    // table with its airtime. A higher top below the landing tick gives a blip-up and corner blip-up, one above it a blip and
+    // corner blip (blip_course after a walk-off, a grind or a ceiling hit; cancel_course after a corner jump cancel);
+    // course() and the blip-up fixture give the jump's.
+    struct Case {
+        Scene scene;
+        Program root;
+        int runs;
+    };
+    std::vector<Case> cases;
+    for (Scene s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, ""), blip_course(1.7, 2, kLowLid),
+                    blip_course(1.9, 2, kLowLid)})
+        cases.push_back({s, on_start(s), 8});
+    for (Scene s : {cancel_course(0.7, 2), cancel_course(0.85, 2)}) cases.push_back({s, on_start(s), 0});
+    Scene fixture;
+    test::stepping_program("blip_up", fixture, true);  // reads the fixture's scene
+    Program fixture_root = empty_program(fixture.initial, kVerticalThreshold);
+    fixture_root.terminal_support = InteractionGate(fixture).geometry().start_face(fixture).name;
+    cases.push_back({fixture, fixture_root, 0});
+    std::set<std::string> compared;
+    for (const Case& c : cases)
+        for (const std::string& pair : expect_generated_in_table(c.scene, c.root, c.runs)) compared.insert(pair);
+    for (const char* start : {"jump", "ceiling", "grind", "corner_jump_cancel", "walk_off"})
+        for (const char* ending : {"blip", "blip_up", "corner_blip", "corner_blip_up"})
+            EXPECT_TRUE(compared.count(std::string(start) + "/" + ending)) << start << " then " << ending;
+}
+
+TEST(TransferTableTests, APretendFacesBlipFamilyEndingsAreTheGeneratorsToo) {
+    // From each pretend face a blip-up or corner case ends on (over a top with nothing under the feet), every move the
+    // generator builds is in that pretend launch's own table, blip-family endings included.
+    std::set<std::string> compared;
+    for (const Scene& s : {blip_course(1.7, 2, ""), blip_course(1.7, 2, kLowLid), cancel_course(0.7, 2)}) {
+        std::set<Launch> seen;
+        for (const Generated& g : generated_ends(s, on_start(s), 8)) {
+            if (g.path.target.supported || !seen.insert(g.path.target).second) continue;
+            SCOPED_TRACE("from " + trace_of(g.path));
+            for (const std::string& pair : expect_generated_in_table(s, g.end, 0)) compared.insert(pair);
+        }
+    }
+    EXPECT_TRUE(std::any_of(compared.begin(), compared.end(), [](const std::string& pair) {
+        return pair.find("/blip") != std::string::npos || pair.find("/corner_blip") != std::string::npos;
+    }));
+}
+
 TEST(TransferTableTests, AWalkOffThenBlipUpIsAnEntry) {
     // Start (top 2) walks off +x over low (top 1.6) beside high (top 1.7, low's step neighbour). The walk-off's fall is
     // still above high's top on its landing tick over low, so the grounded tick moves over high at that height: a
     // blip-up onto high's pretend face, an ending of the walk-off start.
-    const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
-        "geometryBounds": [-10, -8, -10, 20, 12, 10],
-        "initial": {"position": [0.9, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
-        "startBlock": "start", "goalBlock": "high", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]}, {"id": "low", "boxes": [[1, 0.6, 0, 2, 1.6, 1]]},
-                   {"id": "high", "boxes": [[2, 0.7, 0, 3, 1.7, 1]]}]})"));
-    const Program root = program_from_value(
-        object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
+    const Scene s = blip_course(1.7, 2, "");
+    const Program root = on_start(s);
     std::optional<Path> blip_up;
     for (const auto& [path, airtime] : generated_paths(s, root, 8))
         if (path.start == "walk_off" && path.ending == "blip_up") blip_up = path;
