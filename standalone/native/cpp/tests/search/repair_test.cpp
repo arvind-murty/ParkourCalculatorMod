@@ -1963,7 +1963,7 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
 
 // The start top b0 (plane 1), a step face b1 up +x (plane 1.5, x 1.7..3.3 by z -.3..2.3) and a low ceiling b2 over
 // the take-off (underside plane 1.2, cover x .7..1.7 by z -.3..1.3: the step clips it at x 1.7, a closed edge),
-// ExposureTests.AStepOrSlabBoostTakesOffFromOutsideALowCeiling's scene in player space.
+// ExposureTests.AStepRisesFromItsTakeoffBox's scene in player space.
 SceneGeometry takeoff_scene() {
     return SceneGeometry({{-2., 0., -2., 2., 1., 4.}, {2., 0., 0., 3., 1.5, 2.}, {1., 3., 0., 2., 4., 1.}},
                          {"b0", "b1", "b2"});

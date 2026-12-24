@@ -608,15 +608,15 @@ Program landing_holding(const Scene& scene, const Program& parent, const std::st
     throw std::out_of_range("no " + support + " landing holds the point");
 }
 
-// The contract for a contact `program` (with no stepping case) does not plan, on `face`: the first solve the replay
-// rejects is a root branch's that meets it (`reason`, a move in `ticks`, the cover rectangle holding the clip), the
-// repair tree keeps that solve as its first hit point, and the accepted solve descends from the hit point's repair
-// node and replays clean. With `past`, the hit is at a corner: the hitting solve planned the move's end beyond that
-// side face of the same block.
+// The contract for a contact `program` does not plan, on `face`: the first solve the scene check rejects (the replay,
+// or the take-off check) is a root branch's that meets it (`reason`, a move in `ticks`, the cover rectangle holding
+// the clip), the repair tree keeps that solve as its first hit point, and the accepted solve descends from the hit
+// point's repair node and replays clean. With `past`, the hit is at a corner: the hitting solve planned the move's end
+// beyond that side face of the same block.
 void expect_repaired(const Scene& scene, const Program& program, const ProgramSolve& solved, const Face& face,
                      SceneCheckReason reason, std::pair<std::int64_t, std::int64_t> ticks,
                      const Face* past = nullptr) {
-    ASSERT_TRUE(program.profile.case_events.empty());
+    for (const CaseEvent& e : program.profile.case_events) ASSERT_NE(std::optional<std::string>{face.name}, e.face);
     for (const ContactEvent& e : program.profile.contact_events)
         ASSERT_NE(std::optional<std::string>{face.name}, e.face);
     ASSERT_TRUE(solved.repair_state);
@@ -831,6 +831,75 @@ TEST(UnplannedContactTests, AnUnplannedSlabBoostAfterRunsIsRepaired) {
     const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
     expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "slab", 0, -1),
                     SceneCheckReason::unplanned_step, {jump, jump});
+}
+
+// `parent` with its first `kind` stepping choice onto `face` that `wanted` accepts.
+Program stepped(const Scene& scene, const Program& parent, MovementCase kind, const std::string& face,
+                const std::function<bool(const Program&)>& wanted = [](const Program&) { return true; }) {
+    GenerationContext context;
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    context.max_inputs = 30;
+    context.program = std::make_shared<const Program>(parent);
+    context.state = boundary_state(parent);
+    context.cases = std::set<MovementCase>{kind};
+    for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
+        for (const CaseEvent& e : c.profile.case_events)
+            if (e.movement_case == kind && e.face == face)
+                if (std::optional<Program> child = append_choice(parent, c); child && wanted(*child)) return *child;
+    throw std::out_of_range("no " + std::string(codec::enum_name(kind)) + " onto " + face);
+}
+
+// A step up +x onto the goal (top 1.5, its X- side at x 2.7 in player space) after a run along +x, under a low narrow
+// ceiling over the run's straight line (underside plane 1.2, cover x .2..2.7 by z -.4...4, the goal clipping it at
+// its X- side): generation no longer keeps the take-off out from under it, the solve's straight take-off lies under
+// it, and the take-off check (not the replay, which blames another face) finds it at the case's input.
+TEST(UnplannedContactTests, AStepTakingOffUnderALowCeilingIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[3, 0, -2, 5, 1.5, 2]]},
+                                            {"id": "ceiling", "boxes": [[0.5, 3, -0.05, 3, 4, 0.05]]}])",
+                                        "[1.4, 1, 0.05]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const std::string goal = scene_geometry(scene).block_top("goal").name;
+    const Face& ceiling = block_face(scene, "ceiling", 1, -1);
+    const Program run = test::generated(scene, {{false, start}, {false, start}, {false, start}, {false, start}});
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        const Program program = stepped(scene, run, kind, goal);
+        const std::int64_t input = program.profile.case_events.back().input;
+        expect_repaired(scene, program, node_solve(scene, program), ceiling, SceneCheckReason::takeoff_ceiling,
+                        {input, input});
+    }
+}
+
+// A corner jump cancel past a narrow step's +z corner (top 1.5, X- side at x 3.4 over z -.8...8 in player space, a
+// gap past the start top's x 3.3 edge so that side stands at the take-off's height) after a run along +x, under a low
+// ceiling over the +z end of the strip in front of that side (underside plane 1.2, cover x 2..3.4 by z .55..1.3, off
+// the step's top): its take-off near the corner lies under it, and the repair takes it off on the ceiling's -z side,
+// still in front of the X- side as the corner's rows hold it.
+TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[3.7, 0, -0.5, 5.7, 1.5, 0.5]]},
+                                            {"id": "ceiling", "boxes": [[2.3, 3, 0.85, 3.1, 4, 1]]}])",
+                                        "[2.1, 1, 0.5]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const std::string goal = scene_geometry(scene).block_top("goal").name;
+    const Face& ceiling = block_face(scene, "ceiling", 1, -1);
+    const Program run = test::generated(scene, {{false, start}, {false, start}, {false, start}, {false, start}});
+    // The corner entered across the X- side (x <= 2.7 at the take-off) and passed beside the Z+ edge (z >= .8 at J).
+    const auto plus_z_corner = [](const Program& p) {
+        bool front = false, past = false;
+        const std::int64_t L = p.profile.case_events.back().input;
+        for (const ConstraintRow& r : p.profile.position_constraints) {
+            if (r.name != std::string("case:outside")) continue;
+            front = front || (*r.t1 == L && r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal);
+            past = past || (*r.t1 == L + 1 && r.mode == ConstraintMode::z && r.cmp == Comparison::greater_equal);
+        }
+        return front && past;
+    };
+    const Program program = stepped(scene, run, MovementCase::corner_jump_cancel, goal, plus_z_corner);
+    const std::int64_t input = program.profile.case_events.back().input;
+    expect_repaired(scene, program, node_solve(scene, program), ceiling, SceneCheckReason::takeoff_ceiling,
+                    {input, input});
 }
 
 }  // namespace

@@ -246,8 +246,6 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(text([], [], [dict(hit, face='b13b Z-')]), 'hits B13B Z- t1')
         slab = dict(case='slab_boost', input=1, face='b13b')
         self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE')]), 'slab boost onto B13B t1 from its X+ side')
-        self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE'), row('ceiling_clear:b10+b9a', 1, 'X', 'GE')]),
-                         'slab boost onto B13B t1 from its X+ side, keeping to the X+ side of ceiling B10+B9A')
         # A notch way has two rows: the edge it crosses first, then the notch's other bound.
         self.assertEqual(text([slab], [row('case:outside', 1, 'Z', 'GE'), row('case:outside', 1, 'X', 'GE')]),
                          'slab boost onto B13B t1 from its Z+ side by its Z+X+ way')

@@ -471,8 +471,8 @@ The allowed moves come from the heading's direction class (`leg_class`,
 Within 22.5° of an axis the heading is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
-landing is not known; run-off and take-off ceiling avoidance, which know the region the
-player reaches next, keep their own leave sets (`leave_sets`, `constraints/contacts`).
+landing is not known; the run-off walk-off, which knows the region the player reaches
+next, keeps its own leave sets (`leave_sets`, `constraints/contacts`).
 
 A move is backward for:
 
@@ -613,8 +613,8 @@ backward (O10).
   the others are held. Along an axis that tries the back edge and both side edges, on a
   diagonal the two back edges behind the decision point; never the edges in front.
 - **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
-  merged face with one set of shared rows (a top's or underside's region and ceiling
-  clearances, a flight case's lower landing; a corner case's corners share only those); its
+  merged face with one set of shared rows (a top's or underside's region, a flight case's
+  lower landing; a corner case's corners share only those); its
   sides differ only in their entry row (`case:outside`, `blip:wall_avoid`,
   `blip_up:outside`, `grind:outside`, a corner's X edge row). A backward side becomes a
   backward variant (reason `side_behind`, or `entry_against_guide` with no faced side). A

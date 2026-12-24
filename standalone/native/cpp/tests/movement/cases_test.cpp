@@ -703,41 +703,11 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     EXPECT_TRUE(json_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
 }
 
-// Each stepping choice's ceiling_clear rows (no gate), sorted; each a variant row.
-std::vector<Side> clears(const Value& solids, MovementCase kind) {
-    std::vector<Side> found;
-    for (const std::vector<ConstraintRow>& choice : test::ceiling_clear_rows(solids, kind)) {
-        Side rows;
-        for (const ConstraintRow& r : choice) {
-            EXPECT_EQ(std::optional<RowPart>(RowPart::variant), r.part);
-            rows.emplace_back(r.mode == ConstraintMode::x ? "X" : "Z", r.cmp == Comparison::greater_equal ? "GE" : "LE",
-                              round6(r.rhs));
-        }
-        std::sort(rows.begin(), rows.end());
-        found.push_back(rows);
-    }
-    return found;
-}
-
-TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
-    const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
-    // The ceiling's underside at 3 leaves feet 1.2 of room, below the 1.5 top. The target clips it at x 1.7 and stands
-    // along that edge (no +x way); -x lies behind it from the target's top (backward), so the take-off keeps to one
-    // of its z sides.
-    const Value low = json("[1, 3, 0, 2, 4, 1]");
-    for (const MovementCase kind :
-         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
-        SCOPED_TRACE(std::string(codec::enum_name(kind)));
-        const std::vector<Side> found = clears(array({start, target, low}), kind);
-        EXPECT_FALSE(found.empty());
-        EXPECT_EQ((std::set<Side>{{Row{"Z", "GE", 1.3001}}, {Row{"Z", "LE", -.3001}}}),
-                  (std::set<Side>(found.begin(), found.end())));
-        // An underside at 3.3 leaves room for the 1.5 top: no clearance.
-        const std::vector<Side> clear = clears(array({start, target, json("[1, 3.3, 0, 2, 4, 1]")}), kind);
-        EXPECT_EQ((std::set<Side>{Side{}}), (std::set<Side>(clear.begin(), clear.end())));
-    }
-    // Minecraft's step rises from the take-off box: under the ceiling a slab boost stops short of the top and a corner
-    // jump cancel stays blocked at the X face; beside the ceiling both work.
+TEST(ExposureTests, AStepRisesFromItsTakeoffBox) {
+    // Minecraft's step rises from the take-off box, so a ceiling over the take-off stops the step (the take-off check,
+    // TakeoffCeilingTests): the ceiling's underside at 3 leaves feet 1.2 of room, below the 1.5 top. Under the ceiling
+    // a slab boost stops short of the top and a corner jump cancel stays blocked at the X face; beside the ceiling both
+    // work.
     const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                  "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
     const SceneGeometry under_faces = face_table(under);
@@ -757,58 +727,6 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
         const Motion move = s->move(s->start({1.6, 1., 1.1}, s->every_face()), {.3, .42, .25}, true, false,
                                     s->every_face());
         EXPECT_EQ((std::pair{cancelled, cancelled}), (std::pair{move.stepped, move.position[1] == 1.}));
-    }
-}
-
-TEST(ExposureTests, ALowLCeilingIsLeftByItsNotch) {
-    // An L ceiling over the take-off (plane 1.2; cover x -.3..2.3 by z -1.3..0.3 and x -.3..1.3 by z -.3..1.3, notch
-    // x >= 1.3, z >= .3) and a step up +x onto the target (top x 2.7..4.3): the notch is one way of two rows (either
-    // alone would leave part of the ceiling over the player), and -x, behind the ceiling from the target, is dropped.
-    const Value solids = json("[[-2, 0, -2, 3, 1, 4], [3, 0, 0, 4, 1.5, 2], [0, 3, -1, 2, 4, 0], [0, 3, 0, 1, 4, 1]]");
-    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
-        SCOPED_TRACE(std::string(codec::enum_name(kind)));
-        const std::vector<Side> found = clears(solids, kind);
-        EXPECT_EQ((std::set<Side>{{Row{"X", "GE", 2.3001}},
-                                  {Row{"Z", "LE", -1.3001}},
-                                  {Row{"Z", "GE", 1.3001}},
-                                  {Row{"X", "GE", 1.3001}, Row{"Z", "GE", .3001}}}),
-                  (std::set<Side>(found.begin(), found.end())));
-    }
-}
-
-TEST(ExposureTests, ACeilingAvoidKeepsOnlyTheWaysInReach) {
-    // The L ceiling of ALowLCeilingIsLeftByItsNotch with the target moved to touch it (top x 2.3..4.3), through a real
-    // gate after one run tick from (2, .45) at the notch's mouth: the take-off's reach meets the ceiling and the notch
-    // but no other way of the first leave set, so only the notch way is offered; without the gate every way of it is.
-    // (The step's joint reach check would drop the other ways too: a way's own check only decides whether the leave
-    // sets fall back to the backward ways.)
-    const Value solids = json("[[-2, 0, -2, 3, 1, 4], [2.6, 0, 0, 4, 1.5, 2], [0, 3, -1, 2, 4, 0], [0, 3, 0, 1, 4, 1]]");
-    Scene scene = scene_of(solids);
-    scene.start_block = "b0";
-    scene.goal_block = "b1";
-    scene.initial.position = {2., 1., .45};
-    scene.initial.on_ground = true;
-    const Program program = test::generated(scene, {{false, "b0"}});
-    const Side notch{Row{"X", "GE", 1.3001}, Row{"Z", "GE", .3001}};
-    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
-        SCOPED_TRACE(std::string(codec::enum_name(kind)));
-        InteractionGate gate(scene);
-        GenerationContext c = test::context(program, gate);
-        c.max_inputs = 10;
-        c.cases = std::set<MovementCase>{kind};
-        std::set<Side> offered;
-        for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
-            Side rows;
-            for (const ConstraintRow& r : choice.profile.position_constraints)
-                if (r.name && r.name->rfind("ceiling_clear:", 0) == 0)
-                    rows.emplace_back(r.mode == ConstraintMode::x ? "X" : "Z",
-                                      r.cmp == Comparison::greater_equal ? "GE" : "LE", round6(r.rhs));
-            std::sort(rows.begin(), rows.end());
-            offered.insert(rows);
-        }
-        EXPECT_EQ(std::set<Side>{notch}, offered);
-        const std::vector<Side> ungated = clears(solids, kind);
-        EXPECT_GT(std::set<Side>(ungated.begin(), ungated.end()).size(), 1u);
     }
 }
 
@@ -969,8 +887,8 @@ TEST(ExposureTests, FeetKeptToAFaceSetKeepEveryChoiceOnTheSet) {
     }
 }
 
-// Every row a stepping case generates is one of its choices (entry edge, corner, lower or position-after rectangle,
-// take-off ceiling avoid way): a variant row. Appending keeps the part; the solve's plan and the physics key drop it.
+// Every row a stepping case generates is one of its choices (entry edge, corner, lower or position-after rectangle): a
+// variant row. Appending keeps the part; the solve's plan and the physics key drop it.
 TEST(RowPartTests, EveryRowAStepGeneratesIsAVariantRow) {
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
@@ -1033,27 +951,6 @@ TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
     EXPECT_GE(corner_group, 2u);
     const std::vector<std::string> disagreements = test::key_disagreements(corners);
     EXPECT_TRUE(disagreements.empty()) << disagreements.front();
-}
-
-// A take-off's ways round a low ceiling (its z sides, ExposureTests.AStepOrSlabBoostTakesOffFromOutsideALowCeiling) are
-// variants of one move: siblings.
-TEST(SiblingKeyTests, ATakeoffsWaysRoundALowCeilingAreSiblings) {
-    const Value solids = array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]"), json("[1, 3, 0, 2, 4, 1]")});
-    for (const MovementCase kind :
-         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
-        SCOPED_TRACE(std::string(codec::enum_name(kind)));
-        const std::vector<Program> programs = test::stepping_case_programs(solids, kind);
-        std::map<std::string, std::set<std::string>> ways;  // sibling key -> its programs' ceiling avoid rows
-        for (const Program& p : programs) {
-            Array rows;
-            for (const ConstraintRow& r : p.profile.position_constraints)
-                if (r.name && r.name->rfind("ceiling_clear:", 0) == 0) rows.push_back(to_value(r));
-            ways[sibling_key(p)].insert(canonical_json(array(std::move(rows))));
-        }
-        EXPECT_TRUE(std::any_of(ways.begin(), ways.end(), [](const auto& w) { return w.second.size() > 1; }));
-        const std::vector<std::string> disagreements = test::key_disagreements(programs);
-        EXPECT_TRUE(disagreements.empty()) << disagreements.front();
-    }
 }
 
 TEST(ExposureTests, AFlushSeamIsNotACorner) {
@@ -2465,27 +2362,6 @@ TEST(BackwardJudgeTests, AFlightCasesLowerLandingIsNotJudged) {
 }
 
 TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
-    // forward-ceiling with its roof ending 0.1 short of target (player space z 2.2..3.6; touching, it would close
-    // target's Z- edge): each of the three ceiling avoid ways (the roof's -x, +x and +z; its -z way lies behind it from
-    // target's top, backward, so it is dropped) is its own move with a Z- forward.
-    const Value short_roof = json(R"({"sideVariant": {"leg": [0, 1]}, "request": {"version": 1,
-        "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 20],
-        "initial": {"position": [0.5, 1, 3.0], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
-        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[0, 0, 0, 1, 1, 4]]}, {"id": "target", "boxes": [[0, 0, 4, 1, 1.5, 6]]},
-                   {"id": "roof", "boxes": [[0, 2.9, 2.5, 1, 3.9, 3.3]]}, {"id": "goal", "boxes": [[0, 1, 9, 1, 2, 10]]}],
-        "movementSearch": {"types": ["normal", "stepping"], "maxInputs": 40}}})");
-    std::vector<std::pair<std::string, std::map<std::string, bool>>> moves;
-    for (const MovementChoice& choice : side_choices_of(short_roof).second) {
-        if (last_case(choice) != MovementCase::slab_boost || choice.backward_verdict) continue;
-        const SideVariant& tag = choice.side_variant.value();
-        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return m.first == tag.key; });
-        if (found == moves.end()) found = moves.insert(moves.end(), {tag.key, {}});
-        found->second[side_of(choice)] = tag.forward;
-    }
-    std::vector<std::map<std::string, bool>> values;
-    for (const auto& m : moves) values.push_back(m.second);
-    EXPECT_EQ((std::vector<std::map<std::string, bool>>(3, {{"X-", false}, {"X+", false}, {"Z-", true}})), values);
     // offset-members (targetA x 0..0.5 z 4..6, targetB x 0.5..1 z 5..7, decision point (0.5, 3)): one merged face of
     // four rectangles (player space A x -.3...8 z 3.7..6.3, B x .2..1.3 z 4.7..7.3, their overlap's wide x -.3..1.3
     // z 4.7..6.3 and tall x .2...8 z 3.7..7.3), each the position after of its own moves: per rectangle, one move of
