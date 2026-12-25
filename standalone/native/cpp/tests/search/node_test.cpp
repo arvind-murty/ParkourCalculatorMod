@@ -724,6 +724,38 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     EXPECT_TRUE(items(with_key(built_hop.state, search_key)).empty());
 }
 
+TEST(FasterTakeoffTests, AtMostThreeHeldHopsAreRestoredInARow) {
+    // The goal is never reached and the player never moves, so each hop back onto start misses, is held, and is
+    // restored once everything else below its decision died. Only the cap ends that.
+    Options o;
+    o.guide = {GuidePoint{1., 1., .5}, GuidePoint{4., 2., 0.}};
+    o.expansions = 500;
+    o.screen = [](const Program& p) {
+        return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "no_program"})");
+    };
+    std::int64_t refused = 0;
+    o.record = [&refused](const Value& event) {
+        const Value* proof = get(fields(event), "proof");
+        if (proof && !is_null(*proof) && test::is(get_or_null(fields(*proof), "reason"), "held_hop_limit")) ++refused;
+    };
+    o.choices = [](MovementType kind, const GenerationContext& context) {  // the hop onto the start position's rectangle
+        std::vector<MovementChoice> kept;
+        for (MovementChoice& c : generate_choices(kind, context)) {
+            const Profile& f = c.profile;
+            if (!f.jump.at(0) || c.terminal_support != std::optional<std::string>("start")) continue;
+            const std::optional<Region> on = contact_rectangle(f.position_constraints, f.case_events, f.contact_events.back());
+            if ((*on)[0] <= 1. && 1. <= (*on)[2] && (*on)[1] <= .5 && .5 <= (*on)[3]) kept.push_back(std::move(c));
+        }
+        return kept;
+    };
+    const Outcome out = frontier(step35_from(1.), o);
+    EXPECT_EQ(Termination::exhausted, out.termination);
+    std::int64_t most = 0;
+    for (const Program& p : out.taken) most = std::max(most, local_counts(p).J);
+    EXPECT_EQ(kMostHeldHops, most);
+    EXPECT_EQ(1, refused);
+}
+
 TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
     // The goal's jump-now and 1- and 2-run arrivals are screened out, so the goal has no N: its fewest-total transfer
     // within the run cap is the 3-run one, and the next total waits for it.

@@ -307,6 +307,12 @@ struct RestoredRun {
     std::string candidate;
 };
 
+// The held jumps back onto `face` (O11) a program was restored through.
+struct HeldHops {
+    std::string face;
+    std::int64_t count = 0;
+};
+
 // The kind of a take-off search's landing face: a face that supports the player, a pretend face (a stepping case's
 // higher top at its retained height, with nothing under the feet), or a same-face hop (O11's held one).
 enum class EntryKind { face, pretend_face, same_face };
@@ -402,6 +408,7 @@ struct SearchNotes {
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
+    std::optional<HeldHops> held_hops;
     // A held backward variant's verdict until the take screens it (search/frontier.cpp).
     std::optional<BackwardVerdict> held_backward;
 };

@@ -577,6 +577,7 @@ std::optional<Program> compose(const NodeSearch& search, const Program& parent, 
     if (from.deferred_side) notes.deferred_side = from.deferred_side;
     if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
     if (from.restored_run) notes.restored_run = from.restored_run;
+    if (from.held_hops) notes.held_hops = from.held_hops;
     notes.priority_turnaround = from.decision_turnaround.value_or(false);
     const Face& goal = search.gate->geometry().face(search.frame.goal_face);
     if (goal_arrival(*out, goal)) out->terminal_support = goal.name;
@@ -741,6 +742,8 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
     const std::optional<EntryKey> own_face = landing_face(search, *parent);
+    const std::optional<HeldHops>& hops = parent->notes.held_hops;
+    const std::int64_t held_hops = hops && hops->face == parent->terminal_support ? hops->count : 0;
     // The run ticks the parent ends in, since its decision. Without the cap a turnaround whose jump never works out
     // would run on for ever.
     std::int64_t runs = 0;
@@ -818,6 +821,19 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
                 record.screened = checked.screened;
                 record.outcome = ProposalOutcome::screened;
                 proposal = std::move(child);  // the screened proposal its record names
+            } else if (fit && !hop_fits(*fit) && held_hops >= kMostHeldHops) {
+                ExclusionProof proof;
+                proof.reason = ExclusionReason::held_hop_limit;
+                ProgramProof refused;  // as check() records a policy refusal
+                refused.reason = ProofReason::search_policy;
+                checked.exclusions.push_back(exclusion(child, std::move(refused), std::nullopt));
+                record.exclusions = checked.exclusions;
+                checked.policy_rejections = 1;
+                checked.outcome = CheckedOutcome::rejected;
+                checked.proof = std::move(proof);
+                record.policy_rejections = checked.policy_rejections;
+                record.outcome = ProposalOutcome::rejected;
+                proposal = std::move(child);  // the refused proposal its record names
             } else {
                 record.meaningful = forms_node(*parent, choices[ordinal], child);
                 record.side_variant = choices[ordinal].side_variant;
@@ -825,6 +841,7 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
                 link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
+                if (held) child.notes.held_hops = HeldHops{*parent->terminal_support, held_hops + 1};
                 record.outcome = proposal_outcome(checked.outcome, held);
                 if (ordinary) {
                     ProposalRecord::Ordinary found{{}, std::move(fit)};

@@ -318,9 +318,12 @@ struct ProposalRecord {
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
 };
 
+// A stopgap (user, 2026-12-25): the most jumps back onto one face that do not fit (O11) a program is restored through.
+inline constexpr std::int64_t kMostHeldHops = 3;
+
 // The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
-// face (each face's N for its faster take-offs) and a hop's natural fit (holding one that does not fit, screening one
-// with a position out of reach, fit_position_unreachable). `seen` holds the queued program keys; `budget` is called per
+// face (each face's N for its faster take-offs) and a hop's natural fit (holding one that does not fit, refused after
+// kMostHeldHops, screening one with a position out of reach, fit_position_unreachable). `seen` holds the queued program keys; `budget` is called per
 // proposal and may throw (nothing is returned then). A turnaround, whose run ticks come one per expansion, proposes
 // none past max_takeoff_run_ticks() since its decision.
 std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent, MovementType kind,

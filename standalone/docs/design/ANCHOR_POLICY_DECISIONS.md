@@ -577,7 +577,9 @@ decision they reserve for, deepest first (a decision's reserves before its ances
 when both died), then O10's backward variants after the others, then the queue's priority
 order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
 back onto the face before a full hop. They come back one at a time: the first restored
-keeps its decision live, so the next waits until it dies. Each held jump is logged in
+keeps its decision live, so the next waits until it dies. A program is restored through at most
+`kMostHeldHops` = 3 held jumps onto one face; the next is refused (`held_hop_limit`), a stopgap (user, 2026-12-25)
+until hop chains are reworked ([S14](../DEFERRED_WORK.md)). Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, the room
 and travel of the part that does not fit (a ceiling hit's ceiling part first). Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred

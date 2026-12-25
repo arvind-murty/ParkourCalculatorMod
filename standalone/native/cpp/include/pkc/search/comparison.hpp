@@ -25,6 +25,7 @@ enum class ExclusionReason {
     elapsed_inputs_exceed_incumbent_finish,
     frame_best_reached,
     global_single_jump_latch,
+    held_hop_limit,
     higher_ticks_without_structural_advantage,
     initial_jump_inputs,
     optimistic_remaining_time_exceeds_incumbent,
