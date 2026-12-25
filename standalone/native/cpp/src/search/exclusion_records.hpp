@@ -107,6 +107,7 @@ void describe(R& f, V& v, NaturalFit*) {
     v.req("room", f.room);
     v.req("travel", f.travel);
     v.req("fits", f.fits);
+    v.opt("via", f.via);
 }
 
 template <class R, class V>
