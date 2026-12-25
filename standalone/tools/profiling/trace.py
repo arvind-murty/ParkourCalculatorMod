@@ -333,7 +333,7 @@ def node_trace(state, scene=None):
                 program = alternative['programs'][0]
                 held_backward.setdefault(solved(alternative['watch'][0]),[]).append(dict(
                     held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
-        for program in source.get('pending',[]):
+        for _, program in source.get('pending',[]):  # [queue key, program]
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
         ends = {key:node['program']['profile']['duration'] for key,node in source['nodes'].items()}
         nodes = []

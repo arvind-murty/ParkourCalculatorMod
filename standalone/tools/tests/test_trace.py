@@ -166,7 +166,7 @@ class TraceTests(unittest.TestCase):
                      c=node('reserve', 'exhausted', 9, {3, 7}, ground+[land(8, 'b2')], grind, outside))
         # A node built from a held reserve belongs to the node holding it, as does a child queued from the reserve.
         continuation = dict(nodes=nodes, decisionParents=dict(reserve='b'),
-                            pending=[dict(needsNodeSolve=True, decisionParent='reserve')], exclusions=[
+                            pending=[[[], dict(needsNodeSolve=True, decisionParent='reserve')]], exclusions=[
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
             takeoffCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
                                   dict(node='a', key='["step", "b2"]', k=None, total=None, N=None, outcome='unreached', nodes=[])],
