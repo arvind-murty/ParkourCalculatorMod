@@ -86,6 +86,8 @@ above (shares overlap):
 - Held-back moves are looked at only when a decision node they wait on dies, which counts of live work per node tell
   (`search/reserves`). The check runs before every program taken from the queue, so its cost must not grow with the
   queue.
+- A digest is built only where something reads it: a program check's interaction proof has no id (a transfer bound,
+  which cites its proofs, asks `interaction_proof_id`), and visits on one tick are ordered by face name.
 - Bounded caches: interaction gate 512 entries (`kGateCacheSize`), variant preparation 256 and analysis 128
   (`constraints/variants`).
 

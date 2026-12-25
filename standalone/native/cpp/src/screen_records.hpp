@@ -57,7 +57,6 @@ void describe(R& q, V& v, InteractionQuery*) {
 template <class R, class V>
 void describe(R& p, V& v, InteractionProof*) {
     v.req("policy", p.policy);
-    v.req("id", p.id);
     v.req("context", p.context);
     v.req("role", p.role);
     v.req("ruledOut", p.ruled_out);

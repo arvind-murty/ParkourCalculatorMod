@@ -289,13 +289,14 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
             // The underside is out of reach only when every cover rectangle is.
             for (std::size_t k = 0; k < c.face->cover.size(); ++k) {
                 if (check) check();
-                const InteractionProof proof =
-                    query_interaction({std::nullopt, c.face->name, c.face->cover[k], contact_region(*c.face, k),
-                                       InteractionRole::approach_prerequisite, false, std::nullopt,
-                                       {{c.tick, MovementPhase::y}}},
-                                      analysis->envelopes, interaction_context_key(analysis->envelopes));
-                record.ceilings.push_back({c.face->name, c.tick, proof.status, proof.id});
-                record.proof_ids.push_back(proof.id);
+                const InteractionQuery query{std::nullopt, c.face->name, c.face->cover[k], contact_region(*c.face, k),
+                                             InteractionRole::approach_prerequisite, false, std::nullopt,
+                                             {{c.tick, MovementPhase::y}}};
+                const std::string context_key = interaction_context_key(analysis->envelopes);
+                const InteractionProof proof = query_interaction(query, analysis->envelopes, context_key);
+                const std::string proof_id = interaction_proof_id(query, context_key);
+                record.ceilings.push_back({c.face->name, c.tick, proof.status, proof_id});
+                record.proof_ids.push_back(proof_id);
                 if (proof.status != InteractionStatus::absent)
                     return with_reason(TransferBoundReason::shortening_ceiling_not_excluded);
             }

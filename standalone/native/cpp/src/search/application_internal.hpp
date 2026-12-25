@@ -173,7 +173,6 @@ public:
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
             envelopes.model = model;  // the analysis result carries its model in the envelopes
-            envelopes.model_key = digest(codec::encode(coefficients));
             return std::make_shared<const GateAnalysis>(
                 GateAnalysis{key, std::move(envelopes), coefficients, y});
         });
