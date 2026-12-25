@@ -10,6 +10,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/objectives.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/vertical.hpp"
 #include "records.hpp"
 
 namespace pkc {
@@ -152,6 +153,13 @@ Scene prepare_scene(const Value& request) {
                 fail("Use sceneModel=support_planes for different support heights");
     put(scene, "inputs", prepare_inputs(object(inputs)));
     put(scene, "initial", prepare_initial(get_or_null(scene, "initial"), fields(ordered[0])));
+    // Standing on the ground the vertical carry is always the rest carry; another value is a state the game never
+    // produces, and it would move the first no-jump tick differently from every later grounded decision.
+    const Object& initial = fields(at(scene, "initial"));
+    const Value& on_ground = get_or_null(initial, "onGround");
+    if ((!is_bool(on_ground) || std::get<bool>(on_ground.data)) &&
+        num(items(at(initial, "velocity"))[1]) != -kGravity * kYDrag)
+        fail("A grounded initial state's vertical velocity must be the rest carry " + float_text(-kGravity * kYDrag));
     if (solid_scene)
         for (const auto& field : fields(at(scene, "initial")))
             if (field.first != "position" && field.first != "velocity" && field.first != "yaw")

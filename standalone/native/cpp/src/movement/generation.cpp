@@ -713,6 +713,17 @@ std::vector<MovementChoice> generate_choices(MovementType kind, const Generation
     // always has a launch (it is unset only after a ladder tick, which gives no choice).
     if (!context.state.on_ground) fail("Generation runs from grounded states; this one is in the air");
     if (!context.launch) return {};
+    // The transfer table's traces start at rest on the launch's feet, at the vertical threshold; a decision in any
+    // other state would move differently from them, so it is a bug (a landing always ends at rest, and a grounded
+    // scene start must be at rest, prepare_initial).
+    const ScalarState rested = rest_state(context.launch->feet);
+    const ScalarState& state = context.state;
+    if (state.position != rested.position || state.velocity != rested.velocity ||
+        state.previous_horizontal_collision || context.threshold != kVerticalThreshold)
+        fail("Generation runs from rest on the launch " + context.launch->face + " at " +
+             float_text(rested.position) + "; this state is at " + float_text(state.position) + " moving " +
+             float_text(state.velocity) + (state.previous_horizontal_collision ? " after a collision" : "") +
+             " with threshold " + float_text(context.threshold));
     if (kind == MovementType::normal) return normal_choices(context);
     if (kind == MovementType::stepping) return stepping_choices(context);
     return ceiling_choices(context);

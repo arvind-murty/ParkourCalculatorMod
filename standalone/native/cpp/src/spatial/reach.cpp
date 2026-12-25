@@ -47,8 +47,7 @@ double bottom(const Face& f) {
 
 // The plain jump's (`jumping`) or the walk-off's vertical replay from rest at `feet`.
 Trace replay_from(double feet, bool jumping) {
-    const ScalarState state{true, feet, false, -kGravity * kYDrag};
-    return replay(state, 200, jumping, {}, {}, kVerticalThreshold);
+    return replay(rest_state(feet), 200, jumping, {}, {}, kVerticalThreshold);
 }
 
 }  // namespace

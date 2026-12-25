@@ -31,17 +31,11 @@ std::optional<std::int64_t> first_rise(const Trace& trace, double plane) {
     return std::nullopt;
 }
 
-namespace {
-
-ScalarState rest(double position) {  // on the ground at `position` with the rest carry velocity
-    return {true, position, false, -kGravity * kYDrag};
-}
-
-}  // namespace
+ScalarState rest_state(double feet) { return {true, feet, false, -kGravity * kYDrag}; }
 
 double jump_rise() {
     static const double rise = [] {
-        Trace trace = replay(rest(0.), 20, true, {}, {}, kVerticalThreshold);
+        Trace trace = replay(rest_state(0.), 20, true, {}, {}, kVerticalThreshold);
         double best = trace.position.front();
         for (const auto& p : trace.position) best = std::max(best, p);
         return best;
@@ -50,7 +44,8 @@ double jump_rise() {
 }
 
 std::int64_t flat_jump_ticks() {
-    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, kVerticalThreshold), 0.) + 1;
+    static const std::int64_t ticks =
+        *first_descent(replay(rest_state(0.), 30, true, {}, {}, kVerticalThreshold), 0.) + 1;
     return ticks;
 }
 

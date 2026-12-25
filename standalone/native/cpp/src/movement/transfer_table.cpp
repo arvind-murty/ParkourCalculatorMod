@@ -133,7 +133,6 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     std::map<std::string, double> tops;  // every top face's plane
     for (const Face& face : geometry.faces(1, 1)) tops.emplace(face.name, face.plane);
     const double threshold = kVerticalThreshold;
-    auto rest = [](double y) { return ScalarState{true, y, false, -kGravity * kYDrag}; };
     // The tick after a trace's first descent through height u: its landing on u.
     auto landing = [](const Trace& trace, double u) -> std::optional<std::int64_t> {
         if (auto t = first_descent(trace, u)) return *t + 1;
@@ -151,8 +150,9 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         options.target_top = u;
         options.min_landing_state = 2;
         options.stop_on_landing = true;
-        Trace t = trace_ladder_schedule(rest(top), std::vector<bool>(201, false), std::vector<bool>(200, false),
-                                        std::vector<bool>(200, false), jump, {contact}, threshold, options);
+        Trace t = trace_ladder_schedule(rest_state(top), std::vector<bool>(201, false),
+                                        std::vector<bool>(200, false), std::vector<bool>(200, false), jump, {contact},
+                                        threshold, options);
         if (t.status == TraceStatus::invalid || !t.on_ground.back() || std::fabs(t.position.back() - u) > 1e-8)
             return nullptr;
         return std::make_shared<const Trace>(std::move(t));
@@ -178,7 +178,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         if (std::shared_ptr<const Trace> t = case_trace(c, tops.at(face))) add(kind, via, face, t, t->ticks);
     };
     std::vector<GroundMove> ground;
-    const auto trace = std::make_shared<const Trace>(replay(rest(top), 200, true, {}, {}, threshold));
+    const auto trace = std::make_shared<const Trace>(replay(rest_state(top), 200, true, {}, {}, threshold));
     for (const std::string& face : kinds.landing)
         add(StartKind::jump, std::nullopt, face, trace, landing(*trace, tops.at(face)));
     start_variants[{StartKind::jump, std::nullopt}] = {Variant{}};
@@ -186,7 +186,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     // edge), so its Y phase already falls: the no-jump replay's first input. From a pretend face the player falls onto
     // the face under it too. From a supported launch it leaves by a way off the face (at the walk-off input's state,
     // as walk_off_faces writes it, at any landing height); a pretend face has no support to leave.
-    const auto fall = std::make_shared<const Trace>(replay(rest(top), 200, false, {}, {}, threshold));
+    const auto fall = std::make_shared<const Trace>(replay(rest_state(top), 200, false, {}, {}, threshold));
     std::vector<Variant>& ways = start_variants[{StartKind::walk_off, std::nullopt}];
     if (!launch.supported) ways = {Variant{}};
     else
@@ -211,7 +211,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         contact.state = *hit + 1;
         contact.plane = plane;
         contact.direction = 1;
-        const auto bounced = std::make_shared<const Trace>(replay(rest(top), 200, true, {contact}, {}, threshold));
+        const auto bounced = std::make_shared<const Trace>(replay(rest_state(top), 200, true, {contact}, {}, threshold));
         for (const std::string& face : kinds.landing)
             add(StartKind::ceiling, underside->name, face, bounced, landing(*bounced, tops.at(face)));
         // Each rectangle of the underside, held on the hit's tick (no crossing).

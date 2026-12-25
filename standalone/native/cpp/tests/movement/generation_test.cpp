@@ -801,5 +801,30 @@ TEST(GenerationTests, EveryChoiceFromTheGroundEndsGroundedWithinItsApproach) {
     EXPECT_GT(whole, 0u);
 }
 
+TEST(GenerationTests, GenerationRunsOnlyFromRestOnTheLaunch) {
+    // The transfer table's traces start at rest on the launch's feet at the vertical threshold, so a grounded decision
+    // in any other state (moving, off the launch's feet, after a collision, another threshold) is a bug, never a
+    // silently smaller choice set. At rest every type generates.
+    const Scene scene = prepare_scene(key(test::stepping_fixture("slab_boost"), "request"));
+    InteractionGate gate(scene);
+    Program root = empty_program(scene.initial, kVerticalThreshold);
+    root.terminal_support = gate.geometry().start_face(scene).name;
+    const GenerationContext rested = test::context(root, gate);
+    std::size_t found = 0;
+    for (const MovementType type : {MovementType::normal, MovementType::stepping, MovementType::ceiling})
+        found += generate_choices(type, rested).size();
+    EXPECT_GT(found, 0u);
+    for (const std::string change : {"still", "off_feet", "collision", "threshold"}) {
+        SCOPED_TRACE(change);
+        GenerationContext c = rested;
+        if (change == "still") c.state.velocity = 0.;
+        if (change == "off_feet") c.state.position += .1;
+        if (change == "collision") c.state.previous_horizontal_collision = true;
+        if (change == "threshold") c.threshold = 0.;
+        for (const MovementType type : {MovementType::normal, MovementType::stepping, MovementType::ceiling})
+            EXPECT_THROW(generate_choices(type, c), std::invalid_argument);
+    }
+}
+
 }  // namespace
 }  // namespace pkc

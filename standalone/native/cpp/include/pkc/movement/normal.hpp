@@ -10,6 +10,10 @@
 
 namespace pkc {
 
+// Standing on the ground at `feet`: no collision, the rest carry velocity (a grounded tick's carry). Every grounded
+// decision is in this state, and the transfer table's traces start from it.
+ScalarState rest_state(double feet);
+
 // Trace vertical motion from `initial` for `ticks` inputs without ladder or sneak.
 Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const std::vector<VerticalContact>& vertical,
              const std::vector<ContactEvent>& finite, double threshold);

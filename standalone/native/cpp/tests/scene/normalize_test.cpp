@@ -116,6 +116,16 @@ TEST(ObstacleGeometryTests, GeometryRequiresVerticalBoundsCoverageAndConsistentS
     }
 }
 
+TEST(ObstacleGeometryTests, AGroundedStartMovesAtTheRestCarry) {
+    // The fixture starts at rest; a grounded start at any other vertical velocity is a state the game never produces.
+    const Scene rested = prepare_scene(scene());
+    EXPECT_EQ(-kGravity * kYDrag, rested.initial.velocity[1]);
+    for (const char* velocity : {"[0, 0, 0]", "[0, -0.0784, 0]", "[0, 0.42, 0]"}) {
+        SCOPED_TRACE(velocity);
+        EXPECT_THROW(prepare_scene(assign(scene(), {"initial", "velocity"}, json(velocity))), std::invalid_argument);
+    }
+}
+
 TEST(ObstacleGeometryTests, BodyClearanceUsesTheHeadAndTheActualBottom) {
     const double half_width = f32(0.6) / 2, body_height = f32(1.8);  // HALF_WIDTH, BODY_HEIGHT
     const Value box = test::value_of(expanded_box(test::box_of(json("[1, 0, 1, 2, 4, 2]"))));

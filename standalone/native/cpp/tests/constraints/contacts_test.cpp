@@ -75,23 +75,23 @@ Scene box_scene(const Value& solids, const Named& tops) {
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
-// ExposedTopTests' state: position 1.2, REST_CARRY, on the ground.
-const Value& landing_state() {
-    static const Value state = object({{"position", real(1.2)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
-                                       {"previousHorizontalCollision", boolean(false)}});
-    return state;
+// ExposedTopTests' state: at rest on the ground at `feet` (1.2 by default, a pretend face over the scenes' floors).
+Value landing_state(double feet) {
+    return object({{"position", real(feet)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
+                   {"previousHorizontalCollision", boolean(false)}});
 }
 
 using test::scalar_program;
 
-// A context for the normal choices (maxInputs 30, threshold 0, no gate).
-GenerationContext landing_context(const Scene& scene) {
+// A context for the normal choices from rest at `feet` (maxInputs 30, no gate), launching from the face there (a
+// pretend face over the one under it when no top is at that height).
+GenerationContext landing_context(const Scene& scene, double feet = 1.2) {
     GenerationContext c;
-    c.program = std::make_shared<const Program>(scalar_program(landing_state()));
-    c.state = ScalarState{true, 1.2, false, kRestCarry};
+    c.program = std::make_shared<const Program>(scalar_program(landing_state(feet)));
+    c.state = ScalarState{true, feet, false, kRestCarry};
     c.max_inputs = 30;
     c.scene = std::make_shared<const GenerationScene>(scene);
-    c.launch = test::launch_at(scene, 1.2);
+    c.launch = test::launch_at(scene, feet);
     return c;
 }
 
@@ -167,15 +167,15 @@ TEST(ExposedTopTests, ALandingOnTheClippedLIsOneChoicePerRectangle) {
 TEST(ExposedTopTests, ALandingBehindAnOrdinaryDecisionIsNotHeldForItsPosition) {
     // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5, and at z 3 the
     // whole face is behind. With the landing rules off nothing is backward: each rectangle's landing is kept, a hop
-    // back onto the launch face included (O11's fit, not O10, governs those).
+    // back onto the launch face included (O11's fit, not O10, governs those): from the pretend face over the floor
+    // and from the floor itself (a supported launch).
     const Scene scene = l_scene();
-    const std::vector<MovementChoice> plain = landings(scene);
-    ASSERT_FALSE(plain.empty());
     for (const std::array<double, 2> point : {std::array<double, 2>{1., 1.5}, std::array<double, 2>{1., 3.}})
-        for (const bool launch : {false, true}) {
-            GenerationContext c = landing_context(scene);
+        for (const double feet : {1.2, 1.}) {
+            const std::vector<MovementChoice> plain = floor_landings(landing_context(scene, feet));
+            ASSERT_FALSE(plain.empty());
+            GenerationContext c = landing_context(scene, feet);
             c.forward = Forward{point, leg_class(0., 1.).allowed};
-            if (launch) c.launch = scene_geometry(scene).launch_on("floor");
             const std::vector<MovementChoice> found = floor_landings(c);
             ASSERT_EQ(plain.size(), found.size());
             for (std::size_t i = 0; i < found.size(); ++i) {
