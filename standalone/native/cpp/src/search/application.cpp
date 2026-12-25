@@ -1057,7 +1057,7 @@ bool same_points(const std::vector<std::array<double, 2>>& a, const std::vector<
     });
 }
 
-// The numerical problem the witness was solved on, rebuilt from its route and profile, with its vertical check.
+// The numerical problem the witness was solved on, rebuilt from its route, with its vertical check.
 std::pair<WitnessProblem, VerticalCheck> rebuild_witness_problem(const Scene& scene, const RouteBest& best,
                                                                  Compiler& compiler, double seconds) {
     WitnessProblem out{best.route.value(), std::nullopt, std::nullopt};
@@ -1065,7 +1065,7 @@ std::pair<WitnessProblem, VerticalCheck> rebuild_witness_problem(const Scene& sc
     if (!same_initial(route.initial, scene.initial))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route);
-    VerticalCheck check = validate_vertical_schedule(route, best.profile.value().profile, scheduled);
+    VerticalCheck check = validate_vertical_schedule(route, route.profile.profile, scheduled);
     if (!check.feasible) return {std::move(out), std::move(check)};
     scheduled.vertical = check.vertical;
     Problem problem =

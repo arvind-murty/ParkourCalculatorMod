@@ -106,8 +106,8 @@ struct RepairOptions {
 // audited. `initial_variants` is the caller's root generator; each hit point the loop expands runs a child of it, and
 // without one a hit ends its branch unrepaired. With `options.fixed_branch` the loop starts at the route itself and
 // never draws the generator's variants.
-SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile, const SolveHooks& hooks,
-                                   const RepairOptions& options, ConstraintVariants* initial_variants);
+SolveResult solve_contact_branches(const Route& route, const SolveHooks& hooks, const RepairOptions& options,
+                                   ConstraintVariants* initial_variants);
 
 // One hit on a repair path: the hit face's stretch start, name and tick, and its cover rectangle.
 struct HitPathEntry {
@@ -267,7 +267,6 @@ struct RepairLog {
     std::vector<CompletedBranch> completed;
     std::optional<std::vector<double>> reference_warm_yaw;  // the first accepted yaw
     OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
-    OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the root generator's saved state
     std::vector<RouteAttempt> attempt_log;
     std::vector<ContactAttempt> contact_log;

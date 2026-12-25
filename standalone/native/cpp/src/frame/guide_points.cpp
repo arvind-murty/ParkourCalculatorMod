@@ -36,7 +36,7 @@ struct Contact {
 // The region rows of the route's contact events, as the route compiles them, with the contact they bound.
 std::map<RowKey, Contact> contact_rows(const Route& route) {
     std::map<RowKey, Contact> out;
-    for (const ContactEvent& event : route.contact_events)
+    for (const ContactEvent& event : route.profile.profile.contact_events)
         for (const ConstraintRow& row : contact_region_rows(event))
             out[{row.mode, row.t1.value(), row.cmp, row.rhs}] = {contact_kind(event), event.face};
     return out;
@@ -101,7 +101,7 @@ std::vector<Indexed> points(const Scene& scene, const SceneGeometry& geometry, c
 
 std::vector<GroundContact> ground_contacts(const Route& route) {
     std::vector<GroundContact> out;
-    for (const ContactEvent& event : route.contact_events) {
+    for (const ContactEvent& event : route.profile.profile.contact_events) {
         if (event.axis != Axis::y || event.direction != -1 || !event.regions) continue;
         const std::vector<ConstraintRow> rows = contact_region_rows(event);
         if (rows.empty()) continue;
@@ -123,7 +123,7 @@ std::vector<ContactGuide> contact_guides(const Route& route, const Point& beyond
         const ContactEvent* event;
     };
     std::vector<Guide> guides;
-    for (const ContactEvent& event : route.contact_events) {
+    for (const ContactEvent& event : route.profile.profile.contact_events) {
         const std::vector<ConstraintRow> rows = contact_region_rows(event);
         if (rows.empty()) continue;
         const std::int64_t tick = first_tick(rows);

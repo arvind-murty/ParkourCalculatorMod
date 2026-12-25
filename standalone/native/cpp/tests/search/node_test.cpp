@@ -2729,7 +2729,7 @@ void expect_live_hop(FrontierRun& run, NodeSearch search, bool fits) {
     ASSERT_EQ(12, duration(landing));
     const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(landing));
     ASSERT_TRUE(prepared && analysis);
-    const auto& events = prepared->result.route.contact_events;
+    const auto& events = prepared->result.route.profile.profile.contact_events;
     ASSERT_EQ(1u, events.size());
     ASSERT_EQ(Axis::y, events[0].axis);
     ASSERT_EQ("start", events[0].face.value());
@@ -2843,7 +2843,7 @@ Landed landed(FrontierRun& run, const Program& program, std::int64_t start) {
     Landed out{prepared, analysis, {}, {}};
     if (!prepared) return out;
     int found = 0;
-    for (const ContactEvent& e : prepared->result.route.contact_events)
+    for (const ContactEvent& e : prepared->result.route.profile.profile.contact_events)
         if (e.axis == Axis::y && e.direction == -1 && e.offset >= start) {
             out.landing = e;
             out.regions = contact_regions(program.profile, e);
@@ -3108,7 +3108,7 @@ void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search
             const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
             ASSERT_TRUE(prepared && analysis);
             const ContactEvent* landing = nullptr;
-            for (const ContactEvent& e : prepared->result.route.contact_events)
+            for (const ContactEvent& e : prepared->result.route.profile.profile.contact_events)
                 if (e.axis == Axis::y && e.direction == -1 && e.face) landing = &e;
             ASSERT_TRUE(landing);
             EXPECT_EQ(face, *landing->face);
@@ -3426,7 +3426,7 @@ std::vector<Region> face_pieces(const Region& at) {
 
 // The landing contact of `m`'s route from `start` whose region rows bind at `state`, if any.
 const ContactEvent* landing_at(const GatePrepared& prepared, std::int64_t start, std::int64_t state) {
-    for (const ContactEvent& e : prepared.result.route.contact_events)
+    for (const ContactEvent& e : prepared.result.route.profile.profile.contact_events)
         if (e.axis == Axis::y && e.direction == -1 && e.face && e.offset >= start && contact_region_offset(e) == state)
             return &e;
     return nullptr;
@@ -3536,7 +3536,7 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                         reach_at(contexts, *g->from, g->base->profile.jump.at(duration(*g->from)), last);
                     expect_measured(*g->run_fit, last, decision, *base_analysis,
                                     in_reach(contact_regions(g->base->profile,
-                                                             base_prepared->result.route.contact_events.back()),
+                                                             base_prepared->result.route.profile.profile.contact_events.back()),
                                              reach),
                                     target);
                     EXPECT_EQ(verdicts[0], g->run_fit->fit->fits);
@@ -4182,7 +4182,7 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
                 if (!m.fit->landing || m.fit->landing->neutral) continue;
                 // The final landing: the last landing contact from the move's input, within every row of its state.
                 const ContactEvent* last = nullptr;
-                for (const ContactEvent& e : prepared->result.route.contact_events)
+                for (const ContactEvent& e : prepared->result.route.profile.profile.contact_events)
                     if (e.axis == Axis::y && e.direction == -1 && e.face && e.offset >= duration(*g.base) &&
                         (!last || contact_region_offset(e) >= contact_region_offset(*last)))
                         last = &e;

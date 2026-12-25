@@ -525,7 +525,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.retries = 1;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const Value result = to_value(solve_contact_branches(route, route.profile, route_compiler(), options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");

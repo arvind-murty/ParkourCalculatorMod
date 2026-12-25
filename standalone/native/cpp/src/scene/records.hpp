@@ -314,7 +314,6 @@ void describe(R& r, V& v, Route*) {
     v.req("ceilingEvents", r.ceiling_events);
     v.req("ladderEvents", r.ladder_events);
     v.opt("movementUnits", r.movement_units);
-    v.req("contactEvents", r.contact_events);
     v.opt("profileDerivation", r.profile_derivation);
     v.opt("sharedMovement", r.shared_movement);
     v.opt("terminalSupportRequired", r.terminal_support_required);

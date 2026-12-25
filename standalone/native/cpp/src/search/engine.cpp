@@ -56,8 +56,8 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
 }
 
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
-                              const RouteProfile& profile, const VerticalCheck& vertical,
-                              const EvaluateHooks& hooks, const EvaluateOptions& options) {
+                              const VerticalCheck& vertical, const EvaluateHooks& hooks,
+                              const EvaluateOptions& options) {
     OrderedMap<double> timings = options.timings;
     double marked = monotonic();
     auto mark = [&](const char* name) {
@@ -103,7 +103,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     // A frame-end re-solve's generator holds the witness's route: its hit nodes keep the witness's rows and objective.
     VariantInputs inputs;
     inputs.route = repair_route;
-    inputs.profile = variant_profile(profile.profile);
+    inputs.profile = variant_profile(route.profile.profile);
     inputs.geometry = scene.geometry;
     inputs.through = program.profile.duration;
     inputs.envelopes = envelopes;
@@ -151,7 +151,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         return verdict;
     };
     // A frame-end re-solve starts at the witness's own branch route.
-    SolveResult result = solve_contact_branches(repair_route, profile, hooks.solve, repair, &variants);
+    SolveResult result = solve_contact_branches(repair_route, hooks.solve, repair, &variants);
     if (hooks.observe_repair) hooks.observe_repair(repair_route, !repair.fixed_branch, policy, result.best);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;

@@ -498,13 +498,13 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    return to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
+    return to_value(solve_contact_branches(route, compiler, options, nullptr));
 }
 
-// The best's vertical with the candidate's y, vy and onGround.
+// The best plan's vertical with the candidate's y, vy and onGround.
 Object vertical_of(const Value& best) {
     const Value candidate = key(best, "candidate");
-    return Object{{"vertical", key(best, "vertical")},
+    return Object{{"vertical", key(key(best, "plan"), "vertical")},
                   {"y", key(candidate, "y")},
                   {"vy", key(candidate, "vy")},
                   {"onGround", key(candidate, "onGround")}};

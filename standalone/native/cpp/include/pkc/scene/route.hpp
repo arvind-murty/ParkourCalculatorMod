@@ -66,7 +66,6 @@ struct Route {
     std::vector<LadderEvent> ladder_events;
     std::vector<CeilingEvent> ceiling_events;
     std::optional<std::vector<MovementUnit>> movement_units;
-    std::vector<ContactEvent> contact_events;
     std::optional<ProfileDerivation> profile_derivation;
     std::optional<bool> shared_movement;
     std::optional<bool> terminal_support_required;

@@ -2248,7 +2248,6 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                          {"objective", real(0.)}})},
                                    {"plan", object(std::move(plan))},
-                                   {"profile", key(p, "profile")},
                                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}});

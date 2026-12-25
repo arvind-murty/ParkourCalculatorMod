@@ -208,11 +208,10 @@ Route prepare_route(const Value& request) {
     validate_passages(route);
     validate_hits(route);
     validate_ladder_events(route);
-    get_or_insert(route, "contactEvents", array({}));
     Route prepared = route_from_value(object(std::move(route)));
     const bool shared = prepared.shared_movement.value_or(false);
     validate_ceiling_events(prepared.ceiling_events, duration, shared);
-    validate_contact_events(prepared.contact_events, duration, shared);
+    validate_contact_events(prepared.profile.profile.contact_events, duration, shared);
     prepared.movement_units = route_movement_units(prepared);
     return prepared;
 }
@@ -265,7 +264,7 @@ Plan schedule(const Route& route) {
             const auto owns = [&](const ContactEvent& e) {
                 return e.role == ContactRole::step && e.offset == c.input && e.plane == c.plane && e.face == c.face;
             };
-            if (std::any_of(route.contact_events.begin(), route.contact_events.end(), owns)) continue;
+            if (std::any_of(profile.contact_events.begin(), profile.contact_events.end(), owns)) continue;
         }
         SceneContact& contact = scene_contacts.emplace_back();
         contact.state = c.input + 1;

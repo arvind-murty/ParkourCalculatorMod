@@ -421,7 +421,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         }
         out.push_back(std::move(after));
     }
-    for (const ContactEvent& e : route.contact_events) {
+    for (const ContactEvent& e : route.profile.profile.contact_events) {
         if (e.axis != Axis::y || e.direction != -1 || !e.face || e.offset < begin) continue;
         const std::int64_t state = contact_region_offset(e);
         const auto same = std::find_if(out.begin(), out.end(), [&](const RegionCheck& c) {

@@ -295,8 +295,9 @@ FaceGoal landing_task(const Scene& s) { return goal_spec(s, json(R"({"kind": "la
 // face's plane (its rectangle is the program's rows).
 Route contact_route(const Scene& s, const Program& p) {
     Route route;
-    route.contact_events = p.profile.contact_events;
-    for (ContactEvent& e : route.contact_events) e.plane = scene_geometry(s).face(*e.face).plane;
+    std::vector<ContactEvent>& events = route.profile.profile.contact_events;
+    events = p.profile.contact_events;
+    for (ContactEvent& e : events) e.plane = scene_geometry(s).face(*e.face).plane;
     return route;
 }
 

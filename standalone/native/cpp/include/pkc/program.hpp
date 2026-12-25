@@ -117,7 +117,7 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
 
-struct ContactEvent {  // profile and route contactEvents
+struct ContactEvent {  // profile contactEvents
     Axis axis = Axis::x;
     std::int64_t direction = 0, offset = 0;
     std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts

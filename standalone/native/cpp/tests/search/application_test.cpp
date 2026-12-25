@@ -426,7 +426,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteSlabBoostsOntoAStepAndJumpsOn) {
                                                {"id": "slab", "boxes": [[1, 1, -2, 4, 1.5, 2]]},
                                                {"id": "goal", "boxes": [[6, 0, -1, 7, 1.5, 1]]}])"));
     ASSERT_FALSE(is_null(best));
-    const Value contacts = key(key(best, "vertical"), "contacts");
+    const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
     EXPECT_TRUE(json_eq(text("slab_boost"), key(items(contacts)[0], "case")));
     std::int64_t jumps = 0;
@@ -445,7 +445,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
                                          {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}])"));
     ASSERT_FALSE(is_null(best));
     Array directions;
-    for (const Value& c : items(key(key(best, "vertical"), "contacts"))) directions.push_back(key(c, "direction"));
+    for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts"))) directions.push_back(key(c, "direction"));
     EXPECT_TRUE(contains(directions, integer_value(1)));
     Object grind = fields(key(test::fixture("movement/stepping/grind.json"), "request"));
     put(grind, "movementSearch", json(R"({"types": ["normal", "ceiling"], "maxInputs": 20})"));
@@ -460,7 +460,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     put(grind, "blocks", array(blocks));
     best = solve_relaxed(object(grind));
     ASSERT_FALSE(is_null(best));
-    const Value contacts = key(key(best, "vertical"), "contacts");
+    const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
     EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
 }

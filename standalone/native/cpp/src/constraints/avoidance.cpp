@@ -9,7 +9,7 @@
 namespace pkc {
 
 double face_clearance(const Route& route, std::int64_t tick, const SideBound& face) {
-    for (const ContactEvent& hit : route.contact_events)
+    for (const ContactEvent& hit : route.profile.profile.contact_events)
         if (hit.offset + 1 == tick && hit.axis == face.axis &&
             *hit.plane == face.plane && hit.direction == -face.direction)
             return 0.;

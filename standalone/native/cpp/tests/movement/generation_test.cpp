@@ -180,7 +180,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const Value result = to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
@@ -202,7 +202,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     EXPECT_EQ(1, *first_up);
     EXPECT_TRUE(validate_vertical_schedule(route, route.profile.profile, plan_from_value(plan)).feasible);
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
-    const Object vertical{{"vertical", key(best, "vertical")},
+    const Object vertical{{"vertical", key(key(best, "plan"), "vertical")},
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};

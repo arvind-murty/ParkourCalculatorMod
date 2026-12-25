@@ -365,7 +365,7 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     if (program.terminal_support) visited.pop_back();
     const auto& [last, source] = visited.back();
     const auto on_contact = [&](std::size_t i) {
-        const ContactEvent& e = route.contact_events.at(i);
+        const ContactEvent& e = route.profile.profile.contact_events.at(i);
         return EndSet{contact_set(profile, e, target, reach), contact_region_offset(e), e.face};
     };
     // A case's face at `state`, within every row `rows` keeps there.

@@ -184,7 +184,7 @@ CompiledContacts compile_contact_events(const Route& route) {
     CompiledContacts out;
     const double margin = kSolverMargin;
     const std::int64_t ticks = route.profile.profile.duration;
-    for (const ContactEvent& event : route.contact_events) {
+    for (const ContactEvent& event : route.profile.profile.contact_events) {
         const std::int64_t tick = event.offset;
         const int axis = axis_index(event.axis);
         const bool step = event.role == ContactRole::step;

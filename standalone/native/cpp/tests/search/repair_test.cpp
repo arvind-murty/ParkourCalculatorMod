@@ -181,7 +181,7 @@ struct Sourced {
                              double seconds)>
         check_scene;  // the patched check_geometry's answer
     Value request_route = route();
-    RouteProfile profile;
+    std::optional<Profile> profile;  // replaces the route's
     bool defer_last_movement = false, fixed_branch = false;
     DebugSink debug;
 };
@@ -224,7 +224,9 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         return test::solve_result(find(request, confirmation));
     };
     r.vertical_check = [vertical = o.vertical](const Route&, const Profile&, const Plan&) { return vertical; };
-    return to_value(solve_contact_branches(test::repair_route(o.request_route), o.profile, hooks, r, variants));
+    Route typed_route = test::repair_route(o.request_route);
+    if (o.profile) typed_route.profile.profile = *o.profile;
+    return to_value(solve_contact_branches(typed_route, hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -835,11 +837,12 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     o.faces = source->inputs().geometry;
     o.vertical = checked_vertical();
     o.defer_last_movement = defer;
-    o.profile.profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
+    Profile& profile = o.profile.emplace();
+    profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
         json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor"}])"), "contactEvents");
     // The landing's rectangle, as generation writes it.
-    o.profile.profile.position_constraints =
-        finite_rows(1, {-1., -1., 1., 1.}, contact_region_offset(o.profile.profile.contact_events[0]));
+    profile.position_constraints =
+        finite_rows(1, {-1., -1., 1., 1.}, contact_region_offset(profile.contact_events[0]));
     const Twin root(wall0_root());
     std::vector<Value> requests;
     o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
@@ -1834,7 +1837,7 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
         return verdict;
     };
     const Value result =
-        to_value(solve_contact_branches(test::repair_route(request), {}, SolveHooks{}, o, nullptr));
+        to_value(solve_contact_branches(test::repair_route(request), SolveHooks{}, o, nullptr));
     if (valid_seed) {
         EXPECT_TRUE(json_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
         EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
@@ -1885,7 +1888,7 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
         o.candidate_filter = accepts(true);
         o.stop_on_feasible = stop_on_feasible;
         o.resume_state = test::repair_state(resume_state);
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), SolveHooks{}, o, nullptr));
     };
     const Value first = invoke_with(true, kNull);
     const Value second = invoke_with(false, key(first, "repairState"));
@@ -1900,7 +1903,7 @@ TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
         o.repair_scope->solve_policy = policy_spec(object({{"numerical", text(backend)}}), false);
         o.candidate_filter = accepts(true);
         o.resume_state = test::repair_state(resume_state);
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), SolveHooks{}, o, nullptr));
     };
     const Value relaxed = invoke_with("relaxed");
     EXPECT_TRUE(is_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
@@ -1918,7 +1921,7 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
                                        {"attempts", array({object({{"diagnostics", array({diagnostic})}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), SolveHooks{}, o, nullptr));
     };
     const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
     const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
@@ -1943,7 +1946,7 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
                                        {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), SolveHooks{}, o, nullptr));
     };
     const Value proven = invoke_with("search_exhausted");
     const Value& completed_list = key(key(proven, "repairState"), "completed");
@@ -2039,7 +2042,7 @@ Value logged_check(std::optional<std::int64_t> replay_tick, bool step = true) {
         event.input = 1;
         event.plane = 1.5;
         event.face = "w1";
-        o.profile.profile.case_events = {event};
+        o.profile.emplace().case_events = {event};
     }
     o.check_scene = [replay_tick](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
         SceneCheck check;
