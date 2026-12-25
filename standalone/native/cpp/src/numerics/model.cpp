@@ -6,6 +6,7 @@
 #include <set>
 #include <utility>
 
+#include "../key_bytes.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "records.hpp"
@@ -271,13 +272,9 @@ Value to_value(const Model& model) { return codec::encode(model); }
 Value to_value(const Problem& problem) { return codec::encode(problem); }
 
 std::string fingerprint(const Problem& problem) {
-    const Value encoded = to_value(problem);
-    Object physical;
-    for (const auto& [key, value] : fields(encoded))
-        if (key != "seconds" && key != "yaw" && key != "fallbackYaw" && key != "stopOnFeasible" &&
-            key != "objectiveMode" && key != "maxIterations" && key != "warmYaw")
-            physical.emplace_back(key, value);
-    return sha256_hex(dumps(object(std::move(physical)), true, true));
+    codec::KeyBytes physical{"seconds", "yaw", "fallbackYaw", "stopOnFeasible", "objectiveMode", "maxIterations", "warmYaw"};
+    physical.fields(problem);
+    return sha256_hex(physical.bytes);
 }
 
 }  // namespace pkc

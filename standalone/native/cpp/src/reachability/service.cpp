@@ -114,7 +114,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
 
 std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& route, const Plan& plan) {
     const CoefficientRequest request = coefficient_request(route, plan);
-    return cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
+    return cached<Coefficients>("coefficients:" + coefficients_key(request), "coefficient",
                                 [&]() -> std::shared_ptr<const Coefficients> {
         return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });

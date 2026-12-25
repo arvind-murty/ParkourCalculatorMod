@@ -66,7 +66,8 @@ compares with `test::identical` (int and float distinct, floats bit for bit, the
 
 - Reference outputs, checked by live tests: `canonical` (Python's JSON text, float text and SHA-256, which the identity
   encoder reproduces), `coefficients` and `movement-compiler` (the Java movement compiler's replies), `envelopes` and
-  `ipopt` (outputs of the retired Python solver, which the C++ port matched). They come from an independent
+  `ipopt` (outputs of the retired Python solver, which the C++ port matched; the `ipopt` test leaves out their problem
+  hashes, which Python took of the problem's JSON). They come from an independent
   implementation and are never regenerated from native output.
 - Stale parity snapshots: `gate`, `programs`, `solve` and `transfers` checked the C++ port against Python; regenerated,
   they would only record the solver's own output. Their tests are disabled (`DISABLED_`, commented "Stale") and the

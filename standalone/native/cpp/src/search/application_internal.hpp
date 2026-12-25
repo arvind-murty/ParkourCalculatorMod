@@ -163,7 +163,7 @@ public:
                                                      const std::array<std::array<double, 2>, 4>& intervals) {
         const CoefficientRequest request = coefficient_request(prepared.route, prepared.plan);
         const Coefficients coefficients =
-            *cached<Coefficients>("coefficients\x1f" + digest(codec::encode(request)), "coefficient", [&] {
+            *cached<Coefficients>("coefficients\x1f" + coefficients_key(request),"coefficient", [&] {
                 return std::make_shared<const Coefficients>(compiler_.compile(request, seconds_));
             });
         Model model = analysis_model(prepared, coefficients);

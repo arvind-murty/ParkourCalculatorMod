@@ -29,7 +29,7 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 51 s with the save at the end, of which the search is 36 s; peak memory footprint 2.6 GB, nearly all of it the search's own |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 47 s with the save at the end, of which the search is 33 s; peak memory footprint 2.5 GB, nearly all of it the search's own |
 
 Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (4.2 s;
 shares overlap):
@@ -52,11 +52,11 @@ above (shares overlap):
 
 | Part | Share |
 | --- | --- |
-| Decision checks (`evaluate_node`) | 31% |
-| Screening candidate programs (`NodeSearch::screen`) | 27% |
-| The tick solver, all callers | 18% |
-| Keys built as JSON, written and hashed | 9% |
-| - problem hashes (`fingerprint`) | 6% |
+| Screening candidate programs (`NodeSearch::screen`) | 30% |
+| Decision checks (`evaluate_node`) | 21% |
+| The tick solver, all callers | 20% |
+| Problem hashes (`fingerprint`) | 1% |
+| Keys still built as JSON (`digest`) | 1% |
 | Program keys (`program_key`, `program_physics_key`) | 5% |
 | Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |
 | Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
@@ -88,7 +88,8 @@ above (shares overlap):
 - Held-back moves are looked at only when a decision node they wait on dies, which counts of live work per node tell
   (`search/reserves`). The check runs before every program taken from the queue, so its cost must not grow with the
   queue.
-- Program keys hash the typed fields' bytes (`KeyBytes`), with no JSON in between.
+- Program keys, problem hashes and the coefficient cache's keys hash the typed fields' bytes (`KeyBytes`), with no JSON
+  in between.
 - A digest is built only where something reads it: a program check's interaction proof has no id (a transfer bound,
   which cites its proofs, asks `interaction_proof_id`), and visits on one tick are ordered by face name.
 - Bounded caches: interaction gate 512 entries (`kGateCacheSize`), variant preparation 256 and analysis 128

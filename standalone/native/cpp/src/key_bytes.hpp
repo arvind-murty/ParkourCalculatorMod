@@ -1,4 +1,5 @@
-// The bytes a typed value is hashed by when a digest of it is a key (the program keys), without building its JSON.
+// The bytes a typed value is hashed by when a digest of it is a key, without building its JSON.
+// Used for the program keys, a problem's hash and a coefficient request's key.
 #pragma once
 
 #include <algorithm>
