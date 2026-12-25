@@ -55,8 +55,7 @@ above (shares overlap):
 | Decision checks (`evaluate_node`) | 31% |
 | Screening candidate programs (`NodeSearch::screen`) | 27% |
 | The tick solver, all callers | 18% |
-| Keys built as JSON, written and hashed | 18% |
-| - the row generator's context (`ConstraintVariants`) | 9% |
+| Keys built as JSON, written and hashed | 9% |
 | - problem hashes (`fingerprint`) | 6% |
 | Program keys (`program_key`, `program_physics_key`) | 5% |
 | Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |

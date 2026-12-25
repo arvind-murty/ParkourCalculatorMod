@@ -188,6 +188,40 @@ TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringS
     }
 }
 
+// `value` with every solve identity in it replaced.
+Value with_solve_identity(const Value& value, const std::string& identity) {
+    if (is_object(value)) {
+        Object out;
+        for (const auto& [name, v] : fields(value))
+            out.emplace_back(name, name == "solveIdentity" && !is_null(v) ? text(identity)
+                                                                          : with_solve_identity(v, identity));
+        return object(std::move(out));
+    }
+    if (is_list(value)) {
+        Array out;
+        for (const Value& v : items(value)) out.push_back(with_solve_identity(v, identity));
+        return array(std::move(out));
+    }
+    return value;
+}
+
+// The interrupted solve goes on with the variants its generator had left; another solve's generator starts over.
+TEST(RelaxedAutomaticSearchTests, OnlyTheSolveThatSavedAGeneratorResumesIt) {
+    REQUIRE_WORKER();
+    const Value partial = search({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(1)}});
+    const Value saved = key(partial, "searchState");
+    const auto first_emitted = [&](const Value& state) {
+        std::optional<std::int64_t> emitted;
+        run_case(search_fixture({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(2)}}), state,
+                 [&](const ConstraintVariants& variants) {
+                     if (!emitted) emitted = variants.state().emitted;
+                 });
+        return emitted;
+    };
+    EXPECT_EQ(std::optional<std::int64_t>(1), first_emitted(saved));
+    EXPECT_EQ(std::optional<std::int64_t>(0), first_emitted(with_solve_identity(saved, "another solve")));
+}
+
 TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
     REQUIRE_WORKER();
     const Value partial = search({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(1)}});

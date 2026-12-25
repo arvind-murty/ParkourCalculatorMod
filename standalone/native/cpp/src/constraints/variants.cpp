@@ -91,24 +91,10 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
     obstacles_ = std::move(obstacles);
     const VariantProfile& profile = inputs_.profile;
     through_ = inputs_.through;
-    Route routed = inputs_.route;
-    routed.warm_yaw.reset();  // a solve seed, not part of the route
-    const Object context{{"version", integer_value(kGenerationPolicy)},
-                         {"route", to_value(routed)},
-                         {"profile", codec::encode(profile)},
-                         {"through", integer_value(through_)},
-                         {"faces", text(inputs_.geometry->table_id())},
-                         {"envelope", text(interaction_context_key(inputs_.envelopes))},
-                         {"fixed", codec::encode(inputs_.fixed)},
-                         {"turned", codec::encode(inputs_.turned)},
-                         {"obstacles", codec::encode(obstacles_)}};
-    context_ = digest(object(context));
     if (saved) {
-        if (saved->version != kVariantStateVersion || saved->context != context_)
+        if (saved->version != kVariantStateVersion)
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
-    }
-    if (saved) {
         state_ = std::move(saved);
         return;
     }
@@ -130,7 +116,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                 item.hit_position = o.position;
                 items_out.push_back(std::move(item));
             }
-    s.context = context_;
     s.items = std::move(items_out);
     // A repair node starts from its path's rows.
     VariantNode root;

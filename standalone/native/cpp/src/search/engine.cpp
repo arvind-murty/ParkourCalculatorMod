@@ -97,12 +97,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         program.repair_state && program.repair_state->context ? &*program.repair_state->context : nullptr;
     const RepairScope* saved_scope =
         saved_context && saved_context->scope.scope ? &*saved_context->scope.scope : nullptr;
-    const SolvePolicy* previous = saved_scope ? &saved_scope->solve_policy : nullptr;
-    const bool same_policy = previous && previous->version == policy.version && previous->purpose == policy.purpose &&
-                             previous->stop_on_feasible == policy.stop_on_feasible &&
-                             previous->rank_equal_cost == policy.rank_equal_cost &&
-                             previous->oracle_rejection == policy.oracle_rejection &&
-                             previous->numerical == policy.numerical;
+    const bool same_solve = saved_scope && saved_scope->solve_identity == identity;  // the identity holds the policy
     const Route& repair_route = options.final_route ? *options.final_route : route;
 
     // A frame-end re-solve's generator holds the witness's route: its hit nodes keep the witness's rows and objective.
@@ -117,9 +112,10 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.start_face = scene_geometry(scene).start_face(scene).name;
     inputs.check = hooks.check_generation;
     inputs.debug = hooks.debug;
-    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
+    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own. Only the solve that
+    // saved a generator resumes it, as the repair loop does its nodes.
     std::unique_ptr<ConstraintVariants::State> saved_generation;
-    if (same_policy && program.repair_state && program.repair_state->constraint_generation)
+    if (same_solve && program.repair_state->constraint_generation)
         saved_generation = std::make_unique<ConstraintVariants::State>(*program.repair_state->constraint_generation);
     ConstraintVariants variants(std::move(inputs), Obstacles{}, std::move(saved_generation));
     if (hooks.observe_variants) hooks.observe_variants(variants);
