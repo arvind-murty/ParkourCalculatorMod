@@ -1737,6 +1737,19 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
     }
 }
 
+// A stepping case's position after as generation judges it: each rectangle of its top or underside that reaches
+// (after_rectangle), with its verdict and measures; a corner's one empty choice (corner_after judges it from its rows).
+std::vector<TopChoice> after_choices(const GenerationContext& c, const CaseEvent& event, bool jumping) {
+    const Stepping s = stepping(event);
+    if (s.after == After::corner) return {TopChoice{}};
+    std::vector<TopChoice> out;
+    for (const Region& r : context_geometry(c).face(*s.face).regions)
+        if (const std::optional<ReachedOption> part = after_rectangle(c, event, r, jumping))
+            out.push_back({with_part(rectangle_rows(r, s.state, region_rows(s.after)), RowPart::variant),
+                           part->backward, part->measures});
+    return out;
+}
+
 // An ordinary decision at (at, at) whose guide allows only +x and +z moves, R1 on, aiming at a target at (target,
 // target): far past every face (+x, +z), beside the target, R1 fires on every region a move ends in; far before them
 // it does not, and only entries across +x and +z sides are backward, unless the target is even farther back (R1 then

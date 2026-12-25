@@ -48,15 +48,6 @@ struct EdgeEntry {
 };
 std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
                                const std::string& name);
-// A TopChoice per reachable rectangle of `face` (a top, or a grind's underside) at `state` (reachable_option), its rows
-// named `name`. `rules` as reachable_option's.
-std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
-                                   const std::string& name, bool jumping, bool rules = false);
-// The reachable rectangles of a stepping case's position after (heuristics/stepping): its top's or underside's at the
-// case's state, judged with R1 and R3 unless on the launch face (its hops are the take-off search's) or the decision's
-// anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged by
-// corner_after.
-std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
 // Whether the landing rules judge a region over `face`, the face a move's landing or position after lies over: never
 // the launch face (hops back onto it are the hop hold's, O11) nor the decision's target face (any reachable part of it
 // reaches the anchor).
@@ -87,8 +78,9 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
 // One of them: `rectangle` when reachable at `tick` (its finite rows' reach, under `label`), judged as above.
 std::optional<ReachedOption> reachable_rectangle(const GenerationContext& context, const Region& rectangle,
                                                  std::int64_t tick, bool jumping, const GateLabel& label, bool rules);
-// One rectangle of a stepping case's position after (not a corner's), checked and judged as after_choices does its
-// face's.
+// One rectangle of a stepping case's position after (heuristics/stepping; not a corner's, which corner_after judges
+// from its rows): its top's or underside's at the case's state, reachable, judged with R1 and R3 unless over a face
+// judged_face skips.
 std::optional<ReachedOption> after_rectangle(const GenerationContext& context, const CaseEvent& event,
                                              const Region& rectangle, bool jumping);
 // Whether `rows` can all hold: at every state, the horizontal rows held there alone bound a region, not an inverted

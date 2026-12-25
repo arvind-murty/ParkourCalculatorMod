@@ -352,31 +352,6 @@ void run_tick(const GenerationContext& context, std::vector<MovementChoice>& out
     }
 }
 
-// Landings from a mid-air state: each reachable rectangle of each face of the launch's table its approach descends
-// onto, judged.
-std::vector<MovementChoice> air_landings(const GenerationContext& context) {
-    std::vector<MovementChoice> out;
-    for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const Face* listed : candidate_faces(context, landing_kind(context, jumping))) {
-            context.budget();
-            const Face& face = *listed;
-            if (!context.feet_allowed(face.name)) continue;
-            const auto t = first_descent(trace, face.plane);
-            if (!t) continue;
-            // Each reachable rectangle is its own choice, its rows holding the player there at the landing's state.
-            for (const ReachedOption& option : reachable_option(context, face, *t, jumping, label(face.name, "landing"),
-                                                                judged_face(context, face.name))) {
-                const ContactEvent event = contact_event(face, Axis::y, -1, *t, ContactRole::landing);
-                add_landing(context, face, *t, jumping,
-                            with_part(finite_rows(1, option.rectangle, contact_region_offset(event)), RowPart::variant),
-                            option, out);
-            }
-        }
-    }
-    return out;
-}
-
-
 // The outside rows of every horizontal edge of `face`, exposed or not: the sides a decision point can face (O12).
 Rows edge_rows(const Face& face) {
     Rows out;
@@ -520,9 +495,8 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
     }
 }
 
-// From a grounded state: the jump's and walk-off's landings, then the run tick. From mid-air: air_landings.
+// The jump's and walk-off's landings, then the run tick.
 std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
-    if (!context.state.on_ground) return air_landings(context);
     std::vector<MovementChoice> out;
     std::optional<TransferTable> own;
     ground_landings(context, transfers(context, own), {StartKind::jump, StartKind::walk_off}, out);
@@ -530,139 +504,6 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     return out;
 }
 
-// The flight cases from a mid-air state landing on `rectangle` of `lower` (reachable alone at `landing`) and rising
-// onto `faces`.
-void flight_cases(const GenerationContext& context, bool jumping, const std::vector<const Face*>& faces,
-                  const Face& lower, const Region& rectangle, std::int64_t landing, double y,
-                  std::vector<MovementChoice>& out) {
-    // The rows holding the player on the lower rectangle on the landing tick: the rows each case's sides share.
-    const Rows lower_rows = with_part(rectangle_rows(rectangle, landing, kLandingRows), RowPart::variant);
-    // R7: each option below meets the lower rectangle on the landing tick, its reach checked with lower_rows; the built
-    // move must reach together.
-    for (const Face* listed : faces) {
-        const Face& higher = *listed;  // named references, not structured bindings: the lambdas below capture them
-        const std::string& name = higher.name;
-        if (higher.plane <= lower.plane || !context.feet_allowed(name)) continue;
-        std::set<std::pair<MovementCase, Rows>> made;
-        std::vector<Found> found;
-        std::map<std::pair<MovementCase, Rows>, bool> shared_validity;
-        // Whether the case's shared rows name a choice. Reachability is left to each child's screen: its full program
-        // has more rows, so it rejects whatever the shared rows would.
-        auto shared_choice_valid = [&](const CaseEvent& event, const std::vector<ConstraintRow>& rows,
-                                       std::optional<std::string> support) {
-            const std::pair<MovementCase, Rows> key{event.movement_case, rows};
-            auto cached = shared_validity.find(key);
-            if (cached == shared_validity.end()) {
-                const bool valid =  // no gate: no check
-                    !context.gate || named(context, MovementType::stepping, event, jumping, rows, support);
-                cached = shared_validity.emplace(key, valid).first;
-            }
-            return cached->second;
-        };
-        auto event_of = [&](MovementCase c, double plane) {
-            CaseEvent event = case_event(c, landing, plane, name, {{"landing", landing}, {"grounded", landing + 1}});
-            event.lower_height = lower.plane;
-            event.higher_height = higher.plane;
-            event.lower_face = lower.name;
-            return event;
-        };
-        const double rise = higher.plane - y;
-        if (enabled(context, MovementCase::blip) && 0 <= rise && rise <= f32(.6)) {
-            for (const auto& [top, top_backward, top_measures] :
-                 after_choices(context, event_of(MovementCase::blip, higher.plane), jumping)) {
-                // On the lower landing the player keeps clear of the higher face, in one of its ways into this top
-                // rectangle; a hit on it before the blip is a wall hit followed by a blip. The ways whose rows reach
-                // are named.
-                std::vector<Rows> options;
-                for (EdgeEntry& entry : entries(higher, rows_region(top), y, landing, "blip:wall_avoid"))
-                    if (rows_reachable(context, concat(concat(lower_rows, entry.rows), top), jumping,
-                                       label(name, MovementCase::blip)))
-                        options.push_back(std::move(entry.rows));
-                if (options.empty() ||
-                    !shared_choice_valid(event_of(MovementCase::blip, higher.plane), concat(lower_rows, top), name))
-                    continue;
-                for (const Rows& rows : options) {
-                    if (!made.insert({MovementCase::blip, concat(rows, top)}).second) continue;
-                    if (auto choice = named(context, MovementType::stepping, event_of(MovementCase::blip, higher.plane),
-                                            jumping, concat(concat(lower_rows, rows), top), name);
-                        choice && choice_reachable(context, *choice, jumping, label(name, MovementCase::blip))) {
-                        choice->backward = top_measures;
-                        choice->backward_verdict = top_backward;
-                        found.push_back(
-                            {std::move(*choice), concat(lower_rows, top), {{rows[0], MovementCase::blip, &higher}}});
-                    }
-                }
-            }
-        }
-        // A corner blip (landing at most 0.6 below the higher top) and a corner blip-up (landing above it) keep the
-        // landing height: the player ends beside the face, past its corner.
-        for (const MovementCase c : {MovementCase::blip_up, MovementCase::corner_blip, MovementCase::corner_blip_up}) {
-            const bool above = c == MovementCase::blip_up || c == MovementCase::corner_blip_up;
-            if (!enabled(context, c) || !(above ? y > higher.plane : 0 <= rise && rise <= f32(.6))) continue;
-            const CaseEvent shared = event_of(c, y);
-            const std::vector<TopChoice> tops = after_choices(context, shared, jumping);
-            // Each option: its rows (its entry's first), position after's verdict and measures, and the rows the sides
-            // of its move share (a blip-up's sides share its top; a corner case's corners are the sides of one move).
-            struct Option {
-                TopChoice choice;
-                Rows shared;
-            };
-            std::vector<Option> options;
-            if (c == MovementCase::blip_up) {
-                for (const TopChoice& top : tops)
-                    for (const EdgeEntry& entry : entries(higher, rows_region(top.rows), y, landing, "blip_up:outside"))
-                        options.push_back({{concat(entry.rows, top.rows), top.backward, top.measures},
-                                           concat(lower_rows, top.rows)});
-            } else {
-                for (std::int64_t xdir : {-1, 1})
-                    for (std::int64_t zdir : {-1, 1})
-                        for (const Corner& corner : convex_corners(higher, xdir, zdir, y)) {
-                            if (context.observe_corner_rows) context.observe_corner_rows();
-                            // The X edge's row first.
-                            Rows rows = with_part(corner_rows(corner, landing, landing + 1, xdir), RowPart::variant);
-                            TopChoice after = corner_after(context, shared, rows, jumping);
-                            options.push_back(
-                                {{std::move(rows), std::move(after.backward), std::move(after.measures)}, lower_rows});
-                        }
-            }
-            // Each option's rows must reach, and a corner's crossing (its own check), on the lower rectangle.
-            std::vector<Option> reached;
-            for (Option& option : options) {
-                const Rows rows = concat(lower_rows, option.choice.rows);
-                if (rows_reachable(context, rows, jumping, label(name, c)) &&
-                    (c == MovementCase::blip_up ||
-                     corner_crossing_reachable(context, rows, landing, jumping, label(name, c))))
-                    reached.push_back(std::move(option));
-            }
-            if (reached.empty()) continue;
-            bool any = false;
-            for (const TopChoice& top : tops)
-                if (shared_choice_valid(shared, concat(lower_rows, top.rows), std::nullopt)) {
-                    any = true;
-                    break;
-                }
-            if (!any) continue;
-            for (const Option& option : reached) {
-                const auto& [constraint, backward, measures] = option.choice;
-                if (!made.insert({c, constraint}).second) continue;
-                if (auto choice = named(context, MovementType::stepping, event_of(c, y), jumping,
-                                        concat(lower_rows, constraint), std::nullopt);
-                    choice && choice_reachable(context, *choice, jumping, label(name, c))) {
-                    choice->backward = measures;
-                    choice->backward_verdict = backward;
-                    found.push_back({std::move(*choice), option.shared, {{constraint.front(), c, &higher}}});
-                }
-            }
-        }
-        side_variants(context, found, out);
-    }
-}
-
-// The tops a step from `from` can rise onto: its step neighbours, screened as the launch face's table is (with a gate
-// and a launch face); every top otherwise.
-const std::vector<const Face*>& step_candidates(const GenerationContext& context, const Face& from) {
-    return context.gate && context.launch ? from.step_neighbours : context_top_faces(context);
-}
 
 // The ground moves (steps and slab boosts) of the launch's transfer table, each variant's rows copied, its position
 // after checked and judged, its rows' reach and the whole move's, its sides tagged.
@@ -824,81 +665,22 @@ void ground_flight_cases(const GenerationContext& context, const TransferTable& 
 
 std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {  // open_stepping_choices
     std::vector<MovementChoice> out;
-    if (context.state.on_ground) {
-        std::optional<TransferTable> own;
-        const TransferTable& table = transfers(context, own);
-        ground_steps(context, table, out);
-        ground_landings(context, table, {StartKind::corner_jump_cancel}, out);
-        ground_flight_cases(context, table, {StartKind::jump, StartKind::corner_jump_cancel, StartKind::walk_off}, out);
-        return out;
-    }
-    // From a mid-air state, air steps land on a lower face of the launch face's table and rise onto one of its step
-    // neighbours.
-    for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const Face* listed : candidate_faces(context, landing_kind(context, jumping))) {
-            const Face& lower = *listed;
-            context.budget();
-            if (!context.feet_allowed(lower.name)) continue;
-            const auto landing = first_descent(trace, lower.plane);
-            if (!landing) continue;
-            const double y = trace.position[*landing];
-            // Each reachable lower rectangle is its own landing. The lower landing is not judged: the landing rules
-            // read where a flight case ends, its position after.
-            for (const ReachedOption& part :
-                 reachable_option(context, lower, *landing, jumping, label(lower.name, "lower landing")))
-                flight_cases(context, jumping, step_candidates(context, lower), lower, part.rectangle, *landing, y,
-                             out);
-        }
-    }
+    std::optional<TransferTable> own;
+    const TransferTable& table = transfers(context, own);
+    ground_steps(context, table, out);
+    ground_landings(context, table, {StartKind::corner_jump_cancel}, out);
+    ground_flight_cases(context, table, {StartKind::jump, StartKind::corner_jump_cancel, StartKind::walk_off}, out);
     return out;
 }
 
 std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) {  // open_ceiling_choices
     std::vector<MovementChoice> out;
     if (!context_scene(context).ceiling_hits.value_or(true)) return out;
-    if (context.state.on_ground) {
-        // Ceiling hits and grinds, each built whole with its landing or blip-family ending.
-        std::optional<TransferTable> own;
-        const TransferTable& table = transfers(context, own);
-        ground_landings(context, table, {StartKind::ceiling, StartKind::grind}, out);
-        ground_flight_cases(context, table, {StartKind::ceiling, StartKind::grind}, out);
-        return out;
-    }
-    // From a mid-air state: each underside of the launch face's table its approach rises into.
-    const std::vector<const Face*>& undersides = context_geometry(context).contact_faces(1, -1);
-    for (const Face* listed : undersides) {
-        const Face& option = *listed;
-        context.budget();
-        if (!candidate_option(context, option, FaceTableKind::ceiling)) continue;
-        const double plane = option.plane;
-        const std::string& owner = option.name;
-        for (const auto& [jumping, trace] : choice_approaches(context)) {
-            const std::optional<std::int64_t> hit = first_rise(trace, plane);
-            if (!hit) continue;
-            // Each reachable rectangle is its own hit; R1 and R3 judge each: an underside is never the launch face or
-            // the anchor.
-            for (ReachedOption& reached :
-                 reachable_option(context, option, *hit, jumping, label(owner, "ceiling"), true)) {
-                ContactEvent event = contact_event(option, Axis::y, 1, *hit, ContactRole::ceiling);
-                ChoiceParts parts;
-                VerticalContact contact;
-                contact.state = *hit + 1;
-                contact.plane = option.plane;
-                contact.direction = 1;
-                parts.vertical = {contact};
-                parts.constraints =
-                    with_part(finite_rows(1, reached.rectangle, contact_region_offset(event)), RowPart::variant);
-                parts.finite = {std::move(event)};
-                if (auto choice = event_choice(context, MovementType::ceiling, context.state, *hit + 1, jumping,
-                                               std::move(parts));
-                    choice && choice_reachable(context, *choice, jumping, label(owner, "ceiling"))) {
-                    choice->backward = std::move(reached.measures);
-                    choice->backward_verdict = std::move(reached.backward);
-                    out.push_back(std::move(*choice));
-                }
-            }
-        }
-    }
+    // Ceiling hits and grinds, each built whole with its landing or blip-family ending.
+    std::optional<TransferTable> own;
+    const TransferTable& table = transfers(context, own);
+    ground_landings(context, table, {StartKind::ceiling, StartKind::grind}, out);
+    ground_flight_cases(context, table, {StartKind::ceiling, StartKind::grind}, out);
     return out;
 }
 
@@ -921,18 +703,16 @@ const Scene& context_scene(const GenerationContext& context) {
 const SceneGeometry& context_geometry(const GenerationContext& context) {
     return context.gate ? context.gate->geometry() : scene_geometry(own_scene(context).scene);
 }
-const std::vector<const Face*>& context_top_faces(const GenerationContext& context) {
-    return context_geometry(context).contact_faces(1, 1);
-}
 
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
     if (kind != MovementType::normal && kind != MovementType::stepping && kind != MovementType::ceiling)
         fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
     if (context.max_inputs < 1) return {};  // no input left: no move (the replays need one)
-    // From a grounded state every choice reads the launch's transfer table and ends grounded (a ceiling hit, grind or
-    // corner jump cancel is built whole); production always has a launch (it is unset only after a ladder tick). From
-    // mid-air, no launch makes every top a candidate.
-    if (!context.launch && context.state.on_ground) return {};
+    // Every choice is built from a grounded state, from the launch's transfer table, and ends grounded (a ceiling hit,
+    // grind or corner jump cancel is built whole), so nothing generates from mid-air: asking is a bug. Production
+    // always has a launch (it is unset only after a ladder tick, which gives no choice).
+    if (!context.state.on_ground) fail("Generation runs from grounded states; this one is in the air");
+    if (!context.launch) return {};
     if (kind == MovementType::normal) return normal_choices(context);
     if (kind == MovementType::stepping) return stepping_choices(context);
     return ceiling_choices(context);

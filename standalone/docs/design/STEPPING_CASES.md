@@ -174,8 +174,8 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 
 Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`;
 the transfer table (`movement/transfer_table`) writes every case's rows from a grounded state, once per launch, with
-the same helpers; `movement/generation` proposes support and corner cases (from a grounded state the table's, from
-mid-air its own) and ceiling and grind cases. A grind, a corner jump cancel and a ceiling hit are each built whole
+the same helpers; `movement/generation` proposes the table's support, corner, ceiling and grind cases, from grounded
+states only. A grind, a corner jump cancel and a ceiling hit are each built whole
 from the ground, the case or contact then its landing or blip-family ending in one choice (the table's ending), so
 their J is never a move's end: a grind's or cancel's start variant is taken by its ending's landing group (the drop
 rule), its crossing then judged by the side rule with the ending's, and the move held as a backward variant when its

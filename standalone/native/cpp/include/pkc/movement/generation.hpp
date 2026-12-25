@@ -52,8 +52,6 @@ struct GenerationContext {
     InteractionGate* gate = nullptr;  // null: no reachability gate
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once
-    // Test seam: called before each corner_rows of the stepping generators; empty in production.
-    std::function<void()> observe_corner_rows;
 
     bool feet_allowed(const std::string& name) const { return !feet_allowed_fn || feet_allowed_fn(name); }
     void budget() const {
@@ -64,7 +62,6 @@ struct GenerationContext {
 // The context's scene and its derived structures: the gate's when the context has one, else the context's own.
 const Scene& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
-const std::vector<const Face*>& context_top_faces(const GenerationContext& context);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order; none when
 // the context has no input left (max_inputs < 1). A context checkBudget that throws stops it.

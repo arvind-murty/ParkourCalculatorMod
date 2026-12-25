@@ -1171,15 +1171,6 @@ Value support_value(const MovementChoice& c) {
     return c.terminal_support ? text(*c.terminal_support) : kNull;
 }
 
-Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(profile, terminalSupport)]]
-    Array out;
-    for (const auto& kind : kinds) {
-        Array row;
-        for (const MovementChoice& c : kind) row.push_back(array({to_value(c.profile), support_value(c)}));
-        out.push_back(array(row));
-    }
-    return array(out);
-}
 
 using Rows = std::vector<ConstraintRow>;
 
@@ -1438,45 +1429,16 @@ std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate
     return checked;
 }
 
-// From each mid-air node, the choices generated with a launch face's table are those generated without it, in order,
-// less some whose child the screen's required-contact check rejects; from each grounded node,
-// expect_left_out_rejected. Returns the faces outside the mid-air nodes' tables plus the grounded nodes' left-out
-// choices checked.
+// From each node (every one grounded: nothing ends in the air), expect_left_out_rejected. Returns the left-out choices
+// checked.
 std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots) {
     std::int64_t removed = 0;
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     for (const Program& node : nodes(roots, gate)) {
-        if (boundary_state(node).on_ground) {
-            if (const std::optional<Launch> launch = anchors.launch_of(node))
-                removed += expect_left_out_rejected(node, gate, *launch);
-            continue;
-        }
-        const std::optional<Launch> launched = anchors.launch_of(node);
-        if (!launched) throw std::invalid_argument("no launch");
-        const std::string& owner = launched->face;
-        const std::vector<std::vector<MovementChoice>> plain = generated(node, gate, std::nullopt);
-        const std::vector<std::vector<MovementChoice>> tabled = generated(node, gate, launched);
-        for (std::size_t kind = 0; kind < plain.size(); ++kind) {
-            std::size_t kept = 0;
-            for (const MovementChoice& choice : plain[kind]) {
-                if (kept < tabled[kind].size() &&
-                    json_eq(described({{choice}}), described({{tabled[kind][kept]}}))) {
-                    ++kept;
-                    continue;
-                }
-                std::optional<Program> child = append_choice(node, choice);
-                EXPECT_TRUE(child.has_value()) << owner << " " << node.profile.duration;
-                if (child)
-                    EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value())
-                        << owner << " " << node.profile.duration;
-            }
-            EXPECT_EQ(tabled[kind].size(), kept) << owner << " " << node.profile.duration;
-        }
-        std::int64_t faces = 0;
-        for (int axis = 0; axis < 3; ++axis)
-            for (std::int64_t sign : {-1, 1}) faces += static_cast<std::int64_t>(gate.geometry().faces(axis, sign).size());
-        removed += faces - static_cast<std::int64_t>(gate.geometry().reachable(*launched).reach.size());
+        EXPECT_TRUE(boundary_state(node).on_ground);
+        if (const std::optional<Launch> launch = anchors.launch_of(node))
+            removed += expect_left_out_rejected(node, gate, *launch);
     }
     return removed;
 }

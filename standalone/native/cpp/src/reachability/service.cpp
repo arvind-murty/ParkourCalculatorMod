@@ -177,10 +177,10 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
             return this->analysis(std::make_shared<const Program>(std::move(*child)));
         });
     };
-    // Generation asks only about the faces of the approach's landing set (candidate_faces), so the approach runs until
-    // its trace falls through the lowest of them, plus a blip's grounded tick: the launch face's table, or the scene's tops
-    // after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is empty. The
-    // prefix (the program's physics key) fixes a pretend face's feet.
+    // Generation asks only about the faces of the approach's landing set (the transfer table's), so the approach runs
+    // until its trace falls through the lowest of them, plus a blip's grounded tick: the launch face's table, or the
+    // scene's tops after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is
+    // empty. The prefix (the program's physics key) fixes a pretend face's feet.
     const std::optional<Launch>& launch = context.launch;
     const std::int64_t horizon = remember<std::int64_t>(
         prefix + "horizon/" + (launch ? launch->face : "") + "/" + std::to_string(context.max_inputs), [&] {
@@ -336,16 +336,6 @@ std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr
         return std::make_shared<const Verdict>(std::move(proof));
     });
     return *verdict;
-}
-
-std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
-    const std::vector<const Face*>& tops = context_top_faces(context);
-    if (!context.launch || !context.gate) return tops;
-    const std::set<std::string>& kept = context.gate->geometry().reachable(*context.launch).of(kind);
-    std::vector<const Face*> out;
-    for (const Face* f : tops)
-        if (kept.count(f->name)) out.push_back(f);
-    return out;
 }
 
 FaceTableKind landing_kind(const GenerationContext& context, bool jumping) {

@@ -120,28 +120,9 @@ std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double
     return out;
 }
 
-std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
-                                   const std::string& name, bool jumping, bool rules) {
-    std::vector<TopChoice> out;
-    // The gate role: a grind's underside, else a top.
-    const std::string role = name == region_rows(After::underside) ? "grind" : "top";
-    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules))
-        out.push_back({with_part(rectangle_rows(part.rectangle, state, name), RowPart::variant),
-                       std::move(part.backward), std::move(part.measures)});
-    return out;
-}
-
 bool judged_face(const GenerationContext& context, const std::string& face) {
     return !(context.launch && context.launch->face == face) &&
            !(context.forward && context.forward->target_face == face);
-}
-
-std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping) {
-    const Stepping s = stepping(event);
-    if (s.after == After::corner) return {TopChoice{}};
-    const std::string& face = *s.face;
-    return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping,
-                       judged_face(context, face));
 }
 
 std::optional<ReachedOption> after_rectangle(const GenerationContext& context, const CaseEvent& event,

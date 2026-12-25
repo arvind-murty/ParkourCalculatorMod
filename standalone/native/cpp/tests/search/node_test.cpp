@@ -1412,11 +1412,6 @@ bool hits_ceiling(const MovementChoice& choice) {
     return std::any_of(events.begin(), events.end(), [](const ContactEvent& e) { return e.role == ContactRole::ceiling; });
 }
 
-// The key of the program `first` builds on `base`: an airborne prefix's identity, shared by its landings.
-std::string prefix_key(const Program& base, const MovementChoice& first, std::int64_t limit) {
-    return program_key(append_choice(base, first, limit).value());
-}
-
 void expect_same_side(const std::optional<SideVariant>& expected, const std::optional<SideVariant>& actual) {
     ASSERT_EQ(expected.has_value(), actual.has_value());
     if (!expected) return;

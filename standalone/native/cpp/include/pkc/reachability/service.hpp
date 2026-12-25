@@ -140,8 +140,6 @@ private:
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-// The contact tops in the launch face's table of `kind`, in table order; every contact top without a launch face.
-std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind);
 // The landing set an approach from the decision reads: a grounded decision's no-jump approach walks off the launch
 // face; a jump, or an airborne decision's continuing flight, reads the jump's.
 FaceTableKind landing_kind(const GenerationContext& context, bool jumping);
