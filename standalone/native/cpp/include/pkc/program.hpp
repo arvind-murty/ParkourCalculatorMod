@@ -148,7 +148,7 @@ struct CaseEvent {  // profile.caseEvents
     std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };
 
-// movementUnits / generatedUnits entries. Ladder units add region and state
+// generatedUnits entries (movementUnits on a route, plan or ladder schedule). Ladder units add region and state
 // windows; a unit's effects are the case units it overlaps, shaped like units
 // plus their contact geometry.
 struct MovementUnit {
@@ -446,7 +446,6 @@ inline constexpr double kVerticalThreshold = .005;
 struct Program {
     ScalarState initial;
     Profile profile;
-    std::vector<MovementUnit> movement_units;
     std::vector<LadderEvent> ladder_events;
     std::optional<std::string> terminal_support;
     std::optional<Trace> trace;

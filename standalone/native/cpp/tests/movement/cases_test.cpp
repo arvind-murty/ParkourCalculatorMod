@@ -86,7 +86,7 @@ Program empty_program(const Value& initial) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+    Object program = fields(json(R"({"ladderEvents": [],
         "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
@@ -385,8 +385,8 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         EXPECT_FALSE(p.grounded.at(grounded + 1));
         EXPECT_TRUE(almost_equal(p.position.at(grounded + 1) - p.position.at(grounded),
                                  jumping ? f32(.42) : kRestCarry));
-        ASSERT_FALSE(program.movement_units.empty());
-        EXPECT_EQ(MovementType::normal, program.movement_units.back().type);
+        ASSERT_FALSE(p.generated_units.empty());
+        EXPECT_EQ(MovementType::normal, p.generated_units.back().type);
     }
 }
 
@@ -433,8 +433,8 @@ TEST(SteppingCaseTests, GrindAndCornerCancelShareYWithoutClaimingAWallHit) {
         for (const ContactEvent& e : p.profile.contact_events) horizontal = horizontal || e.axis != Axis::y;
         EXPECT_FALSE(horizontal);
     }
-    EXPECT_EQ(MovementType::ceiling, programs[0].movement_units.at(0).type);
-    EXPECT_EQ(MovementType::stepping, programs[1].movement_units.at(0).type);
+    EXPECT_EQ(MovementType::ceiling, programs[0].profile.generated_units.at(0).type);
+    EXPECT_EQ(MovementType::stepping, programs[1].profile.generated_units.at(0).type);
 }
 
 TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {

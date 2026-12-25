@@ -78,7 +78,7 @@ TEST(ProgramModelTests, DISABLED_LadderProgramsWithCeilingEffectsRoundTrip) {
         last = key(step, "program");
     }
     bool effects = false;
-    for (const Value& unit : items(key(last, "movementUnits")))
+    for (const Value& unit : items(key(key(last, "profile"), "generatedUnits")))
         if (const Value* e = get(fields(unit), "effects")) effects = effects || is_truthy(*e);
     EXPECT_TRUE(effects);
 }
@@ -400,7 +400,6 @@ TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
     });
     check("row name", Changes::neither, [variant](Program& p) { p.profile.position_constraints[variant].name = "x"; });
     check("trace", Changes::neither, [](Program& p) { p.trace.reset(); });
-    check("movement units", Changes::neither, [](Program& p) { p.movement_units.clear(); });
     check("generated units", Changes::neither, [](Program& p) { p.profile.generated_units.clear(); });
     check("warm yaw", Changes::neither, [](Program& p) { p.guide_seed_yaw = std::vector<double>{1.}; });
     check("repair state", Changes::neither, [](Program& p) { p.repair_state = std::make_shared<RepairState>(); });

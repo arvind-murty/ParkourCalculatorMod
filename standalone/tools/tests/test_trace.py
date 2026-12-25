@@ -151,9 +151,9 @@ class TraceTests(unittest.TestCase):
         def land(t, face):
             return dict(offset=t, axis='Y', direction=-1, face=face, role='landing')
         def node(parent, status, end, jumps, events, cases=(), rows=(), repair=None):
-            profile = dict(jump=[t in jumps for t in range(end)], contactEvents=events, caseEvents=list(cases),
-                           positionConstraints=list(rows))
-            return dict(status=status, parent=parent, depth=1, program=dict(movementUnits=[dict(end=end)], profile=profile),
+            profile = dict(duration=end, jump=[t in jumps for t in range(end)], contactEvents=events,
+                           caseEvents=list(cases), positionConstraints=list(rows))
+            return dict(status=status, parent=parent, depth=1, program=dict(profile=profile),
                         **(dict(repairState=repair) if repair else {}))
         repair = dict(completed=[dict(branch=branch_key([]), rows=[], status='feasible', validationStatus='accepted',
                                       problemHashes=['h1'])],
@@ -220,8 +220,8 @@ class TraceTests(unittest.TestCase):
                       constraintGeneration=dict(encounterLog=[dict(owner='b3 X-', faces=['b3 X-'], segment=[0, 4],
                           possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
-                    program=dict(movementUnits=[dict(end=5)], profile=dict(jump=[True]+[False]*4, contactEvents=[],
-                                                                           caseEvents=[], positionConstraints=[])))
+                    program=dict(profile=dict(duration=5, jump=[True]+[False]*4, contactEvents=[], caseEvents=[],
+                                              positionConstraints=[])))
         frame = dict(id=1, goal=dict(kind='landing', face='b2'), parents=[dict(decisionNode='root')],
                      goalRequest=dict(afterTick=0), records=[],
                      generation=dict(continuation=dict(nodes=dict(a=node), decisionParents={})))

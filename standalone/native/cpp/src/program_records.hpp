@@ -495,7 +495,6 @@ template <class R, class V>
 void describe_movement(R& p, V& v) {
     v.req("initial", p.initial);
     v.req("profile", p.profile);
-    v.req("movementUnits", p.movement_units);
     v.req("ladderEvents", p.ladder_events);
     v.req("terminalSupport", p.terminal_support);
     v.req("trace", p.trace);

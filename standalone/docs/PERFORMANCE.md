@@ -29,19 +29,19 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 67 s with the save at the end, of which the search is 43 s; peak memory 2.9 GB, nearly all of it the search's own |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 56 s with the save at the end, of which the search is 41 s; peak memory footprint 2.6 GB, nearly all of it the search's own |
 
-Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (5.5 s;
+Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (4.7 s;
 shares overlap):
 
 | Part | Share |
 | --- | --- |
-| The search | 72% |
-| - screening candidate programs (`NodeSearch::screen`) | 28% |
-| - the tick solver, all callers | 9% |
-| The one save at the end (`SearchSaver::finish`) | 27% |
-| Writing JSON text, for saves and identities (`dumps`) | 12% |
-| SHA-256 | 7% |
+| The search | 67% |
+| - screening candidate programs (`NodeSearch::screen`) | 25% |
+| - the tick solver, all callers | 10% |
+| The one save at the end (`SearchSaver::finish`) | 31% |
+| Writing JSON text, for saves and identities (`dumps`) | 14% |
+| SHA-256 | 6% |
 
 With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
 
@@ -52,10 +52,13 @@ above (shares overlap):
 
 | Part | Share |
 | --- | --- |
-| Screening candidate programs (`NodeSearch::screen`) | 28% |
-| Decision checks (`evaluate_node`) | 23% |
-| Identities (`digest`) | 15% |
-| The tick solver, all callers | 13% |
+| Screening candidate programs (`NodeSearch::screen`) | 27% |
+| Decision checks (`evaluate_node`) | 28% |
+| Keys: records turned into JSON, written and hashed | 28% |
+| - program keys (`chain` in `program.cpp`) | 13% |
+| - the row generator's context (`ConstraintVariants`) | 7% |
+| - problem hashes (`fingerprint`) | 5% |
+| The tick solver, all callers | 16% |
 | Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |
 | Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
 
@@ -77,8 +80,8 @@ above (shares overlap):
   screen, and its node and leg solves read that analysis from the gate's cache. The scene's face table (`Scene::geometry`, built once with
   each top's reachable faces and step neighbours) removes faces out of one flight's reach, and tops out of one step's,
   before generation.
-- Children extend their parent: an append without ladder involvement traces only its new ticks and shares the
-  parent's content, and program identity is a per-state chain a child resumes from its parent
+- Children extend their parent: an append without ladder involvement traces only its new ticks and copies the
+  rest of the parent's history, and program identity is a per-state chain a child resumes from its parent
   ([parent-linked programs](../research/parent-linked-programs/README.md)).
 - Waiting programs sit in a map sorted by priority key (`ProgramQueue` in `search/frontier`). A program is keyed once,
   when it is queued, so taking the next one does not grow with the queue. Equal keys keep the order they were added,

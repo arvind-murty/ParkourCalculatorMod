@@ -606,7 +606,6 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
 
     Program result;
     result.initial = program.initial;
-    result.movement_units = profile.generated_units;
     result.profile = std::move(profile);
     result.terminal_support = choice.terminal_support;
     result.trace = std::move(trace);
@@ -735,7 +734,6 @@ private:
 Value shared_fields(const Program& program) {
     KeyFields fields({
         "profile",  // walked below
-        "movementUnits",  // follows from the keyed profile (every production program's units come from append)
         "trace",  // the simulation of the keyed inputs
         "guideSeedYaw",  // the solve's warm start, never what the program is
         "turned",  // the repair part
@@ -749,7 +747,7 @@ Value shared_fields(const Program& program) {
         // Hashed tick by tick by the chain, the rows by part with their owners.
         "position", "velocity", "grounded", "jump", "sneak", "ladderTicks", "contacts", "contactEvents", "caseEvents",
         "positionConstraints", "constraintOwners",
-        "generatedUnits",  // follows from the keyed profile, as the program's units
+        "generatedUnits",  // follows from the keyed profile (every production program's units come from append)
     });
     codec::describe(program.profile, profile, static_cast<Profile*>(nullptr));
     return array({fields.done(), profile.done()});

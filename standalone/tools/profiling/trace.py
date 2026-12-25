@@ -335,7 +335,7 @@ def node_trace(state, scene=None):
                     held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
         for program in source.get('pending',[]):
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
-        ends = {key:node['program']['movementUnits'][-1]['end'] for key,node in source['nodes'].items()}
+        ends = {key:node['program']['profile']['duration'] for key,node in source['nodes'].items()}
         nodes = []
         for key, node in source['nodes'].items():
             program = node['program']

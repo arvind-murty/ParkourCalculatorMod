@@ -88,7 +88,7 @@ Program empty_program(const Value& initial_value) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+    Object program = fields(json(R"({"ladderEvents": [],
         "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
@@ -164,8 +164,8 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         program = *child;
     }
     EXPECT_TRUE(json_eq(json("[1, 1.5, 2, 2.5, 3, 3.5]"), profile_field(program, "position")));
-    const Value p = to_value(program);
-    EXPECT_TRUE(json_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"), types(key(p, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"),
+                        types(profile_field(program, "generatedUnits"))));
     Array hits, states;
     const Value case_events = profile_field(program, "caseEvents"), contacts = profile_field(program, "contacts");
     for (const Value& e : items(case_events)) {
@@ -208,8 +208,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     // equal to 7 decimal places
     EXPECT_LT(std::abs(program.profile.position.back() - (1 + f32(.42))), 0.5e-7);
     EXPECT_TRUE(json_eq(json("[true, false, true]"), profile_field(program, "jump")));
-    const Value p = to_value(program);
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(key(p, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(profile_field(program, "generatedUnits"))));
 }
 
 TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingPrefix) {
@@ -342,8 +341,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     EXPECT_TRUE(json_eq(json("[false, true, false]"), profile_field(*combined, "ladderTicks")));
     EXPECT_TRUE(json_eq(real(kClimbCarry), items(profile_field(*combined, "velocity")).at(1)));
     EXPECT_TRUE(json_eq(real(1 + f32(.42)), items(profile_field(*combined, "position")).at(1)));
-    const Value combined_value = to_value(*combined);
-    const Value unit = items(key(combined_value, "movementUnits")).at(0);
+    const Value unit = items(profile_field(*combined, "generatedUnits")).at(0);
     EXPECT_TRUE(json_eq(json(R"("ladder_climb")"), key(unit, "type")));
     EXPECT_TRUE(json_eq(json("[0]"), key(unit, "hitInputs")));
     // append_choice takes the program by const reference, so this mutation check passes by construction.

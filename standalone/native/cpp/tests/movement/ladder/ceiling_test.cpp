@@ -115,7 +115,7 @@ Program empty_program(const Value& initial) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+    Object program = fields(json(R"({"ladderEvents": [],
         "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
@@ -485,7 +485,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     std::size_t vertical = 0;
     for (const Value& e : items(key(profile, "contactEvents"))) vertical += as_text(key(e, "axis")) == "Y";
     EXPECT_EQ(1u, vertical);
-    const Value unit = items(key(c, "movementUnits")).at(0);
+    const Value unit = items(key(profile, "generatedUnits")).at(0);
     EXPECT_TRUE(json_eq(json(R"("ladder_climb")"), key(unit, "type")));
     Array effects;
     for (const Value& e : items(key(unit, "effects"))) effects.push_back(key(e, "type"));
@@ -527,7 +527,7 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
     for (const Value& c : owned) owned_offsets.push_back(key(c, "offset"));
     EXPECT_TRUE(json_eq(json("[20]"), array(owned_offsets)));
     Array effects;
-    for (const Value& u : items(key(p, "movementUnits")))
+    for (const Value& u : items(key(key(p, "profile"), "generatedUnits")))
         if (const Value* e = get(fields(u), "effects"))
             for (const Value& effect : items(*e))
                 if (is(key(effect, "type"), "ladder_ceiling")) effects.push_back(effect);
