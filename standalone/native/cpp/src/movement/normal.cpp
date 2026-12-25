@@ -3,6 +3,8 @@
 
 #include <algorithm>
 
+#include "../schema.hpp"
+#include "pkc/canonical.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -51,21 +53,46 @@ std::int64_t flat_jump_ticks() {
 
 std::int64_t max_takeoff_run_ticks() { return flat_jump_ticks() - 1; }
 
-std::vector<Approach> approaches(const GenerationContext& context) {
-    const ScalarState& initial = context.state;
-    const std::int64_t horizon = std::min<std::int64_t>(context.max_inputs, 200);
-    std::vector<Approach> out;
-    for (bool jumping : initial.on_ground ? std::vector<bool>{true, false} : std::vector<bool>{false}) {
-        Trace trace = replay(initial, horizon, jumping, {}, {}, context.threshold);
-        if (trace.status != TraceStatus::invalid) out.push_back({jumping, std::move(trace)});
-    }
-    return out;
+void require_rest(const GenerationContext& context, double feet) {
+    const ScalarState rested = rest_state(feet);
+    const ScalarState& state = context.state;
+    if (state.on_ground && state.position == rested.position && state.velocity == rested.velocity &&
+        !state.previous_horizontal_collision && context.threshold == kVerticalThreshold)
+        return;
+    fail("Generation runs from rest at " + float_text(feet) + "; this state is " +
+         (state.on_ground ? "grounded" : "in the air") + " at " + float_text(state.position) + " moving " +
+         float_text(state.velocity) + (state.previous_horizontal_collision ? " after a collision" : "") +
+         " with threshold " + float_text(context.threshold));
 }
 
-std::vector<Approach> choice_approaches(const GenerationContext& context) {
-    std::vector<Approach> out;
-    for (auto& a : approaches(context))
-        if (a.jumping || !context.state.on_ground || context.run_tick_choices) out.push_back(std::move(a));
+const std::shared_ptr<const Trace>& free_trace(const GenerationContext& context, bool jumping) {
+    require_rest(context, context.state.position);
+    return context_geometry(context).free_trace(context.state.position, jumping);
+}
+
+Trace trace_head(const Trace& trace, std::int64_t ticks) {
+    if (trace.status != TraceStatus::simulated || !trace.vertical.contacts.empty() || ticks < 1 ||
+        ticks > trace.ticks)
+        fail("A trace's head needs a free trace at least " + std::to_string(ticks) + " inputs long");
+    const auto n = static_cast<std::ptrdiff_t>(ticks);
+    const auto head = [n](const auto& values, std::ptrdiff_t extra) {
+        using T = std::decay_t<decltype(values)>;
+        return T(values.begin(), values.begin() + n + extra);
+    };
+    Trace out = trace;
+    out.ticks = ticks;
+    out.position = head(trace.position, 1);
+    out.velocity = head(trace.velocity, 1);
+    out.on_ground = head(trace.on_ground, 1);
+    out.movement = head(trace.movement, 0);
+    out.climb_refreshed = head(trace.climb_refreshed, 0);
+    out.ladder_ticks = head(trace.ladder_ticks, 1);
+    out.sneak = head(trace.sneak, 0);
+    out.hit = head(trace.hit, 0);
+    out.vertical.jump_velocity = head(trace.vertical.jump_velocity, 0);
+    out.vertical.sneak = out.sneak;
+    out.resume = {out.on_ground.back(), out.ladder_ticks.back(), out.hit.back(), out.position.back(),
+                  out.velocity.back()};
     return out;
 }
 

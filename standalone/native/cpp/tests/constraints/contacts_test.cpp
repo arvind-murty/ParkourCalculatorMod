@@ -339,7 +339,7 @@ TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLand
         GenerationContext c = test::context(root, gate);
         if (launched) c.launch = gate.geometry().launch_on("start");
         else c.launch.reset();  // as after a ladder tick
-        for (const Approach& a : approaches(c)) {
+        for (const test::Replay& a : test::approach_replays(c)) {
             SCOPED_TRACE(a.jumping);
             const std::optional<std::int64_t> through = first_descent(a.trace, launched ? 1. : -20.);
             const std::int64_t horizon = through ? std::min<std::int64_t>(*through + 2, c.max_inputs) : c.max_inputs;
@@ -1293,7 +1293,7 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
             }
         }
     };
-    for (const Approach& a : choice_approaches(c)) {
+    for (const test::Replay& a : test::approach_replays(c, true)) {
         if (!a.jumping && launch.supported && first_tick) continue;
         endings(a.jumping ? "jump" : "walk_off", a.jumping ? std::vector<Rows>{{}} : ways, a.trace, a.jumping, {},
                 MovementType::normal, MovementType::stepping);
@@ -1337,7 +1337,7 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
     if (!gate.scene().ceiling_hits.value_or(true)) return;
     // A ceiling hit's whole moves: each rectangle of each underside the jump rises into, then every ending of the
     // bounced flight.
-    for (const Approach& a : choice_approaches(c)) {
+    for (const test::Replay& a : test::approach_replays(c, true)) {
         if (!a.jumping) continue;
         for (const Face* underside : geometry.contact_faces(1, -1)) {
             const std::optional<std::int64_t> hit = first_rise(a.trace, underside->plane);

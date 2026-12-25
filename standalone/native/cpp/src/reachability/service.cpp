@@ -193,9 +193,11 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
     auto approach_at = [&](std::int64_t inputs) {
         return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
-            auto choice = approach_choice
-                              ? approach_choice(context, inputs, jumping)
-                              : event_choice(context, MovementType::normal, context.state, inputs, jumping, {});
+            // The free trace's first `inputs` inputs: the approach adds no rows or contacts.
+            auto choice = approach_choice ? approach_choice(context, inputs, jumping)
+                                          : movement_choice(MovementType::normal, context.state,
+                                                            trace_head(*free_trace(context, jumping), inputs), {}, {},
+                                                            {}, std::nullopt, LandingPhase::post);
             if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
             if (!child) return nullptr;
@@ -217,12 +219,9 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
             } else {
                 for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
             }
-            std::optional<std::int64_t> landing;
-            for (const auto& a : approaches(context))
-                if (a.jumping == jumping) {
-                    landing = first_descent(a.trace, lowest);
-                    break;
-                }
+            // Within the replay horizon (input_limit): a descent past it is no landing.
+            std::optional<std::int64_t> landing = first_descent(*free_trace(context, jumping), lowest);
+            if (landing && *landing >= std::min<std::int64_t>(context.max_inputs, 200)) landing.reset();
             return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
         });
     // A question past the approach's last state (state `horizon`), or an approach that can't be built, is a bug in what

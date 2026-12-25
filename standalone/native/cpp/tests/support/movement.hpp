@@ -22,6 +22,13 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 // The empty program at the scalar state.
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
+// A context's free replays as an oracle: the jump's and the no-jump's from its state over min(max_inputs, 200) inputs
+// (with `choices`, the no-jump only with run-tick choices).
+struct Replay {
+    bool jumping;
+    Trace trace;
+};
+std::vector<Replay> approach_replays(const GenerationContext& c, bool choices = false);
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
 // The fixture's stepping case appended to an empty program, as the stepping generators make it (a grind or corner jump
 // cancel as its whole move: in the fixtures, a two-input landing on its jump tick, where its position after is);

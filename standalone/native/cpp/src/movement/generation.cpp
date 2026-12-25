@@ -336,19 +336,17 @@ void run_tick(const GenerationContext& context, std::vector<MovementChoice>& out
     if (!context.launch->supported) return;
     const Face& face = context_geometry(context).face(context.launch->face);
     if (!context.feet_allowed(face.name) || !candidate_option(context, face, FaceTableKind::walk_off)) return;
-    for (const auto& [jumping, trace] : choice_approaches(context)) {
-        if (jumping) continue;
-        context.budget();
-        const auto t = first_descent(trace, face.plane);
-        if (!t) continue;
-        const std::optional<std::vector<Region>> run = run_rectangles(context, false, face);
-        for (const ReachedOption& option : reachable_option(context, face, *t, false, label(face.name, "landing"))) {
-            if (run && std::find(run->begin(), run->end(), option.rectangle) == run->end()) continue;
-            const ContactEvent event = contact_event(face, Axis::y, -1, *t, ContactRole::landing);
-            add_landing(context, face, *t, false,
-                        with_part(finite_rows(1, option.rectangle, contact_region_offset(event)), RowPart::variant),
-                        option, out);
-        }
+    if (!context.run_tick_choices) return;
+    context.budget();
+    const auto t = first_descent(*free_trace(context, false), face.plane);
+    if (!t || *t >= input_limit(context)) return;
+    const std::optional<std::vector<Region>> run = run_rectangles(context, false, face);
+    for (const ReachedOption& option : reachable_option(context, face, *t, false, label(face.name, "landing"))) {
+        if (run && std::find(run->begin(), run->end(), option.rectangle) == run->end()) continue;
+        const ContactEvent event = contact_event(face, Axis::y, -1, *t, ContactRole::landing);
+        add_landing(context, face, *t, false,
+                    with_part(finite_rows(1, option.rectangle, contact_region_offset(event)), RowPart::variant),
+                    option, out);
     }
 }
 
@@ -715,15 +713,8 @@ std::vector<MovementChoice> generate_choices(MovementType kind, const Generation
     if (!context.launch) return {};
     // The transfer table's traces start at rest on the launch's feet, at the vertical threshold; a decision in any
     // other state would move differently from them, so it is a bug (a landing always ends at rest, and a grounded
-    // scene start must be at rest, prepare_initial).
-    const ScalarState rested = rest_state(context.launch->feet);
-    const ScalarState& state = context.state;
-    if (state.position != rested.position || state.velocity != rested.velocity ||
-        state.previous_horizontal_collision || context.threshold != kVerticalThreshold)
-        fail("Generation runs from rest on the launch " + context.launch->face + " at " +
-             float_text(rested.position) + "; this state is at " + float_text(state.position) + " moving " +
-             float_text(state.velocity) + (state.previous_horizontal_collision ? " after a collision" : "") +
-             " with threshold " + float_text(context.threshold));
+    // scene start must be at rest, prepare_scene).
+    require_rest(context, context.launch->feet);
     if (kind == MovementType::normal) return normal_choices(context);
     if (kind == MovementType::stepping) return stepping_choices(context);
     return ceiling_choices(context);

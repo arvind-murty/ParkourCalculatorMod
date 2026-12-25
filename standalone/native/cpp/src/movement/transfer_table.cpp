@@ -178,7 +178,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         if (std::shared_ptr<const Trace> t = case_trace(c, tops.at(face))) add(kind, via, face, t, t->ticks);
     };
     std::vector<GroundMove> ground;
-    const auto trace = std::make_shared<const Trace>(replay(rest_state(top), 200, true, {}, {}, threshold));
+    const std::shared_ptr<const Trace>& trace = geometry.free_trace(top, true);
     for (const std::string& face : kinds.landing)
         add(StartKind::jump, std::nullopt, face, trace, landing(*trace, tops.at(face)));
     start_variants[{StartKind::jump, std::nullopt}] = {Variant{}};
@@ -186,7 +186,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     // edge), so its Y phase already falls: the no-jump replay's first input. From a pretend face the player falls onto
     // the face under it too. From a supported launch it leaves by a way off the face (at the walk-off input's state,
     // as walk_off_faces writes it, at any landing height); a pretend face has no support to leave.
-    const auto fall = std::make_shared<const Trace>(replay(rest_state(top), 200, false, {}, {}, threshold));
+    const std::shared_ptr<const Trace>& fall = geometry.free_trace(top, false);
     std::vector<Variant>& ways = start_variants[{StartKind::walk_off, std::nullopt}];
     if (!launch.supported) ways = {Variant{}};
     else
@@ -211,7 +211,8 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         contact.state = *hit + 1;
         contact.plane = plane;
         contact.direction = 1;
-        const auto bounced = std::make_shared<const Trace>(replay(rest_state(top), 200, true, {contact}, {}, threshold));
+        const auto bounced =
+            std::make_shared<const Trace>(replay(rest_state(top), 200, true, {contact}, {}, threshold));
         for (const std::string& face : kinds.landing)
             add(StartKind::ceiling, underside->name, face, bounced, landing(*bounced, tops.at(face)));
         // Each rectangle of the underside, held on the hit's tick (no crossing).

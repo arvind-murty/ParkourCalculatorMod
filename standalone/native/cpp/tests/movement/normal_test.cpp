@@ -43,6 +43,8 @@
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
+#include "program_records.hpp"
 #include "tools/executable.hpp"
 #include "work_records.hpp"
 
@@ -648,6 +650,29 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
 // test_two_airborne_ladders_continue_into_blip_without_a_support_reset and
 // test_five_airborne_ladders_share_the_same_generic_route_compilation were deleted with the deprecated ladder-event
 // route evaluation (docs/design/ROUTE_EVENT_EVALUATION.md).
+
+TEST(FreeTraceTests, EachHeightsFreeTraceIsSimulatedOnceAndItsHeadIsAShorterReplay) {
+    // The geometry's free trace at a height is the simulator's replay from rest there, one object per height and jump
+    // flag; its first n inputs are exactly what a replay of n inputs gives (the approach's move reads them).
+    const Scene scene = prepare_scene(key(test::stepping_fixture("blip_up"), "request"));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    std::size_t heads = 0;
+    for (const Face& top : geometry.faces(1, 1))
+        for (const bool jumping : {true, false}) {
+            SCOPED_TRACE(top.name + (jumping ? " jump" : " fall"));
+            const std::shared_ptr<const Trace>& free = geometry.free_trace(top.plane, jumping);
+            EXPECT_EQ(free.get(), geometry.free_trace(top.plane, jumping).get());
+            const ScalarState rest = rest_state(top.plane);
+            EXPECT_TRUE(json_eq(codec::encode(replay(rest, 200, jumping, {}, {}, kVerticalThreshold)),
+                                codec::encode(*free)));
+            for (std::int64_t n = 1; n <= 200; ++n, ++heads)
+                ASSERT_TRUE(json_eq(codec::encode(replay(rest, n, jumping, {}, {}, kVerticalThreshold)),
+                                    codec::encode(trace_head(*free, n))))
+                    << n;
+        }
+    EXPECT_GT(heads, 0u);
+    EXPECT_THROW(trace_head(*geometry.free_trace(1., true), 201), std::invalid_argument);
+}
 
 }  // namespace
 }  // namespace pkc

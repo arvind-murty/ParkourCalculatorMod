@@ -741,7 +741,7 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
         InteractionGate gate(s);
         const GenerationContext c = test::context(on_start(s), gate);
         std::map<bool, Trace> approach;
-        for (const Approach& a : approaches(c)) approach.emplace(a.jumping, a.trace);
+        for (const test::Replay& a : test::approach_replays(c)) approach.emplace(a.jumping, a.trace);
         for (const AirborneStart& start : gate.transfers(c.launch).starts) {
             std::optional<Trace> own;  // the start's own trace, for a start with a contact of its own
             const double feet = c.state.position;

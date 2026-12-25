@@ -203,6 +203,10 @@ public:
     // whatever feet a supported launch carries); a pretend face off the plane builds one from its feet on first use.
     const FaceTable& reachable(const Launch& launch) const;
     Launch launch_on(const std::string& top) const;  // standing on a top at its plane; fails on a name that is no top
+    // The plain jump's (`jumping`) or the walk-off's free vertical trace from rest at `feet` (no contacts, 200 inputs,
+    // the vertical threshold): simulated once per height, and every reader (the reach tables, the transfer table, the
+    // approach, the run tick) reads this one.
+    const std::shared_ptr<const Trace>& free_trace(double feet, bool jumping) const;
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
@@ -245,6 +249,7 @@ private:
     double lowest_top_ = 0.;                                       // the lowest top's plane, for table_at
     // Pretend faces' tables by (face, feet), built on first use (the search is single-threaded; nodes stay put).
     mutable std::map<std::pair<std::string, double>, FaceTable> raised_;
+    mutable std::map<std::pair<double, bool>, std::shared_ptr<const Trace>> free_;  // free_trace's, by (feet, jumping)
 };
 
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.

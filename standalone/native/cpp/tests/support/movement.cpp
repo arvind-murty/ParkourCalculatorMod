@@ -5,6 +5,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "pkc/movement/normal.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -98,6 +99,15 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.gate = &gate;
     c.launch = AnchorScene(gate.scene()).launch_of(program);  // as the search sets it
     return c;
+}
+
+std::vector<Replay> approach_replays(const GenerationContext& c, bool choices) {
+    const std::int64_t horizon = std::min<std::int64_t>(c.max_inputs, 200);
+    std::vector<Replay> out;
+    for (const bool jumping : {true, false})
+        if (jumping || !choices || c.run_tick_choices)
+            out.push_back({jumping, replay(c.state, horizon, jumping, {}, {}, c.threshold)});
+    return out;
 }
 
 Profile evidence_profile(const Value& profile) {

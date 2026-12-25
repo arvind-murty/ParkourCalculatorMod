@@ -26,12 +26,14 @@ double jump_rise();                  // JUMP_RISE
 std::int64_t flat_jump_ticks();      // FLAT_JUMP_TICKS
 std::int64_t max_takeoff_run_ticks();  // MAX_TAKEOFF_RUN_TICKS
 
-struct Approach {
-    bool jumping;
-    Trace trace;
-};
-std::vector<Approach> approaches(const GenerationContext& context);
-std::vector<Approach> choice_approaches(const GenerationContext& context);
+// Fails unless the context is at rest at `feet` with the vertical threshold: the state every grounded decision is in
+// and every shared trace starts from.
+void require_rest(const GenerationContext& context, double feet);
+// The context's free trace (SceneGeometry::free_trace at its feet); the context must be at rest there.
+const std::shared_ptr<const Trace>& free_trace(const GenerationContext& context, bool jumping);
+// The first `ticks` inputs of a free trace (no contacts, never landed), exactly as a replay of `ticks` inputs from
+// the same state would give them.
+Trace trace_head(const Trace& trace, std::int64_t ticks);
 
 struct ChoiceParts {  // event_choice's keyword arguments
     std::vector<VerticalContact> vertical;
