@@ -18,10 +18,10 @@ using test::json;
 using test::key;
 
 // gate_prepare on the scene's own face table.
-std::optional<Preparation> prepare(const Scene& scene, const Program& program, bool complete) {
+Preparation prepare(const Scene& scene, const Program& program, bool complete) {
     return gate_prepare(scene, scene_geometry(scene), program, complete);
 }
-std::optional<Preparation> prepare(const Value& scene, const Program& program, bool complete) {
+Preparation prepare(const Value& scene, const Program& program, bool complete) {
     return prepare(scene_from_value(scene), program, complete);
 }
 
@@ -34,10 +34,9 @@ TEST(GatePreparationTests, DISABLED_Real11PrefixesPrepareAsRecorded) {
         for (const Value& node : items(key(scene, "nodes"))) {
             const Value* build = get(fields(node), "build");
             if (!build) continue;
-            const std::optional<Preparation> prepared =
+            const Preparation prepared =
                 prepare(key(scene, "scene"), program_from_value(key(node, "program")), false);
-            ASSERT_TRUE(prepared.has_value());
-            EXPECT_TRUE(identical(*build, to_value(*prepared)));
+            EXPECT_TRUE(identical(*build, to_value(prepared)));
             ++checked;
         }
     EXPECT_GT(checked, 0);
@@ -70,7 +69,7 @@ TEST(GatePreparationTests, CompleteRoutesAndErrorsCarryOver) {
 // Ladder-event programs are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): refused, not prepared.
 TEST(GatePreparationTests, ALadderProgramIsRefused) {
     const auto [scene, prefix] = orchestrator_prefix();
-    ASSERT_TRUE(prepare(scene, prefix, false).has_value());
+    EXPECT_NO_THROW(prepare(scene, prefix, false));
     Program ladder = prefix;
     ladder.ladder_events.emplace_back();
     try {

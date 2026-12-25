@@ -147,15 +147,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         };
     SolveResult result;
     std::optional<Objective> solved_objective;
-    if (hooks.solve_override && prepared) {
+    // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
+    if (!prepared) fail("A node solve needs its program's preparation");
+    if (hooks.solve_override) {
         result = hooks.solve_override(program);
-    } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
-        result.status = NumericalStatus::unknown;
-        result.termination = Termination::vertical_schedule;
-        result.attempts.emplace();
-        result.contact_attempts.emplace();
-        result.work.emplace().counts["solverCalls"] = 0;
     } else {
+        NodeSolve solve = hooks.begin_solve();
         Route route = prepared->route;
         if (solve.objective) {
             route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};

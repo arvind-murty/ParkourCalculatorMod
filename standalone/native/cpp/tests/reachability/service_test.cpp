@@ -325,7 +325,6 @@ TEST(ProposalAnalysisTests, NodeAndLegPreparationsModelAsTheScreensAnalysis) {
     for (const bool complete : {false, true}) {
         SCOPED_TRACE(complete);
         const std::optional<Preparation> own = gate_prepare(complete ? leg : scene, gate.geometry(), *p, complete);
-        ASSERT_TRUE(own);
         EXPECT_TRUE(json_eq(to_value(*analysis->envelopes.model), to_value(analysis_model(*own, analysis->coefficients))));
         EXPECT_TRUE(json_eq(codec::encode(analysis->coefficients),
                             codec::encode(*gate.coefficients(own->route, own->plan))));

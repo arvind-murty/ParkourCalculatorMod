@@ -23,22 +23,40 @@ bool slice_equals(const std::vector<double>& values, std::int64_t first, std::in
                       [](double a, double b) { return a == b; });
 }
 
-}  // namespace
-
-VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan) {
-    const std::int64_t n = plan.ticks;
+// The setup of a plan's vertical schedule: the route's start, threshold, the plan's jumps and sneaks, and the
+// profile's and plan's vertical contacts merged.
+VerticalSetup schedule_setup(const Route& route, const Profile& profile, const Plan& plan) {
     std::vector<VerticalContact> contacts = profile.contacts;
     if (plan.vertical_contacts)
         contacts.insert(contacts.end(), plan.vertical_contacts->begin(), plan.vertical_contacts->end());
-    std::vector<VerticalContact> merged = merge_vertical_contacts(contacts);
     VerticalSetup vertical;
     vertical.profile = "minecraft-1.8.9";
     vertical.position = route.initial.position[1];
     vertical.velocity = route.initial.velocity[1];
     vertical.threshold = route.physics_threshold.value_or(.005);
     for (bool j : plan.jump) vertical.jump_velocity.push_back(j ? std::optional<double>(kJumpVelocity) : std::nullopt);
-    vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
-    vertical.contacts = std::move(merged);
+    vertical.sneak = plan.sneak.value_or(std::vector<bool>(static_cast<std::size_t>(plan.ticks), false));
+    vertical.contacts = merge_vertical_contacts(contacts);
+    return vertical;
+}
+
+// The ground flag at every state the plan schedules: its grounded inputs, then the profile's last state.
+std::vector<bool> scheduled_ground(const Profile& profile, const Plan& plan) {
+    std::vector<bool> grounded = plan.grounded;
+    grounded.push_back(profile.grounded.back());
+    return grounded;
+}
+
+}  // namespace
+
+VerticalCheck scheduled_vertical(const Route& route, const Profile& profile, const Plan& plan) {
+    return VerticalCheck{true, schedule_setup(route, profile, plan), profile.position, profile.velocity,
+                         scheduled_ground(profile, plan)};
+}
+
+VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan) {
+    const std::int64_t n = plan.ticks;
+    VerticalSetup vertical = schedule_setup(route, profile, plan);
     std::set<std::int64_t> hit_states;
     for (const HorizontalContact& c : plan.contacts) hit_states.insert(c.state);
     const auto ticks = static_cast<std::size_t>(n);
@@ -62,9 +80,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Profile& prof
     std::vector<bool> on_ground = checked.on_ground.value();
     const bool matched =
         slice_equals(y, 0, n + 1, profile.position) && slice_equals(vy, 0, n + 1, profile.velocity);
-    std::vector<bool> grounded = plan.grounded;
-    grounded.push_back(profile.grounded.back());
-    const bool feasible = matched && checked.feasible && on_ground == grounded;
+    const bool feasible = matched && checked.feasible && on_ground == scheduled_ground(profile, plan);
     return VerticalCheck{feasible, std::move(vertical), std::move(y), std::move(vy), std::move(on_ground)};
 }
 

@@ -731,15 +731,8 @@ QueryService DfsSearch::node_service(const Program& program, std::int64_t span, 
 SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args) {
     const double started = hooks_.monotonic();
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, args.landing);
-    if (!prepared) {
-        SolveResult unscheduled;
-        unscheduled.status = NumericalStatus::unknown;
-        unscheduled.termination = Termination::vertical_schedule;
-        unscheduled.attempts.emplace();
-        unscheduled.contact_attempts.emplace();
-        unscheduled.work.emplace().counts["solverCalls"] = 0;
-        return unscheduled;
-    }
+    // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
+    if (!prepared) fail("A leg solve needs its program's preparation");
     Route route = prepared->route;
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();

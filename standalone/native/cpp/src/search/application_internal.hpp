@@ -146,12 +146,10 @@ public:
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));
         const auto prepared = cached<Preparation>("prepared\x1f" + key, "preparation", [&] {
-            std::optional<Preparation> result = gate_prepare(scene, core->geometry(), typed, require_complete);
-            if (!result) return std::shared_ptr<const Preparation>();
-            result->key = key;
-            return std::make_shared<const Preparation>(std::move(*result));
+            Preparation result = gate_prepare(scene, core->geometry(), typed, require_complete);
+            result.key = key;
+            return std::make_shared<const Preparation>(std::move(result));
         });
-        if (!prepared) return prepared;
         auto own = std::make_shared<Preparation>(*prepared);
         own->route.warm_yaw = typed.guide_seed_yaw;
         return own;

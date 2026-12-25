@@ -872,6 +872,13 @@ TEST(GenerationTests, EveryChoiceRunsAlongItsTransfersOneSimulatedTrace) {
                     EXPECT_EQ(joined(node.profile.grounded, choice.trace->on_ground), child->profile.grounded);
                     EXPECT_TRUE(json_eq(codec::encode(*choice.trace),
                                         codec::encode(*choice_from_value(to_value(choice)).trace)));
+                    // The screen's preparation reads the vertical schedule from the child's trace; the scalar
+                    // validator's replay of the same schedule agrees exactly.
+                    const Preparation prepared = gate_prepare(scene, gate.geometry(), *child, false);
+                    const VerticalCheck checked =
+                        validate_vertical_schedule(prepared.route, prepared.route.profile.profile, prepared.plan);
+                    EXPECT_TRUE(checked.feasible);
+                    EXPECT_TRUE(json_eq(to_value(checked), to_value(prepared.vertical)));
                 }
             for (const auto& [key, traces] : moves) {
                 EXPECT_EQ(1u, traces.size());

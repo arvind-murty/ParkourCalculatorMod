@@ -103,9 +103,8 @@ std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_
                                                               bool require_complete) {
     const std::string key = prepared_key(*program, require_complete);
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
-        auto result = gate_prepare(scene_, geometry_, *program, require_complete);
-        if (!result) return nullptr;
-        return std::make_shared<const GatePrepared>(GatePrepared{program, std::move(*result), key});
+        return std::make_shared<const GatePrepared>(
+            GatePrepared{program, gate_prepare(scene_, geometry_, *program, require_complete), key});
     });
 }
 
@@ -116,7 +115,6 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analysis(const std::shared_
 std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> InteractionGate::analyzed(
     const std::shared_ptr<const Program>& program) {
     auto prepared = this->prepared(program);
-    if (!prepared) return {nullptr, nullptr};
     const std::string key = analysis_key(*prepared, *program);
     return {prepared, cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         const auto compiled_ticks = this->coefficients(prepared->result.route, prepared->result.plan);
@@ -146,13 +144,7 @@ std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& r
 }
 
 std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<const Program>& program) {
-    auto analysis = this->analysis(program);
-    if (!analysis) {
-        ProgramProof out;
-        out.reason = ProofReason::vertical_schedule;
-        return out;
-    }
-    return required_proof(*analysis, *program, geometry_);
+    return required_proof(*this->analysis(program), *program, geometry_);
 }
 
 const TransferTable& InteractionGate::transfers(const std::optional<Launch>& launch) {
@@ -339,11 +331,6 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program,
                                                            const std::optional<Objective>& given_objective) {
     auto analysis = this->analysis(program);
-    if (!analysis) {
-        ProgramProof out;
-        out.reason = ProofReason::vertical_schedule;
-        return out;
-    }
     const Objective objective = given_objective.value_or(scene_.objective);
     const std::string key = "screen:" + digest(array({text(analysis->key), to_value(objective)}));
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
