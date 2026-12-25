@@ -168,14 +168,15 @@ with no anchor left, gets its groups back unmeasured.
 Each measurement (`FitMeasure`) is taken at the state s that the move's own
 constructed rows bind, read from the event and its rows, over the model's inputs
 [duration(D), s). Travel uses that whole program's compiled per-tick magnitude and
-friction (`InteractionGate::coefficients` on its preparation, the values its analysis
-model copies), shared by every position of the program, whichever choice owns the
-position. Measurement builds no analysis: regions come from the move's own rows, held
-within the reach generation read (below). That state can coincide with the program's duration or the one before it, but it is
+friction (its analysis's coefficients, the values its model copies), shared by every
+position of the program, whichever choice owns the position. Measurement builds no
+analysis: regions come from the move's own rows, held within the program's own
+envelopes (below). That state can coincide with the program's duration or the one before it, but it is
 never derived from the duration: elapsed costs and caps keep every input, and several
 checks in one move add nothing to its edge. A check at D itself has no travel and is
-neutral (left unmeasured). An unset fit elsewhere means its data are missing. It is
-never a miss, and a miss is not an infeasibility proof.
+neutral (left unmeasured). Every other position is measured: one with no region or no
+input from D is an error (user: missing data never passes). A miss is not an
+infeasibility proof.
 
 | Situation | Region | State |
 | --- | --- | --- |
@@ -183,33 +184,44 @@ never a miss, and a miss is not an infeasibility proof.
 | Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangle, its program's rows (`contact_regions`) | the landing's `contact_region_offset` |
 | Flight case (blip, blip-up, corner blip(-up)) | lower: the lower face's rectangles within its `landing_rows` (its `case:lower_landing` rows and its own side rows there); after: a top's `case:region` rows, or past a corner its crossing, Z edge outside and that edge's tangent rows | the landing input; input + 1 |
 | Ground case (slab boost, corner jump cancel) | before: its band, within one jump tick (0.7, `kJumpTick`) of its position after on every side, cut by every row at the input; after: as above | the case input; input + 1 |
-| Ceiling hit or grind contact | none: an underside is no floor | — |
+| Ceiling hit (its route's upward contact; `TransferFit::ceiling`) | the ceiling's rectangle, its program's rows (`contact_regions`); every later position's room runs through it | the hit's `contact_region_offset` |
+| Grind | none: an underside is no floor | — |
 | Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
 
 Every region is then taken within every row the move binds at its state (`tick_rows`),
 another case's or a landing's included: overlapping moves are not restricted, their
-rows only narrow (user). It is also taken within the reach of the choice that generated
-the position, on every side (user: reach bounds every side): the free approach reach
-generation read in that choice's context (`approach_state`, the box `rows_reachable`
-closes open rows with), at the position's local state under the choice's own jump flag.
-A case's positions belong to the choice whose case it is (the first choice or the
-continuation, matched to the composed case by its shifted input and type), a landing to
+rows only narrow (user). It is also taken within the program's own envelopes at that
+state, on every side (user: reach bounds every side), clipped as the anchor objective
+clips (`within_reach`): the analysis the screen built for the program, read from the
+gate's cache (`InteractionGate::cached_analysis`) and never built for the fit (user:
+only existing envelopes; a program without one is an error). Those envelopes hold every
+row of the move at every state and its own vertical schedule, so a position after a
+ceiling hit lies where the player can be having passed under the ceiling. A case's
+positions belong to the choice whose case it is (the first choice or the continuation,
+matched to the composed case by its shifted input and type), a landing or ceiling hit to
 the choice whose own contact it is (a grind landing flush at its jump tick is the
 continuation's, though its rows bind at the prefix's last state), and the run position
-to the plain run, generated
-from the base it was appended to (`PreparedMoves::from`). The context is rebuilt with the
-same program and input limit, so the read is the approach generation already built; a
-state past its horizon is an error. A ground case's band and the area past a corner come
-from the rows of the choice that owns the case; the reach closes the sides those rows
-leave open (the far Z side past a corner). The
+to the plain run. A ground case's band and the area past a corner come from the rows of
+the choice that owns the case; the envelopes close the sides those rows leave open (the
+far Z side past a corner). The
 launch support is checked a state earlier (the last run's contact, or D's), so its face
 never cuts the band: a supported player can start the jump input past its edge.
 
 A rectangle cut away is dropped, and a position with none left cannot be where the move
-puts it, so it prunes the move (user: an empty position prunes): `measure_moves` drops
-the move, a run position's whole group (every move starts after that run) and any group
-left with no moves; the hop hold screens the hop (below). Only a measured move is
-clipped or pruned.
+puts it, so it prunes the move (user: an empty position prunes), as does a position at or
+past the envelopes' contradiction (no path reaches it); a position past envelopes without
+a contradiction is an error. `measure_moves` drops the move, a run position's whole group
+(every move starts after that run) and any group left with no moves; the hop hold
+screens the hop (below). Only a measured move is clipped or pruned, and its measurement
+stops at its first pruned position.
+
+A ceiling hit's move (user: two parts) is also measured on its ceiling rectangle at its
+hit, the same test over the inputs from D to the hit (`TransferFit::ceiling`; neutral when
+the hit binds at D), and every later position's room runs through that rectangle: the
+shortest path from D's point through it to that position's Q (`natural_fit`'s `via`,
+recorded as the point where the path meets it). Q, G and the travel are those of the
+straight fit. A grind's and a corner jump cancel's hit is on their jump tick, so they
+keep one part.
 
 Rectangles come from the owners the anchor objective uses (`contact_regions`,
 `case_regions`): each program's one rectangle there, as its rows hold it. A jump is decided by the first
@@ -224,19 +236,23 @@ its rows with the case's after state on the same face and is counted once; so is
 landing whose rows bind where a corner's area is (a corner jump cancel landing flush on
 its jump tick): that position is the landing's rectangles within the corner's rows.
 `case_fits` gives a case's verdict: both positions fit, a neutral one counting as
-fitting, and none when either is missing. No crossing-phase (X) fit is taken.
+fitting, and none without a case at that input. No crossing-phase (X) fit is taken.
 
 Measurement only reads: no screen, generation, analysis, solve, goal projection or
-ordering change. Its gate work is a preparation (`prepared`) and a cached coefficient
-compile per program, and the approaches generation built (cache hits; on a fresh gate
-it builds them); a program without a preparation gets no fit. `budget` runs before each
-program's preparation and may throw, leaving no result. Each candidate's screen and later
-solves stay separate: a fit proves nothing, though a position out of reach prunes. The
-live hop fit (O11) is the same measurement (`measure_jump`) of the hop, its first choice
-read in the expansion's own context and an airborne child as the prefix its continuation
-from `landings_of` lands from: its fit is the destination's. A hop with a position out of
-reach is screened (`fit_position_unreachable` at that state and face, scope
-`owned_proposal`): neither queued nor held.
+ordering change. Its gate work is reading each measured program's cached analysis (its
+preparation, envelopes and coefficients), which never builds, counts or refreshes; a
+program the caller's screen left no analysis for is an error. `measure_moves`' callers
+(its tests) screen first, each move right before its measurement, as the live search does:
+the gate keeps 512 entries, so screening a large expansion whole would evict earlier
+analyses before they are read. `budget` runs before each program's measurement and may
+throw, leaving no result. Each candidate's screen and later solves stay separate: a fit
+proves nothing, though a position out of reach prunes. The live hop fit (O11) is the
+same measurement (`measure_jump`) of the hop, on the analysis the screen built for it in
+the same proposal, its first choice read from the expansion's decision and an airborne
+child as the prefix its continuation from `landings_of` lands from: its fit is the
+destination's and, for a ceiling hit, its ceiling's. A hop with a position out of reach is
+screened (`fit_position_unreachable` at that state and face, scope `owned_proposal`):
+neither queued nor held.
 
 ## The dispatch pipeline: what “pruned” actually means
 

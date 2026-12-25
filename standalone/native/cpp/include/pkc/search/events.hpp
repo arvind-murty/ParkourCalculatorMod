@@ -66,6 +66,7 @@ struct CandidateEvent {
     std::optional<ScreenProof> proof;
     std::optional<std::string> reserve;
     std::optional<std::optional<NaturalFit>> fit;  // a reserved hop's (held_same_face)
+    std::optional<NaturalFit> ceiling_fit;          // that hop's fit to its ceiling, for a ceiling hit's hop
     std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
     // The landing rules' measures on each landing region the move keeps; none with every rule off.
     std::optional<std::vector<BackwardMeasures>> backward_rules;

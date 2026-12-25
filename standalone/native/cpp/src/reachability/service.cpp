@@ -81,11 +81,27 @@ void InteractionGate::remember_answer(const std::string& kind, const std::string
 
 // Keyed by physics, so the cached route's warmYaw is the seed of the program that built it; a caller that solves
 // from the route sets the asking program's own, as the search's gate session does.
+std::string InteractionGate::prepared_key(const Program& program, bool require_complete) const {
+    // complete, program, scene
+    return digest(array({boolean(require_complete), text(program_physics_key(program)), text(scene_digest_)}));
+}
+
+std::string InteractionGate::analysis_key(const GatePrepared& prepared, const Program& program) const {
+    // The proof policy, the preparation it models and the parent's ticks.
+    return digest(
+        array({integer_value(kProofPolicy), text(prepared.key), codec::encode(program.parent_ticks)}));
+}
+
+template <class T>
+std::shared_ptr<const T> InteractionGate::peek(const std::string& key) const {
+    const auto found = index_.find(key);
+    if (found == index_.end()) return nullptr;
+    return std::any_cast<std::shared_ptr<const T>>(found->second->second);
+}
+
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
-    const std::string physics = program_physics_key(*program);
-    const std::string key =
-        digest(array({boolean(require_complete), text(physics), text(scene_digest_)}));  // complete, program, scene
+    const std::string key = prepared_key(*program, require_complete);
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
         auto result = gate_prepare(scene_, geometry_, *program, require_complete);
         if (!result) return nullptr;
@@ -101,15 +117,24 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     const std::shared_ptr<const Program>& program) {
     auto prepared = this->prepared(program);
     if (!prepared) return {nullptr, nullptr};
-    // The proof policy, the preparation it models and the parent's ticks.
-    const std::string key = digest(array({integer_value(kProofPolicy), text(prepared->key),
-                                          codec::encode(program->parent_ticks)}));
+    const std::string key = analysis_key(*prepared, *program);
     return {prepared, cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         const auto compiled_ticks = this->coefficients(prepared->result.route, prepared->result.plan);
         return std::make_shared<const GateAnalysis>(analyze_prepared(
             prepared->result, *compiled_ticks,
             program->parent_ticks ? std::optional<std::int64_t>(*program->parent_ticks) : std::nullopt, key));
     })};
+}
+
+std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> InteractionGate::cached_analysis(
+    const std::shared_ptr<const Program>& program) const {
+    const std::shared_ptr<const GatePrepared> prepared =
+        peek<GatePrepared>("prepared:" + prepared_key(*program, false));
+    if (!prepared) return {nullptr, nullptr};
+    const std::shared_ptr<const GateAnalysis> analysis =
+        peek<GateAnalysis>("analysis:" + analysis_key(*prepared, *program));
+    if (!analysis) return {nullptr, nullptr};
+    return {prepared, analysis};
 }
 
 std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& route, const Plan& plan) {

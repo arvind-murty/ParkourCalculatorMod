@@ -72,6 +72,10 @@ public:
     // the program's node and leg solves share it: a leg's goal face and terminal check leave the model unchanged.
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
+    // What analyzed() cached for `program`, built by an earlier call (the screen's); both null when either is not in
+    // the cache. Never builds, counts or refreshes.
+    std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> cached_analysis(
+        const std::shared_ptr<const Program>& program) const;
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
     // The approach envelopes holding approach state `state` (the question's last: a motion phase of input t needs t + 1).
     // A state past the horizon, the approach's last state, or an approach that can't be built, is an error.
@@ -123,6 +127,12 @@ private:
                                     const std::function<std::shared_ptr<const T>()>& build);
     template <class T>
     const T& remember(const std::string& key, const std::function<T()>& build);
+    // The cache's entry under `key`, null when absent; never builds, counts or refreshes.
+    template <class T>
+    std::shared_ptr<const T> peek(const std::string& key) const;
+    // The cache keys prepared() and analyzed() file `program` under.
+    std::string prepared_key(const Program& program, bool require_complete) const;
+    std::string analysis_key(const GatePrepared& prepared, const Program& program) const;
 
     Scene scene_;
     std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys

@@ -89,10 +89,13 @@ NodeSearch FrontierRun::node_search() {
     search.anchors = &anchors;
     search.choices_fn = choices;
     const auto given = screen;
-    search.screen_fn = [given](Program& p, NodeEffects&) -> std::optional<ScreenProof> {
+    InteractionGate* const analyses = &gate;
+    search.screen_fn = [given, analyses](Program& p, NodeEffects&) -> std::optional<ScreenProof> {
         const Value proof = given ? given(p) : kNull;
-        if (is_null(proof)) return std::nullopt;
-        return codec::from_value<ScreenProof>(proof, "proof");
+        if (!is_null(proof)) return codec::from_value<ScreenProof>(proof, "proof");
+        // As the real screen does before passing a program: the natural fit reads the analysis it leaves cached.
+        analyses->analyzed(std::make_shared<const Program>(p));
+        return std::nullopt;
     };
     return search;
 }

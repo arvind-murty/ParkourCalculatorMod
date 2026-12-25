@@ -470,6 +470,54 @@ TEST(SearchRecordsTests, CandidateWritesBackwardRulesOnlyWithMeasuresAndAHeldBac
                       array({key(held, "fate"), key(held, "backward")})));
 }
 
+// A held hop's natural fit is written with the point its room runs through, when it has one, and a ceiling hit's hop
+// also with its fit to the ceiling; a plain hop's with neither.
+TEST(SearchRecordsTests, CandidateWritesAHeldHopsCeilingFitAndThePointItsRoomRunsThrough) {
+    const auto written = [](const CandidateEvent& event) {
+        test::TemporaryDirectory directory;
+        const std::string path = (directory.path() / "event.jsonl").string();
+        {
+            SearchRecords writer(path, false);
+            writer.write(SearchEvent{event});
+        }
+        std::ifstream input(path);
+        return loads(std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()));
+    };
+    CandidateEvent event;
+    event.fate = SearchEventKind::held_same_face;
+    NaturalFit landing{{3., .5}, {6., .5}, 1.5, 2.5, false, std::nullopt};
+    event.fit = std::optional<NaturalFit>{landing};
+    const Value plain = written(event);
+    EXPECT_FALSE(get(fields(key(plain, "fit")), "via"));
+    EXPECT_FALSE(get(fields(plain), "ceilingFit"));
+    landing.via = std::array<double, 2>{2.3, .5};
+    event.fit = std::optional<NaturalFit>{landing};
+    event.ceiling_fit = NaturalFit{{2.3, .5}, {6., .5}, .1, .3, false, std::nullopt};
+    const Value hit = written(event);
+    EXPECT_TRUE(json_eq(json("[2.3, 0.5]"), key(key(hit, "fit"), "via")));
+    EXPECT_TRUE(json_eq(json(R"({"q": [2.3, 0.5], "g": [6.0, 0.5], "room": 0.1, "travel": 0.3, "fits": false})"),
+                        key(hit, "ceilingFit")));
+}
+
+void expect_same_fit(const NaturalFit& expected, const NaturalFit& actual);  // below
+
+// A held hop's fit, as the saved search state keeps it (its reserve), round-trips with its ceiling part and the point
+// its room runs through, and without them for a plain hop.
+TEST(SearchRecordsTests, AHeldHopsFitRoundTripsWithItsCeilingPart) {
+    const NaturalFit to_ceiling{{2.3, .5}, {6., .5}, .1, .3, false, std::nullopt};
+    for (const HopFit& fit : {HopFit{{{3., .5}, {6., .5}, 1.5, 2.5, false, std::nullopt}, "start", 9, std::nullopt},
+                              HopFit{{{3., .5}, {6., .5}, 1.7, 2.5, true, std::array<double, 2>{2.3, .5}}, "start", 9,
+                                     to_ceiling}}) {
+        const HopFit back = codec::from_value<HopFit>(codec::encode(fit), "fit");
+        expect_same_fit(fit.fit, back.fit);
+        EXPECT_EQ(fit.fit.via, back.fit.via);
+        EXPECT_EQ(fit.face, back.face);
+        EXPECT_EQ(fit.total, back.total);
+        ASSERT_EQ(fit.ceiling.has_value(), back.ceiling.has_value());
+        if (fit.ceiling) expect_same_fit(*fit.ceiling, *back.ceiling);
+    }
+}
+
 // The frontier's search records leave the search unchanged and reconcile with its counters.
 TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
     const Scene s = step35();
@@ -2647,91 +2695,53 @@ std::set<std::int64_t> region_row_states(const GatePrepared& prepared, const std
     return out;
 }
 
-// natural_fit from `decision`'s point and velocity on `regions` toward `target`, over `model`'s inputs [begin, end).
+// natural_fit from `decision`'s point and velocity on `regions` toward `target`, over `model`'s inputs [begin, end),
+// its room through `via` when given.
 NaturalFit sliced_fit(const Program& decision, const Model& model, const std::vector<Region>& regions,
-                      const std::vector<NumBox>& target, std::int64_t begin, std::int64_t end) {
+                      const std::vector<NumBox>& target, std::int64_t begin, std::int64_t end,
+                      const std::vector<Region>& via = {}) {
     const auto slice = [&](const std::vector<double>& v) {
         return std::vector<double>(v.begin() + begin, v.begin() + end);
     };
     return natural_fit(*decision.notes.decision_point, *decision.notes.decision_velocity, regions, target,
-                       slice(model.magnitude), slice(model.friction));
+                       slice(model.magnitude), slice(model.friction), via);
 }
 
-// The contexts generation asked choices in, by their program's physics key, collected through `search`'s choices seam:
-// every reach a measured position is held within is read from these (approach_state), apart from the contexts the fit
-// rebuilds for itself.
-using Contexts = std::map<std::string, GenerationContext>;
-
-void sample_contexts(NodeSearch& search, Contexts& contexts) {
-    search.choices_fn = [&contexts](MovementType kind, const GenerationContext& context) {
-        contexts.emplace(program_physics_key(*context.program), context);
-        return generate_choices(kind, context);
-    };
-}
-
-// The reach at absolute `state` of a choice generated from `from`, its first input jumping when `jumping`: the approach
-// generation read in `from`'s context.
-SpaceBox reach_at(const Contexts& contexts, const Program& from, bool jumping, std::int64_t state) {
-    const auto found = contexts.find(program_physics_key(from));
-    if (found == contexts.end()) {
-        ADD_FAILURE() << "no generating context for " << move_text(from);
+// The state at absolute `state` of `analysis`'s envelopes: a measured program's own reach there.
+SpaceBox own_reach(const GateAnalysis& analysis, std::int64_t state) {
+    const std::vector<SpaceBox>& states = analysis.envelopes.states;
+    if (state < 0 || state >= static_cast<std::int64_t>(states.size())) {
+        ADD_FAILURE() << "no envelope state " << state;
         return {};
     }
-    const std::optional<SpaceBox> reach = approach_state(found->second, state - duration(from), jumping);
-    EXPECT_TRUE(reach) << "no reach at " << state;
-    return reach.value_or(SpaceBox{});
+    return states[static_cast<std::size_t>(state)];
 }
 
-// The reach of `m`'s position at absolute `state` after `base`, read in the context of the choice whose own events hold
-// it (its first choice from `base`, its continuation from the prefix): the case at absolute input `case_input`, else a
-// landing contact whose rows bind at `state`. Exactly one choice must hold it. A grind landing flush at its jump tick
-// is the continuation's although its rows bind at the prefix's last state, so no offset rule names the owner.
-SpaceBox move_reach(const Contexts& contexts, const Program& base, const CompletedMove& m, std::int64_t state,
-                    std::optional<std::int64_t> case_input = std::nullopt) {
-    struct Piece {
-        const Program* from;
-        const MovementChoice* choice;
-    };
-    std::vector<Piece> pieces{{&base, &m.first}};
-    if (m.prefix) pieces.push_back({m.prefix.get(), &*m.continuation});
-    std::vector<std::size_t> holders;
-    for (std::size_t i = 0; i < pieces.size(); ++i) {
-        const std::int64_t offset = duration(*pieces[i].from);
-        const Profile& own = pieces[i].choice->profile;
-        const bool holds =
-            case_input ? std::any_of(own.case_events.begin(), own.case_events.end(),
-                                     [&](const CaseEvent& e) { return offset + e.input == *case_input; })
-                       : std::any_of(own.contact_events.begin(), own.contact_events.end(), [&](const ContactEvent& e) {
-                             return e.axis == Axis::y && e.direction == -1 && e.face &&
-                                    offset + contact_region_offset(e) == state;
-                         });
-        if (holds) holders.push_back(i);
-    }
-    if (holders.size() != 1) {
-        ADD_FAILURE() << holders.size() << " choices of " << move_text(m.program) << " hold its position at " << state;
+// The reach the fit holds a measured `program`'s positions within: its own envelopes at absolute `state`, from the
+// analysis its screen left in the gate's cache.
+SpaceBox own_reach(const InteractionGate& gate, const Program& program, std::int64_t state) {
+    const auto [prepared, analysis] = gate.cached_analysis(std::make_shared<const Program>(program));
+    if (!analysis) {
+        ADD_FAILURE() << "no cached analysis for " << move_text(program);
         return {};
     }
-    const Piece& owner = pieces[holders.front()];
-    return reach_at(contexts, *owner.from, owner.choice->profile.jump.at(0), state);
+    return own_reach(*analysis, state);
 }
 
-// `regions` within `reach`, those left empty dropped.
+// `regions` within the envelope state `reach` (within_reach, as the fit clips), those left empty dropped.
 std::vector<Region> in_reach(const std::vector<Region>& regions, const SpaceBox& reach) {
-    const Region box{reach.x[0], reach.z[0], reach.x[1], reach.z[1]};
     std::vector<Region> out;
     for (const Region& r : regions)
-        if (const std::optional<Region> in = within(r, box)) out.push_back(*in);
+        if (const std::optional<Region> in = within_reach(r, reach)) out.push_back(*in);
     return out;
 }
 
 // The live hop back onto start's rectangle holding the start position at `run`'s frame start (expand_type with
 // `search`'s screen and guides; a hop onto each rectangle is its own program), checked against the plan: the 12-input
 // jump lands at its last input, whose region rows bind the state before it, so its fit is
-// natural_fit on the landing contact's regions within the jump's reach through state 11 and its total all 12 inputs.
-// It fits there when `fits`; through the vertical completion at 12 it would miss either way.
+// natural_fit on the landing contact's regions within the jump's own reach through state 11 and its total all 12
+// inputs. It fits there when `fits`; through the vertical completion at 12 it would miss either way.
 void expect_live_hop(FrontierRun& run, NodeSearch search, bool fits) {
-    Contexts contexts;
-    sample_contexts(search, contexts);
     const Program root = start_on(run);
     const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
     const Expansion expansion = expand_type(search, root, MovementType::normal, 0, {x, x, z, z},
@@ -2757,8 +2767,7 @@ void expect_live_hop(FrontierRun& run, NodeSearch search, bool fits) {
     ASSERT_EQ("start", events[0].face.value());
     const std::vector<Region> held = contact_regions(landing.profile, events[0]);
     EXPECT_EQ(std::set<std::int64_t>{11}, region_row_states(*prepared, held));
-    const std::vector<Region> regions =
-        in_reach(held, reach_at(contexts, root, landing.profile.jump.at(duration(root)), 11));
+    const std::vector<Region> regions = in_reach(held, own_reach(*analysis, 11));
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const HopFit& fit = *hop->ordinary->fit;
     expect_same_fit(sliced_fit(root, *analysis->envelopes.model, regions, target, 0, 11), fit.fit);
@@ -2786,11 +2795,70 @@ TEST(MoveFitTests, AHopBackOntoItsFaceIsMeasuredWhereItsLandingRowsBind) {
     }
 }
 
-// measure_moves over moves_after_runs from `decision`.
+// A copy of `p` carrying `decision`'s notes, as compose (search/node) links an appended move before its screen; the
+// gate's cache keys a program by its physics, never its notes.
+Program linked_to(const Program& decision, const Program& p) {
+    Program out = p;
+    const SearchNotes& from = decision.notes;
+    out.notes.decision_point = from.decision_point;
+    out.notes.decision_velocity = from.decision_velocity;
+    out.notes.decision_point_source = from.decision_point_source;
+    out.notes.decision_point_tick = from.decision_point_tick;
+    out.notes.deferred_side = from.deferred_side;
+    out.notes.decision_turnaround = from.decision_turnaround;
+    return out;
+}
+
+// Whether `search`'s screen passes `p` as a move of `decision`, leaving its analysis in the gate's cache.
+bool passes(const NodeSearch& search, const Program& decision, const Program& p) {
+    Program linked = linked_to(decision, p);
+    NodeEffects effects;
+    return !search.screen(linked, effects);
+}
+
+// `groups` from `decision` with only what `search`'s screen passes, as the live search keeps them: each run-prepared
+// base and each move, screened in order, so measure_moves can read the analyses the screen left. For measuring whole
+// groups at once in scenes small enough that no later screen evicts an earlier analysis from the gate's cache (512
+// entries); a test whose scene is not fails here.
+std::vector<PreparedMoves> screened(const NodeSearch& search, const Program& decision,
+                                    std::vector<PreparedMoves> groups) {
+    std::vector<PreparedMoves> out;
+    for (PreparedMoves& g : groups) {
+        if (duration(*g.base) > duration(decision) && !passes(search, decision, *g.base)) continue;
+        std::vector<CompletedMove> kept;
+        for (CompletedMove& m : g.moves)
+            if (passes(search, decision, m.program)) kept.push_back(std::move(m));
+        if (kept.empty()) continue;
+        g.moves = std::move(kept);
+        out.push_back(std::move(g));
+    }
+    for (const PreparedMoves& g : out)
+        for (const CompletedMove& m : g.moves)
+            if (!search.gate->cached_analysis(std::make_shared<const Program>(m.program)).second)
+                ADD_FAILURE() << "a later screen evicted the analysis of " << move_text(m.program);
+    return out;
+}
+
+// measure_moves over moves_after_runs from `decision`, each move measured right after its screen (and its run-prepared
+// base's), as the hold measures a hop: a big expansion screened whole would evict earlier analyses from the gate's
+// cache before they are read. Groups, their order and their sharing are measure_moves' own.
 std::vector<PreparedMoves> measured(const NodeSearch& search, const Program& decision,
                                     const std::function<void()>& budget = kNoBudget) {
-    return measure_moves(search, decision, moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget),
-                         search.frame.max_inputs, budget);
+    std::vector<PreparedMoves> out;
+    for (PreparedMoves& g : moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget)) {
+        const bool runs = duration(*g.base) > duration(decision);
+        std::optional<PreparedMoves> kept;
+        for (CompletedMove& m : g.moves) {
+            if ((runs && !passes(search, decision, *g.base)) || !passes(search, decision, m.program)) continue;
+            std::vector<PreparedMoves> one =
+                measure_moves(search, decision, {PreparedMoves{g.base, g.from, {std::move(m)}, std::nullopt}}, budget);
+            if (one.empty()) continue;  // its move pruned, or its run position (then every move of the group)
+            if (!kept) kept = std::move(one.front());
+            else kept->moves.push_back(std::move(one.front().moves.front()));
+        }
+        if (kept) out.push_back(std::move(*kept));
+    }
+    return out;
 }
 
 // The group of `runs` plain runs, null without one.
@@ -2842,13 +2910,35 @@ std::set<std::int64_t> wall_states(const GatePrepared& prepared, const std::stri
     return out;
 }
 
-// A measurement of natural_fit on `regions` from `decision` through `state`.
+// A measurement of natural_fit on `regions` from `decision` through `state`, its room through `via` when given.
 void expect_measured(const FitMeasure& m, std::int64_t state, const Program& decision, const GateAnalysis& analysis,
-                     const std::vector<Region>& regions, const std::vector<NumBox>& target) {
+                     const std::vector<Region>& regions, const std::vector<NumBox>& target,
+                     const std::vector<Region>& via = {}) {
     EXPECT_EQ(state, m.state);
     EXPECT_FALSE(m.neutral);
     ASSERT_TRUE(m.fit);
-    expect_same_fit(sliced_fit(decision, *analysis.envelopes.model, regions, target, duration(decision), state), *m.fit);
+    expect_same_fit(sliced_fit(decision, *analysis.envelopes.model, regions, target, duration(decision), state, via),
+                    *m.fit);
+}
+
+// The ceiling a position of `program` at `state` is reached through: its route's upward contact's rectangles within
+// every row at the hit and within the program's own envelopes there, when the hit binds before `state` and after
+// `decision`; none otherwise.
+std::vector<Region> through_ceiling(const GatePrepared& prepared, const GateAnalysis& analysis, const Program& program,
+                                    const Program& decision, std::int64_t state) {
+    for (const ContactEvent& e : prepared.result.route.contact_events) {
+        if (e.axis != Axis::y || e.direction != 1 || !e.face) continue;
+        const std::int64_t hit = contact_region_offset(e);
+        if (hit >= state || hit < duration(decision)) continue;
+        const Region bounds = rows_region(tick_rows(program.profile.position_constraints, hit));
+        const SpaceBox& reach = analysis.envelopes.states.at(static_cast<std::size_t>(hit));
+        std::vector<Region> out;
+        for (const Region& r : contact_regions(program.profile, e))
+            if (const std::optional<Region> part = within(r, bounds))
+                if (const std::optional<Region> in = within_reach(*part, reach)) out.push_back(*in);
+        return out;
+    }
+    return {};
 }
 
 // A move's single landing contact in its prepared route from input `start`, its rectangle (the program's rows) and
@@ -2908,10 +2998,10 @@ std::map<std::string, std::int64_t> analysis_work(const InteractionGate& gate) {
 
 Scene finish_beyond(const std::string& name);
 
-TEST(MoveFitTests, MeasuringReadsOnlyTheReachGenerationBuilt) {
-    // A first, cold measurement right after generation, one fresh run per scene: it prepares programs, compiles
-    // coefficients and reads the approaches generation built (every one a cache hit), nothing else. A fresh gate builds
-    // the approaches it reads (one analysis each), nothing else, and measures the same raw groups alike.
+TEST(MoveFitTests, MeasuringReadsOnlyTheAnalysesTheScreenLeft) {
+    // A measurement right after the screen, one fresh run per scene: it reads the analyses the screen left in the
+    // gate's cache and nothing else (no analysis, approach or choice built or asked, nothing screened). On a fresh
+    // gate, where nothing was screened, it fails rather than build one (owner: only existing envelopes).
     for (const std::string& name : {"slab", "cancel", "lid"}) {
         SCOPED_TRACE(name);
         FrontierRun run(name == "slab"    ? stepup2()
@@ -2930,39 +3020,38 @@ TEST(MoveFitTests, MeasuringReadsOnlyTheReachGenerationBuilt) {
         NodeSearch search = run.node_search();
         production_guides(run, search);
         const Program decision = start_on(run);
-        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+        const std::vector<PreparedMoves> raw =
+            screened(search, decision, moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget));
         const std::map<std::string, std::int64_t> generated = analysis_work(run.gate);
-        const std::int64_t asked = requests;
-        const std::vector<PreparedMoves> out = measure_moves(search, decision, raw, search.frame.max_inputs, kNoBudget);
+        const std::int64_t asked = requests, screened_count = screens;
+        ASSERT_GT(screens, 0);
+        const std::vector<PreparedMoves> out = measure_moves(search, decision, raw, kNoBudget);
         EXPECT_EQ(generated, analysis_work(run.gate));
         EXPECT_EQ(asked, requests);
-        EXPECT_EQ(0, screens);
+        EXPECT_EQ(screened_count, screens);
         EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, out));
         const auto measures = fit_measures(out);
         EXPECT_TRUE(std::any_of(measures.begin(), measures.end(), [](const auto& m) { return std::get<3>(m) > 0.; }));
-        EXPECT_EQ(measures, fit_measures(measure_moves(search, decision, raw, search.frame.max_inputs, kNoBudget)));
+        EXPECT_EQ(measures, fit_measures(measure_moves(search, decision, raw, kNoBudget)));
         EXPECT_EQ(generated, analysis_work(run.gate)) << "a repeat";
         FrontierRun cold(run.scene);
         cold.guide_points = run.guide_points;
         NodeSearch fresh = cold.node_search();
         production_guides(cold, fresh);
         const std::map<std::string, std::int64_t> idle = analysis_work(cold.gate);
-        EXPECT_EQ(measures, fit_measures(measure_moves(fresh, start_on(cold), raw, fresh.frame.max_inputs, kNoBudget)));
-        std::map<std::string, std::int64_t> built = analysis_work(cold.gate);
-        EXPECT_GT(built["approachBuilds"], 0) << "a fresh gate";
-        EXPECT_EQ(built["approachBuilds"], built["analysisMisses"]) << "a fresh gate analyzes only approaches";
-        built["approachBuilds"] = built["analysisMisses"] = 0;
-        EXPECT_EQ(idle, built) << "a fresh gate";
+        EXPECT_ANY_THROW(measure_moves(fresh, start_on(cold), raw, kNoBudget)) << "a fresh gate has no analyses";
+        EXPECT_EQ(idle, analysis_work(cold.gate)) << "and builds none";
     }
-    // A cold gate whose compiler doubles every magnitude: the fit travels by what it compiles, as its own analysis
-    // models do, so neither skipping the work nor compiling elsewhere passes.
+    // A cold gate whose compiler doubles every magnitude, its screen analyzing with it: the fit travels by the
+    // coefficients of the analysis the screen left, so neither skipping that analysis nor compiling elsewhere passes.
     FrontierRun run(stepup2());
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
     production_guides(run, search);
     const Program decision = start_on(run);
-    const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
-    const std::vector<PreparedMoves> plain = measure_moves(search, decision, raw, search.frame.max_inputs, kNoBudget);
+    const std::vector<PreparedMoves> raw =
+        screened(search, decision, moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget));
+    const std::vector<PreparedMoves> plain = measure_moves(search, decision, raw, kNoBudget);
     FrontierRun stub(run.scene);
     stub.guide_points = run.guide_points;
     std::int64_t calls = 0;
@@ -2975,7 +3064,7 @@ TEST(MoveFitTests, MeasuringReadsOnlyTheReachGenerationBuilt) {
     NodeSearch doubled = stub.node_search();
     production_guides(stub, doubled);
     const std::vector<PreparedMoves> out =
-        measure_moves(doubled, start_on(stub), raw, doubled.frame.max_inputs, kNoBudget);
+        measure_moves(doubled, start_on(stub), screened(doubled, start_on(stub), raw), kNoBudget);
     EXPECT_GT(calls, 0);
     const std::vector<NumBox>& target = doubled.frame.guide_plan.sets.at(1);
     int landings = 0;
@@ -3009,17 +3098,17 @@ TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
         };
         const NodeSearch search = run.node_search();
         const Program decision = start_on(run);
-        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+        const std::vector<PreparedMoves> raw =
+            screened(search, decision, moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget));
         for (const PreparedMoves& g : raw) {
             EXPECT_FALSE(g.run_fit);
             for (const CompletedMove& m : g.moves) EXPECT_FALSE(m.fit);
         }
         std::int64_t calls = 0;
-        const std::int64_t generated = requests;
-        const std::vector<PreparedMoves> out =
-            measure_moves(search, decision, raw, search.frame.max_inputs, [&] { ++calls; });
+        const std::int64_t generated = requests, screened_count = screens;
+        const std::vector<PreparedMoves> out = measure_moves(search, decision, raw, [&] { ++calls; });
         EXPECT_EQ(generated, requests) << "measuring requested choices";
-        EXPECT_EQ(0, screens);
+        EXPECT_EQ(screened_count, screens) << "measuring screened";
         EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, out));
         ASSERT_EQ(raw.size(), out.size());
         bool any = false;
@@ -3039,22 +3128,21 @@ TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
         EXPECT_TRUE(any) << "nothing measured";
         // The same measurements again; a deadline part way leaves nothing, and a retry measures the same.
         const auto measures = fit_measures;
-        EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, search.frame.max_inputs, kNoBudget)));
+        EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, kNoBudget)));
         ASSERT_GT(calls, 1);
         std::int64_t left = calls / 2;
-        EXPECT_THROW(measure_moves(search, decision, raw, search.frame.max_inputs,
+        EXPECT_THROW(measure_moves(search, decision, raw,
                                    [&] {
                                        if (--left < 0) throw Timeout(Termination::deadline);
                                    }),
                      Timeout);
-        EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, search.frame.max_inputs, kNoBudget)));
+        EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, kNoBudget)));
         // Without a guide every move stays, unmeasured.
         FrontierRun bare(run.scene);
         const NodeSearch unguided = bare.node_search();
         const Program root = start_on(bare);
         const std::vector<PreparedMoves> moves = moves_after_runs(unguided, root, unguided.frame.max_inputs, kNoBudget);
-        const std::vector<PreparedMoves> plain =
-            measure_moves(unguided, root, moves, unguided.frame.max_inputs, kNoBudget);
+        const std::vector<PreparedMoves> plain = measure_moves(unguided, root, moves, kNoBudget);
         EXPECT_EQ(prepared_ids(root, moves), prepared_ids(root, plain));
         EXPECT_TRUE(measures(plain).empty());
     }
@@ -3062,9 +3150,12 @@ TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
 
 // The measured hops of one frame start by the path the hold took to them, its other jumps with a landing, the hops it
 // screened for a position out of reach, and the measured hops whose destination the reach narrows. Every hop is a whole
-// move (a ceiling hit's or corner jump cancel's included), measured on the decision's own approach.
+// move (a ceiling hit's or corner jump cancel's included), measured within its own envelopes. A ceiling hit's hop is
+// also counted by its two parts: held by its ceiling alone, held by its landing alone, or fitting with both; or with
+// its hit at the decision itself, where the ceiling part is neutral.
 struct HoldPaths {
     int fitting = 0, held = 0, case_end = 0, others = 0, pruned = 0, narrowed = 0;
+    int ceiling_held = 0, landing_held = 0, ceiling_fitting = 0, ceiling_neutral = 0;
 };
 
 // Whether `r` was screened for a position out of reach (fit_position_unreachable).
@@ -3082,11 +3173,11 @@ bool unreachable_position(const ProposalRecord& r) {
 // program, or a landing of the same flight at the hop's ticks), whose route's last landing contact must be on that
 // face. Its fit is the move's destination measure, the hold's outcome follows it, and it equals natural_fit over the
 // analysis's own model on that contact's rectangles (a corner area merged with the landing is those too) within every
-// row at the destination's state and within its owner's reach there (`contexts`, sampled from `search`), outside the
-// code the two share. Any other jump has no fit; a hop screened for a position out of reach is counted, and has no
-// move.
-void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search, const Contexts& contexts,
-                                      HoldPaths& paths) {
+// row at the destination's state and within the move's own envelopes there, outside the code the two share. A ceiling
+// hit's hop is also measured on its ceiling rectangle at its hit (the route's upward contact, held the same way), its
+// landing's room runs through that rectangle, and it is queued only when both fit. Any other jump has no fit; a hop
+// screened for a position out of reach is counted, and has no move.
+void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search, HoldPaths& paths) {
     const Program root = start_on(run);
     const std::int64_t start = duration(root);
     const std::string face = support(root);
@@ -3125,64 +3216,91 @@ void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search
             const CompletedMove& m = *same.front();
             const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
             ASSERT_TRUE(prepared && analysis);
-            const ContactEvent* landing = nullptr;
+            const ContactEvent *landing = nullptr, *ceiling = nullptr;
             for (const ContactEvent& e : prepared->result.route.contact_events)
-                if (e.axis == Axis::y && e.direction == -1 && e.face) landing = &e;
+                if (e.axis == Axis::y && e.face) (e.direction == -1 ? landing : ceiling) = &e;
             ASSERT_TRUE(landing);
             EXPECT_EQ(face, *landing->face);
             ASSERT_TRUE(m.fit);
             const FitMeasure* at = m.fit->landing                ? &*m.fit->landing
                                    : m.fit->destination_case ? &m.fit->cases.at(*m.fit->destination_case).measure
                                                              : nullptr;
-            ASSERT_TRUE(at);
-            ASSERT_EQ(at->fit.has_value(), r.ordinary->fit.has_value());
-            if (!at->fit) continue;
+            ASSERT_TRUE(at && at->fit && r.ordinary->fit);
             const HopFit& fit = *r.ordinary->fit;
             expect_same_fit(*at->fit, fit.fit);
             EXPECT_EQ(face, fit.face);
             EXPECT_EQ(*r.ordinary->landed, fit.total);
-            EXPECT_EQ(fit.fit.fits ? ProposalOutcome::queued : ProposalOutcome::held, r.outcome);
-            const Region bounds = rows_region(tick_rows(m.program.profile.position_constraints, at->state));
-            std::vector<Region> regions;
-            for (const Region& r : contact_regions(m.program.profile, *landing))
-                if (const std::optional<Region> part = within(r, bounds)) regions.push_back(*part);
-            const std::optional<std::int64_t> case_input =
-                m.fit->landing ? std::nullopt
-                               : std::optional<std::int64_t>{m.fit->cases.at(*m.fit->destination_case).input};
-            const std::vector<Region> held = in_reach(regions, move_reach(contexts, root, m, at->state, case_input));
+            EXPECT_EQ(fit.fit.fits && (!fit.ceiling || fit.ceiling->fits) ? ProposalOutcome::queued
+                                                                           : ProposalOutcome::held,
+                      r.outcome);
+            // A contact's rectangles within every row at `state` and within the move's own reach there.
+            const GateAnalysis& own = *analysis;
+            const auto held_at = [&](const ContactEvent& e, std::int64_t state) {
+                const Region bounds = rows_region(tick_rows(m.program.profile.position_constraints, state));
+                std::vector<Region> regions;
+                for (const Region& r : contact_regions(m.program.profile, e))
+                    if (const std::optional<Region> part = within(r, bounds)) regions.push_back(*part);
+                return std::pair{regions, in_reach(regions, own_reach(own, state))};
+            };
+            const std::vector<Region> via = through_ceiling(*prepared, *analysis, m.program, root, at->state);
+            EXPECT_EQ(static_cast<bool>(ceiling), static_cast<bool>(m.fit->ceiling));
+            EXPECT_EQ(static_cast<bool>(ceiling), !via.empty());
+            // A hit at the decision itself is neutral (no travel yet), so the hop carries no ceiling part.
+            const bool neutral = ceiling && contact_region_offset(*ceiling) == start;
+            EXPECT_EQ(ceiling && !neutral, static_cast<bool>(fit.ceiling));
+            if (neutral) ++paths.ceiling_neutral;
+            if (ceiling && !neutral && fit.ceiling && m.fit->ceiling) {
+                const std::int64_t hit = contact_region_offset(*ceiling);
+                EXPECT_EQ(hit, m.fit->ceiling->state);
+                expect_same_fit(*m.fit->ceiling->fit, *fit.ceiling);
+                expect_same_fit(sliced_fit(root, *analysis->envelopes.model, via, target, start, hit), *fit.ceiling);
+                if (!fit.ceiling->fits && fit.fit.fits) ++paths.ceiling_held;
+                if (fit.ceiling->fits && !fit.fit.fits) ++paths.landing_held;
+                if (fit.ceiling->fits && fit.fit.fits) ++paths.ceiling_fitting;
+            }
+            auto [regions, held] = held_at(*landing, at->state);
             if (held != regions) ++paths.narrowed;
-            regions = held;
-            expect_same_fit(sliced_fit(root, *analysis->envelopes.model, regions, target, start, at->state), fit.fit);
-            ++(fit.fit.fits ? paths.fitting : paths.held);
+            expect_same_fit(sliced_fit(root, *analysis->envelopes.model, held, target, start, at->state, via), fit.fit);
+            ++(hop_fits(fit) ? paths.fitting : paths.held);
             if (!m.fit->landing) ++paths.case_end;
         }
     }
 }
 
+// A lid at `lid` over all of start (x 0-1.5, z 0-2, top 2), the goal far off at x 9: start's jumps hit the lid.
+Scene lidded(double lid) {
+    return prepare_scene(request("[-10, -8, -10, 20, 12, 10]",
+                                 R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
+                                 {block("start", box({0, 1, 0, 1.5, 2, 2})),
+                                  block("lid", box({0, lid, 0, 1.5, lid + 1, 2})),
+                                  block("goal", box({9, 2, 0, 10, 3, 2}))},
+                                 R"({"types": ["normal", "ceiling"], "maxInputs": 40})"));
+}
+
+// The lid at 4.3 over long_start's x- end (blocks x 1.6-2 and z 0 to `lid_z`, player space x 1.3-2.3 and z -0.3 to
+// lid_z + 0.3), the player starting at (`x`, 1) (past the lid at x 1): a hop that hits it lands back on start nearer
+// than a free jump reaches.
+Scene lid_over_long_start(double x = 1., double lid_z = 2.) {
+    const std::string initial =
+        R"({"position": [)" + float_text(x) + R"(, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})";
+    return prepare_scene(request("[-10, -8, -10, 40, 12, 10]", initial.c_str(),
+                                 {block("start", box({0, 1, 0, 20, 2, 2})),
+                                  block("lid", box({1.6, 4.3, 0, 2, 5.3, lid_z})),
+                                  block("goal", box({30, 2, 0, 31, 3, 2}))},
+                                 R"({"types": ["normal", "ceiling"], "maxInputs": 40})"));
+}
+
 TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
     // Each scene is there for a path through the hold: a grounded hop that fits (step_request) or is held (step35 from
     // x 1, where the goal clips start into three rectangles: the hops onto the main one and the +z strip are held, the
-    // one onto the -z strip lands far enough back to fit); a ceiling hit's flight landing back on start alone, held under a higher lid and fitting under a lower
-    // one, and over a long start under a lid past the start position, where hitting the lid keeps the flight's landing
-    // nearer than a free jump reaches (its continuation's reach, not the jump's, holds it); a corner jump cancel
-    // (corner_jump_cancel with start run under its landing and the goal moved off) whose
-    // flush landing back on start is its case's position after; and every stepping fixture's frame start, whose
-    // flights also land on other faces. Each scene must still find its paths, so none passes empty.
-    const auto lidded = [](double lid) {
-        return prepare_scene(request(
-            "[-10, -8, -10, 20, 12, 10]",
-            R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
-            {block("start", box({0, 1, 0, 1.5, 2, 2})), block("lid", box({0, lid, 0, 1.5, lid + 1, 2})),
-             block("goal", box({9, 2, 0, 10, 3, 2}))},
-            R"({"types": ["normal", "ceiling"], "maxInputs": 40})"));
-    };
-    // The lid at 4.3 over long_start's x- end: a flight under it lands back on start nearer than a free jump reaches.
-    const Scene lid_long = prepare_scene(request(
-        "[-10, -8, -10, 40, 12, 10]",
-        R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
-        {block("start", box({0, 1, 0, 20, 2, 2})), block("lid", box({1.6, 4.3, 0, 2, 5.3, 2})),
-         block("goal", box({30, 2, 0, 31, 3, 2}))},
-        R"({"types": ["normal", "ceiling"], "maxInputs": 40})"));
+    // one onto the -z strip lands far enough back to fit); a ceiling hit's hop back onto start alone, under a higher
+    // and a lower lid (hit at the decision itself, a neutral ceiling part), over a long start under a lid past the
+    // start position, where the move's own envelopes keep its landing behind the lid, and starting under that lid by
+    // its +x edge, which leaves the ceiling part too little room; a corner jump cancel (corner_jump_cancel with start
+    // run under its landing and the goal moved off) whose flush landing back on start is its case's position after; and
+    // every stepping fixture's frame start, whose moves also land on other faces. Each scene must still find its paths,
+    // so none passes empty.
+    const Scene lid_long = lid_over_long_start();
     Value cancel = key(test::stepping_fixture("corner_jump_cancel"), "request");
     cancel = test::replaced(cancel, {"blocks", "0", "boxes", "0", "3"}, real(3.));
     cancel = test::replaced(cancel, {"blocks", "2", "boxes", "0", "0"}, real(9.));
@@ -3200,6 +3318,7 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
         {"lid at 4.3", lidded(4.3), std::nullopt, {0, 2, 0, 0, 0, 1}},
         {"lid at 4", lidded(4.), std::nullopt, {1, 1, 0, 0, 0, 1}},
         {"lid over a long start", lid_long, std::nullopt, {2, 0, 0, 0, 0, 2}},
+        {"under a long start's lid by its +x edge", lid_over_long_start(2.2), std::nullopt, {1, 1, 0, 0, 0, 2}},
         {"cancel onto start", cancel_scene, std::nullopt, {4, 1, 1, 13, 0, 5}}};
     // Each fixture's {fitting, held, case_end, others, narrowed}. A grind's or corner jump cancel's whole move back
     // onto start is a hop too (the cancel's ends at its position after, on its jump tick).
@@ -3209,6 +3328,10 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
              {"grind", {0, 2, 0, 2, 2}}, {"normal_step", {0, 1, 0, 4, 1}}, {"slab_boost", {0, 1, 0, 4, 1}}})
         scenes.emplace_back(name, stepping_scene(name), std::nullopt,
                             HoldPaths{paths[0], paths[1], paths[2], paths[3], 0, paths[4]});
+    // A ceiling hit's hop through each of its paths, somewhere among the scenes (counted, so a scene that stops
+    // reaching one fails): held by its ceiling alone, by its landing alone, fitting with both, and hitting at the
+    // decision itself.
+    HoldPaths ceilings;
     for (const auto& [name, scene, guide, expected] : scenes) {
         SCOPED_TRACE(name);
         FrontierRun run(scene);
@@ -3216,10 +3339,12 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
         NodeSearch search = run.node_search();
         search.screen_fn = {};
         if (name == "step_request") production_guides(run, search);
-        Contexts contexts;
-        sample_contexts(search, contexts);
         HoldPaths paths;
-        expect_hold_matches_prepared_fit(run, search, contexts, paths);
+        expect_hold_matches_prepared_fit(run, search, paths);
+        ceilings.ceiling_held += paths.ceiling_held;
+        ceilings.landing_held += paths.landing_held;
+        ceilings.ceiling_fitting += paths.ceiling_fitting;
+        ceilings.ceiling_neutral += paths.ceiling_neutral;
         EXPECT_EQ(expected.fitting, paths.fitting);
         EXPECT_EQ(expected.held, paths.held);
         EXPECT_EQ(expected.case_end, paths.case_end);
@@ -3227,6 +3352,10 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
         EXPECT_EQ(expected.pruned, paths.pruned);
         EXPECT_EQ(expected.narrowed, paths.narrowed);
     }
+    EXPECT_GT(ceilings.ceiling_held, 0);
+    EXPECT_GT(ceilings.landing_held, 0);
+    EXPECT_GT(ceilings.ceiling_fitting, 0);
+    EXPECT_GT(ceilings.ceiling_neutral, 0);
 }
 
 // A start face running far along x, with the task beyond it: every jump from the frame start lands back on start.
@@ -3238,15 +3367,16 @@ Scene long_start() {
 }
 
 // Test data, not movement: each choice `search` generates whose first input jumps and which lands on `face` gets one
-// more row at its landing's state, x at least 0.5 past the reach generation read there, so that position stays on the
-// face and within its rows but out of reach. `injected` counts them.
-void push_landings_out_of_reach(NodeSearch& search, const std::string& face, int& injected) {
-    search.choices_fn = [face, &injected](MovementType kind, const GenerationContext& context) {
+// more row at its landing's state (with `ceiling`, at its ceiling hit's instead), x at least 0.5 past the reach
+// generation read there, so that position stays on its face and within its rows but out of reach: the move's own
+// envelopes contradict there. `injected` counts them.
+void push_landings_out_of_reach(NodeSearch& search, const std::string& face, int& injected, bool ceiling = false) {
+    search.choices_fn = [face, &injected, ceiling](MovementType kind, const GenerationContext& context) {
         std::vector<MovementChoice> choices = generate_choices(kind, context);
         for (MovementChoice& c : choices) {
             if (!c.profile.jump.at(0) || c.terminal_support != face) continue;
             for (const ContactEvent& e : c.profile.contact_events)
-                if (e.axis == Axis::y && e.direction == -1 && e.face == face) {
+                if (e.axis == Axis::y && e.face && (ceiling ? e.direction == 1 : e.direction == -1 && e.face == face)) {
                     const std::int64_t state = contact_region_offset(e);
                     const std::optional<SpaceBox> reach = approach_state(context, state, true);
                     if (!reach) continue;
@@ -3264,68 +3394,113 @@ void push_landings_out_of_reach(NodeSearch& search, const std::string& face, int
     };
 }
 
-TEST(MoveFitTests, APositionOutOfReachPrunesItsMove) {
-    // Every jump landing straight back on start has its landing pushed out of reach: measure_moves drops each, keeps
-    // every other move in order, and drops a group left empty.
+TEST(MoveFitTests, TheHoldFailsOnAHopTheScreenLeftNoAnalysisFor) {
+    // A screen that passes every program without analyzing it (no real screen does): every hop back onto start has no
+    // envelopes in the gate's cache, and the hold fails on the first rather than build them (owner: only existing
+    // envelopes). Every analysis the gate builds on the way is one of generation's approaches.
     FrontierRun run(long_start());
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
-    int injected = 0;
-    push_landings_out_of_reach(search, "start", injected);
-    const Program decision = start_on(run);
-    const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
-    ASSERT_GT(injected, 0);
-    std::vector<PreparedMoves> kept;
-    int pushed = 0;
-    for (const PreparedMoves& g : raw) {
-        PreparedMoves k{g.base, g.from, {}, std::nullopt};
-        for (const CompletedMove& m : g.moves) {
-            if (jumps_first(m) && !m.prefix && support(m.program) == "start") ++pushed;
-            else k.moves.push_back(m);
+    search.screen_fn = [](Program&, NodeEffects&) { return std::optional<ScreenProof>{}; };
+    const Program root = start_on(run);
+    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+    const std::map<std::string, std::int64_t> before = analysis_work(run.gate);
+    EXPECT_ANY_THROW(expand_type(search, root, MovementType::normal, 0, {x, x, z, z}, search.frame.max_inputs, 1000,
+                                 false, true, {}, kNoBudget));
+    const std::map<std::string, std::int64_t> after = analysis_work(run.gate);
+    EXPECT_EQ(after.at("analysisMisses") - before.at("analysisMisses"),
+              after.at("approachBuilds") - before.at("approachBuilds"));
+}
+
+// The out-of-reach cases: every jump landing straight back on long_start's start has its landing pushed out of reach,
+// and every ceiling hit back onto start under the lid over a long start has its ceiling rectangle pushed out of reach
+// at its hit; each is pruned there, on that position's face.
+struct OutOfReach {
+    std::string name;
+    Scene scene;
+    bool ceiling;
+    std::string face;  // the pruned position's face
+    MovementType type;
+};
+
+std::vector<OutOfReach> out_of_reach_cases() {
+    return {{"a landing", long_start(), false, "start", MovementType::normal},
+            {"a ceiling hit", lid_over_long_start(), true, "lid under", MovementType::ceiling}};
+}
+
+TEST(MoveFitTests, APositionOutOfReachPrunesItsMove) {
+    // measure_moves drops each pushed move, keeps every other move in order, and drops a group left empty.
+    for (const OutOfReach& c : out_of_reach_cases()) {
+        SCOPED_TRACE(c.name);
+        FrontierRun run(c.scene);
+        run.guide_points = start_to_goal(run.scene);
+        NodeSearch search = run.node_search();
+        int injected = 0;
+        push_landings_out_of_reach(search, "start", injected, c.ceiling);
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+        ASSERT_GT(injected, 0);
+        std::vector<PreparedMoves> kept;
+        int pushed = 0;
+        for (const PreparedMoves& g : raw) {
+            PreparedMoves k{g.base, g.from, {}, std::nullopt};
+            for (const CompletedMove& m : g.moves) {
+                if (jumps_first(m) && !m.prefix && support(m.program) == "start" &&
+                    (!c.ceiling || hits_ceiling(m.first)))
+                    ++pushed;
+                else
+                    k.moves.push_back(m);
+            }
+            if (!k.moves.empty()) kept.push_back(std::move(k));
         }
-        if (!k.moves.empty()) kept.push_back(std::move(k));
+        EXPECT_GT(pushed, 0);
+        const std::vector<PreparedMoves> out =
+            measure_moves(search, decision, screened(search, decision, raw), kNoBudget);
+        EXPECT_EQ(prepared_ids(decision, kept), prepared_ids(decision, out));
     }
-    EXPECT_GT(pushed, 0);
-    const std::vector<PreparedMoves> out = measure_moves(search, decision, raw, search.frame.max_inputs, kNoBudget);
-    EXPECT_EQ(prepared_ids(decision, kept), prepared_ids(decision, out));
 }
 
 TEST(MoveFitTests, TheHoldScreensAHopWithAPositionOutOfReach) {
-    // The same hops from the frame start, the screen off: each is screened with fit_position_unreachable at its landing
-    // on start, neither queued nor held, and recorded as screened with that proof.
-    FrontierRun run(long_start());
-    run.guide_points = start_to_goal(run.scene);
-    run.screen = [](Program&) { return Value{nullptr}; };
-    NodeSearch search = run.node_search();
-    search.records = true;
-    int injected = 0;
-    push_landings_out_of_reach(search, "start", injected);
-    const Program root = start_on(run);
-    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
-    const Expansion expansion = expand_type(search, root, MovementType::normal, 0, {x, x, z, z},
-                                            search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
-    ASSERT_GT(injected, 0);
-    int pruned = 0;
-    for (const ProposalRecord& r : expansion.records) {
-        if (!unreachable_position(r)) {
-            if (r.child) EXPECT_FALSE(r.child->profile.jump.at(duration(root)) && support(*r.child) == "start");
-            continue;
+    // The same hops from the frame start, the screen off: each is screened with fit_position_unreachable at its pushed
+    // position, on that position's face, neither queued nor held, and recorded as screened with that proof.
+    for (const OutOfReach& c : out_of_reach_cases()) {
+        SCOPED_TRACE(c.name);
+        FrontierRun run(c.scene);
+        run.guide_points = start_to_goal(run.scene);
+        run.screen = [](Program&) { return Value{nullptr}; };
+        NodeSearch search = run.node_search();
+        search.records = true;
+        int injected = 0;
+        push_landings_out_of_reach(search, "start", injected, c.ceiling);
+        const Program root = start_on(run);
+        const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+        const Expansion expansion = expand_type(search, root, c.type, 0, {x, x, z, z}, search.frame.max_inputs, 1000,
+                                                false, true, {}, kNoBudget);
+        ASSERT_GT(injected, 0);
+        int pruned = 0;
+        for (const ProposalRecord& r : expansion.records) {
+            if (!unreachable_position(r)) {
+                if (r.child && c.ceiling) EXPECT_FALSE(support(*r.child) == "start");
+                if (r.child && !c.ceiling)
+                    EXPECT_FALSE(r.child->profile.jump.at(duration(root)) && support(*r.child) == "start");
+                continue;
+            }
+            ++pruned;
+            EXPECT_EQ(1, r.screened);
+            EXPECT_FALSE(r.child || r.ordinary);
+            ASSERT_EQ(1u, r.exclusions.size());
+            EXPECT_EQ(std::optional<ExclusionScope>{ExclusionScope::owned_proposal}, r.exclusions[0].scope);
+            const ProgramProof& proof = std::get<ProgramProof>(r.exclusions[0].proof);
+            EXPECT_EQ(std::optional<std::string>{c.face}, proof.face);
+            ASSERT_TRUE(proof.input);
+            EXPECT_GT(*proof.input, duration(root));
+            ASSERT_TRUE(r.candidate);
+            EXPECT_EQ(SearchEventKind::screened, r.candidate->fate);
+            ASSERT_TRUE(r.candidate->proof);
+            EXPECT_EQ(ProofReason::fit_position_unreachable, std::get<ProgramProof>(*r.candidate->proof).reason);
         }
-        ++pruned;
-        EXPECT_EQ(1, r.screened);
-        EXPECT_FALSE(r.child || r.ordinary);
-        ASSERT_EQ(1u, r.exclusions.size());
-        EXPECT_EQ(std::optional<ExclusionScope>{ExclusionScope::owned_proposal}, r.exclusions[0].scope);
-        const ProgramProof& proof = std::get<ProgramProof>(r.exclusions[0].proof);
-        EXPECT_EQ(std::optional<std::string>{"start"}, proof.face);
-        ASSERT_TRUE(proof.input);
-        EXPECT_GT(*proof.input, duration(root));
-        ASSERT_TRUE(r.candidate);
-        EXPECT_EQ(SearchEventKind::screened, r.candidate->fate);
-        ASSERT_TRUE(r.candidate->proof);
-        EXPECT_EQ(ProofReason::fit_position_unreachable, std::get<ProgramProof>(*r.candidate->proof).reason);
+        EXPECT_EQ(injected, pruned);
     }
-    EXPECT_EQ(injected, pruned);
 }
 
 // long_start with an arm along +z at its low x end: one L-shaped start face of two rectangles.
@@ -3449,8 +3624,8 @@ const ContactEvent* landing_at(const GatePrepared& prepared, std::int64_t start,
 
 // `m`'s case position `c` (its case at `c.input`), from the plan: its own rectangles within every row of its state (a
 // ground case's band, a corner's area, or the regions of a landing contact that binds at a corner's state), then within
-// the reach of the choice that owns the case; empty when nothing is left.
-std::vector<Region> expected_position(const GatePrepared& prepared, const Contexts& contexts, const Program& base,
+// the move's own envelopes (`analysis`); empty when nothing is left.
+std::vector<Region> expected_position(const GatePrepared& prepared, const GateAnalysis& analysis, const Program& base,
                                       const CompletedMove& m, const CaseFit& c) {
     const auto e = std::find_if(m.program.profile.case_events.begin(), m.program.profile.case_events.end(),
                                 [&](const CaseEvent& event) { return event.input == c.input; });
@@ -3461,7 +3636,7 @@ std::vector<Region> expected_position(const GatePrepared& prepared, const Contex
     const Stepping s = stepping(*e);
     const std::int64_t state = c.after ? s.state : e->input;
     const auto held = [&](const std::vector<Region>& regions) {
-        return in_reach(regions, move_reach(contexts, base, m, state, c.input));
+        return in_reach(regions, own_reach(analysis, state));
     };
     const auto one = [](const std::optional<Region>& r) {
         return r ? std::vector<Region>{*r} : std::vector<Region>{};
@@ -3483,19 +3658,20 @@ std::vector<Region> expected_position(const GatePrepared& prepared, const Contex
 
 // Measures `c` on expected_position at its state (input + 1 after, else its input): a kept move's position is never
 // out of reach.
-void expect_position(const GatePrepared& prepared, const GateAnalysis& analysis, const Contexts& contexts,
-                     const Program& decision, const Program& base, const CompletedMove& m, const CaseFit& c,
-                     const std::vector<NumBox>& target) {
+void expect_position(const GatePrepared& prepared, const GateAnalysis& analysis, const Program& decision,
+                     const Program& base, const CompletedMove& m, const CaseFit& c, const std::vector<NumBox>& target) {
     if (c.measure.neutral) return;
-    const std::vector<Region> regions = expected_position(prepared, contexts, base, m, c);
+    const std::vector<Region> regions = expected_position(prepared, analysis, base, m, c);
     ASSERT_FALSE(regions.empty()) << "a kept move's position out of reach";
-    expect_measured(c.measure, c.after ? c.input + 1 : c.input, decision, analysis, regions, target);
+    const std::int64_t state = c.after ? c.input + 1 : c.input;
+    expect_measured(c.measure, state, decision, analysis, regions, target,
+                    through_ceiling(prepared, analysis, m.program, decision, state));
 }
 
 // `m`'s case position `c` when it is a ground case's lower position or the area past a corner (its own rows leave
 // sides open there), checked as expect_position; false for any other position.
-bool expect_owned_position(const GatePrepared& prepared, const GateAnalysis& analysis, const Contexts& contexts,
-                           const Program& decision, const Program& base, const CompletedMove& m, const CaseFit& c,
+bool expect_owned_position(const GatePrepared& prepared, const GateAnalysis& analysis, const Program& decision,
+                           const Program& base, const CompletedMove& m, const CaseFit& c,
                            const std::vector<NumBox>& target) {
     const auto e = std::find_if(m.program.profile.case_events.begin(), m.program.profile.case_events.end(),
                                 [&](const CaseEvent& event) { return event.input == c.input; });
@@ -3505,7 +3681,7 @@ bool expect_owned_position(const GatePrepared& prepared, const GateAnalysis& ana
     }
     const Stepping s = stepping(*e);
     if (c.after ? s.after != After::corner : s.landing || s.after == After::underside) return false;
-    expect_position(prepared, analysis, contexts, decision, base, m, c, target);
+    expect_position(prepared, analysis, decision, base, m, c, target);
     return true;
 }
 
@@ -3518,17 +3694,15 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
         run.guide_points = start_to_goal(run.scene);
         NodeSearch search = run.node_search();
         if (production) production_guides(run, search);
-        Contexts contexts;
-        sample_contexts(search, contexts);
         const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
         const Program decision = start_on(run);
         const std::vector<PreparedMoves> groups = measured(search, decision);
-        // run fit, boost lower, boost upper at p = 3: a point guide misses, misses, passes; the search's own misses all
-        // three. The reach decides two: the run's contact is start's face within the third run's reach (x and z from
-        // 0.17 to 0.70 and 0.83), where start's whole face passes the point guide; slab's region within the boost's
-        // reach (x to 1.51) misses the search's guide, where all of it passes.
-        const std::vector<bool> verdicts = production ? std::vector<bool>{false, false, false}
-                                                      : std::vector<bool>{false, false, true};
+        // run fit, boost lower, boost upper at p = 3: both guides miss all three. The reach decides two: the run's
+        // contact is start's face within the third run's reach (x and z from 0.17 to 0.70 and 0.83), where start's
+        // whole face passes the point guide; slab's region within the boost's own envelopes (x 0.70 to 1.20, which
+        // keep the boost under its landing rows; the decision's free jump reached x 1.51) leaves 0.70 of room against
+        // 1.53 of travel, where all of it passes.
+        const std::vector<bool> verdicts{false, false, false};
         for (const std::int64_t runs : {0, 1, 3}) {
             SCOPED_TRACE(runs);
             const PreparedMoves* g = group_at(decision, groups, runs);
@@ -3545,10 +3719,8 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                     EXPECT_TRUE(g->run_fit->neutral && !g->run_fit->fit);
                     EXPECT_EQ(0, g->run_fit->state);
                 } else {
-                    // Within the reach of the base the last run was generated from.
-                    ASSERT_TRUE(g->from);
-                    const SpaceBox reach =
-                        reach_at(contexts, *g->from, g->base->profile.jump.at(duration(*g->from)), last);
+                    // Within the run-prepared base's own envelopes.
+                    const SpaceBox reach = own_reach(*base_analysis, last);
                     expect_measured(*g->run_fit, last, decision, *base_analysis,
                                     in_reach(contact_regions(g->base->profile,
                                                              base_prepared->result.route.contact_events.back()),
@@ -3589,12 +3761,12 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                     // cuts it.
                     const Region band = ground_band(*l.prepared, runs);
                     EXPECT_TRUE(std::none_of(band.begin(), band.end(), [](double v) { return std::isinf(v); }));
-                    EXPECT_TRUE(expect_owned_position(*l.prepared, *l.analysis, contexts, decision, *g->base, m,
+                    EXPECT_TRUE(expect_owned_position(*l.prepared, *l.analysis, decision, *g->base, m,
                                                       fit.cases[0], target));
                 }
                 expect_measured(fit.cases[1].measure, upper, decision, *l.analysis,
                                 in_reach({wall_region(*l.prepared, "case:region", upper)},
-                                         move_reach(contexts, *g->base, m, upper, runs)),
+                                         own_reach(run.gate, m.program, upper)),
                                 target);
                 if (runs == 3) {
                     EXPECT_EQ(verdicts[1], fit.cases[0].measure.fit->fits);
@@ -3618,8 +3790,6 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
         run.guide_points = start_to_goal(run.scene);
         NodeSearch search = run.node_search();
         production_guides(run, search);
-        Contexts contexts;
-        sample_contexts(search, contexts);
         const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
         const Program decision = start_on(run);
         const std::vector<PreparedMoves> groups = measured(search, decision);
@@ -3643,7 +3813,7 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                 EXPECT_EQ(std::set<std::int64_t>{runs - 1}, wall_states(*l.prepared, "contact:region", runs - 1));
                 EXPECT_EQ(std::set<std::int64_t>{runs}, wall_states(*l.prepared, "case:outside", runs - 1));
                 EXPECT_EQ(std::set<std::int64_t>{runs + 1}, wall_states(*l.prepared, "case:region"));
-                EXPECT_TRUE(expect_owned_position(*l.prepared, *l.analysis, contexts, decision, *g->base, m,
+                EXPECT_TRUE(expect_owned_position(*l.prepared, *l.analysis, decision, *g->base, m,
                                                   fit.cases[0], target));
                 ASSERT_TRUE(fit.cases[0].measure.fit);
                 EXPECT_EQ(fits, fit.cases[0].measure.fit->fits);
@@ -3652,7 +3822,7 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                     << "the band without the approach";
                 expect_measured(fit.cases[1].measure, runs + 1, decision, *l.analysis,
                                 in_reach({wall_region(*l.prepared, "case:region", runs + 1)},
-                                         move_reach(contexts, *g->base, m, runs + 1, runs)),
+                                         own_reach(run.gate, m.program, runs + 1)),
                                 target);
                 EXPECT_FALSE(fit.cases[1].measure.fit->fits);
                 EXPECT_EQ(std::optional<bool>{false}, case_fits(fit, runs));
@@ -3691,15 +3861,14 @@ TEST(MoveFitTests, EachLandingOfACeilingHitIsMeasuredAtItsOwnRows) {
     FrontierRun run(ceil35(4.3, 2.4));
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
-    Contexts contexts;
-    sample_contexts(search, contexts);
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const Program root = start_on(run);
     // One run: the ceiling hit's whole moves land on low, roof, start and ledge, each measured where its own landing
-    // rows bind, within the move's approach there (the decision's jump: one approach per whole move), where ledge,
-    // whole, fits.
+    // rows bind, within the move's own envelopes there (which keep it under the lid at its hit), its room running
+    // through the lid: ledge, whole, would fit, but at state 4 the envelopes reach only x to 1.93 of it (room 0.93
+    // against 1.55 of travel).
     const std::map<std::string, std::pair<std::int64_t, bool>> expected{
-        {"low", {13, false}}, {"roof", {8, true}}, {"start", {6, false}}, {"ledge", {4, true}}};
+        {"low", {13, false}}, {"roof", {8, true}}, {"start", {6, false}}, {"ledge", {4, false}}};
     // The ceiling hit's land ending on `face` after `runs` runs from `decision`, at `state`; at the frame start the hit
     // lands on all four.
     const auto check = [&](const Program& decision, std::int64_t runs, const std::string& face, std::int64_t state,
@@ -3726,8 +3895,10 @@ TEST(MoveFitTests, EachLandingOfACeilingHitIsMeasuredAtItsOwnRows) {
             ASSERT_TRUE(m.fit && m.fit->landing);
             EXPECT_TRUE(m.fit->cases.empty());
             const std::vector<Region> held =
-                in_reach(l.regions, move_reach(contexts, *g->base, m, state));
-            expect_measured(*m.fit->landing, state, decision, *l.analysis, held, target);
+                in_reach(l.regions, own_reach(run.gate, m.program, state));
+            const std::vector<Region> via = through_ceiling(*l.prepared, *l.analysis, m.program, decision, state);
+            EXPECT_FALSE(via.empty()) << "a ceiling hit's landing is reached through its ceiling";
+            expect_measured(*m.fit->landing, state, decision, *l.analysis, held, target, via);
             if (fits) EXPECT_EQ(*fits, m.fit->landing->fit->fits);
         }
         EXPECT_EQ(1, found) << face;
@@ -3736,8 +3907,9 @@ TEST(MoveFitTests, EachLandingOfACeilingHitIsMeasuredAtItsOwnRows) {
         SCOPED_TRACE(face);
         check(root, 1, face, at.first, at.second);
     }
-    // Within the move's reach (the decision's jump approach after four runs) the roof after four runs fits.
-    check(root, 4, "roof", 11, true);
+    // Within the move's own envelopes after four runs (x to 3.06, z to 3.00 of roof's 3.30 and 4.30) the roof misses
+    // (room 2.44 against 3.59 of travel).
+    check(root, 4, "roof", 11, false);
     // From a decision six inputs in: one run and the ceiling hit's roof landing slice the model over [6, 14), not from
     // the base.
     const std::vector<CompletedMove> moves = complete_moves(search, root, root, search.frame.max_inputs, kNoBudget);
@@ -3749,6 +3921,81 @@ TEST(MoveFitTests, EachLandingOfACeilingHitIsMeasuredAtItsOwnRows) {
     prior.notes.decision_point = std::vector<double>{1.2, .9};
     prior.notes.decision_velocity = std::vector<double>{.05, .14};
     check(prior, 1, "roof", 14, std::nullopt);
+}
+
+TEST(MoveFitTests, ACeilingHitsMoveIsFitToTheCeilingThenThroughIt) {
+    // Every measured whole move from the frame start, at every run count, against the helpers outside the code they
+    // share: a ceiling hit's (its route's upward contact) is measured on its rectangle at its hit, within every row and
+    // the move's own envelopes there, over the inputs from the decision to the hit (neutral when it binds at the
+    // decision itself), and its destination's room runs through that rectangle; a grind's or a corner jump cancel's
+    // (an underside or corner case, no upward contact) has no ceiling part. Counts each cell, so a scene that stops
+    // reaching one fails.
+    std::map<std::string, int> cells;
+    const std::vector<std::pair<std::string, Scene>> scenes{
+        {"ceil35 lid", ceil35(4.3, 2.4)},          {"lid at 4.3", lidded(4.3)},
+        {"lid at 4", lidded(4.)},                  {"lid over a long start", lid_over_long_start()},
+        {"by the lid's edge", lid_over_long_start(2.2)},
+        // A lid only to the -z side (player space z up to 0.8): from z 1, a hop under it turns toward -z and back.
+        {"a lid beside the way", lid_over_long_start(1., .5)},
+        {"grind", stepping_scene("grind")},
+        {"corner_jump_cancel", stepping_scene("corner_jump_cancel")}};
+    for (const auto& [name, scene] : scenes) {
+        SCOPED_TRACE(name);
+        FrontierRun run(scene);
+        run.guide_points = start_to_goal(run.scene);
+        NodeSearch search = run.node_search();
+        const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+        const Program decision = start_on(run);
+        const std::int64_t start = duration(decision);
+        for (const PreparedMoves& g : measured(search, decision))
+            for (const CompletedMove& m : g.moves) {
+                if (!m.fit) continue;
+                SCOPED_TRACE(move_text(m.program));
+                const auto [prepared, analysis] = run.gate.cached_analysis(std::make_shared<const Program>(m.program));
+                ASSERT_TRUE(prepared && analysis);
+                const ContactEvent* hit = nullptr;
+                for (const ContactEvent& e : prepared->result.route.contact_events)
+                    if (e.axis == Axis::y && e.direction == 1 && e.face) hit = &e;
+                const bool cancelled = has_case(m.first.profile, MovementCase::grind) ||
+                                       has_case(m.first.profile, MovementCase::corner_jump_cancel);
+                if (!hit) {
+                    EXPECT_FALSE(m.fit->ceiling);
+                    if (cancelled) ++cells["grind or cancel, no ceiling part"];
+                    continue;
+                }
+                EXPECT_FALSE(cancelled);
+                ASSERT_TRUE(m.fit->ceiling);
+                const std::int64_t state = contact_region_offset(*hit);
+                EXPECT_EQ(state, m.fit->ceiling->state);
+                const std::vector<Region> via =
+                    through_ceiling(*prepared, *analysis, m.program, decision, state + 1);
+                ASSERT_FALSE(via.empty());
+                if (state == start) {
+                    EXPECT_TRUE(m.fit->ceiling->neutral && !m.fit->ceiling->fit);
+                    ++cells["ceiling at the decision"];
+                } else {
+                    expect_measured(*m.fit->ceiling, state, decision, *analysis, via, target);
+                    ++cells[m.fit->ceiling->fit->fits ? "ceiling fits" : "ceiling misses"];
+                }
+                const FitMeasure* at = m.fit->landing ? &*m.fit->landing
+                                       : m.fit->destination_case
+                                           ? &m.fit->cases.at(*m.fit->destination_case).measure
+                                           : nullptr;
+                ASSERT_TRUE(at && at->fit);
+                EXPECT_TRUE(at->fit->via) << "the destination's room runs through the ceiling";
+                // The straight room to the same Q is never longer than the room through the ceiling.
+                if (at->fit->via) {
+                    const std::array<double, 2> p{(*decision.notes.decision_point)[0],
+                                                  (*decision.notes.decision_point)[1]};
+                    const double direct = std::hypot(at->fit->q[0] - p[0], at->fit->q[1] - p[1]);
+                    EXPECT_GE(at->fit->room, direct - 1e-12);
+                    if (at->fit->room > direct + 1e-9) ++cells["bent room longer than straight"];
+                }
+            }
+    }
+    for (const char* cell : {"grind or cancel, no ceiling part", "ceiling at the decision", "ceiling fits",
+                             "ceiling misses", "bent room longer than straight"})
+        EXPECT_GT(cells[cell], 0) << cell;
 }
 
 // stepping_scene(name) with its task moved to a new finish beyond both stepping faces.
@@ -3852,8 +4099,6 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
         FrontierRun run(stepping_scene("corner_jump_cancel"));
         run.guide_points = start_to_goal(run.scene);
         NodeSearch search = run.node_search();
-        Contexts contexts;
-        sample_contexts(search, contexts);
         const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
         const Program decision = start_on(run);
         const std::vector<PreparedMoves> groups = measured(search, decision);
@@ -3876,7 +4121,7 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
             EXPECT_EQ(1, fit.cases[1].measure.state);
             EXPECT_EQ(1, *wall_states(*prepared, "case:cross_x").begin());
             EXPECT_TRUE(
-                expect_owned_position(*prepared, *analysis, contexts, decision, *g->base, m, fit.cases[1], target));
+                expect_owned_position(*prepared, *analysis, decision, *g->base, m, fit.cases[1], target));
             if (!blip || m.first.profile.case_events.at(1).lower_face != "start") continue;
             ++found;
             ASSERT_EQ(4u, fit.cases.size());
@@ -3887,10 +4132,10 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
                                                  fit.cases[3].input}));
             EXPECT_EQ(std::set<std::int64_t>{1}, wall_states(*l.prepared, "case:lower_landing"));
             EXPECT_EQ(1, fit.cases[2].measure.state);
-            expect_position(*l.prepared, *l.analysis, contexts, decision, *g->base, m, fit.cases[2], target);
+            expect_position(*l.prepared, *l.analysis, decision, *g->base, m, fit.cases[2], target);
             expect_measured(fit.cases[3].measure, 2, decision, *l.analysis,
                             in_reach({wall_region(*l.prepared, "case:region", 2)},
-                                     move_reach(contexts, *g->base, m, 2, fit.cases[3].input)),
+                                     own_reach(run.gate, m.program, 2)),
                             target);
         }
         EXPECT_EQ(1, found);
@@ -3910,7 +4155,7 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
             ASSERT_FALSE(m.fit->cases.empty());
             EXPECT_FALSE(m.fit->cases[0].after);
             expect_measured(m.fit->cases[0].measure, 1, decision, *analysis,
-                            in_reach({strip}, move_reach(contexts, *run1->base, m, 1, m.fit->cases[0].input)), target);
+                            in_reach({strip}, own_reach(run.gate, m.program, 1)), target);
         }
         EXPECT_GT(cancels, 0);
     }
@@ -3923,8 +4168,6 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
         FrontierRun run(finish_beyond("blip_up"));
         run.guide_points = start_to_goal(run.scene);
         NodeSearch search = run.node_search();
-        Contexts contexts;
-        sample_contexts(search, contexts);
         const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
         const Program decision = start_on(run);
         const std::vector<PreparedMoves> groups = measured(search, decision);
@@ -3944,9 +4187,9 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
             EXPECT_EQ(15, after);
             EXPECT_EQ(std::set<std::int64_t>{after}, wall_states(*prepared, "case:cross_x"));
             EXPECT_EQ(lower, fit.cases[0].measure.state);
-            expect_position(*prepared, *analysis, contexts, decision, *g->base, m, fit.cases[0], target);
+            expect_position(*prepared, *analysis, decision, *g->base, m, fit.cases[0], target);
             EXPECT_TRUE(
-                expect_owned_position(*prepared, *analysis, contexts, decision, *g->base, m, fit.cases[1], target));
+                expect_owned_position(*prepared, *analysis, decision, *g->base, m, fit.cases[1], target));
             ASSERT_TRUE(fit.cases[0].measure.fit && fit.cases[1].measure.fit);
             upper[corner_rows(*prepared, after)[1] > 0] = *fit.cases[1].measure.fit;
             EXPECT_EQ(std::optional<bool>{fit.cases[0].measure.fit->fits && fit.cases[1].measure.fit->fits},
@@ -4000,8 +4243,6 @@ TEST(MoveFitTests, ACornerJumpCancelsTickIsBoundByEachLandingOnIt) {
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
     production_guides(run, search);
-    Contexts contexts;
-    sample_contexts(search, contexts);
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const Program decision = start_on(run);
     const std::vector<PreparedMoves> groups = measured(search, decision);
@@ -4022,7 +4263,7 @@ TEST(MoveFitTests, ACornerJumpCancelsTickIsBoundByEachLandingOnIt) {
         EXPECT_TRUE(fit.cases[0].measure.neutral);
         EXPECT_TRUE(fit.cases[1].after);
         EXPECT_EQ(1, fit.cases[1].measure.state);
-        EXPECT_TRUE(expect_owned_position(*prepared, *analysis, contexts, decision, *g->base, m, fit.cases[1], target));
+        EXPECT_TRUE(expect_owned_position(*prepared, *analysis, decision, *g->base, m, fit.cases[1], target));
         ASSERT_TRUE(fit.cases[1].measure.fit);
         // A plain landing's contact rows, or a blip's lower landing rows, bind at the jump tick.
         const bool blip = has_case(m.first.profile, MovementCase::blip);
@@ -4032,7 +4273,7 @@ TEST(MoveFitTests, ACornerJumpCancelsTickIsBoundByEachLandingOnIt) {
             blip ? m.first.profile.case_events.at(1).lower_face.value() : landing->face.value();
         const Region on = blip ? wall_region(*prepared, "case:lower_landing", 1)
                                : contact_regions(m.program.profile, *landing).at(0);
-        const std::vector<Region> held = expected_position(*prepared, contexts, *g->base, m, fit.cases[1]);
+        const std::vector<Region> held = expected_position(*prepared, *analysis, *g->base, m, fit.cases[1]);
         ASSERT_EQ(1u, held.size());
         const Region& r = held.front();
         EXPECT_EQ(wall_region(*prepared, "case:outside", 1)[1], r[1]) << "past the z edge";
@@ -4042,7 +4283,7 @@ TEST(MoveFitTests, ACornerJumpCancelsTickIsBoundByEachLandingOnIt) {
         } else {
             EXPECT_EQ(on[0], r[0]);
             // The z edge runs on past where the jump tick can be: its finite far end gives way to the reach.
-            const SpaceBox reach = move_reach(contexts, *g->base, m, 1, fit.cases[1].input);
+            const SpaceBox reach = own_reach(run.gate, m.program, 1);
             EXPECT_LT(reach.x[1], wall_region(*prepared, "case:finite", 1)[2]);
             EXPECT_EQ(reach.x[1], r[2]) << "the reach, short of the z edge's far end";
         }
@@ -4055,11 +4296,11 @@ TEST(MoveFitTests, ACornerJumpCancelsTickIsBoundByEachLandingOnIt) {
             const std::int64_t lower = *wall_states(*prepared, "case:lower_landing").begin();
             EXPECT_EQ(1, lower);
             EXPECT_EQ(lower, fit.cases[2].measure.state);
-            EXPECT_EQ(held, expected_position(*prepared, contexts, *g->base, m, fit.cases[2]));
-            expect_position(*prepared, *analysis, contexts, decision, *g->base, m, fit.cases[2], target);
+            EXPECT_EQ(held, expected_position(*prepared, *analysis, *g->base, m, fit.cases[2]));
+            expect_position(*prepared, *analysis, decision, *g->base, m, fit.cases[2], target);
             expect_measured(fit.cases[3].measure, lower + 1, decision, *analysis,
                             in_reach({wall_region(*prepared, "case:region", lower + 1)},
-                                     move_reach(contexts, *g->base, m, lower + 1, fit.cases[3].input)),
+                                     own_reach(run.gate, m.program, lower + 1)),
                             target);
         } else {
             ++ends[support(m.program)];
@@ -4076,12 +4317,13 @@ TEST(MoveFitTests, ACornerJumpCancelsTickIsBoundByEachLandingOnIt) {
     EXPECT_TRUE(corner.at("goal").fits);
 }
 
-TEST(MoveFitTests, ACornerAfterACeilingIsClosedByItsMovesApproach) {
+TEST(MoveFitTests, ACornerAfterACeilingIsClosedByItsOwnEnvelopes) {
     // A lid over start's x+ end: the jump hits it, and its whole move continues into a corner blip past slab's z sides.
     // The area past the corner is the blip's own rows (beside slab's z edge, along its x run) within the move's own
-    // approach (the decision's jump) at state 6 at the frame start and 7 after one run. Both sides fit both times, its
-    // travel from the decision. Both sides' lower landing the state before is the same place: on start in front of
-    // slab's x face, where the blip's own rows hold it.
+    // envelopes at state 6 at the frame start and 7 after one run, its room through the lid: both sides miss both
+    // times (room 0.95 against 2.2 and 2.5 of travel). The lower landing the state before is on start in front of
+    // slab's x face, within the blip's own rows (x to the outside row, z within slab's span), which the move's own
+    // envelopes cut to the strip by its own corner's z edge: the two sides' lower landings are two places.
     FrontierRun run(prepare_scene(
         request("[-10, -5, -10, 20, 12, 10]", kRunning,
                 {block("start", box({-2, 0, -2, 1, 1, 2})), block("slab", box({1, 0, 0, 2, 1.5, 1})),
@@ -4090,8 +4332,6 @@ TEST(MoveFitTests, ACornerAfterACeilingIsClosedByItsMovesApproach) {
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
     production_guides(run, search);
-    Contexts contexts;
-    sample_contexts(search, contexts);
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const Program decision = start_on(run);
     const std::vector<PreparedMoves> groups = measured(search, decision);
@@ -4115,9 +4355,10 @@ TEST(MoveFitTests, ACornerAfterACeilingIsClosedByItsMovesApproach) {
                                          [](const CaseFit& c) { return c.after; });
             ASSERT_NE(m.fit->cases.end(), at);
             EXPECT_EQ(after, at->measure.state);
-            EXPECT_TRUE(expect_owned_position(*prepared, *analysis, contexts, decision, *g->base, m, *at, target));
+            EXPECT_TRUE(expect_owned_position(*prepared, *analysis, decision, *g->base, m, *at, target));
             ASSERT_TRUE(at->measure.fit);
-            EXPECT_TRUE(at->measure.fit->fits);
+            EXPECT_FALSE(at->measure.fit->fits);
+            EXPECT_TRUE(at->measure.fit->via) << "its room runs through the lid";
             const Region rows = corner_rows(*prepared, after);
             EXPECT_TRUE(std::any_of(rows.begin(), rows.end(), [](double v) { return std::isinf(v); }));
             sides.insert(rows[1] > 0.);
@@ -4127,21 +4368,23 @@ TEST(MoveFitTests, ACornerAfterACeilingIsClosedByItsMovesApproach) {
             ASSERT_NE(m.fit->cases.end(), lower);
             EXPECT_EQ(after - 1, lower->measure.state);
             EXPECT_TRUE(wall_states(*prepared, "case:lower_landing").count(after - 1));
-            // On start in front of slab's x face, within its z span: the blip's own rows, not start's strips beside
-            // slab.
-            const std::vector<Region> held = expected_position(*prepared, contexts, *g->base, m, *lower);
+            // On start in front of slab's x face, within its z span (the blip's own rows, not start's strips beside
+            // slab), cut by the move's own envelopes to its own corner's side: it reaches that z edge, not the other.
+            const std::vector<Region> held = expected_position(*prepared, *analysis, *g->base, m, *lower);
             ASSERT_EQ(1u, held.size());
             const Region front = wall_region(*prepared, "case:outside", after - 1),
                          span = wall_region(*prepared, "case:finite", after - 1);
             EXPECT_EQ(front[2], held.front()[2]);
-            EXPECT_EQ(span[1], held.front()[1]);
-            EXPECT_EQ(span[3], held.front()[3]);
-            expect_position(*prepared, *analysis, contexts, decision, *g->base, m, *lower, target);
+            const bool toward_z = rows[1] > 0.;
+            EXPECT_EQ(span[toward_z ? 3 : 1], held.front()[toward_z ? 3 : 1]);
+            if (toward_z) EXPECT_GT(held.front()[1], span[1]);
+            else EXPECT_LT(held.front()[3], span[3]);
+            expect_position(*prepared, *analysis, decision, *g->base, m, *lower, target);
             ASSERT_TRUE(lower->measure.fit);
             lowers.insert(lower->measure.fit->q);
         }
         EXPECT_EQ((std::set<bool>{false, true}), sides);
-        EXPECT_EQ(1u, lowers.size()) << "both sides' lower landings are one place";
+        EXPECT_EQ(2u, lowers.size()) << "each side's lower landing is held by its own corner";
     }
 }
 
@@ -4159,8 +4402,6 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
         run.guide_points = start_to_goal(run.scene);
         NodeSearch search = run.node_search();
         production_guides(run, search);
-        Contexts contexts;
-        sample_contexts(search, contexts);
         const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
         const Program decision = start_on(run);
         for (const PreparedMoves& g : measured(search, decision))
@@ -4170,7 +4411,7 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
                 const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
                 ASSERT_TRUE(prepared && analysis);
                 for (const CaseFit& c : m.fit->cases) {
-                    expect_position(*prepared, *analysis, contexts, decision, *g.base, m, c, target);
+                    expect_position(*prepared, *analysis, decision, *g.base, m, c, target);
                     const auto e = std::find_if(m.program.profile.case_events.begin(),
                                                 m.program.profile.case_events.end(),
                                                 [&](const CaseEvent& event) { return event.input == c.input; });
@@ -4192,7 +4433,7 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
                 std::vector<Region> regions;
                 for (const Region& r : contact_regions(m.program.profile, *last))
                     if (const std::optional<Region> in = within(r, tick_region(*prepared, state))) regions.push_back(*in);
-                const std::vector<Region> held = in_reach(regions, move_reach(contexts, *g.base, m, state));
+                const std::vector<Region> held = in_reach(regions, own_reach(run.gate, m.program, state));
                 ASSERT_FALSE(held.empty()) << "a kept move's landing out of reach";
                 if (held != regions) ++narrowed;
                 EXPECT_FALSE(m.prefix);  // every move is whole, measured on its own approach
@@ -4224,8 +4465,6 @@ TEST(MoveFitTests, ANotchSlabBoostsBandIsClosedOnlyTowardItsRectangle) {
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
     production_guides(run, search);
-    Contexts contexts;
-    sample_contexts(search, contexts);
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const Program decision = start_on(run);
     std::set<std::string> entered;  // the notch's edges crossed by a measured boost
@@ -4246,7 +4485,7 @@ TEST(MoveFitTests, ANotchSlabBoostsBandIsClosedOnlyTowardItsRectangle) {
             EXPECT_NEAR((across_x ? onto[2] : onto[3]) + .7, band[across_x ? 2 : 3], 1e-9);
             EXPECT_GT(band[across_x ? 3 : 2] - (across_x ? way[1] : way[0]), .7);
             for (const CaseFit& c : m.fit->cases)
-                expect_position(*prepared, *analysis, contexts, decision, *g.base, m, c, target);
+                expect_position(*prepared, *analysis, decision, *g.base, m, c, target);
         }
     EXPECT_EQ((std::set<std::string>{"x", "z"}), entered) << "measured notch boosts by the edge they cross";
 }
@@ -4261,12 +4500,13 @@ TEST(MoveFitTests, ACasesVerdictNeedsBothPositions) {
         return m;
     };
     const auto pair = [&](FitMeasure lower, FitMeasure after) {
-        return TransferFit{{{3, false, lower}, {3, true, after}}, std::nullopt, 1, std::nullopt};
+        return TransferFit{{{3, false, lower}, {3, true, after}}, std::nullopt, 1, std::nullopt, std::nullopt};
     };
     EXPECT_EQ(std::optional<bool>{true}, case_fits(pair(measure(3, true), measure(4, true)), 3));
     EXPECT_EQ(std::optional<bool>{false}, case_fits(pair(measure(3, true), measure(4, false)), 3));
     EXPECT_EQ(std::optional<bool>{true}, case_fits(pair(measure(3, std::nullopt, true), measure(4, true)), 3));
-    EXPECT_EQ(std::nullopt, case_fits(pair(measure(3, false), measure(4, std::nullopt)), 3));
+    // A position measured nowhere but not at the decision is missing data, which never passes.
+    EXPECT_ANY_THROW(case_fits(pair(measure(3, false), measure(4, std::nullopt)), 3));
     EXPECT_EQ(std::nullopt, case_fits(pair(measure(3, true), measure(4, true)), 5)) << "no case there";
 }
 
@@ -4285,8 +4525,6 @@ TEST(MoveFitTests, AGrindsLandingsAreMeasuredAtTheirOwnRowsAfterRuns) {
         object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})")))));
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
-    Contexts contexts;
-    sample_contexts(search, contexts);
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const Program decision = start_on(run);
     const std::vector<PreparedMoves> groups = measured(search, decision);
@@ -4305,7 +4543,7 @@ TEST(MoveFitTests, AGrindsLandingsAreMeasuredAtTheirOwnRowsAfterRuns) {
             ASSERT_EQ(1u, bound.size());
             const std::int64_t state = *bound.begin();
             expect_measured(*m.fit->landing, state, decision, *l.analysis,
-                            in_reach(l.regions, move_reach(contexts, *g->base, m, state)), target);
+                            in_reach(l.regions, own_reach(run.gate, m.program, state)), target);
             states[support(m.program)] = state;
             EXPECT_EQ(state + 1, duration(m.program));
         }

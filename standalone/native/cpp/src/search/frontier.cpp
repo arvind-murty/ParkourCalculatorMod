@@ -271,9 +271,11 @@ void Frontier::hold_same_face(ExpansionState& e) {
         (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
         if (!state_->takeoff_candidates) state_->takeoff_candidates.emplace();
+        // The part that does not fit, a ceiling hit's ceiling first.
+        const NaturalFit& missed = fit.ceiling && !fit.ceiling->fits ? *fit.ceiling : fit.fit;
         TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face},
                           {0}, {fit.total}, {}, {}, 0, 0, TakeoffOutcome::held, {node_id(child)},
-                          fit.fit.room, fit.fit.travel};
+                          missed.room, missed.travel};
         state_->takeoff_candidates->push_back(std::move(log));
     }
 }

@@ -239,6 +239,9 @@ std::vector<Region> contact_regions(const Profile& profile, const ContactEvent& 
 // A stepping case's rectangle: the region its `rows` (after_rows or landing_rows) bound, which hold its one rectangle
 // there; empty when they leave none.
 std::vector<Region> case_regions(const std::vector<ConstraintRow>& rows);
+// The part of `region` within the envelope state `at`; where that leaves none, within `at` widened by
+// kIntervalTolerance, since the envelopes keep an interval inverted by that much without a contradiction.
+std::optional<Region> within_reach(const Region& region, const SpaceBox& at);
 // A contact event's guide set: the part of its rectangle (contact_regions) nearest `next`, first clipped to `reach` at
 // the contact's region state (contact_region_offset); empty when the clip leaves none, and an error when that state is
 // past `reach`. Only X and Z are bounded, so a wall's normal axis and the height follow `next`.

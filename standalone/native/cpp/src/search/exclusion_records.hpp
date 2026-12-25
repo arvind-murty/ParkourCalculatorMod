@@ -115,6 +115,7 @@ void describe(R& h, V& v, HopFit*) {
     describe(h.fit, v, static_cast<NaturalFit*>(nullptr));
     v.req("face", h.face);
     v.req("total", h.total);
+    v.opt("ceiling", h.ceiling);
 }
 
 template <class R, class V>

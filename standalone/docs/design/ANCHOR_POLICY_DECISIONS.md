@@ -559,8 +559,10 @@ grind's, slab boost's or corner jump cancel's earliest landing) ends on L (`hops
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
 final landing contact's region rows, or the stepping case position it ends at, within every row at that state and
-within the reach of the choice that generated it (its first choice's, or a flight's continuation's). A hop with a
-position of its move that the reach leaves empty is screened (`fit_position_unreachable`), neither queued nor held:
+within the hop's own envelopes there: the analysis the screen built for it moments before, read from the gate's
+cache and never built for the test (user: only existing envelopes; a hop whose analysis is not cached is an error).
+A hop with a position of its move that its envelopes leave empty, or that lies at or past their contradiction, is
+screened (`fit_position_unreachable`), neither queued nor held:
 
 - **Q and G:** Q is the region's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there
@@ -570,8 +572,16 @@ position of its move that the reach leaves empty is screened (`fit_position_unre
 - **Travel D:** full acceleration aimed at G from P's validated velocity, through the movement magnitudes and
   frictions (`travel_radii`) of the inputs from P to the state the region's rows bind. A landing is supported before
   its input's horizontal motion, so a flat 12-input hop's landing rows bind state 11, and travel stops there; the
-  hop's elapsed total stays all of its inputs. Without that region or a physics model there is no test.
+  hop's elapsed total stays all of its inputs. A measured position with no region or no input from P is an error:
+  missing data never passes (user).
 - **Fits** when R > 0.7·D (`kNaturalFitFactor`).
+- **A ceiling hit's hop** (user: "natural fit for whole ceiling moves should be two parts"; its hit can come several
+  ticks after P, unlike a grind's or a corner jump cancel's, which keep one part) is also measured to its ceiling:
+  the same test on the ceiling's rectangle at its hit, held the same way, over the inputs from P to the hit. Its
+  destination's room R then runs from P's position through that rectangle to Q, the shortest such path (user: it
+  underestimates the fit, since a turn costs speed, and needing a turn to pass under a ceiling is generally
+  suboptimal anyway). It fits only when both parts do (user: "both must fit"). A hit that binds at P itself has no
+  travel before it, so its ceiling part is neutral and fits.
 
 A hop that does not fit is held, not dropped: the move onto the anchor is not given up
 until it was tried. A held jump is not queued, sets no N and beats no faster take-off. It is reserved
@@ -584,8 +594,8 @@ when both died), then O10's backward variants after the others, then the queue's
 order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
 back onto the face before a full hop. They come back one at a time: the first restored
 keeps its decision live, so the next waits until it dies. Each held jump is logged in
-`takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, its room
-and its travel. Restoring it
+`takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, the room
+and travel of the part that does not fit (a ceiling hit's ceiling part first). Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
 ([S9](../DEFERRED_WORK.md)).
 

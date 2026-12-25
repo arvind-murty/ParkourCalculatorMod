@@ -40,14 +40,6 @@ NumBox cover_bounds(const Face& top) {
     return out;
 }
 
-// The part of `region` within the reach box `at`; where that leaves none, within `at` widened by kIntervalTolerance,
-// since the envelopes keep an interval inverted by that much without a contradiction.
-std::optional<Region> within_reach(const Region& region, const SpaceBox& at) {
-    if (std::optional<Region> part = within(region, at)) return part;
-    constexpr double t = kIntervalTolerance;
-    return within(region, Region{at.x[0] - t, at.z[0] - t, at.x[1] + t, at.z[1] + t});
-}
-
 // The part of `regions` ([x0, z0, x1, z1], height unbounded) nearest `next`, each region first clipped to `reach` at
 // `tick` (within_reach); empty when the clip leaves none. A landing's, a ceiling's, a stepping case's and a terminal
 // support's face set.
@@ -528,6 +520,12 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
 }  // namespace pkc
 
 namespace pkc {
+
+std::optional<Region> within_reach(const Region& region, const SpaceBox& at) {
+    if (std::optional<Region> part = within(region, at)) return part;
+    constexpr double t = kIntervalTolerance;
+    return within(region, Region{at.x[0] - t, at.z[0] - t, at.x[1] + t, at.z[1] + t});
+}
 
 std::vector<Region> contact_regions(const Profile& profile, const ContactEvent& event) {
     const std::optional<Region> r = contact_rectangle(profile.position_constraints, profile.case_events, event);

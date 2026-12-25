@@ -62,6 +62,7 @@ void SearchRecords::write(const SearchEvent& event) {
             v.opt("proof", e.proof);
             v.opt("reserve", e.reserve);
             v.opt("fit", e.fit);
+            v.opt("ceilingFit", e.ceiling_fit);
             v.opt("backwardRules", e.backward_rules);
             v.opt("backward", e.backward);
             if (e.label) {

@@ -77,7 +77,8 @@ MotionBound motion(const Value& stub);  // a motion bound from its JSON
 // screen, the program filter the frame's caps and hard latch (NodeSearch::eligible at proposal time) plus `eligible` at
 // take time, the run policy's ordinary test `ordinary`, and a guide leg in `guide_points` gives expansion_context's
 // forward and the same-face fit. Unset hooks
-// are the defaults: every proposal passes, every program is eligible, nothing is live, no decision is ordinary.
+// are the defaults: every proposal passes (its analysis built, as the real screen leaves it for the natural fit),
+// every program is eligible, nothing is live, no decision is ordinary.
 struct FrontierRun {
     Scene scene;
     InteractionGate gate;
