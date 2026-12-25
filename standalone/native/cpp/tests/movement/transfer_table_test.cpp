@@ -1666,7 +1666,19 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
         scene_of("[1.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 2, 2, 1]]},
             {"id": "east", "boxes": [[3, 0, -1, 4, 1.5, 2]]}, {"id": "lid", "boxes": [[0, 4.1, 0, 1, 5, 1]]})"),
         scene_of("[-0.5, 1, 0.5]", "back", R"({"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]}, )" + corner_blocks),
-        cancel_course(0.7, 2), cancel_course(0.85, 2), blip_course(1.7, 2, kLowLid)};
+        cancel_course(0.7, 2), cancel_course(0.85, 2), blip_course(1.7, 2, kLowLid),
+        // A grind built backward: the player starts at x 1.25 on start (x -0.3..1.3, z -0.3..1.3, top 2), just past
+        // lid's +x edge (lid: x -5.3..1.2, z -5.3..6.3, underside 4.1), so its only reachable entry is over that
+        // edge, moving -x. east (x 1.4..3.3, top -2) lies past start's +x side: that entry is backward onto east; the
+        // others (forward onto it) start outside lid's far edges, off start.
+        scene_of("[1.25, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+            {"id": "lid", "boxes": [[-5, 4.1, -5, 0.9, 5, 6]]}, {"id": "east", "boxes": [[1.7, -3, -1, 3, -2, 2]]})"),
+        // A corner jump cancel built backward: the player starts at (0.65, 2.25) on start (x 0.2..1.3, z
+        // -2.3..2.3, top 1), in front of slab's -x face (slab: x 0.7..6.3, same z, top 1.5) by its +z edge. The
+        // cancel past that corner moves +x, away from back (x up to 0.15, top -2, past start's -x side): backward.
+        // The forward ones, past slab's +x corners at x 6.3, are out of reach.
+        scene_of("[0.65, 1, 2.25]", "back", R"({"id": "start", "boxes": [[0.5, 0, -2, 1, 1, 2]]},
+            {"id": "slab", "boxes": [[1, 0, -2, 6, 1.5, 2]]}, {"id": "back", "boxes": [[-3, -3, -2, -0.15, -2, 2]]})")};
     for (const std::string name : {"corner_jump_cancel", "grind"})
         scenes.push_back(prepare_scene(test::key(test::stepping_fixture(name), "request")));
     const std::vector<std::array<double, 2>> headings{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}};
@@ -1706,6 +1718,10 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
                                                 const bool jumping = start.kind != StartKind::walk_off;
                                                 const GateLabel l{"test", "kind1"};
                                                 if (!rows_reachable(c, w.rows, jumping, l)) return false;
+                                                if (start.kind == StartKind::grind)  // the start's case comes first
+                                                    return after_rectangle(c, choice.profile.case_events.front(),
+                                                                           w.judged.value(), true)
+                                                        .has_value();
                                                 if (start.kind == StartKind::corner_jump_cancel)
                                                     return corner_crossing_reachable(c, w.rows, 0, true, l);
                                                 return true;
@@ -1716,6 +1732,9 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
                                                 ++cells["kind1 " + start_name(start.kind) +
                                                         (backward ? " backward" : " forward or side")];
                                                 if (backward) {
+                                                    if (!v.forward.empty() || !v.side.empty())
+                                                        ++cells["kind1 " + start_name(start.kind) +
+                                                                " backward past listed ones"];
                                                     for (const auto* g : {&v.forward, &v.side})
                                                         for (std::size_t j : *g)
                                                             EXPECT_FALSE(open(j)) << "backward built with " << j;
@@ -1759,10 +1778,9 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
                                         }
                 }
     }
-    // No scene here builds a backward cancel or grind (its forward and side variants unreachable): that branch is the
-    // drop rule walk-offs share (TheWalkOffsGroupsAreTheLeaveSets, and 4b's walk-off tests).
     for (const char* cell : {"kind1 grind forward or side", "kind1 corner_jump_cancel forward or side",
-                             "kind2 tagged 1"})
+                             "kind1 grind backward past listed ones",
+                             "kind1 corner_jump_cancel backward past listed ones", "kind2 tagged 1"})
         EXPECT_GT(cells[cell], 0) << cell;
     int two = 0;  // two judged crossings (a cancel then a blip family), any role
     for (const auto& [cell, count] : cells)
