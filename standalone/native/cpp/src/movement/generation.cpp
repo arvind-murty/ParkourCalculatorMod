@@ -204,15 +204,17 @@ void judge_move(MovementChoice& choice, const StartJudgement* start, const std::
     choice.backward_verdict = start && start->backward ? start->backward : end;
 }
 
-// The rectangles of a face the program held the player in: the ones it last held them in, and every one it held them
-// in since they arrived on the face (the current stay).
+// The rectangles of a face the program held the player in: the ones it last held them in and the state they held them
+// at, and every one it held them in since they arrived on the face (the current stay).
 struct HeldRectangles {
     std::vector<Region> last, stay;
+    std::int64_t last_state = 0;
 };
 
 // The rectangles of `face` the program held the player in, when the player stands on it (at its height; the program's
 // terminal support, or for an empty program the start face). `last`: the latest landing's, run tick's or case position
-// after's there; before any, on the start face, each rectangle holding the start point. `stay`: back from the latest,
+// after's there, at `last_state`; before any, on the start face, each rectangle holding the start point, at state 0.
+// `stay`: back from the latest,
 // every landing there whose input started grounded (a run tick, or a crossing onto the face at the feet's height),
 // down to the arrival: a landing from the air or a case's position after there, or the scene start, which holds the
 // player in no one rectangle (the start point can lie in several); a state on another face ends it too. None when the
@@ -251,7 +253,10 @@ std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, 
     });
     HeldRectangles out;
     for (const Stand& s : stands)
-        if (s.rectangle) out.last = {*s.rectangle};
+        if (s.rectangle) {
+            out.last = {*s.rectangle};
+            out.last_state = s.state;
+        }
     bool arrived = false;
     for (auto it = stands.rbegin(); it != stands.rend() && !arrived; ++it) {
         arrived = it->face != face.name || it->arrival;
@@ -267,14 +272,18 @@ std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, 
     return out;
 }
 
-// The rectangles of `face` the player's next tick may hold them in or leave from, when they stand on it: the ones the
-// program last held them in (held_rectangles), and each rectangle of the face one run tick can carry them into from
-// there (its gap to them within reach_radius of a run tick: an overlapping or touching one, or one across a gap
-// narrower than that) that no state since they arrived on the face held, so a run enters each rectangle once and never
-// goes back (owner, 2026-12-24: "we can cross from one rectangle to the next on any tick, but we cant go back").
+// The rectangles of `face` that may hold the player at the state the next input starts from (the program's last), when
+// they stand on it: a run tick's rows hold them there, and a walk-off leaves from there. The ones the program last
+// held them in (held_rectangles); and when that was one tick before, so the tick between could carry them on, each
+// rectangle of the face one run tick can carry them into from there (its gap to them within reach_radius of a run tick:
+// an overlapping or touching one, or one across a gap narrower than that) that no state since they arrived on the face
+// held, so a run enters each rectangle once and never goes back (owner, 2026-12-24: "we can cross from one rectangle to
+// the next on any tick, but we cant go back"). At the scene start or right after a case's position after, that state
+// is the one last held, so no tick lies between and the player stays where it holds them.
 std::optional<std::vector<Region>> next_rectangles(const GenerationContext& context, const Face& face) {
     const std::optional<HeldRectangles> held = held_rectangles(context, face);
     if (!held) return std::nullopt;
+    if (held->last_state + 1 != context.program->profile.duration) return held->last;
     const double run_tick = reach_radius(Takeoff::walk_off, 1);
     std::vector<Region> out = held->last;
     for (const Region& r : face.regions)

@@ -830,6 +830,43 @@ TEST(WalkOffFaceTests, AnLsNotchIsJudgedByTheEdgeItsArmCrosses) {
     EXPECT_EQ((Ways{"X GE", "X LE", "Z LE", "X GE & Z GE"}), faces("low", l).value().ways);
 }
 
+TEST(WalkOffFaceTests, AWayCutBackAtAWallIsJudgedByTheEdgeItCrosses) {
+    // start's top is x, z -.3..2.3. A taller wall whose -x side stands on start's +x edge line (x 2.3) for z -.3..1.3
+    // leaves that edge open only past z 1.3, so the +x way is cut back there: a bound z >= 1.3 that is no edge of the
+    // face, which the player never crosses. low lies past +z (x -.3..2.3, z 2.7..5.3): past that cut line but not past
+    // x = 2.3, so the way is to the side, never forward (judged by its bounds it would be forward).
+    const Scene scene = prepare_scene(
+        boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0,
+                      {{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")},
+                       {"wall", json("[2.6, 0, 0, 3.6, 3, 1]")}, {"low", json("[0, -1, 3, 2, 0, 5]")}}));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const Face& from = geometry.block_top("start");
+    const Face& low = geometry.block_top("low");
+    const FaceSide* cut = nullptr;
+    const std::vector<FaceSide> ways = ways_off(from);
+    for (const FaceSide& w : ways) {
+        const bool plus_x = std::any_of(w.bounds.begin(), w.bounds.end(),
+                                        [](const SideBound& b) { return b.axis == Axis::x && b.direction > 0; });
+        if (plus_x && w.bounds.size() > touched_edges(from, w.region).size()) cut = &w;
+    }
+    ASSERT_TRUE(cut);  // the +x way, with its cut bound
+    // Judged by every bound it would be forward; judged by the edge it crosses, side.
+    EXPECT_EQ(LeaveClass::forward, leave_class(from, cut->bounds, cut->bounds, low.regions.at(0)));
+    const std::vector<ConstraintRow> rows = with_part(way_rows(*cut, 0, "walk_off:" + from.name), RowPart::variant);
+    std::size_t side = 0;
+    for (const AirborneStart& start : transfer_table(scene, geometry, geometry.launch_on(from.name)).starts) {
+        if (start.kind != StartKind::walk_off) continue;
+        for (const FlightEnding& ending : start.endings) {
+            if (ending.kind != EndingKind::land || ending.target.face != low.name) continue;
+            for (const EndingVariant& v : ending.variants) {
+                for (std::size_t i : v.forward) EXPECT_NE(rows, start.variants[i].rows);
+                for (std::size_t i : v.side) side += start.variants[i].rows == rows;
+            }
+        }
+    }
+    EXPECT_GT(side, 0u);
+}
+
 TEST(WalkOffFaceTests, AUGapIsOneWayWithThreeBounds) {
     // start (x, z -.3..2.3) with arms up +z: left x -.3..1.3, right x 1.7..3.3, both to z 4.3; the gap between them,
     // x 1.3..1.7 past z 2.3, is one way bounded on three sides. A landing below the gap, reach over the left arm and gap.
@@ -1666,10 +1703,10 @@ std::set<Region> rectangles_of(const std::vector<std::pair<Region, MovementChoic
 
 TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
     // On the L (wide x -2.3..1.3 by z -2.3..0.3, tall x -2.3..-.7 by z -2.3..2.3, overlapping) the player starts in the
-    // wide rectangle only. A run tick may stay in it or cross into the tall one, which meets it, on any tick; once a
-    // run tick has held the wide one and a later one the tall one, every later one holds the tall one (the wide one was
-    // held in this stay). The scene start itself holds no rectangle. A walk-off after the crossing leaves by the tall
-    // rectangle's ways only (no test gate: no reach clip).
+    // wide rectangle only. The first run tick holds the start point, so no tick lies before it to cross in: the wide
+    // one only. After it, a run tick may stay in the wide one or cross into the tall one, which meets it; once it has,
+    // every later one holds the tall one (the wide one was held in this stay). A walk-off after the crossing leaves by
+    // the tall rectangle's ways only (no test gate: no reach clip).
     const Scene scene = run_scene(true);
     const SceneGeometry& geometry = scene_geometry(scene);
     const std::string launch = geometry.block_top("start").name;
@@ -1679,7 +1716,7 @@ TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
     const Region tall = face.regions[0][3] < 1. ? face.regions[1] : face.regions[0];
     const Program empty = empty_program(to_value(scene.initial));
     const auto first = run_ticks(scene, empty, launch);
-    EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(first));
+    EXPECT_EQ((std::set<Region>{wide}), rectangles_of(first));
     std::optional<Program> stayed, crossed;
     for (const auto& [r, c] : first)
         if (r == wide) stayed = append_choice(empty, c);
@@ -1735,22 +1772,57 @@ TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
 
 TEST(RunTickChoiceTests, ARunCrossesAGapWithinOneRunTicksReach) {
     // A U top: base (x, z -.3..2.3) with arms up +z to z 4.3, start on the left (x -.3..1.3), right. Standing on the
-    // left arm only (x .5, z 3.5), a run tick can carry the player over the gap between the arms into the right arm
-    // when the gap is within one run tick's reach (0.5): 0.4 wide, yes; 0.6 wide, no. The base, overlapping the arm,
-    // is offered.
+    // left arm only (x .5, z 3.5), after a run tick there the next can carry the player over the gap between the arms
+    // into the right arm when the gap is within one run tick's reach (0.5): 0.4 wide, yes; 0.6 wide, no. The base,
+    // overlapping the arm, is offered.
     for (const auto& [right, crosses] : {std::pair{"[2, 0, 1, 3, 1, 4]", true}, {"[2.2, 0, 1, 3.2, 1, 4]", false}}) {
         const Scene scene = prepare_scene(boxes_request(
             json("[0.5, 1, 3.5]"), json("[0, -0.0784000015258789, 0]"), 0,
             {{"start", json("[0, 0, 2, 1, 1, 4]")}, {"base", json("[0, 0, 0, 2, 1, 2]")}, {"right", json(right)},
              {"goal", json("[8, -1, 8, 9, 0, 9]")}}));
         const std::string launch = scene_geometry(scene).block_top("start").name;
+        const Program empty = empty_program(to_value(scene.initial));
+        const auto first = run_ticks(scene, empty, launch);
+        ASSERT_EQ(1u, first.size()) << right;  // the left arm, the one rectangle holding the start point
         const std::set<Region> offered =
-            rectangles_of(run_ticks(scene, empty_program(to_value(scene.initial)), launch));
+            rectangles_of(run_ticks(scene, append_choice(empty, first.front().second).value(), launch));
         const auto right_arm = [](const Region& r) { return r[0] > 1.5; };
         const auto base = [](const Region& r) { return r[0] < 0. && r[2] > 3. && r[3] < 3.; };
         EXPECT_EQ(crosses, std::any_of(offered.begin(), offered.end(), right_arm)) << right;
         EXPECT_TRUE(std::any_of(offered.begin(), offered.end(), base)) << right;
     }
+}
+
+TEST(RunTickChoiceTests, TheRunTickAfterAStepStaysWhereTheStepPutThePlayer) {
+    // start (top 1, x 1.3..3.3 by z -2.3..0.3) beside an L 0.5 higher (the wide rectangle x -2.3..1.3 by z -2.3..0.3,
+    // the tall one x -2.3..-.7 by z -2.3..2.3). A step up enters one of the L's rectangles (no gate: by every way in),
+    // and its position after holds the player there on the state the next run tick starts from: no tick lies between,
+    // so that run tick holds the step's rectangle only. The one after it may cross into the other.
+    const Scene scene = prepare_scene(boxes_request(
+        json("[2, 1, -1]"), json("[0, -0.0784000015258789, 0]"), 0,
+        {{"start", json("[1, 0, -2, 3, 1, 0]")}, {"upper", json("[-2, 0, -2, 1, 1.5, 0]")},
+         {"arm", json("[-2, 0, 0, -1, 1.5, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}}));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const std::string l = geometry.block_top("upper").name;
+    ASSERT_EQ(2u, geometry.face(l).regions.size());
+    const Program empty = empty_program(to_value(scene.initial));
+    std::size_t steps = 0;
+    for (const MovementChoice& c :
+         generate_choices(MovementType::stepping, program_context(empty, nullptr, scene, 60))) {
+        if (c.terminal_support != l || c.profile.case_events.size() != 1 ||
+            c.profile.case_events[0].movement_case != MovementCase::normal_step)
+            continue;
+        ++steps;
+        const Program stepped = append_choice(empty, c).value();
+        const std::int64_t after = stepping(stepped.profile.case_events[0]).state;
+        const Region entered =
+            named_rectangle(stepped.profile.position_constraints, after, region_rows(After::top)).value();
+        const auto first = run_ticks(scene, stepped, l);
+        EXPECT_EQ((std::set<Region>{entered}), rectangles_of(first));
+        if (first.empty()) continue;
+        EXPECT_EQ(2u, rectangles_of(run_ticks(scene, append_choice(stepped, first.front().second).value(), l)).size());
+    }
+    EXPECT_GT(steps, 0u);
 }
 
 TEST(RunTickChoiceTests, ARunOnAFaceOfOneRectangleKeepsIt) {
