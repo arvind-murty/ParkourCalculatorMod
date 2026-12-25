@@ -859,6 +859,19 @@ TEST(GenerationTests, EveryChoiceRunsAlongItsTransfersOneSimulatedTrace) {
                     const auto key = std::make_tuple(type, dumps(array(events), true, true), jumping);
                     moves[key].insert(choice.trace.get());
                     ++variants[key];
+                    // Composition joins the traces: the child's states are the node's, then the choice's after its
+                    // first; a decoded choice rebuilds the same trace.
+                    const std::optional<Program> child = append_choice(node, choice);
+                    ASSERT_TRUE(child);
+                    const auto joined = [&](const auto& parent, const auto& move) {
+                        auto out = parent;
+                        out.insert(out.end(), move.begin() + 1, move.end());
+                        return out;
+                    };
+                    EXPECT_EQ(joined(node.profile.position, choice.trace->position), child->profile.position);
+                    EXPECT_EQ(joined(node.profile.grounded, choice.trace->on_ground), child->profile.grounded);
+                    EXPECT_TRUE(json_eq(codec::encode(*choice.trace),
+                                        codec::encode(*choice_from_value(to_value(choice)).trace)));
                 }
             for (const auto& [key, traces] : moves) {
                 EXPECT_EQ(1u, traces.size());
@@ -871,6 +884,25 @@ TEST(GenerationTests, EveryChoiceRunsAlongItsTransfersOneSimulatedTrace) {
     for (const MovementCase c : {MovementCase::grind, MovementCase::corner_jump_cancel, MovementCase::slab_boost,
                                  MovementCase::normal_step, MovementCase::blip, MovementCase::blip_up})
         EXPECT_TRUE(cases.count(c)) << codec::enum_name(c);
+}
+
+TEST(GenerationTests, AChoiceAppendsOnlyWhereItsTraceStarts) {
+    // A choice's trace starts at its decision, so appending it to a program that ends anywhere else (another height,
+    // still moving) is a bug, never a silently missing child.
+    const Scene scene = prepare_scene(key(test::stepping_fixture("slab_boost"), "request"));
+    InteractionGate gate(scene);
+    Program root = empty_program(scene.initial, kVerticalThreshold);
+    root.terminal_support = gate.geometry().start_face(scene).name;
+    const std::vector<MovementChoice> choices = generate_choices(MovementType::normal, test::context(root, gate));
+    ASSERT_FALSE(choices.empty());
+    EXPECT_TRUE(append_choice(root, choices.front()));
+    for (const std::string change : {"higher", "moving"}) {
+        SCOPED_TRACE(change);
+        Program other = root;
+        if (change == "higher") other.profile.position.back() += .5;
+        if (change == "moving") other.profile.velocity.back() = 0.;
+        EXPECT_THROW(append_choice(other, choices.front()), std::invalid_argument);
+    }
 }
 
 TEST(GenerationTests, GenerationRunsOnlyFromRestOnTheLaunch) {
