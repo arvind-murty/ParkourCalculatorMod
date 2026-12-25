@@ -1686,8 +1686,9 @@ std::set<Region> rectangles_of(const std::vector<std::pair<Region, MovementChoic
 TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
     // On the L (wide x -2.3..1.3 by z -2.3..0.3, tall x -2.3..-.7 by z -2.3..2.3, overlapping) the player starts in the
     // wide rectangle only. A run tick may stay in it or cross into the tall one, which meets it, on any tick; once a
-    // run tick has held the tall one, every later one holds it (the wide one was held in this stay). A walk-off after
-    // the crossing leaves by the tall rectangle's ways only.
+    // run tick has held the wide one and a later one the tall one, every later one holds the tall one (the wide one was
+    // held in this stay). The scene start itself holds no rectangle. A walk-off after the crossing leaves by the tall
+    // rectangle's ways only (no test gate: no reach clip).
     const Scene scene = run_scene(true);
     const SceneGeometry& geometry = scene_geometry(scene);
     const std::string launch = geometry.block_top("start").name;
@@ -1699,10 +1700,15 @@ TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
     const auto first = run_ticks(scene, empty, launch);
     EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(first));
     std::optional<Program> stayed, crossed;
-    for (const auto& [r, c] : first) (r == wide ? stayed : crossed) = append_choice(empty, c);
-    ASSERT_TRUE(stayed && crossed);
+    for (const auto& [r, c] : first)
+        if (r == wide) stayed = append_choice(empty, c);
+    ASSERT_TRUE(stayed);
     // Still in the wide rectangle after a tick there: it may cross on the next tick.
-    EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(run_ticks(scene, *stayed, launch)));
+    const auto second = run_ticks(scene, *stayed, launch);
+    EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(second));
+    for (const auto& [r, c] : second)
+        if (r == tall) crossed = append_choice(*stayed, c);
+    ASSERT_TRUE(crossed);
     // After the crossing, the tall rectangle only, tick after tick.
     Program program = *crossed;
     for (int tick = 0; tick < 3; ++tick) {

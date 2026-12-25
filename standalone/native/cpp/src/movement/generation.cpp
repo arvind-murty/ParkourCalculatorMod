@@ -214,9 +214,9 @@ struct HeldRectangles {
 // terminal support, or for an empty program the start face). `last`: the latest landing's, run tick's or case position
 // after's there; before any, on the start face, each rectangle holding the start point. `stay`: back from the latest,
 // every landing there whose input started grounded (a run tick, or a crossing onto the face at the feet's height),
-// down to the arrival: a landing from the air or a case's position after there, or the scene start (each rectangle
-// holding the start point); a state on another face ends it too. None when the player stands elsewhere or never held
-// on the face.
+// down to the arrival: a landing from the air or a case's position after there, or the scene start, which holds the
+// player in no one rectangle (the start point can lie in several); a state on another face ends it too. None when the
+// player stands elsewhere or never held on the face.
 std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, const Face& face) {
     const bool empty = context.program->profile.duration == 0;  // where the scene starts, on its start face
     if (!context.state.on_ground || (!empty && context.program->terminal_support != face.name) ||
@@ -257,19 +257,13 @@ std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, 
         arrived = it->face != face.name || it->arrival;
         if (it->rectangle) out.stay.push_back(*it->rectangle);
     }
-    if (arrived && !out.last.empty()) return out;
+    if (!out.last.empty()) return out;
     const SceneGeometry& geometry = context_geometry(context);
     const Scene& scene = context_scene(context);
-    if (geometry.start_face(scene).name != face.name) {
-        if (out.last.empty()) return std::nullopt;
-        return out;
-    }
+    if (geometry.start_face(scene).name != face.name) return std::nullopt;
     const double x = scene.initial.position[0], z = scene.initial.position[2];
-    std::vector<Region> holding;
     for (const Region& r : face.regions)
-        if (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]) holding.push_back(r);
-    if (out.last.empty()) out.last = holding;
-    if (!arrived) out.stay.insert(out.stay.end(), holding.begin(), holding.end());
+        if (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]) out.last.push_back(r);
     return out;
 }
 
