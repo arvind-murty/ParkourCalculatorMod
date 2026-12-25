@@ -93,8 +93,7 @@ using test::number;
 TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
     const Value fixture = object({{"request", to_value(flat_scene())},
                                   {"anchorSearch", json(R"({"anchors": []})")},
-                                  {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
-                                                        "score_call_limit": 4, "max_candidates": 4})")}});
+                                  {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20})")}});
     const Value run = run_case(fixture);
     const Value result = key(run, "result"), validation = key(run, "validation");
     ASSERT_FALSE(is_null(key(result, "best")));
@@ -116,13 +115,12 @@ TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
     EXPECT_TRUE(json_eq(json(R"({"axis": "X", "sense": "MAX"})"), key(key(best, "route"), "objective")));
 }
 
-// RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28 and maxPrefixes 64, anchor_search={},
+// RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28, anchor_search={},
 // seconds=12, max_solver_calls=40, program_filter=InitialJumpDomain([0], max_inputs=28).
 Value search_fixture(const Object& extra_settings = {}) {
     Object request = fields(to_value(flat_scene()));
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
-    put(movement, "maxPrefixes", integer_value(64));
     put(request, "movementSearch", object(movement));
     Object settings{{"seconds", integer_value(12)}, {"max_solver_calls", integer_value(40)}};
     for (const auto& [k, v] : extra_settings) put(settings, k, v);
@@ -158,19 +156,27 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithTheTickSo
     EXPECT_THROW(search({{"post_alarm", text("race")}}), std::invalid_argument);
 }
 
-TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringSceneDefaults) {
+TEST(SolveEntryTests, ARunHasNoSolverCallLimitUnlessAskedAndIgnoresRetiredLimits) {
+    Object fixture = fields(search_fixture());
+    put(fixture, "discoverySettings", json(R"({"version": 1, "maxGraphExpansions": 1})"));
+    put(fixture, "settings", json(R"({"seconds": 12, "max_candidates": 1})"));
+    const SearchTask task = prepare_search_task(object(fixture));
+    SolveCaseOptions options;
+    EXPECT_EQ(std::nullopt, prepare_search_settings(object(fixture), options, task).max_solver_calls);
+    options.max_solver_calls = 7;
+    EXPECT_EQ(std::optional<std::int64_t>(7), prepare_search_settings(object(fixture), options, task).max_solver_calls);
+}
+
+TEST(RelaxedAutomaticSearchTests, InitialJumpInputsSurviveAResume) {
     REQUIRE_WORKER();
-    Program five_jumps;
-    five_jumps.profile.duration = 5;
-    five_jumps.profile.grounded.assign(6, true);
-    five_jumps.profile.jump.assign(5, true);
-    for (bool explicit_cap : {false, true}) {
-        SCOPED_TRACE(explicit_cap);
+    Program late_jump;
+    late_jump.profile.duration = 2;
+    late_jump.profile.grounded.assign(3, true);
+    late_jump.profile.jump = {false, true};
+    for (bool restricted : {false, true}) {
+        SCOPED_TRACE(restricted);
         Object fixture = fields(search_fixture({{"work_only", boolean(true)}}));
-        Object request = fields(at(fixture, "request"));
-        erase(request, "maxJumps");
-        if (explicit_cap) put(request, "maxJumps", integer_value(4));
-        put(fixture, "request", object(std::move(request)));
+        if (!restricted) erase(fixture, "initialJumpInputs");
         SolveCaseOptions options;
         options.worker = worker();
         options.max_solver_calls = 1;
@@ -180,9 +186,8 @@ TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringS
         options.max_solver_calls = 1024;
         const Value resumed = to_value(solve_case(object(fixture), options));
         const SearchTask task = codec::from_value<SearchTask>(key(key(resumed, "result"), "task"), "task");
-        EXPECT_EQ(4, task.scene.max_jumps);
-        EXPECT_EQ(explicit_cap, task.caps.max_jumps.has_value());
-        EXPECT_EQ(!explicit_cap, within_caps(task.caps, five_jumps));
+        EXPECT_EQ(restricted, task.caps.initial_jump_inputs.has_value());
+        EXPECT_EQ(!restricted, within_caps(task.caps, late_jump));
         EXPECT_TRUE(identical(codec::encode(task), codec::encode(codec::from_value<SearchTask>(
                                                      codec::encode(task), "task"))));
     }
@@ -449,9 +454,8 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     EXPECT_TRUE(contains(directions, integer_value(1)));
     Object grind = fields(key(test::fixture("movement/stepping/grind.json"), "request"));
     put(grind, "movementSearch", json(R"({"types": ["normal", "ceiling"], "maxInputs": 20})"));
-    // The search needs the goal to be a face of its own, so the start floor ends where the goal begins and the goal
-    // stands a sixteenth lower.
-    const Value replaced = json(R"({"start": [[-4, 0, -3, 0.8, 1, 3]], "goal": [[0.8, 0, -1, 5, 0.9375, 2]]})");
+    // The goal is a sixteenth lower and a gap of one away, too far to run onto, so grinding is the fastest way there.
+    const Value replaced = json(R"({"start": [[-4, 0, -3, 0.8, 1, 3]], "goal": [[1.8, 0, -1, 5, 0.9375, 2]]})");
     Array blocks;
     for (const Value& b : items(key(object(grind), "blocks"))) {
         const Value* boxes_of = get(fields(replaced), as_text(key(b, "id")));
@@ -460,9 +464,10 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     put(grind, "blocks", array(blocks));
     best = solve_relaxed(object(grind));
     ASSERT_FALSE(is_null(best));
-    const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
-    ASSERT_FALSE(items(contacts).empty());
-    EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
+    Array cases;  // a run tick before the grind lands on start with no case
+    for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts")))
+        if (const Value* named = get(fields(c), "case")) cases.push_back(*named);
+    EXPECT_TRUE(contains(cases, text("grind")));
 }
 
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeading) {

@@ -235,13 +235,13 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
 bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }
 
 std::optional<ExclusionProof> NodeSearch::refusal(const Program& program) const {
-    std::optional<ExclusionReason> reason = caps_refusal(frame.caps, program);
-    if (!reason && !program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face,
-                                    program))
-        reason = ExclusionReason::stage_policy;
-    if (!reason) return std::nullopt;
     ExclusionProof proof;
-    proof.reason = *reason;
+    if (!within_caps(frame.caps, program))
+        proof.reason = ExclusionReason::initial_jump_inputs;
+    else if (!program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face, program))
+        proof.reason = ExclusionReason::stage_policy;
+    else
+        return std::nullopt;
     return proof;
 }
 
@@ -729,10 +729,10 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
 
 }  // namespace
 
-Expansion expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind, std::int64_t cursor,
-                      const std::array<double, 4>& initial_bounds,
-                      std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
-                      const std::set<std::string>& seen, const std::function<void()>& budget) {
+std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind,
+                                        const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
+                                        bool ordinary, const std::set<std::string>& seen,
+                                        const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     // This batch's own children, checked beside `seen`: that set grows with the whole search, so it is never copied.
     std::set<std::string> added;
@@ -744,12 +744,9 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
     const std::optional<EntryKey> own_face = landing_face(search, *parent);
-    Expansion expansion;
-    std::vector<ProposalRecord>& records = expansion.records;
-    auto emits = [&](std::int64_t ordinal) { return ready && (ordinal + 1) % choices_per_type == 0; };
+    std::vector<ProposalRecord> records;
     for (std::size_t ordinal = 0; ordinal < choices.size(); ++ordinal) {
         budget();
-        if (static_cast<std::int64_t>(ordinal) < cursor) continue;
         ProposalRecord record;
         record.ordinal = static_cast<std::int64_t>(ordinal);
         std::optional<Program> proposal = compose(search, *parent, choices[ordinal], settings_max_inputs);
@@ -823,7 +820,6 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
                 record.outcome = proposal_outcome(checked.outcome, held);
-                if (!held) ready = ready || complete(child);
                 if (ordinary) {
                     ProposalRecord::Ordinary found{{}, std::move(fit)};
                     // The expansion's landings on other faces than the decision's, by landing face (a pretend face
@@ -853,10 +849,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.candidate->backward = backward;
         }
         records.push_back(std::move(record));
-        if (emits(records.back().ordinal)) return expansion;
     }
-    expansion.finished = true;
-    return expansion;
+    return records;
 }
 
 HeldScreen screen_held(const NodeSearch& search, Program& program) {

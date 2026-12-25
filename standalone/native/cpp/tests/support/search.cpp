@@ -40,8 +40,7 @@ Object flat_request() {
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
         "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
         "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
-                           "maxChoicesPerType": 16}})"));
+        "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
 }
 
 Scene flat_scene() { return prepare_scene(object(flat_request())); }
@@ -119,6 +118,15 @@ bool FrontierRun::node_eligible(Program& program) {
     return search.eligible(program, effects);
 }
 
+std::function<void()> stop_after_expansions(const Generation& generation, std::int64_t limit) {
+    const Continuation* saved = generation.continuation();
+    return [&generation, last = (saved ? saved->expanded : 0) + limit] {
+        const Continuation* c = generation.continuation();
+        if (c && !c->expansion && c->ready.empty() && c->expanded >= last)
+            throw Timeout(Termination::generation_suspended);
+    };
+}
+
 Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& settings, std::vector<Program> initial) {
     FrontierOptions options;
     options.scene = scene;
@@ -128,8 +136,10 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
-    hooks.budget = [deadline] {
+    const std::function<void()> stop = expansions ? stop_after_expansions(generation, *expansions) : [] {};
+    hooks.budget = [deadline, stop] {
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout(Termination::deadline);
+        stop();
     };
     hooks.priority = priority ? priority : [](const Program& p) {
         return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));

@@ -17,12 +17,16 @@ namespace pkc {
 namespace {
 
 const char* const kAllowed[] = {
-    "version", "sceneModel", "initial", "blocks", "startBlock", "goalBlock", "inputs", "maxJumps", "maxPrefixes",
-    "maxQueuedPrefixes", "maxRunTicksPerJump", "maxTotalRunTicks", "maxFlightInputs", "maxContactBranches",
-    "stairBoost", "supportClearance", "objective", "geometryBounds", "collisionScene", "maxBlockagesPerObstacle",
-    "maxPassageCandidates", "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle", "maxWallHits",
-    "maxWallHitCandidates", "ceilingHits", "climbableCells", "ladderSearch", "maxContactCombinations",
-    "maxCombinedEvents", "maxSteppingProfiles", "movementSearch"};
+    "version", "sceneModel", "initial", "blocks", "startBlock", "goalBlock", "inputs", "stairBoost", "objective",
+    "geometryBounds", "collisionScene", "maxWallHits", "maxWallHitCandidates", "ceilingHits", "climbableCells",
+    "ladderSearch", "maxContactCombinations", "movementSearch"};
+// Fields and movementSearch settings no longer used, dropped so that older cases still load.
+const char* const kRetired[] = {
+    "maxJumps", "maxPrefixes", "maxQueuedPrefixes", "maxRunTicksPerJump", "maxTotalRunTicks", "maxFlightInputs",
+    "maxContactBranches", "maxBlockagesPerObstacle", "maxPassageCandidates", "maxHorizontalBlockagesPerObstacle",
+    "maxVerticalBlockagesPerObstacle", "maxCombinedEvents", "maxSteppingProfiles", "supportClearance"};
+const char* const kRetiredSearch[] = {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType",
+                                      "expansionsPerProposal"};
 
 bool allowed(const std::string& key) {
     return std::any_of(std::begin(kAllowed), std::end(kAllowed), [&](const char* k) { return key == k; });
@@ -47,6 +51,7 @@ Scene prepared(Object scene) {
 Scene prepare_scene(const Value& request) {
     if (!is_object(request)) fail("Expected a block scene");
     Object scene = fields(request);
+    for (const char* key : kRetired) erase(scene, key);
     std::set<std::string> extra;
     for (const auto& field : scene)
         if (!allowed(field.first)) extra.insert(field.first);
@@ -69,8 +74,6 @@ Scene prepare_scene(const Value& request) {
         integer(get_or_insert(scene, "maxWallHits", integer_value(2)), "maxWallHits", 0, 8);
         integer(get_or_insert(scene, "maxWallHitCandidates", integer_value(24)), "maxWallHitCandidates", 1, 512);
         integer(get_or_insert(scene, "maxContactCombinations", integer_value(64)), "maxContactCombinations", 0, 100000);
-        integer(get_or_insert(scene, "maxSteppingProfiles", integer_value(128)), "maxSteppingProfiles", 1, 100000);
-        integer(get_or_insert(scene, "maxCombinedEvents", integer_value(3)), "maxCombinedEvents", 1, 32);
         if (!is_bool(get_or_insert(scene, "ceilingHits", boolean(true)))) fail("ceilingHits must be boolean");
         scene = fields(normalize_geometry(object(std::move(scene))));
     } else if (get(scene, "collisionScene") || get(scene, "geometryBounds")) {
@@ -121,16 +124,6 @@ Scene prepare_scene(const Value& request) {
         !json_equal(at(inputs, "force45"), boolean(true)) || !is_bool(at(inputs, "force45")))
         fail("Block search uses sprint jump and sprint 45");
     put(scene, "inputs", object(inputs));
-    for (auto [key, fallback, lo, hi] : {std::tuple{"maxJumps", 4, 1, 12}, std::tuple{"maxPrefixes", 200, 1, 100000},
-                                         std::tuple{"maxQueuedPrefixes", 4000, 1, 100000},
-                                         std::tuple{"maxRunTicksPerJump", 6, 0, 1000},
-                                         std::tuple{"maxTotalRunTicks", 12, 0, 1000},
-                                         std::tuple{"maxFlightInputs", 200, 2, 200}})
-        integer(get_or_insert(scene, key, integer_value(fallback)), key, lo, hi);
-    for (const char* key : {"maxContactBranches", "maxBlockagesPerObstacle", "maxPassageCandidates",
-                            "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle",
-                            "supportClearance"})
-        erase(scene, key);
     // The route check reads each support's rectangle only.
     const auto support = [](const Value& block) {
         const Object& b = fields(block);
@@ -166,13 +159,14 @@ Scene prepare_scene(const Value& request) {
                 fail("Collision-box avoidance requires a clear initial input state; additional resume fields need "
                      "shared movement compilation");
     if (const Value* search = get(scene, "movementSearch")) {
-        static const char* const kKnown[] = {"maxInputs",        "maxPrefixes",           "maxQueuedPrefixes",
-                                             "maxChoicesPerType", "maxEntryInputs",
-                                             "expansionsPerProposal", "types"};
-        if (!is_object(*search) || std::any_of(fields(*search).begin(), fields(*search).end(), [](const auto& f) {
-                return std::none_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return f.first == k; });
-            }))
-            fail("Unsupported movement search settings");
+        static const char* const kKnown[] = {"maxInputs", "maxEntryInputs", "types"};
+        if (!is_object(*search)) fail("Unsupported movement search settings");
+        Object kept = fields(*search);
+        for (const char* key : kRetiredSearch) erase(kept, key);
+        for (const auto& field : kept)
+            if (std::none_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return field.first == k; }))
+                fail("Unsupported movement search settings");
+        put(scene, "movementSearch", object(std::move(kept)));
     }
     if (is_truthy(get_or_null(scene, "climbableCells"))) {
         if (!solid_scene) fail("Climbable cells require collision_boxes");

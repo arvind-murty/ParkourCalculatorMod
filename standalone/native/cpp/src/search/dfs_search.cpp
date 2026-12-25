@@ -322,11 +322,8 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
 }
 
 void DfsSearch::expand_discovery(Discovery& discovery) {
-    DiscoveryWork& used = *state_.discovery_work;
     const GoalBatch batch =
         adapter_->next_goals(discovery.cursor, discovery.parents, discovery.exhausted, hooks_.check);
-    used.expansions += batch.expansions;
-    used.materializations += batch.materializations;
     discovery.exhausted = batch.exhausted;
     for (const GoalRequest& request : batch.requests) {
         FramePtr f = make_frame(discovery.index, discovery.parents, discovery.parent, request.goal, request,
@@ -597,9 +594,6 @@ void DfsSearch::generate(Frame& f) {
         return continuation ? continuation->expanded : 0;
     };
     const std::int64_t before = expanded_of();
-    MovementSettings settings = options_.cfg;
-    settings.max_prefixes =
-        std::max<std::int64_t>(0, settings.max_prefixes - (state_.expanded - options_.initial_expanded));
     const std::int64_t span = span_info(f).first;
     const SceneInitial& initial = options_.scene.initial;
     for (Program& root : f.parents) {
@@ -618,7 +612,7 @@ void DfsSearch::generate(Frame& f) {
         DecisionPolicy{options_.anchor_policy, span, options_.guide_plan.id, stage(f).score_context};
     FrontierOptions frontier_options;
     frontier_options.scene = target_scene;
-    frontier_options.settings = settings;
+    frontier_options.settings = options_.cfg;
     frontier_options.initial_programs = f.parents;
     frontier_options.policy_context = policy_context;
     frontier_options.comparison_policy = options_.comparison_policy;
@@ -677,7 +671,7 @@ void DfsSearch::generate(Frame& f) {
         if (frontier) frontier->close();
     };
     try {
-        while (static_cast<std::int64_t>(f.ready.size()) < options_.batch_size) {
+        while (true) {
             const std::optional<Program> p = next();
             if (!p) {
                 const Continuation* continuation = f.generation.continuation();
@@ -1441,7 +1435,6 @@ void DfsSearch::confirm_at_budget_end() {
 
 Ending DfsSearch::run() {
     Ending ending{Termination::exhausted, std::nullopt};
-    state_.discovery_work = DiscoveryWork{};
     if (state_.stack.empty() && state_.next_frame == 0 && state_.goal_owners.items.empty())
         frame(0, options_.roots, {}, std::nullopt);
     for (std::size_t i = 0; i < state_.discovery.items.size(); ++i)
@@ -1674,12 +1667,6 @@ Ending DfsSearch::run() {
         }
     }
     publish();
-    if (ending.termination == Termination::exhausted)
-        for (const auto& [_, d] : state_.discovery.items)
-            if (!d.exhausted) {
-                ending.termination = Termination::discovery_work_limit;
-                break;
-            }
     return ending;
 }
 

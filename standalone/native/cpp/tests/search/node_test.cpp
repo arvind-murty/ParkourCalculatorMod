@@ -150,7 +150,7 @@ struct Options {  // FasterTakeoffTests.frontier's keyword arguments
     std::function<std::vector<MovementChoice>(MovementType, const GenerationContext&)> choices;  // unset: generated
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     std::function<void(const Value& event)> record;  // the search records' sink
-    std::int64_t max_prefixes = 1;
+    std::int64_t expansions = 1;  // the run stops after this many
     std::function<NodeStatus(const Program&)> evaluate;  // each node solve's status (unset: feasible)
 };
 
@@ -175,7 +175,7 @@ Program annotated(Program program, const Scene& scene, bool turnaround) {
     return program;
 }
 
-// FasterTakeoffTests.frontier: maxPrefixes 1, a 20 s deadline, policy context {version 1, span 0}, every node
+// FasterTakeoffTests.frontier: one expansion, a 20 s deadline, policy context {version 1, span 0}, every node
 // feasible, no program filter; the run policy's ordinary decision is a program on the ground.
 Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
@@ -211,8 +211,8 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
         initial = {program_from_value(object(root))};
     }
     for (Program& p : initial) p = annotated(p, scene, o.policy == Policy::turnaround);
-    MovementSettings cfg = movement_settings(scene);
-    cfg.max_prefixes = o.max_prefixes;
+    run.expansions = o.expansions;
+    const MovementSettings cfg = movement_settings(scene);
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
     Frontier source = run.frontier(generation, cfg, initial);
@@ -1307,10 +1307,9 @@ TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
                       array({codec::encode(interrupted.termination), array(to_values(interrupted.emitted)),
                              runs(waiting(interrupted.state.pending)), reserves(interrupted.state)})));
     ASSERT_TRUE(interrupted.state.expansion.has_value());
-    // The take-off step runs after the expansion's types (kind == types.size()), from cursor 0.
+    // The take-off step runs after the expansion's types (kind == types.size()).
     EXPECT_EQ(static_cast<std::int64_t>(movement_settings(s).domain.types.size()),
               interrupted.state.expansion->kind);
-    EXPECT_EQ(0, interrupted.state.expansion->cursor);
     // The resumed call also expands one more queued program; arrivals stay alive so no reserve fires.
     Options o = screened(late3);
     o.continuation = test::saved_and_resumed(interrupted.state);
@@ -1483,7 +1482,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
         const Scene scene = stepping_scene(name);
         Options o;
         o.guide = start_to_goal(scene);
-        o.max_prefixes = 500;
+        o.expansions = 500;
         o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
         const Outcome out = frontier(scene, o);
         EXPECT_EQ(Termination::exhausted, out.termination);
@@ -1622,9 +1621,8 @@ std::vector<ExpansionLanding> jump_now_landings(const NodeSearch& search, const 
     const double x = search.frame.scene.initial.position[0], z = search.frame.scene.initial.position[2];
     std::vector<ExpansionLanding> landings;
     for (const MovementType kind : search.frame.types)
-        for (const ProposalRecord& r : expand_type(search, root, kind, 0, {x, x, z, z}, search.frame.max_inputs, 1000,
-                                                   false, true, {}, [] {})
-                                           .records)
+        for (const ProposalRecord& r :
+             expand_type(search, root, kind, {x, x, z, z}, search.frame.max_inputs, true, {}, [] {}))
             if (r.outcome == ProposalOutcome::queued)
                 for (ExpansionLanding l : r.ordinary.value().landings) {
                     l.node = r.child->notes.decision_node.value_or(std::optional<std::string>{});
@@ -2041,10 +2039,10 @@ TEST(CompleteMoveTests, TheSearchLinksAOneInputCrossingAsADecisionNodeAndARunTic
     Program base = after_runs(run, search, root, root, limit, 1);
     base.notes = root.notes;  // the decision's annotations
     const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
-    const Expansion expansion =
-        expand_type(search, base, MovementType::normal, 0, {x, x, z, z}, limit, 1000, false, false, {}, kNoBudget);
+    const std::vector<ProposalRecord> proposals =
+        expand_type(search, base, MovementType::normal, {x, x, z, z}, limit, false, {}, kNoBudget);
     const ProposalRecord *crossing = nullptr, *next_run = nullptr;
-    for (const ProposalRecord& r : expansion.records) {
+    for (const ProposalRecord& r : proposals) {
         if (!r.child || duration(*r.child) != 2 || any_jump(*r.child)) continue;
         if (support(*r.child) == "goal") crossing = &r;
         if (support(*r.child) == "start") next_run = &r;
@@ -3197,10 +3195,10 @@ std::vector<Region> in_reach(const std::vector<Region>& regions, const SpaceBox&
 void expect_live_hop(FrontierRun& run, NodeSearch search, bool fits) {
     const Program root = start_on(run);
     const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
-    const Expansion expansion = expand_type(search, root, MovementType::normal, 0, {x, x, z, z},
-                                            search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
+    const std::vector<ProposalRecord> proposals = expand_type(search, root, MovementType::normal, {x, x, z, z},
+                                                              search.frame.max_inputs, true, {}, kNoBudget);
     const ProposalRecord* hop = nullptr;
-    for (const ProposalRecord& r : expansion.records)
+    for (const ProposalRecord& r : proposals)
         if (r.child && support(*r.child) == "start") {
             const Profile& f = r.child->profile;
             const std::optional<Region> on =
@@ -3636,9 +3634,9 @@ void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search
     const PreparedMoves* now = group_at(root, groups, 0);
     const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
     for (const MovementType kind : {MovementType::normal, MovementType::ceiling, MovementType::stepping}) {
-        const Expansion expansion =
-            expand_type(search, root, kind, 0, {x, x, z, z}, search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
-        for (const ProposalRecord& r : expansion.records) {
+        const std::vector<ProposalRecord> proposals =
+            expand_type(search, root, kind, {x, x, z, z}, search.frame.max_inputs, true, {}, kNoBudget);
+        for (const ProposalRecord& r : proposals) {
             if (unreachable_position(r)) {
                 ++paths.pruned;
                 EXPECT_FALSE(r.child || r.ordinary);
@@ -3855,8 +3853,8 @@ TEST(MoveFitTests, TheHoldFailsOnAHopTheScreenLeftNoAnalysisFor) {
     const Program root = start_on(run);
     const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
     const std::map<std::string, std::int64_t> before = analysis_work(run.gate);
-    EXPECT_ANY_THROW(expand_type(search, root, MovementType::normal, 0, {x, x, z, z}, search.frame.max_inputs, 1000,
-                                 false, true, {}, kNoBudget));
+    EXPECT_ANY_THROW(expand_type(search, root, MovementType::normal, {x, x, z, z}, search.frame.max_inputs, true, {},
+                                 kNoBudget));
     const std::map<std::string, std::int64_t> after = analysis_work(run.gate);
     EXPECT_EQ(after.at("analysisMisses") - before.at("analysisMisses"),
               after.at("approachBuilds") - before.at("approachBuilds"));
@@ -3924,11 +3922,11 @@ TEST(MoveFitTests, TheHoldScreensAHopWithAPositionOutOfReach) {
         push_landings_out_of_reach(search, "start", injected, c.ceiling);
         const Program root = start_on(run);
         const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
-        const Expansion expansion = expand_type(search, root, c.type, 0, {x, x, z, z}, search.frame.max_inputs, 1000,
-                                                false, true, {}, kNoBudget);
+        const std::vector<ProposalRecord> proposals =
+            expand_type(search, root, c.type, {x, x, z, z}, search.frame.max_inputs, true, {}, kNoBudget);
         ASSERT_GT(injected, 0);
         int pruned = 0;
-        for (const ProposalRecord& r : expansion.records) {
+        for (const ProposalRecord& r : proposals) {
             if (!unreachable_position(r)) {
                 if (r.child && c.ceiling) EXPECT_FALSE(support(*r.child) == "start");
                 if (r.child && !c.ceiling)

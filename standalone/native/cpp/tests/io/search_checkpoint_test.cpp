@@ -229,7 +229,6 @@ TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchL
     Object request = fields(to_value(flat_scene()));
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
-    put(movement, "maxPrefixes", integer_value(64));
     put(request, "movementSearch", object(movement));
     const Value fixture = object({{"request", object(request)}, {"anchorSearch", json("{}")},
                                   {"initialJumpInputs", json("[0]")},

@@ -191,37 +191,6 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     EXPECT_EQ(1, metric(gate.metrics().counts, "coefficientMisses"));
 }
 
-// expand_type from cursor 3: choices 0-2 consume a different boundary state, so composing any of them throws.
-TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
-    const Scene scene = test::flat_scene();
-    test::FrontierRun run(scene);
-    Program root = pkc::empty_program(scene.initial, kVerticalThreshold);
-    root.terminal_support = scene.start_block;
-    GenerationContext context;
-    context.program = std::make_shared<const Program>(root);
-    context.state = boundary_state(root);
-    context.max_inputs = 20;
-    context.scene = std::make_shared<const GenerationScene>(scene);
-    context.launch = AnchorScene(scene).launch_of(root);
-    std::vector<MovementChoice> good;
-    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-        if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
-    ASSERT_EQ(2u, good.size());
-    MovementChoice wrong = good[0];
-    wrong.initial.position = wrong.initial.position + 1;
-    EXPECT_THROW(append_choice(root, wrong), std::invalid_argument);
-    const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
-    NodeSearch search = run.node_search();
-    search.choices_fn = [&](MovementType, const GenerationContext&) { return choices; };
-    const Array position = items(key(to_value(scene.initial), "position"));
-    const double x = num(position.at(0)), z = num(position.at(2));
-    const Expansion expansion =
-        expand_type(search, root, MovementType::normal, 3, {x, x, z, z}, 200, 5, false, false, {}, [] {});
-    std::vector<std::int64_t> ordinals;
-    for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
-    EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
-}
-
 // tests/support/proposal_analysis.Coefficients: compile(route, plan, seconds) gives magnitude 1, friction 0.9 and base 0
 // per tick, counting its calls; natively the gate's coefficient_compiler seam.
 struct CountingCompiler {

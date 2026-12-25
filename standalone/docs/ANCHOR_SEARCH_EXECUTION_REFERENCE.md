@@ -47,7 +47,7 @@ service before wall/call/catalogue caps. IPOPT never chooses these discrete meth
 | --- | --- | --- | --- |
 | `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only [each landing face's fewest-total transfer](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs) is generated: run ticks then a departure faster than that face's own fastest jump-now landing (within the run cap without one), ties kept, with a reserve for each face's next total. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
 | `jump → S → jump → E` | A source setup hop followed by one transfer. Setup impulses remain in the span's J count. | Same tests; more J or fewer R/A can protect the later arrival from peer deferral. | Selected completed setup hop gets a node feasibility query; eligible arrival gets its anchor query. |
-| `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching; bounded by existing caps. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
+| `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
 | `S → C → E` through a new optional support | Optional acyclic support contacts within an unlatched span. Required anchors still stay ordered. | Owner/order/reachability checks. After S→E latches hard, an intermediate support is outside that transfer domain. | Only surviving selected nodes/arrivals. A latch-excluded topology does not get a recovery NLP. |
 | `S → air → E` or run-off | Normal free movement from the actual scalar boundary; approaches, all from the ground, consider jump and nonjump outcomes (at an ordinary decision run ticks, walk-offs and walking steps are generated only inside a landing face's fewest-total transfer). | Scalar landing clock, supports and reachability. A completed hard transfer must have exactly one transfer jump, so pure run-off cannot satisfy it. | Eligible selected meaningful landing/contact or anchor query; no per-air-input NLP. |
 | Named stepping: normal step, slab boost, corner cancel, blip/up/corner variants | Existing case builders fix the contact outcome and corresponding physical rows; enabled cases depend on scene/generator settings. | Height and departed-face checks, each option's rows against the approach reach, then the whole move's states against each other (`choice_reachable`). | Surviving selected cases can reach numerical evaluation in generic/unlatched movement or permitted source preparation. Completed stepped transfers cannot establish/satisfy a hard latch. |
@@ -256,7 +256,7 @@ neither queued nor held.
 
 | Boundary | Decision and evidence | Fate of the work | IPOPT worker at this boundary? |
 | --- | --- | --- | --- |
-| Domain / ownership | Enabled movement types, requested caps, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. Caps are limits, not physical-impossibility proofs. | No. |
+| Domain / ownership | Enabled movement types, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. | No. |
 | Early producer prerequisite | Shared `InteractionGate` approach checks. Required contact absent means reject that proposal; unwanted contact absent means omit its avoidance alternatives. Top and underside contacts are checked per rectangle, so an unreachable rectangle is never a walk decision. A built move whose own states cannot be reached together is dropped in generation too (`choice_reachable`). | Retain unknowns; budget/timeout does not become absence. | No; coefficient compilation and interval/disk-relaxation work are analytical preparation. |
 | Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. Persist the cursor across JSON resume. | No. |
 | Fixed-model screen | The program's vertical schedule read from its own trace (`scheduled_vertical`: each move simulated once by the transfer table, never replayed here; the final route's check replays it), required-event envelopes, propagated reach/travel bounds and disk-relaxation exclusion. Accumulated obstacle rows are screened before downstream generation and again when more rows are added. | Reject only the checked proposal/model. Changed rows/projections need their own analysis; separate passes do not establish joint feasibility. | No. The disk relaxation is not the full-strength problem. |
@@ -503,14 +503,14 @@ checks (`search/anchors/adapter.hpp`). The solve entry (`search/application.hpp`
 builds the roots, context, resume checks and gate, and keeps the result. Each publish hands the saver a frozen
 snapshot that names the paths of the repair it patches ([checkpoint storage](CHECKPOINT_STORAGE.md)). The frontier
 expands each decision one movement type at a time (`search/node.hpp`): generation, composition (which names a goal
-arrival's support), the frame's screen and eligibility (incumbent, hard-latch and run bounds, program screen, caps,
-anchor audit), acceptance and linking run in one call, with an ordinary decision's landing faces and launch-face
+arrival's support), the frame's screen and eligibility (incumbent, hard-latch and run bounds, program screen, initial
+jump inputs, anchor audit), acceptance and linking run in one call, with an ordinary decision's landing faces and launch-face
 hops' natural fit (O11), and the frontier applies its queued and held children, exclusions, take-off records and DFS
 state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
 exclusions, queues its children and holds each face's reserved next total as an alternative. Nothing is kept between
-a decision's take-off searches: a restored reserve makes its run-tick bases and moves again from its decision.
-A batch stops where a ready program would be emitted and commits nothing when the budget stops it, so a resumed
-expansion redoes it from the saved cursor.
+a decision's take-off searches: a restored reserve makes its run-tick bases and moves again from its decision. A batch
+covers one movement type and commits nothing when the budget stops it, so a resumed expansion redoes that type; ready
+programs are emitted between batches.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
 hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis

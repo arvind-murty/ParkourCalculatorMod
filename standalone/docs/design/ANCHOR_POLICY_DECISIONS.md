@@ -25,7 +25,7 @@ plan.
 
 A hard jump has one transfer jump between S and E. It can have any allowed number of setup jumps that land back on S before that transfer. This applies to every starting anchor, including the implicit opening support.
 
-A validated one-transfer S→E witness latches the ordered pair globally for the solve, across changed incoming histories/backtracking. Preparatory S→S hops remain legal after the latch. Ordinary runs and setup jumps remain subject to the original domain/caps, and all requested grounded impulses still count in J for ordering. No initial-span exception is needed.
+A validated one-transfer S→E witness latches the ordered pair globally for the solve, across changed incoming histories/backtracking. Preparatory S→S hops remain legal after the latch. Ordinary runs and setup jumps remain subject to the original domain, and all requested grounded impulses still count in J for ordering. No initial-span exception is needed.
 
 The transfer starts after the last completed source contact before the target arrival. Earlier impulses are preparation; the final transfer has exactly one requested grounded impulse. An unfinished prefix can be preparing or in flight without already committing to target versus source landing. A source contact in the target-arrival input belongs to that same physical transfer case rather than resetting preparation. Aliased patches use physical owners.
 
@@ -384,7 +384,7 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   ignores where the decision's player can be, so an entry can name a landing no built move makes; the round only
   tries it. Run counts by start class (`takeoff_runs`):
   1. **Jumping** (a jump, ceiling hit, grind, corner jump cancel or slab boost): k = 1 to `max_takeoff_run_ticks()` =
-     11 run ticks (a flat jump lasts 12 ticks), on top of the request caps and the time bound; k = 0 is the
+     11 run ticks (a flat jump lasts 12 ticks), on top of the time bound; k = 0 is the
      expansion's own jump-now.
   2. **Walk-off** (a fall, a one-input crossing or step-up onto another face): k = 0 to 10, its walk-off input
      (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.

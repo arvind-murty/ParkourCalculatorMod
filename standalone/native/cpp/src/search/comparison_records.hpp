@@ -47,8 +47,7 @@ struct EnumNames<CompatibilityReason> {
 
 template <>
 struct EnumNames<ExclusionReason> {
-    inline static constexpr std::array<std::pair<ExclusionReason, std::string_view>, 8> values{{
-        {ExclusionReason::accepted_program, "accepted_program"},
+    inline static constexpr std::array<std::pair<ExclusionReason, std::string_view>, 7> values{{
         {ExclusionReason::elapsed_inputs_exceed_incumbent_finish, "elapsed_inputs_exceed_incumbent_finish"},
         {ExclusionReason::frame_best_reached, "frame_best_reached"},
         {ExclusionReason::global_single_jump_latch, "global_single_jump_latch"},

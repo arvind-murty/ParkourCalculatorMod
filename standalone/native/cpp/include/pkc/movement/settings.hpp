@@ -21,10 +21,8 @@ struct MovementDomain {
     std::vector<MovementType> types;
 };
 
-// The movement domain and the generation budget, which a resumed search may change without changing its identity.
 struct MovementSettings {
     MovementDomain domain;
-    std::int64_t max_prefixes = 256, max_queued_prefixes = 512, max_choices_per_type = 64, expansions_per_proposal = 8;
 };
 
 // The scene's movement settings, `registered` naming the known generators and the default types; invalid settings

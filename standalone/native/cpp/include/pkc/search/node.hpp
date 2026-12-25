@@ -320,20 +320,14 @@ struct ProposalRecord {
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
 };
 
-// The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
-// also finds each accepted child's landing face (each face's N for its faster take-offs) and a hop's natural fit
-// (holding one that does not fit, screening one with a position out of reach, fit_position_unreachable). `seen` holds
-// the queued program keys; `budget` is called per proposal and may throw (nothing is returned then). It stops after a
-// proposal that brings the cursor to a multiple of `choices_per_type` while a complete program is ready, so the
-// frontier can emit it; `finished` says whether the type's proposals ran out instead.
-struct Expansion {
-    std::vector<ProposalRecord> records;
-    bool finished = false;
-};
-Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,
-                      const std::array<double, 4>& initial_bounds,
-                      std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
-                      const std::set<std::string>& seen, const std::function<void()>& budget);
+// The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
+// face (each face's N for its faster take-offs) and a hop's natural fit (holding one that does not fit, screening one
+// with a position out of reach, fit_position_unreachable). `seen` holds the queued program keys; `budget` is called per
+// proposal and may throw (nothing is returned then).
+std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent, MovementType kind,
+                                        const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
+                                        bool ordinary, const std::set<std::string>& seen,
+                                        const std::function<void()>& budget);
 
 // The take's screen of a restored backward variant, which expand_type held unscreened: the creation screen it skipped
 // (its proof and exclusion when it fails). Clears the program's held_backward note.

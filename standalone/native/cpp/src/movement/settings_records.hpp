@@ -20,11 +20,7 @@ void describe(R& d, V& v, MovementDomain*) {
 template <class R, class V>
 void describe(R& s, V& v, MovementSettings*) {
     v.req("maxInputs", s.domain.max_inputs);
-    v.req("maxPrefixes", s.max_prefixes);
-    v.req("maxQueuedPrefixes", s.max_queued_prefixes);
-    v.req("maxChoicesPerType", s.max_choices_per_type);
     v.req("maxEntryInputs", s.domain.max_entry_inputs);
-    v.req("expansionsPerProposal", s.expansions_per_proposal);
     v.req("types", s.domain.types);
 }
 

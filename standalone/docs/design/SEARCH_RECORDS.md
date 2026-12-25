@@ -85,7 +85,7 @@ emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with
 when a validated finish retires it) and `descendant_failed`. A scored arrival's
 DFS record id is a score key: those events name the program's candidate id and keep the record id as `record`.
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
-`higher_ticks_without_structural_advantage`, `accepted_program`, `initial_jump_inputs`, `stage_policy`), where the
+`higher_ticks_without_structural_advantage`, `initial_jump_inputs`, `stage_policy`), where the
 saved exclusion only says `search_policy`.
 
 ## Quantities for research

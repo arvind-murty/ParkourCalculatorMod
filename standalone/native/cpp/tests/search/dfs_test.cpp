@@ -143,8 +143,6 @@ Value scene_f(const Value& finish_box = json("[8, 0, 0, 9, 1, 1]")) {
     blocks.push_back(object({{"id", text("finish")}, {"boxes", array({finish_box})}}));
     put(request, "blocks", array(std::move(blocks)));
     put(request, "goalBlock", text("finish"));
-    put(request, "maxTotalRunTicks", integer_value(60));
-    put(request, "maxRunTicksPerJump", integer_value(60));
     put(request, "movementSearch", object(with(fields(at(request, "movementSearch")), "maxInputs", integer_value(40))));
     return object(std::move(request));
 }
@@ -346,7 +344,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
     get_or_insert(state, "timeBoundExclusions", array({}));
     get_or_insert(state, "minimumRunExclusions", array({}));
-    const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls")), initial_expanded = as_int(at(state, "expanded"));
+    const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls"));
 
     std::shared_ptr<double> clock = t.clock;
     const auto now = [clock] { return clock ? *clock : seconds_now(); };
@@ -441,16 +439,13 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.faces_id = gate->geometry().table_id();
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_face = out.task_face;
-    o.caps = search_caps(fields(t.request));
     o.minimum_run_pruning = t.minimum_run_pruning;
     o.started = started;
     o.deadline = started + t.seconds;
     o.candidate_seconds = 1;
     o.score_seconds = t.seconds;
-    o.batch_size = 24;
     o.numerical_backend = NumericalBackend::relaxed_pipeline;
     o.prior_calls = prior_calls;
-    o.initial_expanded = initial_expanded;
     o.comparison_policy = 1;
     DfsSearch search(dfs_state_from_value(object(std::move(state))), std::move(o), std::move(h), gate, anchors, adapter);
     const Termination termination = search.run().termination;
@@ -1046,8 +1041,6 @@ Value anchor_tree_request(const Array& extra_blocks = {}) {
     Array blocks = items(at(request, "blocks"));
     blocks.insert(blocks.end(), extra_blocks.begin(), extra_blocks.end());
     put(request, "blocks", array(std::move(blocks)));
-    put(request, "maxTotalRunTicks", integer_value(60));
-    put(request, "maxRunTicksPerJump", integer_value(60));
     return object(std::move(request));
 }
 
@@ -1336,8 +1329,7 @@ TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) 
     REQUIRE_WORKER();
     const Value fixture = object({{"request", to_value(prepare_scene(object(flat_request())))},
                                   {"anchorSearch", json(R"({"anchors": []})")},
-                                  {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
-                                                        "score_call_limit": 4, "max_candidates": 4})")}});
+                                  {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20})")}});
     const Value first = solve(fixture);
     ASSERT_FALSE(is_null(key(first, "best")));
     const Value saved = object(with(fields(round_trip(key(first, "searchState"))), "best", kNull));
@@ -1846,10 +1838,7 @@ Value sneaking(const Scene& s, const Value& parent, const std::string& block, st
 // equally timed mid arrivals, goal frames the 20-tick finish.
 TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestObjective) {
     Tree t;
-    Object request = fields(anchor_policy_request());
-    put(request, "maxTotalRunTicks", integer_value(60));
-    put(request, "maxRunTicksPerJump", integer_value(60));
-    t.request = object(std::move(request));
+    t.request = anchor_policy_request();
     t.anchor_search = json(R"({"anchors": ["mid"], "observability": true, "solveEveryDecisionLevels": 1})");
     t.seconds = 3;
     const Scene s = scene();

@@ -78,7 +78,6 @@ PKC_RECORD(ObservationReplay);
 PKC_RECORD(ObservationDecision);
 PKC_RECORD(Observations);
 PKC_RECORD(Discovery);
-PKC_RECORD(DiscoveryWork);
 PKC_RECORD(ComparisonWork);
 PKC_RECORD(Incumbent);
 PKC_RECORD(DfsState);
@@ -106,7 +105,6 @@ template <class R, class V>
 void describe(R& e, V& v, ExpansionState*) {
     v.req("program", e.program);
     v.req("kind", e.kind);
-    v.req("cursor", e.cursor);
     v.opt("landings", e.landings);
     v.opt("held", e.held);
     v.opt("sides", e.sides);
@@ -218,7 +216,6 @@ void describe(R& r, V& v, GenerationReport*) {
     v.req("queuePolicy", r.queue_policy);
     v.req("types", r.types);
     v.req("explicitProgramPriority", r.explicit_program_priority);
-    v.req("deferredPrefixes", r.deferred_prefixes);
     v.req("continuation", r.continuation);
     v.req("minimumTicksProven", r.minimum_ticks_proven);
 }
@@ -428,12 +425,6 @@ void describe(R& d, V& v, Discovery*) {
 }
 
 template <class R, class V>
-void describe(R& w, V& v, DiscoveryWork*) {
-    v.req("expansions", w.expansions);
-    v.req("materializations", w.materializations);
-}
-
-template <class R, class V>
 void describe(R& w, V& v, ComparisonWork*) {
     v.req("assessments", w.assessments);
     v.req("cacheHits", w.cache_hits);
@@ -473,7 +464,6 @@ void describe(R& s, V& v, DfsState*) {
     v.req("observations", s.observations);
     v.req("timeBoundExclusions", s.time_bound_exclusions);
     v.req("minimumRunExclusions", s.minimum_run_exclusions);
-    v.opt("discoveryWork", s.discovery_work);
     v.opt("comparisonWork", s.comparison_work);
     v.opt("comparisonDecisions", s.comparison_decisions);
     v.opt("pendingGoalOwner", s.pending_goal_owner);

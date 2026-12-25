@@ -350,37 +350,18 @@
     },
     "maxWallHits": 0,
     "maxContactCombinations": 0,
-    "maxContactBranches": 32,
-    "maxPassageCandidates": 128,
-    "maxRunTicksPerJump": 64,
-    "maxTotalRunTicks": 64,
     "movementSearch": {
       "types": [
         "normal",
         "ceiling",
         "stepping"
       ],
-      "maxInputs": 200,
-      "maxPrefixes": 2048,
-      "maxQueuedPrefixes": 384,
-      "maxChoicesPerType": 16
+      "maxInputs": 200
     }
   },
   "settings": {
     "seconds": 300,
-    "candidate_seconds": 2,
-    "score_seconds": 8,
-    "max_solver_calls": 1024,
-    "max_candidates": 20,
-    "beam_width": 8,
-    "unknown_slots": 1,
-    "score_call_limit": 6,
-    "final_call_limit": 24,
-    "spatial_seconds": 5,
-    "spatial_calls": 6,
-    "spatial_candidates": 4,
-    "spatial_prefixes": 128,
-    "objective_gap": 0.25
+    "candidate_seconds": 2
   },
   "provenance": {
     "purpose": "Longer Real11: unit B6/B7 and supplied B8-B22; earliest B22 landing then MAXZ",
@@ -400,11 +381,6 @@
   "terminalGoal": {
     "kind": "landing",
     "block": "b22"
-  },
-  "discoverySettings": {
-    "version": 1,
-    "maxGraphExpansions": 5000,
-    "maxGuideMaterializations": 50
   },
   "anchorSearch": {
     "version": 1,

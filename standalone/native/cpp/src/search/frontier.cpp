@@ -92,9 +92,6 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     initial_bounds_ = {x, x, z, z};
     types_ = settings.domain.types;
     goal_face_ = scene_geometry(options_.scene).goal_face(options_.scene).name;
-    max_prefixes_ = settings.max_prefixes;
-    max_queued_prefixes_ = settings.max_queued_prefixes;
-    max_choices_per_type_ = settings.max_choices_per_type;
     max_inputs_ = settings.domain.max_inputs;
 }
 
@@ -387,20 +384,17 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
 }
 
 void Frontier::expand(ExpansionState& e) {
-    // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it. It stops where a
-    // ready program is emitted (the cursor check in run()).
+    // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it.
     std::string context_id;
     const NodeSearch search = hooks_.node_search(context_id);
-    const Expansion batch =
-        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor, initial_bounds_,
-                    max_inputs_, max_choices_per_type_, !state_->ready.empty(), e.landings.has_value(), seen_,
-                    hooks_.budget);
-    for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
+    const std::vector<ProposalRecord> records =
+        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), initial_bounds_, max_inputs_,
+                    e.landings.has_value(), seen_, hooks_.budget);
+    for (const ProposalRecord& record : records) hooks_.apply(record.effects, context_id);
     const std::optional<std::string> node = node_id(e.program);
-    for (const ProposalRecord& record : batch.records) {
+    for (const ProposalRecord& record : records) {
         if (hooks_.record) hooks_.record(record.candidate.value());
         ++state_->generated;
-        e.cursor = record.ordinal + 1;
         commit(record.exclusions, record.screened, record.policy_rejections, node);
         Program child;
         if (record.outcome == ProposalOutcome::queued || record.outcome == ProposalOutcome::held ||
@@ -428,10 +422,7 @@ void Frontier::expand(ExpansionState& e) {
             }
         }
     }
-    if (batch.finished) {
-        ++e.kind;
-        e.cursor = 0;
-    }
+    ++e.kind;
 }
 
 void Frontier::update(Termination termination, std::optional<std::string> message) {
@@ -454,7 +445,6 @@ void Frontier::update(Termination termination, std::optional<std::string> messag
     r.queue_policy = "persistent";
     r.types = types_;
     r.explicit_program_priority = false;
-    r.deferred_prefixes = std::max<std::int64_t>(0, static_cast<std::int64_t>(s.pending.size()) - max_queued_prefixes_);
     r.minimum_ticks_proven = false;
 }
 
@@ -706,7 +696,7 @@ std::optional<Program> Frontier::run() {
     try {
         while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.group || restore()) {
             hooks_.budget();
-            if (!s.ready.empty() && (!s.expansion || s.expansion->cursor % max_choices_per_type_ == 0)) {
+            if (!s.ready.empty()) {
                 Program program = take_ready();
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
                     FateEvent event;
@@ -721,10 +711,6 @@ std::optional<Program> Frontier::run() {
                 return program;
             }
             if (!s.expansion) {
-                if (expanded_ >= max_prefixes_) {
-                    update(Termination::prefix_limit);
-                    return std::nullopt;
-                }
                 if (!s.group) {
                     restore();
                     take_group();

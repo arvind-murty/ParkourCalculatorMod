@@ -193,10 +193,6 @@ struct Discovery {  // the state's discovery of one owner
     bool exhausted = false;
 };
 
-struct DiscoveryWork {
-    std::int64_t expansions = 0, materializations = 0;
-};
-
 struct ComparisonWork {
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
 };
@@ -227,7 +223,6 @@ struct DfsState {
     Observations observations;
     std::vector<TimeBoundExclusion> time_bound_exclusions;
     std::vector<MinimumRunExclusion> minimum_run_exclusions;
-    std::optional<DiscoveryWork> discovery_work;  // set when a session's loop starts
     std::optional<ComparisonWork> comparison_work;
     std::optional<OrderedMap<ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
     std::optional<std::string> pending_goal_owner;

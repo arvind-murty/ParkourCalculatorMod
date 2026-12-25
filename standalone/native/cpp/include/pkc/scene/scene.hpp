@@ -59,8 +59,7 @@ struct Objective {
 // A scene's declared movement search: the limits and generator types it sets; movement_settings checks them and fills
 // in the rest.
 struct MovementSearch {
-    std::optional<std::int64_t> max_inputs, max_prefixes, max_queued_prefixes, max_choices_per_type, max_entry_inputs,
-        expansions_per_proposal;
+    std::optional<std::int64_t> max_inputs, max_entry_inputs;
     std::optional<std::vector<MovementType>> types;
 };
 
@@ -77,13 +76,10 @@ struct Scene {
     std::vector<Support> blocks;  // the start block first
     InputPolicy inputs;
     Objective objective;
-    std::int64_t max_jumps = 0, max_prefixes = 0, max_queued_prefixes = 0, max_run_ticks_per_jump = 0,
-                 max_total_run_ticks = 0, max_flight_inputs = 0;
     bool stair_boost = true;
     // Set in every collision_boxes scene.
     std::optional<CollisionScene> collision_scene;
-    std::optional<std::int64_t> max_wall_hits, max_wall_hit_candidates, max_contact_combinations,
-        max_stepping_profiles, max_combined_events;
+    std::optional<std::int64_t> max_wall_hits, max_wall_hit_candidates, max_contact_combinations;
     std::optional<bool> ceiling_hits;
     std::optional<std::vector<BlockCell>> climbable_cells;
     std::optional<LadderSettings> ladder_search;

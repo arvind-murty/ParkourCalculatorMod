@@ -19,11 +19,7 @@ MovementSettings movement_settings(const Scene& scene, const std::vector<Movemen
     const MovementSearch declared = scene.movement_search.value_or(MovementSearch{});
     const std::vector<std::tuple<const char*, const std::optional<std::int64_t>*, std::int64_t*>> limits = {
         {"maxInputs", &declared.max_inputs, &s.domain.max_inputs},
-        {"maxPrefixes", &declared.max_prefixes, &s.max_prefixes},
-        {"maxQueuedPrefixes", &declared.max_queued_prefixes, &s.max_queued_prefixes},
-        {"maxChoicesPerType", &declared.max_choices_per_type, &s.max_choices_per_type},
-        {"maxEntryInputs", &declared.max_entry_inputs, &s.domain.max_entry_inputs},
-        {"expansionsPerProposal", &declared.expansions_per_proposal, &s.expansions_per_proposal}};
+        {"maxEntryInputs", &declared.max_entry_inputs, &s.domain.max_entry_inputs}};
     for (const auto& [key, value, out] : limits)
         if (*value) {
             const std::string name = key;
@@ -49,8 +45,7 @@ MovementSettings movement_settings(const Scene& scene, const std::vector<Movemen
 
 MovementSearch movement_search(const MovementSettings& settings) {
     const MovementDomain& d = settings.domain;
-    return {d.max_inputs,         settings.max_prefixes, settings.max_queued_prefixes, settings.max_choices_per_type,
-            d.max_entry_inputs, settings.expansions_per_proposal, d.types};
+    return {d.max_inputs, d.max_entry_inputs, d.types};
 }
 
 }  // namespace pkc
