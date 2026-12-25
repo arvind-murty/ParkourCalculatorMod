@@ -387,6 +387,14 @@ TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
     check("committed through", Changes::both, [](Program& p) { p.committed_through = 5; });
     // Variant and repair: rows with their owners, and the corner turns.
     check("variant row", Changes::program, [variant](Program& p) { p.profile.position_constraints[variant].rhs += .1; });
+    // Their chains hash only the ticks with such rows, so the tick itself must count.
+    check("variant row tick", Changes::program, [variant, n](Program& p) {
+        ConstraintRow& row = p.profile.position_constraints[variant];
+        row.t1 = row.t1 == n ? n - 1 : n;
+        row.t2.reset();
+    });
+    check("repair row tick", Changes::program,
+          [kept, n](Program& p) { p.profile.position_constraints[kept].t1 = n - 1; });
     check("variant owner", Changes::program, [variant](Program& p) { (*p.profile.constraint_owners)[variant] += 1; });
     check("repair row", Changes::program, [kept](Program& p) { p.profile.position_constraints[kept].rhs += .1; });
     check("repair owner", Changes::program, [kept](Program& p) { (*p.profile.constraint_owners)[kept] = 1; });

@@ -29,19 +29,19 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 56 s with the save at the end, of which the search is 41 s; peak memory footprint 2.6 GB, nearly all of it the search's own |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 51 s with the save at the end, of which the search is 36 s; peak memory footprint 2.6 GB, nearly all of it the search's own |
 
-Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (4.7 s;
+Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (4.2 s;
 shares overlap):
 
 | Part | Share |
 | --- | --- |
-| The search | 67% |
-| - screening candidate programs (`NodeSearch::screen`) | 25% |
-| - the tick solver, all callers | 10% |
-| The one save at the end (`SearchSaver::finish`) | 31% |
-| Writing JSON text, for saves and identities (`dumps`) | 14% |
-| SHA-256 | 6% |
+| The search | 63% |
+| - screening candidate programs (`NodeSearch::screen`) | 23% |
+| - the tick solver, all callers | 11% |
+| The one save at the end (`SearchSaver::finish`) | 36% |
+| Writing JSON text, for saves and identities (`dumps`) | 16% |
+| SHA-256 | 5% |
 
 With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
 
@@ -52,13 +52,13 @@ above (shares overlap):
 
 | Part | Share |
 | --- | --- |
+| Decision checks (`evaluate_node`) | 31% |
 | Screening candidate programs (`NodeSearch::screen`) | 27% |
-| Decision checks (`evaluate_node`) | 28% |
-| Keys: records turned into JSON, written and hashed | 28% |
-| - program keys (`chain` in `program.cpp`) | 13% |
-| - the row generator's context (`ConstraintVariants`) | 7% |
-| - problem hashes (`fingerprint`) | 5% |
-| The tick solver, all callers | 16% |
+| The tick solver, all callers | 18% |
+| Keys built as JSON, written and hashed | 18% |
+| - the row generator's context (`ConstraintVariants`) | 9% |
+| - problem hashes (`fingerprint`) | 6% |
+| Program keys (`program_key`, `program_physics_key`) | 5% |
 | Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |
 | Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
 
@@ -89,6 +89,7 @@ above (shares overlap):
 - Held-back moves are looked at only when a decision node they wait on dies, which counts of live work per node tell
   (`search/reserves`). The check runs before every program taken from the queue, so its cost must not grow with the
   queue.
+- Program keys hash the typed fields' bytes (`KeyBytes`), with no JSON in between.
 - A digest is built only where something reads it: a program check's interaction proof has no id (a transfer bound,
   which cites its proofs, asks `interaction_proof_id`), and visits on one tick are ordered by face name.
 - Bounded caches: interaction gate 512 entries (`kGateCacheSize`), variant preparation 256 and analysis 128
@@ -99,7 +100,7 @@ above (shares overlap):
 | File | What to look at without changing behavior |
 | --- | --- |
 | `canonical`, `search/identity` | `digest` (owned by `canonical`; a replacement must keep its exact bytes, since search order breaks ties on it), `solve_identity`: repeated canonical serialization. |
-| `program`, `gate` | `program_key` (the shared, variant and repair chains plus the walked program fields), `compile_program`: repeated serialization of immutable content. Both keys resume the parent's per-state chains. |
+| `program`, `gate` | `program_key` (the shared, variant and repair chains plus the walked program fields), hashed about 3.5 times per program; `compile_program`: repeated work on immutable content. Both keys resume the parent's per-state chains. |
 | `reachability/service`, `search/application_internal.hpp` | `Gate::prepare` key construction (scene and program physics key), which costs even on a cache hit. |
 | `search/engine` | `evaluate_prepared`: coefficients, replay, solve identity, variants, validation. |
 | `constraints/variants` | Repeated canonical row sets and cursor records. |
