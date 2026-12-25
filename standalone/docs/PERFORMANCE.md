@@ -29,37 +29,55 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, stopped after 2,048 expansions | 3,261 solver calls, no finish, 24 s with the save at the end, of which the search is 21 s; peak memory footprint 1.1 GB, nearly all of it the search's own |
+| Real11 extended, stopped after 2,048 expansions | 3,261 solver calls, no finish, 21 s with the save at the end, of which the search is 16 s; peak memory footprint 1.1 GB, nearly all of it the search's own |
 
 Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (2.2 s;
 shares overlap):
 
 | Part | Share |
 | --- | --- |
-| Everything but the save | 84% |
-| - screening candidate programs (`NodeSearch::screen`) | 37% |
-| - the tick solver, all callers | 20% |
-| The one save at the end (`SearchSaver::finish`) | 16% |
-| Writing JSON text, for saves and identities (`dumps`) | 5% |
-| SHA-256 | 4% |
+| Everything but the save | 81% |
+| - screening candidate programs (`NodeSearch::screen`) | 31% |
+| - the tick solver, all callers | 27% |
+| The one save at the end (`SearchSaver::finish`) | 19% |
+| Writing JSON text, for saves and identities (`dumps`) | 6% |
+| SHA-256 | 5% |
 
-The save is 14% of the 2,048-expansion run above. With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
-
-A program screen's solve takes 97 µs on average over 3,106 screens of that run.
+The save is 24% of the 2,048-expansion run above. With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
 
 A short run hides costs that grow with the queue, so profile a long one too. In the search of the 2,048-expansion run
 above (shares overlap):
 
 | Part | Share |
 | --- | --- |
-| Screening candidate programs (`NodeSearch::screen`) | 44% |
-| Decision checks (`evaluate_node`) | 31% |
-| The tick solver, all callers | 34% |
-| Problem hashes (`fingerprint`) | 2% |
+| Screening candidate programs (`NodeSearch::screen`) | 35% |
+| Decision checks (`evaluate_node`) | 36% |
+| The tick solver, all callers | 41% |
+| Problem hashes (`fingerprint`) | 3% |
 | Keys still built as JSON (`digest`) | 2% |
-| Program keys (`program_key`, `program_physics_key`) | 7% |
+| Program keys (`program_key`, `program_physics_key`) | 5% |
 | Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |
 | Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
+
+What each check on the way to a queued program costs and rules out, in the same run (timers around each check; a check
+is asked only about what the ones above it let through):
+
+| Check | Asked | Ruled out | Mean time |
+| --- | --- | --- | --- |
+| Face table, tops (`candidate_faces`) | 361,584 faces | 68% | 0.05 µs |
+| Face table, ceilings (`candidate_option`) | 139,536 faces | 87% | 0.1 µs |
+| A move's rows in reach (`rows_reachable`), its flight envelopes included | 238,459 | 42% | 5.1 µs |
+| A move's rows together (`rows_together`) | 53,334 | 27% | 3.7 µs |
+| A walk-off's side in reach (`walk_off`) | 4,602 | 17% | 3.4 µs |
+| A corner's crossing in reach (`corner_crossing_reachable`) | 15,441 | 0 | 1.3 µs |
+| Time bound, latch, frame best and slower-run bounds | 29,142 | 0 | 0.3 µs |
+| Dead prefix (`prefix_viability`) | 29,142 | 0 | 2.3 µs |
+| Vertical schedule (`prepared`, which the relaxed solve reads) | 29,142 | 0 | 42 µs |
+| Relaxed solve (`relaxation`) | 29,050 | 29% | 147 µs |
+| Anchor order and first-jump cap (`refusal`) | 20,798 | 4% | 9 µs |
+| Already generated (`program_key`) | 22,566 | 0 | 9 µs |
+
+The run finds no route, so the bounds that need a finish never rule anything out there.
 
 ## Cost levers in place
 
@@ -77,8 +95,8 @@ above (shares overlap):
   store instead of 152 MB.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
   ([obstacle relevance](design/OBSTACLE_RELEVANCE.md)), and accumulated passage rows screened before each extension
-  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). A program's reach envelopes are built once, by its creation
-  screen, and its node and leg solves read that analysis from the gate's cache. The scene's face table (`Scene::geometry`, built once with
+  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). A program's creation screen builds no reach
+  envelopes, since its relaxed solve rejects all they would; its node solve builds them. The scene's face table (`Scene::geometry`, built once with
   each top's reachable faces and step neighbours) removes faces out of one flight's reach, and tops out of one step's,
   before generation.
 - Children extend their parent: an append without ladder involvement traces only its new ticks and copies the

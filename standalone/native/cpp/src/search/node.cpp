@@ -252,8 +252,6 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     if (!bound) bound = reserve_slower(program, effects);
     if (!bound) bound = run_bound(program, effects);
     if (bound) return *bound;
-    // check_program builds this program's analysis, which the hop hold's natural fit reads (never building one), so
-    // nothing passes this screen without it.
     if (std::optional<ProgramProof> proof = gate->check_program(std::make_shared<const Program>(program))) return *proof;
     return std::nullopt;
 }
@@ -440,15 +438,6 @@ NaturalFit check_fit(const Program& decision, const Coefficients& ticks, const s
                        target, slice(ticks.magnitude), slice(ticks.friction), via);
 }
 
-// The analysis the screen left in the gate's cache for `program`, with its preparation; never built here (owner: only
-// existing envelopes), so a program without one is an error.
-std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> screened_analysis(
-    const NodeSearch& search, const std::shared_ptr<const Program>& program) {
-    auto found = search.gate->cached_analysis(program);
-    if (!found.second) fail("A measured program has no cached analysis: " + program_key(*program));
-    return found;
-}
-
 // The fit at `check` toward `target`, its room through `via` when given: neutral and unmeasured at the decision
 // itself, where there is no travel yet.
 FitMeasure fit_measure(const Program& decision, const Coefficients& ticks, const std::vector<NumBox>& target,
@@ -459,14 +448,14 @@ FitMeasure fit_measure(const Program& decision, const Coefficients& ticks, const
 }
 
 // The one natural-fit measurement of a jump, shared by measure_moves and the hop hold (O11): `program`'s stepping
-// positions and destination toward `target`, each within the program's own envelopes (its screened analysis), and a
+// positions and destination toward `target`, each within the program's own envelopes (its analysis, built here), and a
 // ceiling hit's rectangle at its hit, every later position's room running through it. `program` is the `first` choice
 // appended to `base` (the decision, or a run-prepared base on its face). It stops at its first position the reach
 // leaves empty (`unreachable`: the move is pruned).
 TransferFit measure_jump(const NodeSearch& search, const Program& decision, const std::vector<NumBox>& target,
                          const Program& base, const std::shared_ptr<const Program>& program,
                          const MovementChoice& first) {
-    const auto [prepared, analysis] = screened_analysis(search, program);
+    const auto [prepared, analysis] = search.gate->analyzed(program);
     TransferFit fit;
     const std::vector<RegionCheck> checks = region_checks(*program, base.profile.duration, base.terminal_support,
                                                           prepared->result.route, &first, analysis->envelopes);
@@ -1014,7 +1003,7 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
             // The last plain run's support contact on L: the only region its input's rows bind, within the base's own
             // envelopes.
             budget();
-            const auto [prepared, analysis] = screened_analysis(search, group.base);
+            const auto [prepared, analysis] = search.gate->analyzed(group.base);
             const std::vector<RegionCheck> run = region_checks(base, start - 1, base.terminal_support,
                                                                prepared->result.route, nullptr, analysis->envelopes);
             if (std::any_of(run.begin(), run.end(), empty)) continue;  // every move starts after that run

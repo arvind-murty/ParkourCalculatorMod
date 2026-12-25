@@ -68,15 +68,10 @@ public:
     // ones its analysis models with, without building that analysis or its reach envelopes.
     std::shared_ptr<const Coefficients> coefficients(const Route& route, const Plan& plan);
     std::shared_ptr<const GateAnalysis> analysis(const std::shared_ptr<const Program>& program);
-    // The analysis with the preparation it models, both null when the vertical schedule is infeasible. The screen and
-    // the program's node and leg solves share it: a leg's goal face and terminal check leave the model unchanged.
+    // The analysis with the preparation it models, both null when the vertical schedule is infeasible. A program's node
+    // and leg solves share it: a leg's goal face and terminal check leave the model unchanged.
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
-    // What analyzed() cached for `program`, built by an earlier call (the screen's); both null when either is not in
-    // the cache. Never builds, counts or refreshes.
-    std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> cached_analysis(
-        const std::shared_ptr<const Program>& program) const;
-    std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
     // The approach envelopes holding approach state `state` (the question's last: a motion phase of input t needs t + 1).
     // A state past the horizon, the approach's last state, or an approach that can't be built, is an error.
     std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t state, bool jumping);
@@ -94,10 +89,11 @@ public:
     bool rows_together(const GenerationContext& context, const MovementChoice& choice, bool jumping,
                        const GateLabel& label);
 
-    // The program's rejection proof, if any.
+    // The program's rejection proof, if any: its vertical schedule, then its disk relaxation. It builds no envelopes:
+    // they bound the same model more loosely, so they reject nothing the relaxation passes.
     std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program);
     // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
-    std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis);
+    std::optional<DiskScreen> relaxation(const GatePrepared& prepared);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -123,9 +119,6 @@ private:
                                     const std::function<std::shared_ptr<const T>()>& build);
     template <class T>
     const T& remember(const std::string& key, const std::function<T()>& build);
-    // The cache's entry under `key`, null when absent; never builds, counts or refreshes.
-    template <class T>
-    std::shared_ptr<const T> peek(const std::string& key) const;
     // The cache keys prepared() and analyzed() file `program` under.
     std::string prepared_key(const Program& program, bool require_complete) const;
     std::string analysis_key(const GatePrepared& prepared, const Program& program) const;

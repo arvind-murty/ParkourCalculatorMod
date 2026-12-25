@@ -206,9 +206,8 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
 // expand_type's hop hold (O11) takes of a hop. Every estimate starts at the decision's annotated point and velocity,
 // so a decision without them, or with no anchor left, returns the groups unmeasured. A move that does not jump first,
 // or whose visits after its base reach the next anchor, has no fit. Travel and reach are read from each measured
-// program's analysis as the caller's screen left it in the gate's cache (InteractionGate::cached_analysis): a program
-// without one is an error, and nothing is analyzed, ordered, screened, generated or solved. `budget` is called before
-// each program's measurement and may throw, leaving no result.
+// program's analysis (InteractionGate::analyzed), and nothing is ordered, screened, generated or solved. `budget` is
+// called before each program's measurement and may throw, leaving no result.
 std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
                                          std::vector<PreparedMoves> groups, const std::function<void()>& budget);
 

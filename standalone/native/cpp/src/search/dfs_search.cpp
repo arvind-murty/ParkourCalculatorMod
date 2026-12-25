@@ -354,10 +354,11 @@ std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
 }
 
 Objective DfsSearch::program_objective(const Program& program) {
-    // The node solve's objective, from the preparation and analysis the program's screen cached (search/node.cpp).
+    // From the analysis the node solve reads next, so the gate builds it once for both.
     const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
-    // Its screen excluded a program whose envelopes contradict; a frame-end program drops only repair rows, so its
-    // envelopes are at least as wide.
+    // The envelopes hold no contradiction: the relaxed solve of its creation screen met every row to within 1e-9
+    // (kTickLimitTolerance), and they are padded by more. A frame-end program drops only repair rows, so its envelopes
+    // are at least as wide.
     return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
                                        &analysis->envelopes);
 }

@@ -91,13 +91,6 @@ std::string InteractionGate::analysis_key(const GatePrepared& prepared, const Pr
         array({integer_value(kProofPolicy), text(prepared.key), codec::encode(program.parent_ticks)}));
 }
 
-template <class T>
-std::shared_ptr<const T> InteractionGate::peek(const std::string& key) const {
-    const auto found = index_.find(key);
-    if (found == index_.end()) return nullptr;
-    return std::any_cast<std::shared_ptr<const T>>(found->second->second);
-}
-
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
     const std::string key = prepared_key(*program, require_complete);
@@ -123,27 +116,12 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
-std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> InteractionGate::cached_analysis(
-    const std::shared_ptr<const Program>& program) const {
-    const std::shared_ptr<const GatePrepared> prepared =
-        peek<GatePrepared>("prepared:" + prepared_key(*program, false));
-    if (!prepared) return {nullptr, nullptr};
-    const std::shared_ptr<const GateAnalysis> analysis =
-        peek<GateAnalysis>("analysis:" + analysis_key(*prepared, *program));
-    if (!analysis) return {nullptr, nullptr};
-    return {prepared, analysis};
-}
-
 std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& route, const Plan& plan) {
     const CoefficientRequest request = coefficient_request(route, plan);
     return cached<Coefficients>("coefficients:" + coefficients_key(request), "coefficient",
                                 [&]() -> std::shared_ptr<const Coefficients> {
         return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });
-}
-
-std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<const Program>& program) {
-    return required_proof(*this->analysis(program), *program, geometry_);
 }
 
 const TransferTable& InteractionGate::transfers(const std::optional<Launch>& launch) {
@@ -311,29 +289,26 @@ bool InteractionGate::rows_together(const GenerationContext& context, const Move
     return false;
 }
 
-std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
-                                                      const GateAnalysis& analysis) {
-    auto prepared = this->prepared(program);
-    Route route = prepared->result.route;
+std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepared) {
+    Route route = prepared.result.route;
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     const std::vector<Region> footprints = route_footprints(route.faces);
     for (std::size_t i = 0; i < route.faces.size(); ++i) route.faces[i].derived_footprint = footprints.at(i);
     Plan plan = schedule(route);
-    plan.vertical = prepared->result.plan.vertical;
-    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {});
+    plan.vertical = prepared.result.plan.vertical;
+    const auto compiled_ticks = coefficients(prepared.result.route, prepared.result.plan);
+    return disk_screen(numerical_problem(route, plan, *compiled_ticks, nullptr), {});
 }
 
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program) {
-    auto analysis = this->analysis(program);
-    const std::string key = "screen:" + analysis->key;
+    const auto prepared = this->prepared(program);
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     using Verdict = std::optional<ProgramProof>;
-    auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
-        if (std::optional<ProgramProof> proof = required(program)) return std::make_shared<const Verdict>(proof);
+    auto verdict = cached<Verdict>("screen:" + prepared->key, "screen", [&]() -> std::shared_ptr<const Verdict> {
         if (wall_hits) return std::make_shared<const Verdict>();
         // The disk relaxation's proof when the screen is infeasible.
         count("relaxationChecks");
-        const std::optional<DiskScreen> screen = relaxation(program, *analysis);
+        const std::optional<DiskScreen> screen = relaxation(*prepared);
         if (!screen || !screen->proof) return std::make_shared<const Verdict>();
         ProgramProof proof;
         proof.reason = screen->proof->reason;

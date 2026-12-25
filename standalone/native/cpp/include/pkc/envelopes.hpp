@@ -46,7 +46,6 @@ enum class ProofReason {
     no_program,
     norm_reach_contradiction,
     not_ruled_out,
-    required_interaction_unreachable,
     search_policy,
     window_outside_context
 };

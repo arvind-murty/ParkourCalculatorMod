@@ -198,11 +198,28 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
     throw std::out_of_range("no " + name + " choice");
 }
 
+bool envelopes_reach(InteractionGate& gate, const Program& program, const std::string& face, std::int64_t tick,
+                     double shift) {
+    const auto analysis = gate.analysis(std::make_shared<const Program>(program));
+    const Face& reached = gate.geometry().face(face);
+    for (std::size_t k = 0; k < reached.cover.size(); ++k) {
+        Box region = contact_region(reached, k);
+        region[0] += shift;
+        region[3] += shift;
+        const InteractionQuery query{std::nullopt, reached.name, reached.cover[k], region,
+                                     InteractionRole::required_contact, false, std::nullopt,
+                                     {{tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}}};
+        if (query_interaction(query, analysis->envelopes, analysis->key).status != InteractionStatus::absent)
+            return true;
+    }
+    return false;
+}
+
 bool in_reach(const Scene& scene, const Program& program) {
     InteractionGate screen(scene);
     const auto shared = std::make_shared<const Program>(program);
     const auto analysis = screen.analysis(shared);
-    return analysis && !analysis->envelopes.contradiction && !screen.required(shared);
+    return analysis && !analysis->envelopes.contradiction && !screen.check_program(shared);
 }
 
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,

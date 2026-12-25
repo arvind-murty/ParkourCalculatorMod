@@ -1,11 +1,10 @@
-// The interaction gate's screen on a prepared program (reachability/service.hpp): the analysis model, its envelopes
-// and the required-contact proof.
+// The interaction gate's work on a prepared program (reachability/service.hpp): the analysis model, its envelopes, the
+// interaction queries on them and a rejected program's proof.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "pkc/envelopes.hpp"
@@ -74,24 +73,14 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 // The id a record cites the query's proof by: a digest, so built only for a proof that is cited.
 std::string interaction_proof_id(const InteractionQuery& query, const std::string& context);
 
-// Why a program cannot go on: a contact it requires is unreachable (required_interaction_unreachable at an input, with
-// its face, or its boxes for ladder geometry, and the reach verdict or interaction proof), its run-off cannot leave the
-// launch face (launch_support_not_left at an input, with the face), or the disk relaxation is infeasible
-// (disk_control_relaxation_infeasible, with the relaxation and the solve status).
+// Why a program cannot go on: the disk relaxation is infeasible (disk_control_relaxation_infeasible, with the relaxation and the solve status), a hop back onto its launch face has
+// an empty position (fit_position_unreachable at an input, with the face), or its proposal was invalid or refused
+// (no_program, entry_impossible, search_policy).
 struct ProgramProof {
-    ProofReason reason = ProofReason::required_interaction_unreachable;
+    ProofReason reason = ProofReason::disk_control_relaxation_infeasible;
     std::optional<std::int64_t> input;
     std::optional<std::string> face;
-    std::optional<std::vector<Box>> boxes;
-    std::optional<std::variant<ReachVerdict, InteractionProof>> proof;
     std::optional<std::string> relaxation, status;
 };
-
-// The rejection proof of the contacts the analysed program still requires, if any. Each event's face is checked by its
-// cover rectangles' contact regions: only those holding the program's rectangle there (a contact's, or a case's
-// position after), all of them for an event without one (a corner case); an event without a face of the table (ladder
-// geometry) by its boxes.
-std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program,
-                                           const SceneGeometry& geometry);
 
 }  // namespace pkc

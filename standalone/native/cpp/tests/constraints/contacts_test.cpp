@@ -1538,13 +1538,14 @@ std::set<Key> table_keys(const TransferTable& table) {
 }
 
 // From a grounded node, whose choices are its launch's transfer table's: every move each_ground_move builds that the
-// table does not list (each a whole move, ending grounded) fails the screen's required-contact check. Returns how many
-// it checked.
+// table does not list (each a whole move, ending grounded) fails the program check. Returns how many it checked.
 std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate, const Launch& launch) {
     GenerationContext c = context(node, gate);
     c.launch = launch;
     const std::set<Key> listed = table_keys(gate.transfers(launch));
-    auto rejected = [&](const Program& p) { return gate.required(std::make_shared<const Program>(p)).has_value(); };
+    auto rejected = [&](const Program& p) {
+        return gate.check_program(std::make_shared<const Program>(p)).has_value();
+    };
     std::int64_t checked = 0;
     each_ground_move(c, node, gate, [&](const Key& key, std::optional<MovementChoice> choice) {
         if (listed.count(key) || !choice) return;

@@ -2232,7 +2232,7 @@ TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) 
 TEST(CompleteMoveTests, GroundSteppingCasesReachTheirOwnFaceOnTheirSteppingTick) {
     // A ground stepping case moves at the height where its case stops the move: on its top for a normal step or slab
     // boost, the attempted jump's for a corner jump cancel. Its tick's phases have finite heights and still reach the
-    // case's own face, so the screen's required check passes on every completed move that holds the case.
+    // case's own face, on every completed move that holds the case.
     for (const std::string name : {"normal_step", "slab_boost", "corner_jump_cancel"}) {
         SCOPED_TRACE(name);
         const MovementCase kind = codec::from_value<MovementCase>(key(test::stepping_fixture(name), "case"), "case");
@@ -2248,7 +2248,7 @@ TEST(CompleteMoveTests, GroundSteppingCasesReachTheirOwnFaceOnTheirSteppingTick)
             if (event == cases.end()) continue;
             ++examples;
             const auto program = std::make_shared<const Program>(m.program);
-            EXPECT_FALSE(run.gate.required(program).has_value());
+            EXPECT_TRUE(test::envelopes_reach(run.gate, *program, event->face.value(), event->input));
             const auto analysis = run.gate.analysis(program);
             ASSERT_TRUE(analysis);
             const PhaseBoxes& tick = analysis->envelopes.phases.at(event->input);
@@ -3098,15 +3098,9 @@ SpaceBox own_reach(const GateAnalysis& analysis, std::int64_t state) {
     return states[static_cast<std::size_t>(state)];
 }
 
-// The reach the fit holds a measured `program`'s positions within: its own envelopes at absolute `state`, from the
-// analysis its screen left in the gate's cache.
-SpaceBox own_reach(const InteractionGate& gate, const Program& program, std::int64_t state) {
-    const auto [prepared, analysis] = gate.cached_analysis(std::make_shared<const Program>(program));
-    if (!analysis) {
-        ADD_FAILURE() << "no cached analysis for " << move_text(program);
-        return {};
-    }
-    return own_reach(*analysis, state);
+// The reach the fit holds a measured `program`'s positions within: its own envelopes at absolute `state`.
+SpaceBox own_reach(InteractionGate& gate, const Program& program, std::int64_t state) {
+    return own_reach(*gate.analysis(std::make_shared<const Program>(program)), state);
 }
 
 // `regions` within the envelope state `reach` (within_reach, as the fit clips), those left empty dropped.
@@ -3198,9 +3192,7 @@ bool passes(const NodeSearch& search, const Program& decision, const Program& p)
 }
 
 // `groups` from `decision` with only what `search`'s screen passes, as the live search keeps them: each run-prepared
-// base and each move, screened in order, so measure_moves can read the analyses the screen left. For measuring whole
-// groups at once in scenes small enough that no later screen evicts an earlier analysis from the gate's cache (512
-// entries); a test whose scene is not fails here.
+// base and each move.
 std::vector<PreparedMoves> screened(const NodeSearch& search, const Program& decision,
                                     std::vector<PreparedMoves> groups) {
     std::vector<PreparedMoves> out;
@@ -3213,10 +3205,6 @@ std::vector<PreparedMoves> screened(const NodeSearch& search, const Program& dec
         g.moves = std::move(kept);
         out.push_back(std::move(g));
     }
-    for (const PreparedMoves& g : out)
-        for (const CompletedMove& m : g.moves)
-            if (!search.gate->cached_analysis(std::make_shared<const Program>(m.program)).second)
-                ADD_FAILURE() << "a later screen evicted the analysis of " << move_text(m.program);
     return out;
 }
 
@@ -3379,10 +3367,9 @@ std::map<std::string, std::int64_t> analysis_work(const InteractionGate& gate) {
 
 Scene finish_beyond(const std::string& name);
 
-TEST(MoveFitTests, MeasuringReadsOnlyTheAnalysesTheScreenLeft) {
-    // A measurement right after the screen, one fresh run per scene: it reads the analyses the screen left in the
-    // gate's cache and nothing else (no analysis, approach or choice built or asked, nothing screened). On a fresh
-    // gate, where nothing was screened, it fails rather than build one (owner: only existing envelopes).
+TEST(MoveFitTests, MeasuringBuildsOnlyTheMeasuredAnalyses) {
+    // One fresh run per scene: a measurement builds the measured programs' analyses and nothing else (no approach or
+    // choice built or asked, nothing screened), and a repeat reads them from the gate's cache.
     for (const std::string& name : {"slab", "cancel", "lid"}) {
         SCOPED_TRACE(name);
         FrontierRun run(name == "slab"    ? stepup2()
@@ -3407,24 +3394,19 @@ TEST(MoveFitTests, MeasuringReadsOnlyTheAnalysesTheScreenLeft) {
         const std::int64_t asked = requests, screened_count = screens;
         ASSERT_GT(screens, 0);
         const std::vector<PreparedMoves> out = measure_moves(search, decision, raw, kNoBudget);
-        EXPECT_EQ(generated, analysis_work(run.gate));
+        const std::map<std::string, std::int64_t> built = analysis_work(run.gate);
+        for (const char* name : {"approachBuilds", "checked", "exclusions"})
+            EXPECT_EQ(generated.at(name), built.at(name)) << name;
         EXPECT_EQ(asked, requests);
         EXPECT_EQ(screened_count, screens);
         EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, out));
         const auto measures = fit_measures(out);
         EXPECT_TRUE(std::any_of(measures.begin(), measures.end(), [](const auto& m) { return std::get<3>(m) > 0.; }));
         EXPECT_EQ(measures, fit_measures(measure_moves(search, decision, raw, kNoBudget)));
-        EXPECT_EQ(generated, analysis_work(run.gate)) << "a repeat";
-        FrontierRun cold(run.scene);
-        cold.guide_points = run.guide_points;
-        NodeSearch fresh = cold.node_search();
-        production_guides(cold, fresh);
-        const std::map<std::string, std::int64_t> idle = analysis_work(cold.gate);
-        EXPECT_ANY_THROW(measure_moves(fresh, start_on(cold), raw, kNoBudget)) << "a fresh gate has no analyses";
-        EXPECT_EQ(idle, analysis_work(cold.gate)) << "and builds none";
+        EXPECT_EQ(built.at("analysisMisses"), analysis_work(run.gate).at("analysisMisses")) << "a repeat";
     }
-    // A cold gate whose compiler doubles every magnitude, its screen analyzing with it: the fit travels by the
-    // coefficients of the analysis the screen left, so neither skipping that analysis nor compiling elsewhere passes.
+    // A cold gate whose compiler doubles every magnitude: the fit travels by the coefficients of the gate's own
+    // analysis, so compiling elsewhere does not pass.
     FrontierRun run(stepup2());
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
@@ -3772,10 +3754,8 @@ void push_landings_out_of_reach(NodeSearch& search, const std::string& face, int
     };
 }
 
-TEST(MoveFitTests, TheHoldFailsOnAHopTheScreenLeftNoAnalysisFor) {
-    // A screen that passes every program without analyzing it (no real screen does): every hop back onto start has no
-    // envelopes in the gate's cache, and the hold fails on the first rather than build them (owner: only existing
-    // envelopes). Every analysis the gate builds on the way is one of generation's approaches.
+TEST(MoveFitTests, TheHoldBuildsTheEnvelopesOfItsHops) {
+    // No screen builds envelopes, so the hold builds each measured hop's own beside generation's approaches.
     FrontierRun run(long_start());
     run.guide_points = start_to_goal(run.scene);
     NodeSearch search = run.node_search();
@@ -3783,11 +3763,14 @@ TEST(MoveFitTests, TheHoldFailsOnAHopTheScreenLeftNoAnalysisFor) {
     const Program root = start_on(run);
     const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
     const std::map<std::string, std::int64_t> before = analysis_work(run.gate);
-    EXPECT_ANY_THROW(expand_type(search, root, MovementType::normal, {x, x, z, z}, true, {},
-                                 kNoBudget));
+    const std::vector<ProposalRecord> records =
+        expand_type(search, root, MovementType::normal, {x, x, z, z}, true, {}, kNoBudget);
     const std::map<std::string, std::int64_t> after = analysis_work(run.gate);
+    const auto hops = std::count_if(records.begin(), records.end(),
+                                    [](const ProposalRecord& r) { return r.ordinary && r.ordinary->fit; });
+    EXPECT_GT(hops, 0);
     EXPECT_EQ(after.at("analysisMisses") - before.at("analysisMisses"),
-              after.at("approachBuilds") - before.at("approachBuilds"));
+              after.at("approachBuilds") - before.at("approachBuilds") + hops);
 }
 
 // The out-of-reach cases: every jump landing straight back on long_start's start has its landing pushed out of reach,
@@ -3920,7 +3903,7 @@ struct ScreenedLandings {
 
 TEST(NodeScreenTests, ALandingHeldInTheNotchContradictsItsRectangle) {
     // On an L-shaped face each landing is its own program whose rows hold one rectangle, so its reach can't lie in the
-    // notch, off both rectangles, without contradicting them: the screen proves it by reach. Test data, not movement:
+    // notch, off both rectangles, without contradicting them: the screen rejects it. Test data, not movement:
     // two rows at each landing's state hold the player 0.3 into the notch on both axes.
     ScreenedLandings s(l_start());
     ASSERT_FALSE(s.landed.empty());
@@ -3950,9 +3933,9 @@ TEST(NodeScreenTests, ALandingHeldInTheNotchContradictsItsRectangle) {
     }
 }
 
-TEST(NodeScreenTests, AContradictedProgramKeepsItsReachProofAndAimsNowhere) {
+TEST(NodeScreenTests, AContradictedProgramIsRejectedByItsRelaxedSolve) {
     // Test data, not movement: a row at each landing's state 0.5 past what the program's reach allows contradicts its
-    // envelopes, which stop there; the screen proves it as before, never reading an end set past them.
+    // envelopes, which the screen never builds: the relaxed solve rejects the program.
     ScreenedLandings s(long_start());
     ASSERT_FALSE(s.landed.empty());
     for (Program program : s.landed) {
@@ -3969,7 +3952,7 @@ TEST(NodeScreenTests, AContradictedProgramKeepsItsReachProofAndAimsNowhere) {
         std::optional<ScreenProof> proof;
         ASSERT_NO_THROW(proof = s.search.screen(program, effects));
         ASSERT_TRUE(proof);
-        EXPECT_EQ(ProofReason::required_interaction_unreachable, std::get<ProgramProof>(*proof).reason);
+        EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, std::get<ProgramProof>(*proof).reason);
     }
 }
 
@@ -4329,8 +4312,7 @@ TEST(MoveFitTests, ACeilingHitsMoveIsFitToTheCeilingThenThroughIt) {
             for (const CompletedMove& m : g.moves) {
                 if (!m.fit) continue;
                 SCOPED_TRACE(move_text(m.program));
-                const auto [prepared, analysis] = run.gate.cached_analysis(std::make_shared<const Program>(m.program));
-                ASSERT_TRUE(prepared && analysis);
+                const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
                 const ContactEvent* hit = nullptr;
                 for (const ContactEvent& e : prepared->result.route.profile.profile.contact_events)
                     if (e.axis == Axis::y && e.direction == 1 && e.face) hit = &e;

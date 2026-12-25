@@ -56,9 +56,12 @@ Value stepping_fixture(const std::string& name);  // a stepping case fixture by 
 // without a gate; `reachable` generates with the start face's gate and launch, as the search does, keeping only
 // variants each of whose states is in reach. Either way the first variant in_reach is kept.
 Program stepping_program(const std::string& name, Scene& scene, bool reachable = false);
-// Whether the screen's reach checks leave `program` (no reach contradiction, its required contacts reachable). Each
-// rectangle of a face is its own program and generation checks each state's rows alone, so some generated programs
-// pair rectangles out of reach of each other; a test taking a first choice to solve keeps one this leaves.
+// Whether the phases of input `tick` in the program's envelopes meet `face`'s contact region moved by `shift` in x.
+bool envelopes_reach(InteractionGate& gate, const Program& program, const std::string& face, std::int64_t tick,
+                     double shift = 0.);
+// Whether `program` is in reach: its envelopes hold no contradiction and the program check passes. Each rectangle of a
+// face is its own program and generation checks each state's rows alone, so some generated programs pair rectangles out
+// of reach of each other; a test taking a first choice to solve keeps one this leaves.
 bool in_reach(const Scene& scene, const Program& program);
 // A fixture's profile; the fields it leaves out (a contacts-only evidence profile's) take Profile's defaults, a profile
 // with a duration but no Sneak, ladder or unit flags a plain program's, and the old route-profile keys (profileKind,

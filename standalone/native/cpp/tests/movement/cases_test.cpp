@@ -1401,10 +1401,8 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
             SCOPED_TRACE("dropped at input " + std::to_string(e.input));
             std::optional<Program> child = append_choice(program, choice);
             ASSERT_TRUE(child.has_value());
-            // A flight case whose side misses the reach on its lower rectangle (R7) can pass the screen's required
-            // check, which reads the case's face, not the lower one: such a drop is generation's own, on a lower face
-            // of several rectangles.
-            if (!gate.required(std::make_shared<const Program>(std::move(*child))).has_value()) {
+            // A drop the program check would pass is generation's own, on a lower face of several rectangles.
+            if (!gate.check_program(std::make_shared<const Program>(std::move(*child))).has_value()) {
                 ASSERT_TRUE(e.lower_face.has_value());
                 EXPECT_GT(scene_geometry(scene).face(*e.lower_face).regions.size(), 1u);
                 bool own = false;

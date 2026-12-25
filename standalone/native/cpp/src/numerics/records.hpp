@@ -26,7 +26,6 @@ struct EnumNames<ProofReason> {
         {ProofReason::no_program, "no_program"},
         {ProofReason::norm_reach_contradiction, "norm_reach_contradiction"},
         {ProofReason::not_ruled_out, "not_ruled_out"},
-        {ProofReason::required_interaction_unreachable, "required_interaction_unreachable"},
         {ProofReason::search_policy, "search_policy"},
         {ProofReason::window_outside_context, "window_outside_context"}}};
 };
