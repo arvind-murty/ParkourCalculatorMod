@@ -269,7 +269,8 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     }
     auto shared = std::make_shared<const Program>(program);
     // The node solve builds the same objective from the same cached preparation and analysis, so it can reuse this
-    // screen's decided relaxation. Without a preparation check_program proves the schedule infeasible first.
+    // screen's decided relaxation, and the hop hold's natural fit reads this analysis (never building one), so nothing
+    // passes this screen without it. Without a preparation check_program proves the schedule infeasible first.
     const auto [prepared, analysis] = gate->analyzed(shared);
     // A program whose envelopes contradict aims nowhere: they stop at the contradiction, and check_program proves it.
     Objective objective = f.scene.objective;

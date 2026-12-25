@@ -109,6 +109,9 @@ struct NodeSearch {
     std::optional<ExclusionProof> ineligibility(Program& program, NodeEffects& effects) const;
     bool admitted(const Program& program) const;  // accepted_program and the adapter's program_allowed
     std::optional<ExclusionProof> refusal(const Program& program) const;  // why admitted refuses the program
+    // `screen_fn`, when set, replaces the screen. Contract the natural fit relies on: a program the screen passes has
+    // its analysis in the gate's cache (the real screen analyzes before passing; a test's screen_fn must do the same,
+    // as FrontierRun's does), since the hop hold reads that analysis right after and never builds one.
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
