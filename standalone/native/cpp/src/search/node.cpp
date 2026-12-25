@@ -1217,7 +1217,9 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
 
     using Item = TakeoffItem;
     // A restore continues from what the decision's earlier take-off searches made; a first search, or a reserve loaded
-    // from a checkpoint, starts from the decision alone.
+    // from a checkpoint, starts from the decision alone. A budget stop inside this call throws `out` away but leaves the
+    // checks it made in `made`; that is safe only because a budget stop ends the solve and a resumed run loads its
+    // reserves without them.
     std::shared_ptr<TakeoffPrograms> made = program.notes.takeoff_programs;
     if (!made) {
         made = std::make_shared<TakeoffPrograms>();

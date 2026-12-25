@@ -493,7 +493,9 @@ them and their checks), so a restored one makes only the run counts no earlier s
 checked. Those programs are never saved: a reserve loaded from a checkpoint makes them again from its decision. Only
 the restored copy keeps them (`Reserves::restore`), and they go when the decision's last reserve does.
 A batch stops where a ready program would be emitted and commits nothing when the budget stops it, so a resumed
-expansion redoes it from the saved cursor.
+expansion redoes it from the saved cursor. A take-off search the budget stops keeps its checks in the made programs but
+loses their records, exclusions and held-back programs; that is safe only because a budget stop ends the solve, and a
+resumed solve loads its reserves without them.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
 hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis
