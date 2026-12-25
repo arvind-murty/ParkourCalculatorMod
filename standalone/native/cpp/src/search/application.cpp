@@ -104,14 +104,14 @@ namespace {
 // The ordinary jump from rest on `source_top` until it lands on `target_top` (the shared simulator with a target
 // top), or nullopt when it never lands.
 std::optional<Trace> ordinary_jump(double source_top, double target_top, double threshold) {
-    std::vector<std::optional<double>> jumps(200);
+    std::vector<std::optional<double>> jumps(kMaxMoveInputs);
     jumps[0] = kJumpVelocity;
     TraceOptions options;
     options.target_top = target_top;
     options.stop_on_landing = true;
-    Trace trace = trace_ladder_schedule(rest_state(source_top), std::vector<bool>(201, false),
-                                        std::vector<bool>(200, false), std::vector<bool>(200, false), jumps, {},
-                                        threshold, options);
+    Trace trace = trace_ladder_schedule(rest_state(source_top), std::vector<bool>(kMaxMoveInputs + 1, false),
+                                        std::vector<bool>(kMaxMoveInputs, false),
+                                        std::vector<bool>(kMaxMoveInputs, false), jumps, {}, threshold, options);
     if (trace.status != TraceStatus::landed) return std::nullopt;
     return trace;
 }
@@ -198,7 +198,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                 break;
             }
     }
-    const std::vector<MovementType> types = movement_settings(scene).domain.types;
+    const std::vector<MovementType> types = movement_settings(scene).types;
     const bool ceilings = std::find(types.begin(), types.end(), MovementType::ceiling) != types.end();
     if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
@@ -225,7 +225,6 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         GenerationContext context;
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
-        context.max_inputs = duration;
         // The ordinary jump from rest on the source top: its free trace's first `duration` inputs.
         const std::optional<MovementChoice> choice = traced_choice(
             MovementType::normal, context.state,
@@ -326,7 +325,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
 
 MovementSettings event_movement_settings(const Scene& scene) {
     MovementSettings cfg = movement_settings(scene);
-    std::vector<MovementType>& types = cfg.domain.types;
+    std::vector<MovementType>& types = cfg.types;
     types.erase(std::remove_if(types.begin(), types.end(),
                                [](MovementType t) {
                                    return t != MovementType::normal && t != MovementType::ceiling &&
@@ -467,7 +466,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"movementGenerationPolicy", integer_value(17)},
         {"constraintGenerationPolicy", integer_value(kGenerationPolicy)},
         {"scene", scene_without_search(s.scene)},
-        {"domain", codec::encode(s.cfg.domain)},
+        {"domain", codec::encode(s.cfg)},
         {"roots", array(root_keys)},
         {"goals", array({})},
         {"terminal", kNull},
@@ -727,7 +726,7 @@ EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const 
                                                {"roots", kNull},
                                                {"filter", codec::encode(checkpoint_identity)},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
-                                               {"domain", codec::encode(cfg.domain)},
+                                               {"domain", codec::encode(cfg)},
                                                {"postAlarm", codec::encode(settings.post_alarm)}}));
     std::optional<EventSearchState> saved;
     if (run.options.load_resume_state) saved = run.options.load_resume_state();
@@ -890,15 +889,13 @@ SearchTask prepare_search_task(const Value& fixture_value) {
     FaceGoal goal = goal_spec(scene, get_or_null(fixture, "terminalGoal"));
     SearchCaps caps;
     if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
-        const std::int64_t max_inputs = movement_settings(scene).domain.max_inputs;
         std::vector<std::int64_t>& sorted = caps.initial_jump_inputs.emplace();
         for (const Value& t : items(*given)) {
             const auto* n = std::get_if<std::int64_t>(&t.data);
-            if (!n || *n < 0 || *n >= max_inputs)
-                throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+            if (!n || *n < 0) throw std::invalid_argument("Initial jump inputs must be nonnegative integers");
             if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
         }
-        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must name at least one input");
         std::sort(sorted.begin(), sorted.end());
     }
     return {std::move(scene), std::move(goal), std::move(caps)};
@@ -1099,8 +1096,7 @@ SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& option
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not supported");
     const SearchTask task = prepare_search_task(fixture_value);
-    const std::int64_t max_inputs = movement_settings(task.scene).domain.max_inputs;
-    const CheckpointIdentity identity{{task.caps.initial_jump_inputs}, max_inputs};
+    const CheckpointIdentity identity{task.caps.initial_jump_inputs};
     const Settings settings = prepare_search_settings(fixture_value, options, task);
     if (options.records)
         options.records->write(!options.load_resume_state

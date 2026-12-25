@@ -258,7 +258,6 @@ private:
     std::array<double, 4> initial_bounds_{};
     std::vector<MovementType> types_;
     std::string goal_face_;  // the scene's goalFace: the frame's goal
-    std::int64_t max_inputs_ = 0;
     bool finished_ = false;
 };
 

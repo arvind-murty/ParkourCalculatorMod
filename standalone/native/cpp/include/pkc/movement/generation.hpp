@@ -38,7 +38,6 @@ struct GenerationScene {
 struct GenerationContext {
     std::shared_ptr<const Program> program;
     ScalarState state;                  // boundary_state(program)
-    std::int64_t max_inputs = 200;
     double threshold{kVerticalThreshold};
     bool run_tick_choices = true;
     std::optional<Launch> launch;  // the flight's launch (AnchorScene::launch_of); unset after a ladder tick
@@ -77,8 +76,7 @@ const SceneGeometry& context_geometry(const GenerationContext& context);
 std::optional<std::vector<Region>> last_held_rectangles(const GenerationContext& context, const Face& face);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context` that it asks for (`wanted`), in
-// generation order; none when the context has no input left (max_inputs < 1). A context checkBudget that throws stops
-// it.
+// generation order. A context checkBudget that throws stops it.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
 }  // namespace pkc

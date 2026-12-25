@@ -454,8 +454,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
     n.anchors = anchor_names_;
     n.task_face = options_.task_face;
     n.caps = options_.caps;
-    n.max_inputs = options_.cfg.domain.max_inputs;
-    n.types = options_.cfg.domain.types;
+    n.types = options_.cfg.types;
     n.policy_context = policy_context;
     search.records = options_.records != nullptr;
     for (const auto& [frame_id, candidate] : excluded_runs_)

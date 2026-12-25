@@ -323,7 +323,7 @@ Program root(const Scene& scene) {
     return program_from_value(object(r));
 }
 
-// flat_scene stopped after `limit` expansions, maxInputs=60, policy context {version 1, span 0} and a 3 s deadline. The
+// flat_scene stopped after `limit` expansions, policy context {version 1, span 0} and a 3 s deadline. The
 // program filter (a first jump by tick 2, then the start→goal transfer check once latched) is the frame's initial jump
 // inputs and hard latch, which NodeSearch::eligible applies when a child is proposed and, wired as the DFS wires it,
 // when it is taken. The real gate runs.
@@ -345,9 +345,7 @@ struct AnchorFrontier {
         run.policy_context = DecisionPolicy{};
         run.seconds = 3;
         if (continuation) generation.report.emplace().continuation = *continuation;
-        MovementSettings cfg = movement_settings(run.scene);
-        cfg.domain.max_inputs = 60;
-        source.emplace(run.frontier(generation, cfg, {root(run.scene)}));
+        source.emplace(run.frontier(generation, movement_settings(run.scene), {root(run.scene)}));
     }
 
     std::vector<Program> list() {  // every program, closing the frontier also when it throws
@@ -546,7 +544,6 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
-    context.max_inputs = 40;
     context.cases = std::set<MovementCase>{MovementCase::blip_up};
     context.scene = std::make_shared<const GenerationScene>(s);
     context.launch = AnchorScene(s).launch_of(root);
@@ -1077,7 +1074,6 @@ SideRun side_frontier(const SideOptions& o) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
-    context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
     context.launch = AnchorScene(s).launch_of(start);
     std::optional<Program> root;
@@ -1092,7 +1088,7 @@ SideRun side_frontier(const SideOptions& o) {
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
-        std::optional<Program> child = append_choice(start, choice, 40);
+        std::optional<Program> child = append_choice(start, choice);
         if (child && child->terminal_support == start_block && stays(*child)) {
             root = std::move(child);
             break;

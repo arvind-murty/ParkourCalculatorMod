@@ -115,16 +115,11 @@ TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
     EXPECT_TRUE(json_eq(json(R"({"axis": "X", "sense": "MAX"})"), key(key(best, "route"), "objective")));
 }
 
-// RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28, anchor_search={},
-// seconds=12, max_solver_calls=40, program_filter=InitialJumpDomain([0], max_inputs=28).
+// flat_scene with no anchors, 12 s, 40 solver calls and a first jump on input 0, with `extra_settings` over them.
 Value search_fixture(const Object& extra_settings = {}) {
-    Object request = fields(to_value(flat_scene()));
-    Object movement = fields(key(object(request), "movementSearch"));
-    put(movement, "maxInputs", integer_value(28));
-    put(request, "movementSearch", object(movement));
     Object settings{{"seconds", integer_value(12)}, {"max_solver_calls", integer_value(40)}};
     for (const auto& [k, v] : extra_settings) put(settings, k, v);
-    return object({{"request", object(request)}, {"anchorSearch", json("{}")},
+    return object({{"request", to_value(flat_scene())}, {"anchorSearch", json("{}")},
                    {"initialJumpInputs", json("[0]")}, {"settings", object(settings)}});
 }
 
@@ -453,9 +448,9 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts"))) directions.push_back(key(c, "direction"));
     EXPECT_TRUE(contains(directions, integer_value(1)));
     Object grind = fields(key(test::fixture("movement/stepping/grind.json"), "request"));
-    put(grind, "movementSearch", json(R"({"types": ["normal", "ceiling"], "maxInputs": 20})"));
-    // The goal is a sixteenth lower and a gap of one away, too far to run onto, so grinding is the fastest way there.
-    const Value replaced = json(R"({"start": [[-4, 0, -3, 0.8, 1, 3]], "goal": [[1.8, 0, -1, 5, 0.9375, 2]]})");
+    put(grind, "movementSearch", json(R"({"types": ["normal", "ceiling"]})"));
+    // The goal is level with start across a 0.4 gap, which a grind crosses in two ticks, faster than any run or hit.
+    const Value replaced = json(R"({"start": [[-4, 0, -3, 0.8, 1, 3]], "goal": [[1.2, 0, -1, 5, 1, 2]]})");
     Array blocks;
     for (const Value& b : items(key(object(grind), "blocks"))) {
         const Value* boxes_of = get(fields(replaced), as_text(key(b, "id")));
@@ -464,10 +459,9 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     put(grind, "blocks", array(blocks));
     best = solve_relaxed(object(grind));
     ASSERT_FALSE(is_null(best));
-    Array cases;  // a run tick before the grind lands on start with no case
-    for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts")))
-        if (const Value* named = get(fields(c), "case")) cases.push_back(*named);
-    EXPECT_TRUE(contains(cases, text("grind")));
+    const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
+    ASSERT_FALSE(items(contacts).empty());
+    EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
 }
 
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeading) {
@@ -592,7 +586,6 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
-    context.max_inputs = 30;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.launch = AnchorScene(scene).launch_of(start);
@@ -878,7 +871,6 @@ Program stepped(const Scene& scene, const Program& parent, MovementCase kind, co
                 const std::function<bool(const Program&)>& wanted = [](const Program&) { return true; }) {
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
-    context.max_inputs = 30;
     context.program = std::make_shared<const Program>(parent);
     context.state = boundary_state(parent);
     context.launch = AnchorScene(scene).launch_of(parent);

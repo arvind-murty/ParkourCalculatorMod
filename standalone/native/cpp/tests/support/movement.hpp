@@ -23,7 +23,7 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 // The empty program at the scalar state.
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
-// A context's free replays as an oracle: the jump's and the no-jump's from its state over min(max_inputs, 200) inputs
+// A context's free replays as an oracle: the jump's and the no-jump's from its state over kMaxMoveInputs inputs
 // (with `choices`, the no-jump only with run-tick choices).
 struct Replay {
     bool jumping;

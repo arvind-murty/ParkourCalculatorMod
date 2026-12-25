@@ -26,11 +26,10 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
                                     {"id": "held", "boxes": [[1, 0, -2, 4, 1.5, 2]]},
                                     {"id": "ceiling", "boxes": [[1, 3.5, -2, 4, 4.5, 2]]},
                                     {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]}])"));
-    put(request, "movementSearch", json(R"({"types": ["normal", "stepping", "ceiling"], "maxInputs": 60})"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping", "ceiling"]})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
-    base.max_inputs = 60;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());
@@ -71,11 +70,10 @@ TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
                                     {"id": "high", "boxes": [[2, 0, -2, 5, 2, 2]]},
                                     {"id": "ceiling", "boxes": [[2, 4, -2, 5, 5, 2]]},
                                     {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]}])"));
-    put(request, "movementSearch", json(R"({"types": ["normal", "stepping", "ceiling"], "maxInputs": 60})"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping", "ceiling"]})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
-    base.max_inputs = 60;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());

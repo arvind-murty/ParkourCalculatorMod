@@ -203,7 +203,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
     // empty. The prefix (the program's physics key) fixes a pretend face's feet.
     const std::optional<Launch>& launch = context.launch;
     const std::int64_t horizon = remember<std::int64_t>(
-        prefix + "horizon/" + (launch ? launch->face : "") + "/" + std::to_string(context.max_inputs), [&] {
+        prefix + "horizon/" + (launch ? launch->face : ""), [&] {
             double lowest = std::numeric_limits<double>::infinity();
             if (launch) {
                 lowest = geometry_.face(launch->face).plane;
@@ -212,10 +212,8 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
             } else {
                 for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
             }
-            // Within the replay horizon (input_limit): a descent past it is no landing.
-            std::optional<std::int64_t> landing = first_descent(*free_trace(context, jumping), lowest);
-            if (landing && *landing >= std::min<std::int64_t>(context.max_inputs, 200)) landing.reset();
-            return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
+            const std::optional<std::int64_t> landing = first_descent(*free_trace(context, jumping), lowest);
+            return landing ? std::min(*landing + 2, kMaxMoveInputs) : kMaxMoveInputs;
         });
     // A question past the approach's last state (state `horizon`), or an approach that can't be built, is a bug in what
     // generation asks (owner).

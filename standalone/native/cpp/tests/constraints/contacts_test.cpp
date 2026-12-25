@@ -87,13 +87,12 @@ Value landing_state(double feet) {
 
 using test::scalar_program;
 
-// A context for the normal choices from rest at `feet` (maxInputs 30, no gate), launching from the face there (a
+// A context for the normal choices from rest at `feet` (no gate), launching from the face there (a
 // pretend face over the one under it when no top is at that height).
 GenerationContext landing_context(const Scene& scene, double feet = 1.2) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(landing_state(feet)));
     c.state = ScalarState{true, feet, false, kRestCarry};
-    c.max_inputs = 30;
     c.launch = test::launch_at(scene, feet);
     // The empty program stands where the scene starts: on a supported launch, the middle of its first rectangle (a
     // walk-off leaves from the rectangle holding it).
@@ -299,11 +298,10 @@ TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
 }
 
 // A context at the program's boundary state; a null `gate` means no gate, reading `scene`.
-GenerationContext program_context(const Program& program, InteractionGate* gate, const Scene& scene, std::int64_t max_inputs) {
+GenerationContext program_context(const Program& program, InteractionGate* gate, const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
-    c.max_inputs = max_inputs;
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
     c.launch = AnchorScene(scene).launch_of(program);
@@ -317,7 +315,7 @@ TEST(ExposedTopTests, Real11RunTickLandingKeepsAWholeRectanglePartlyInReach) {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program program = empty_program(to_value(scene.initial));
     auto b1 = [&](InteractionGate* gate) {
-        GenerationContext c = program_context(program, gate, scene, 8);
+        GenerationContext c = program_context(program, gate, scene);
         std::set<Region> held;
         for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
             if (choice.terminal_support != std::string("b1")) continue;
@@ -354,7 +352,7 @@ TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLand
         for (const test::Replay& a : test::approach_replays(c)) {
             SCOPED_TRACE(a.jumping);
             const std::optional<std::int64_t> through = first_descent(a.trace, launched ? 1. : -20.);
-            const std::int64_t horizon = through ? std::min<std::int64_t>(*through + 2, c.max_inputs) : c.max_inputs;
+            const std::int64_t horizon = through ? std::min(*through + 2, kMaxMoveInputs) : kMaxMoveInputs;
             const std::size_t states = gate.approach(c, 0, a.jumping)->states.size();
             EXPECT_EQ(static_cast<std::size_t>(horizon + 1), states);
             if (a.jumping) jump_states[launched] = states;
@@ -370,7 +368,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const std::int64_t horizon = 24;
     InteractionGate gate(scene);
     std::optional<MovementChoice> landed;
-    for (MovementChoice& c : generate_choices(MovementType::normal, program_context(root, nullptr, scene, horizon)))
+    for (MovementChoice& c : generate_choices(MovementType::normal, program_context(root, nullptr, scene)))
         if (c.terminal_support == std::string("b1")) {
             landed = std::move(c);
             break;
@@ -381,7 +379,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     for (const Program& prefix : {root, *first}) {
         const std::int64_t start = prefix.profile.duration;
         for (const bool jumping : {false, true}) {
-            const GenerationContext ctx = program_context(prefix, nullptr, scene, horizon);
+            const GenerationContext ctx = program_context(prefix, nullptr, scene);
             auto envelope = [&](std::int64_t inputs) {
                 const auto choice = event_choice(ctx, MovementType::normal, ctx.state, inputs, jumping, {});
                 if (!choice) throw std::invalid_argument("no normal choice to append");
@@ -408,12 +406,12 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const Box far{10000., 0., 10000., 10001., 1., 10001.};
     const GateLabel label{"far", "test"};
     const std::vector<MovementPhase> phases{MovementPhase::y, MovementPhase::x, MovementPhase::z};
-    const GenerationContext ctx = program_context(root, &gate, scene, horizon);
+    const GenerationContext ctx = program_context(root, &gate, scene);
     EXPECT_TRUE(gate.query_many(ctx, {far}, 3, label, true, phases).at(0).ruled_out);
     const std::int64_t* built = gate.metrics().counts.find("approachBuilds");
     ASSERT_NE(nullptr, built);
     const std::int64_t builds = *built;
-    const GenerationContext other = program_context(root, &gate, scene, horizon);
+    const GenerationContext other = program_context(root, &gate, scene);
     EXPECT_TRUE(gate.query_many(other, {far}, 5, label, true, phases).at(0).ruled_out);
     EXPECT_EQ(builds, *gate.metrics().counts.find("approachBuilds"));
     // A motion question at the horizon is a bug in what generation asks, and so is an approach that can't be built (the
@@ -425,7 +423,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
         return inputs == 4 ? event_choice(context, MovementType::normal, context.state, inputs, jumping, {})
                            : std::nullopt;
     };
-    const GenerationContext fresh = program_context(root, &fresh_gate, scene, horizon);
+    const GenerationContext fresh = program_context(root, &fresh_gate, scene);
     EXPECT_THROW(fresh_gate.query_many(fresh, {far}, 3, label, true, phases), std::invalid_argument);
 }
 
@@ -435,7 +433,7 @@ TEST(ExposedTopTests, AnApproachAnswersItsLastStateButNoMotionAfterIt) {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program root = empty_program(to_value(scene.initial));
     InteractionGate gate(scene);
-    const GenerationContext ctx = program_context(root, &gate, scene, 24);
+    const GenerationContext ctx = program_context(root, &gate, scene);
     const GateLabel label{"last", "test"};
     const std::shared_ptr<const Envelopes> envelope = gate.approach(ctx, 0, true);
     const std::int64_t last = static_cast<std::int64_t>(envelope->states.size()) - root.profile.duration - 1;
@@ -910,7 +908,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     auto choices = [&](const Program& program, bool gated, const std::string& support) {
         std::vector<MovementChoice> out;
         for (MovementChoice& c :
-             generate_choices(MovementType::normal, program_context(program, gated ? &gate : nullptr, scene, 30)))
+             generate_choices(MovementType::normal, program_context(program, gated ? &gate : nullptr, scene)))
             if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
@@ -943,7 +941,7 @@ TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
     const Program program = empty_program(to_value(scene.initial));
     auto runoffs = [&](InteractionGate* g) {
         std::vector<std::optional<Program>> out;
-        for (const MovementChoice& c : generate_choices(MovementType::normal, program_context(program, g, scene, 30)))
+        for (const MovementChoice& c : generate_choices(MovementType::normal, program_context(program, g, scene)))
             if (c.terminal_support == std::string("middle") && !c.profile.jump.at(0))
                 out.push_back(append_choice(program, c));
         return out;
@@ -958,7 +956,7 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
     Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},
                                            {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
-    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"]})"));
     const Scene scene = prepare_scene(object(request));
     InteractionGate gate(scene);
     Program program = empty_program(to_value(scene.initial));
@@ -968,13 +966,13 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
         for (InteractionGate* g : {static_cast<InteractionGate*>(nullptr), &gate}) {
             bool any = false;
             for (const MovementChoice& c :
-                 generate_choices(MovementType::stepping, program_context(program, g, scene, 30)))
+                 generate_choices(MovementType::stepping, program_context(program, g, scene)))
                 any = any || !c.profile.jump.at(0);
             row.push_back(any);
         }
         offered.push_back(row);
         std::optional<MovementChoice> next;
-        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene, 30)))
+        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene)))
             if (c.terminal_support == std::string("start") && c.profile.duration == 1) {
                 next = std::move(c);
                 break;
@@ -1000,7 +998,7 @@ TEST(WalkOffFaceTests, ARunOffLeavesByAReachableSideAwayFromItsLanding) {
     InteractionGate gate(scene);
     auto choices = [&](const Program& from, InteractionGate* g, const std::string& support) {
         std::vector<MovementChoice> out;
-        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(from, g, scene, 60)))
+        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(from, g, scene)))
             if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
@@ -1035,7 +1033,7 @@ TEST(WalkOffFaceTests, ARunOffLeavesAnLByItsNotch) {
     InteractionGate gate(scene);
     auto choices = [&](const Program& from, InteractionGate* g, const std::string& support) {
         std::vector<MovementChoice> out;
-        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(from, g, scene, 60)))
+        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(from, g, scene)))
             if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
@@ -1098,7 +1096,7 @@ TEST(WalkOffFaceTests, AWalkOffLeavesItsRectangleOrOneItsTickCanCrossInto) {
     const auto ways_onto_deep = [&](const Program& from) {
         Ways out;
         for (const MovementChoice& c :
-             generate_choices(MovementType::normal, program_context(from, nullptr, scene, 60))) {
+             generate_choices(MovementType::normal, program_context(from, nullptr, scene))) {
             if (c.terminal_support != std::string("deep")) continue;
             std::vector<std::string> forms;
             for (const ConstraintRow& r : c.profile.position_constraints)
@@ -1682,7 +1680,7 @@ Scene run_scene(bool with_arm) {
 std::vector<std::pair<Region, MovementChoice>> run_ticks(const Scene& scene, const Program& program,
                                                          const std::string& face) {
     std::vector<std::pair<Region, MovementChoice>> out;
-    for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene, 60))) {
+    for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene))) {
         const Profile& p = c.profile;
         const bool walks_off =
             std::any_of(p.position_constraints.begin(), p.position_constraints.end(),
@@ -1737,7 +1735,7 @@ TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
     // A hop landing back in the tall rectangle is a new arrival: the next run may cross into the wide one again.
     std::optional<Program> hopped;
     for (const MovementChoice& c :
-         generate_choices(MovementType::normal, program_context(program, nullptr, scene, 60))) {
+         generate_choices(MovementType::normal, program_context(program, nullptr, scene))) {
         const Profile& p = c.profile;
         if (hopped || !p.jump.at(0) || c.terminal_support != launch || !p.case_events.empty()) continue;
         if (contact_rectangle(p.position_constraints, p.case_events, p.contact_events.back()) == tall)
@@ -1761,7 +1759,7 @@ TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
                 if (v.launch == tall) ways.insert(forms(v.rows));
     std::size_t walk_offs = 0;
     for (const MovementChoice& c :
-         generate_choices(MovementType::normal, program_context(*crossed, nullptr, scene, 60))) {
+         generate_choices(MovementType::normal, program_context(*crossed, nullptr, scene))) {
         const Forms f = forms(c.profile.position_constraints);
         if (f.empty()) continue;
         ++walk_offs;
@@ -1808,7 +1806,7 @@ TEST(RunTickChoiceTests, TheRunTickAfterAStepStaysWhereTheStepPutThePlayer) {
     const Program empty = empty_program(to_value(scene.initial));
     std::size_t steps = 0;
     for (const MovementChoice& c :
-         generate_choices(MovementType::stepping, program_context(empty, nullptr, scene, 60))) {
+         generate_choices(MovementType::stepping, program_context(empty, nullptr, scene))) {
         if (c.terminal_support != l || c.profile.case_events.size() != 1 ||
             c.profile.case_events[0].movement_case != MovementCase::normal_step)
             continue;

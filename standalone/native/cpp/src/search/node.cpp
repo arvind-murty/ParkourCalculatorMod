@@ -298,13 +298,12 @@ std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, co
 
 // The generator context of an expansion: `program` is the context's program, `decision` the decision expanding.
 GenerationContext expansion_context(const NodeSearch& search, const std::shared_ptr<const Program>& program,
-                                    const Program& decision, std::int64_t settings_max_inputs, bool run_ticks,
+                                    const Program& decision, bool run_ticks,
                                     const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     GenerationContext context;
     context.program = program;
     context.state = boundary_state(*program);
-    context.max_inputs = settings_max_inputs - program->profile.duration;
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
@@ -566,9 +565,8 @@ FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::opti
 
 // The proposal of `choice` on `parent`, with the decision notes it inherits. Every move ends at its arrival, and one on
 // the frame's goal names the goal as its support (a blip-up names none of its own).
-std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice,
-                               std::int64_t settings_max_inputs) {
-    std::optional<Program> out = append_choice(parent, choice, settings_max_inputs);
+std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice) {
+    std::optional<Program> out = append_choice(parent, choice);
     if (!out) return out;
     const SearchNotes& from = parent.notes;
     SearchNotes& notes = out->notes;
@@ -730,26 +728,34 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
 }  // namespace
 
 std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind,
-                                        const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                                        bool ordinary, const std::set<std::string>& seen,
-                                        const std::function<void()>& budget) {
+                                        const std::array<double, 4>& initial_bounds, bool ordinary,
+                                        const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     // This batch's own children, checked beside `seen`: that set grows with the whole search, so it is never copied.
     std::set<std::string> added;
     auto parent = std::make_shared<const Program>(parent_program);
-    const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
+    const GenerationContext context = expansion_context(search, parent, *parent, !ordinary, budget);
     const std::vector<MovementChoice> choices = choices_of(search, kind, context);
     const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
     const std::optional<EntryKey> own_face = landing_face(search, *parent);
+    // The run ticks the parent ends in, since its decision. Without the cap a turnaround whose jump never works out
+    // would run on for ever.
+    std::int64_t runs = 0;
+    const Profile& before = parent->profile;
+    for (std::int64_t t = before.duration - 1;
+         t >= parent->notes.decision_point_tick.value_or(0) && before.grounded[t] && !before.jump[t]; --t)
+        ++runs;
+    const bool no_more_runs = !ordinary && runs >= max_takeoff_run_ticks();
     std::vector<ProposalRecord> records;
     for (std::size_t ordinal = 0; ordinal < choices.size(); ++ordinal) {
         budget();
         ProposalRecord record;
         record.ordinal = static_cast<std::int64_t>(ordinal);
-        std::optional<Program> proposal = compose(search, *parent, choices[ordinal], settings_max_inputs);
+        std::optional<Program> proposal = compose(search, *parent, choices[ordinal]);
+        if (no_more_runs && proposal && plain_run(*parent, choices[ordinal], *proposal)) continue;
         const std::optional<BackwardVerdict>& backward = choices[ordinal].backward_verdict;
         Checked checked = check(search, proposal, initial_bounds, seen, &added, record.effects, backward.has_value());
         record.exclusions = checked.exclusions;
@@ -880,12 +886,12 @@ namespace {
 // plain run's program to `run` when it is set. Every choice from the ground ends grounded, so each child but a plain
 // run is a move.
 void moves_from(const NodeSearch& search, const std::shared_ptr<const Program>& base, const Program& decision,
-                std::int64_t settings_max_inputs, const std::function<void()>& budget,
+                const std::function<void()>& budget,
                 const std::function<void(Program&& run)>& run, const std::function<void(CompletedMove&& move)>& move) {
-    const GenerationContext context = expansion_context(search, base, decision, settings_max_inputs, true, budget);
+    const GenerationContext context = expansion_context(search, base, decision, true, budget);
     for_each_forward_choice(search, context, [&](MovementChoice& first) {
         budget();
-        std::optional<Program> child = append_choice(*base, first, settings_max_inputs);
+        std::optional<Program> child = append_choice(*base, first);
         if (!child) return;
         if (plain_run(*base, first, *child)) {
             if (run) run(std::move(*child));
@@ -916,10 +922,10 @@ PreparationLimits preparation_limits(const Program& decision, std::optional<std:
 }  // namespace
 
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
-                                          std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+                                          const std::function<void()>& budget) {
     std::vector<CompletedMove> out;
     std::set<std::string> keys;
-    moves_from(search, std::make_shared<const Program>(base), decision, settings_max_inputs, budget, nullptr,
+    moves_from(search, std::make_shared<const Program>(base), decision, budget, nullptr,
                [&](CompletedMove&& move) {
                    if (keys.insert(program_key(move.program)).second) out.push_back(std::move(move));
                });
@@ -927,7 +933,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
 }
 
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
-                                            std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+                                            const std::function<void()>& budget) {
     std::optional<PreparationLimits> limits;  // set by the decision's own moves, the first level
     std::optional<std::int64_t> shortest;     // the decision's shortest return to L
     std::vector<PreparedMoves> out;
@@ -940,12 +946,11 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
             const auto grow = [&](Program&& child) {
                 // A return lasts at least two inputs, so the first level's run is within the limit on a named face.
                 const bool within = limits ? runs < limits->runs : decision.terminal_support.has_value();
-                if (within && child.profile.duration < settings_max_inputs &&
-                    next_keys.insert(program_key(child)).second)
+                if (within && next_keys.insert(program_key(child)).second)
                     next.push_back(std::make_shared<const Program>(std::move(child)));
             };
             PreparedMoves found{base, {}, std::nullopt};
-            moves_from(search, base, decision, settings_max_inputs, budget, grow, [&](CompletedMove&& move) {
+            moves_from(search, base, decision, budget, grow, [&](CompletedMove&& move) {
                 // A prepared jump back onto L is compared with two shortest hops; every other move takes the runs'
                 // limit alone.
                 const bool hop = hops_back(move.program, base->profile.duration, decision);
@@ -1075,8 +1080,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
 
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                                const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
-                               const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                               const std::set<std::string>& seen, const std::function<void()>& budget) {
+                               const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
+                               const std::function<void()>& budget) {
     // The fewest-total transfer per landing face (owner, 2026-12-24: "per-landing face (with pretend faces treated
     // similarly: as distinct) minimum total-tick transfer ... should be our overarching principle"): for every face M
     // other than the decision's own L, the run ticks plus a departure with the fewest total ticks, below M's own N
@@ -1164,7 +1169,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     auto context_of = [&](const std::shared_ptr<const Program>& base) -> GenerationContext& {
         auto at = contexts.find(base.get());
         if (at == contexts.end()) {
-            GenerationContext context = expansion_context(search, base, program, settings_max_inputs, true, budget);
+            GenerationContext context = expansion_context(search, base, program, true, budget);
             at = contexts.emplace(base.get(), std::move(context)).first;
         }
         return at->second;
@@ -1180,7 +1185,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         // Not owned: the context reading it lives only in this call.
         const std::shared_ptr<const Program> child(std::shared_ptr<const Program>{}, &*item.proposal);
         for (const Region& r :
-             held_on_launch(expansion_context(search, child, program, settings_max_inputs, true, budget)))
+             held_on_launch(expansion_context(search, child, program, true, budget)))
             if (std::find(parent->second.begin(), parent->second.end(), r) == parent->second.end()) return true;
         return false;
     };
@@ -1193,7 +1198,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         context.run_tick_wanted = run_tick;
         std::vector<Item*> made;
         for_each_forward_choice(search, context, [&](MovementChoice& choice) {
-            std::optional<Program> c = compose(search, *base, choice, settings_max_inputs);
+            std::optional<Program> c = compose(search, *base, choice);
             if (!c) return;
             Item& item = items.emplace_back();
             item.base = base;

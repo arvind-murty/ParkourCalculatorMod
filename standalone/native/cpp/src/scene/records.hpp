@@ -73,7 +73,6 @@ void describe(R& s, V& v, LadderSettings*) {
 
 template <class R, class V>
 void describe(R& s, V& v, MovementSearch*) {
-    v.opt("maxInputs", s.max_inputs);
     v.opt("maxEntryInputs", s.max_entry_inputs);
     v.opt("types", s.types);
 }

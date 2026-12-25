@@ -45,7 +45,7 @@ service before wall/call/catalogue caps. IPOPT never chooses these discrete meth
 
 | Combination / candidate | What we construct or preserve | Filtering / ordering before numerical work | Given to IPOPT? |
 | --- | --- | --- | --- |
-| `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only [each landing face's fewest-total transfer](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs) is generated: run ticks then a departure faster than that face's own fastest jump-now landing (within the run cap without one), ties kept, with a reserve for each face's next total. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
+| `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time, at most `max_takeoff_run_ticks()` (11) since the decision; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only [each landing face's fewest-total transfer](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs) is generated: run ticks then a departure faster than that face's own fastest jump-now landing (within the run cap without one), ties kept, with a reserve for each face's next total. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
 | `jump → S → jump → E` | A source setup hop followed by one transfer. Setup impulses remain in the span's J count. | Same tests; more J or fewer R/A can protect the later arrival from peer deferral. | Selected completed setup hop gets a node feasibility query; eligible arrival gets its anchor query. |
 | `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
 | `S → C → E` through a new optional support | Optional acyclic support contacts within an unlatched span. Required anchors still stay ordered. | Owner/order/reachability checks. After S→E latches hard, an intermediate support is outside that transfer domain. | Only surviving selected nodes/arrivals. A latch-excluded topology does not get a recovery NLP. |
@@ -83,8 +83,7 @@ seeds nothing; one that stayed in its rectangle is linked unchecked.
 run tick, so the rule also compares the base's and the child's supports. Every choice
 from the ground lands (a ceiling hit, grind or corner jump cancel is one whole move to
 its landing), so a move is one choice appended to its base, with the actual inputs
-through its landing; one that does not end within the absolute input limit is not
-completed (a program with no input left has no choices).
+through its landing.
 
 A move's `terminal_support` alone names its destination face. A blip-up, corner blip
 or corner blip-up ends grounded without one; that end is a new decision of its own,
@@ -112,13 +111,13 @@ face. A move made for a transfer that leaves, lands or takes its ticks unlike it
 runs on the decision's named face L, for every allowed p from 0. Each group holds
 one prepared base B, the grounded program after those runs, and its moves exactly as
 `complete_moves` gives them from B; B is shared by its moves. The decision is the base
-at p = 0, and every base is generated with its point, heading and deferred side. Each base brings its own state,
-duration and remaining inputs. One traversal per base yields both its moves and the
+at p = 0, and every base is generated with its point, heading and deferred side. Each base brings its own state
+and duration. One traversal per base yields both its moves and the
 plain runs that seed the next level, so each distinct run history is expanded once.
 
 Durations are input counts from the decision D: p = duration(B) − duration(D), and a
 move's edge is duration(Q) − duration(D), every input through the landing once. A
-nonzero history before D uses up the absolute limit but adds nothing to p. Only plain
+nonzero history before D adds nothing to p. Only plain
 runs on L count toward p. A walk-off, walking step or one-input crossing onto another
 face is a move; it ends the transfer and seeds no level. A blip-up or corner-blip end
 without a support is likewise a move. A hop back onto L ends the transfer too: no move

@@ -36,7 +36,7 @@ Program generated(const Scene& base, const std::vector<GeneratedMove>& moves);
 // Every program `parent` gets from the normal choices that jump or not as asked and end on `support`, in generation
 // order, with `gate` when given.
 std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
-                              InteractionGate* gate = nullptr, std::int64_t max_inputs = 20);
+                              InteractionGate* gate = nullptr);
 // `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
 // What a program's keys must follow, built from its fields directly (not the key's own field walk): the program without

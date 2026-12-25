@@ -135,8 +135,7 @@
         "normal",
         "stepping",
         "ceiling"
-      ],
-      "maxInputs": 200
+      ]
     }
   },
   "settings": {

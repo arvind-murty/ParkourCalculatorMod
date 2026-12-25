@@ -48,7 +48,6 @@ struct NodeFrame {
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_face;  // the task goal's face
     SearchCaps caps;
-    std::int64_t max_inputs = 0;
     std::vector<MovementType> types;
     std::optional<DecisionPolicy> policy_context;
     mutable std::set<std::string> excluded_runs;  // candidates of this frame already in minimumRunExclusions
@@ -167,14 +166,13 @@ struct CompletedMove {
 // Every distinct completed move the frame's types generate from `base` in one pass: raw physical proposals, never
 // screened, checked or solved, so any may still fail search policy, feasibility or validation. `base` is grounded
 // with a known last visit (no ladder), `decision` its last solved decision (the base itself for an immediate
-// expansion) giving the heading, point and deferred side, `search` initialized as for expand_type, and
-// `settings_max_inputs` the absolute input limit: a move ending past it is not completed, nothing is truncated to fit.
+// expansion) giving the heading, point and deferred side, and `search` initialized as for expand_type.
 // A plain run (one input staying on the base's named support, forming no decision node) is never a move; every other
 // grounded child is, a walk-off or a one-input crossing onto another face included. Results keep type and
 // choice order and the first of equal program_key; `budget` is called before each append and
 // may throw, and no search state changes (the gate caches as generation does).
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
-                                          std::int64_t settings_max_inputs, const std::function<void()>& budget);
+                                          const std::function<void()>& budget);
 
 // The completed moves after one run-prepared base: `base` is the grounded program after p plain runs on the
 // decision's face (p is its duration less the decision's), shared by its moves.
@@ -189,7 +187,7 @@ struct PreparedMoves {
 // or solved. `decision` is the grounded base at p = 0 and gives every base the heading, point and deferred side; the
 // other preconditions are complete_moves'. A move ends the transfer (a hop back onto L, a step, jump or walk-off
 // elsewhere, a grounded end without a support), so no move is extended by runs. The run bases grow one level at a time
-// from the plain runs of the level before, each distinct history once, and never past a base with no input left. Two
+// from the plain runs of the level before, each distinct history once. Two
 // preparation limits cap them, with H the shortest return to L among the decision's own moves (p = 0): p
 // stays within max_takeoff_run_ticks() and below H, and a prepared jump back onto L (p > 0, a jump first choice ending
 // on L's support) is kept only when its duration stays below 2H. Without a return only the take-off cap applies;
@@ -197,7 +195,7 @@ struct PreparedMoves {
 // kept at its first admission in the call; nothing else differs from complete_moves'. `budget` is called before each
 // append and may throw, leaving no result.
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
-                                            std::int64_t settings_max_inputs, const std::function<void()>& budget);
+                                            const std::function<void()>& budget);
 
 // moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, programs and choices,
 // with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
@@ -255,8 +253,8 @@ struct FasterTakeoffs {
 };
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                                const std::optional<std::vector<ExpansionLanding>>& landings,
-                               const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                               const std::set<std::string>& seen, const std::function<void()>& budget);
+                               const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
+                               const std::function<void()>& budget);
 
 // A landing face's key: a supported face by name, a pretend face by name and height.
 EntryKey face_key(const Launch& launch);
@@ -323,11 +321,11 @@ struct ProposalRecord {
 // The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
 // face (each face's N for its faster take-offs) and a hop's natural fit (holding one that does not fit, screening one
 // with a position out of reach, fit_position_unreachable). `seen` holds the queued program keys; `budget` is called per
-// proposal and may throw (nothing is returned then).
+// proposal and may throw (nothing is returned then). A turnaround, whose run ticks come one per expansion, proposes
+// none past max_takeoff_run_ticks() since its decision.
 std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent, MovementType kind,
-                                        const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                                        bool ordinary, const std::set<std::string>& seen,
-                                        const std::function<void()>& budget);
+                                        const std::array<double, 4>& initial_bounds, bool ordinary,
+                                        const std::set<std::string>& seen, const std::function<void()>& budget);
 
 // The take's screen of a restored backward variant, which expand_type held unscreened: the creation screen it skipped
 // (its proof and exclusion when it fails). Clears the program's held_backward note.

@@ -314,7 +314,6 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration
     GenerationContext context;
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
-    context.max_inputs = 200 - p.profile.duration;
     // The cursor is at the parent's support b3; b3->b4 is a one-pair group.
     const std::int64_t anchor_index =
         std::find(plan.anchors.begin(), plan.anchors.end(), "b3") - plan.anchors.begin();

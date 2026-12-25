@@ -59,7 +59,6 @@ GenerationContext rest_context(const Value& solids, MovementCase kind) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, rest_carry};
-    c.max_inputs = 10;
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene_of(solids));
     c.launch = launch_at(c.scene->scene);
@@ -95,18 +94,16 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
-    c.max_inputs = 40;
     c.gate = &gate;
     c.launch = AnchorScene(gate.scene()).launch_of(program);  // as the search sets it
     return c;
 }
 
 std::vector<Replay> approach_replays(const GenerationContext& c, bool choices) {
-    const std::int64_t horizon = std::min<std::int64_t>(c.max_inputs, 200);
     std::vector<Replay> out;
     for (const bool jumping : {true, false})
         if (jumping || !choices || c.run_tick_choices)
-            out.push_back({jumping, replay(c.state, horizon, jumping, {}, {}, c.threshold)});
+            out.push_back({jumping, replay(c.state, kMaxMoveInputs, jumping, {}, {}, c.threshold)});
     return out;
 }
 
@@ -186,7 +183,6 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.max_inputs = 40;
     context.cases = std::set<MovementCase>{kind};
     context.scene = std::make_shared<const GenerationScene>(scene);
     context.launch = AnchorScene(scene).launch_of(program);
@@ -216,7 +212,6 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         GenerationContext c;
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
-        c.max_inputs = 40;
         c.scene = generation_scene;
         c.launch = AnchorScene(scene).launch_of(program);
         return c;
@@ -230,13 +225,13 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
     GenerationContext first_context = context(root);
     first_context.cases = cases;
     for (const MovementChoice& choice : generate_choices(kind, first_context)) {
-        const std::optional<Program> first = append_choice(root, choice, 60);
+        const std::optional<Program> first = append_choice(root, choice);
         if (!first) continue;
         if (landed(first)) {
             result.push_back(*first);
         } else if (!first->profile.grounded.back()) {
             for (const MovementChoice& c : generate_choices(MovementType::normal, context(*first))) {
-                const std::optional<Program> p = append_choice(*first, c, 60);
+                const std::optional<Program> p = append_choice(*first, c);
                 if (landed(p)) result.push_back(*p);
             }
         }

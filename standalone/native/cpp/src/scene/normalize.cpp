@@ -25,7 +25,7 @@ const char* const kRetired[] = {
     "maxJumps", "maxPrefixes", "maxQueuedPrefixes", "maxRunTicksPerJump", "maxTotalRunTicks", "maxFlightInputs",
     "maxContactBranches", "maxBlockagesPerObstacle", "maxPassageCandidates", "maxHorizontalBlockagesPerObstacle",
     "maxVerticalBlockagesPerObstacle", "maxCombinedEvents", "maxSteppingProfiles", "supportClearance"};
-const char* const kRetiredSearch[] = {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType",
+const char* const kRetiredSearch[] = {"maxInputs", "maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType",
                                       "expansionsPerProposal"};
 
 bool allowed(const std::string& key) {
@@ -159,7 +159,7 @@ Scene prepare_scene(const Value& request) {
                 fail("Collision-box avoidance requires a clear initial input state; additional resume fields need "
                      "shared movement compilation");
     if (const Value* search = get(scene, "movementSearch")) {
-        static const char* const kKnown[] = {"maxInputs", "maxEntryInputs", "types"};
+        static const char* const kKnown[] = {"maxEntryInputs", "types"};
         if (!is_object(*search)) fail("Unsupported movement search settings");
         Object kept = fields(*search);
         for (const char* key : kRetiredSearch) erase(kept, key);

@@ -56,10 +56,10 @@ struct Objective {
     std::optional<double> coast;       // a guide objective scores position + coast * velocity (needs custom_yaw)
 };
 
-// A scene's declared movement search: the limits and generator types it sets; movement_settings checks them and fills
-// in the rest.
+// A scene's declared movement search: the ladder entry limit and generator types it sets; movement_settings checks
+// them and fills in the rest.
 struct MovementSearch {
-    std::optional<std::int64_t> max_inputs, max_entry_inputs;
+    std::optional<std::int64_t> max_entry_inputs;
     std::optional<std::vector<MovementType>> types;
 };
 

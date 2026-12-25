@@ -551,12 +551,10 @@ std::optional<ChainAnchor> prefix_chain(const Program& program) {
     return *program.children_chain;
 }
 
-std::optional<Program> append(const Program& program, const MovementChoice& choice, std::int64_t max_inputs,
-                              bool rebuild) {
+std::optional<Program> append(const Program& program, const MovementChoice& choice, bool rebuild) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
-    if (size < 1 || size > 200) pkc::fail("movement choice duration is out of range");
-    if (cut + size > std::min(max_inputs, kMaxInputs)) return std::nullopt;
+    if (size < 1 || size > kMaxMoveInputs) pkc::fail("movement choice duration is out of range");
     if (tail.ladder_ticks.empty()) pkc::fail("movement choice ladderTicks is empty");
     if (!same_state(choice.initial, boundary_state(program, tail.ladder_ticks[0])))
         pkc::fail("Movement choice consumes a different scalar boundary state");
@@ -618,13 +616,12 @@ MovementChoice choice_from_value(const Value& value) {
     return choice;
 }
 
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, std::int64_t max_inputs) {
-    return append(program, choice, max_inputs, false);
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice) {
+    return append(program, choice, false);
 }
 
-std::optional<Program> append_choice_rebuilt(const Program& program, const MovementChoice& choice,
-                                             std::int64_t max_inputs) {
-    return append(program, choice, max_inputs, true);
+std::optional<Program> append_choice_rebuilt(const Program& program, const MovementChoice& choice) {
+    return append(program, choice, true);
 }
 
 std::string program_physics_key(const Program& program) {

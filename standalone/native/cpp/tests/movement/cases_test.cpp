@@ -102,7 +102,6 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
-    c.max_inputs = 40;
     c.scene = std::make_shared<const GenerationScene>(scene);
     c.launch = AnchorScene(scene).launch_of(program);
     return c;
@@ -129,14 +128,14 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     first.cases = std::set<MovementCase>{kind};
     for (const MovementChoice& choice :
          generate_choices(kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping, first)) {
-        std::optional<Program> c = append_choice(root, choice, 60);
+        std::optional<Program> c = append_choice(root, choice);
         if (!c || !has_case(c->profile, kind)) continue;
         if (landed(*c)) {
             result.emplace_back(*c, *c);
             continue;
         }
         for (const MovementChoice& next : generate_choices(MovementType::normal, context(*c, gate))) {
-            std::optional<Program> p = append_choice(*c, next, 60);
+            std::optional<Program> p = append_choice(*c, next);
             if (p && landed(*p)) result.emplace_back(*c, *p);
         }
     }
@@ -195,7 +194,6 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
-    c.max_inputs = 10;
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
     if (forward) turnaround = forward->point;
@@ -811,7 +809,6 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
             return out;
         };
         GenerationContext c = context(program, gate);
-        c.max_inputs = 20;
         if (reject) c.feet_allowed_fn = [block](const std::string& n) { return n != block; };
         const std::string top = gate.geometry().block_top(block).name;
         std::set<MovementCase> touched;
@@ -843,7 +840,6 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
     for (const Face& f : scene_geometry(scene).faces(1, 1)) tops.insert(f.name);
     auto grinds = [&](const std::function<bool(const std::string&)>& feet) {
         GenerationContext grind = ungated_context(empty_program(to_value(scene.initial)), scene);
-        grind.max_inputs = 20;
         grind.feet_allowed_fn = feet;
         std::set<MovementCase> out;
         for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
@@ -1074,7 +1070,6 @@ GenerationContext split_l_context(const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
-    c.max_inputs = 10;
     c.scene = std::make_shared<const GenerationScene>(scene);
     c.launch = test::launch_at(scene);
     return c;
@@ -1107,7 +1102,6 @@ TEST(ExposureTests, ANotchEntryThroughARealGateKeepsTheWaysInReach) {
         SCOPED_TRACE(std::string(codec::enum_name(kind)));
         InteractionGate gate(scene);
         GenerationContext c = test::context(program, gate);
-        c.max_inputs = 10;
         c.cases = std::set<MovementCase>{kind};
         EXPECT_EQ(notch_only,
                   entries_by_rectangle(generate_choices(MovementType::stepping, c), kind, "case:outside", "case:region"));
@@ -1861,7 +1855,6 @@ TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(scalar_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
-        c.max_inputs = 10;
         c.scene = std::make_shared<const GenerationScene>(ceiling);
         c.launch = test::launch_at(ceiling);
         c.forward = judging_forward(at, target);

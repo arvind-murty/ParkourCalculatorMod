@@ -69,7 +69,7 @@ Value anchor_policy_request() {
         "geometryBounds": [-5, -5, -5, 12, 10, 10], "startBlock": "start", "goalBlock": "goal",
         "blocks": [{"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "mid", "boxes": [[4, 0, 0, 5, 2, 1]]},
                    {"id": "optional", "boxes": [[6, 0, 0, 7, 2, 1]]}, {"id": "goal", "boxes": [[0, 0, 2, 1, 3, 3]]}],
-        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"]}})");
 }
 
 Scene scene() { return prepare_scene(anchor_policy_request()); }
@@ -136,14 +136,13 @@ Value extend(const Scene& s, const Value& parent, const std::string& target, std
 
 using test::flat_request;
 
-// Scene F: run_recovery_tree's scene (flat_scene plus the finish block), with maxInputs 40 for its two-jump finishes.
+// Scene F: run_recovery_tree's scene (flat_scene plus the finish block).
 Value scene_f(const Value& finish_box = json("[8, 0, 0, 9, 1, 1]")) {
     Object request = flat_request();
     Array blocks = items(at(request, "blocks"));
     blocks.push_back(object({{"id", text("finish")}, {"boxes", array({finish_box})}}));
     put(request, "blocks", array(std::move(blocks)));
     put(request, "goalBlock", text("finish"));
-    put(request, "movementSearch", object(with(fields(at(request, "movementSearch")), "maxInputs", integer_value(40))));
     return object(std::move(request));
 }
 
@@ -205,6 +204,9 @@ struct Tree {
     bool minimum_run_pruning = false;
     MotionBound motion;
     std::int64_t requests_per_evaluation = 1;
+    // The stubs leave the player where it started, so every further hop fits the start face and nothing would end the
+    // hopping: a program of the real frontier's longer than this has no solution, and its solve is not logged.
+    std::int64_t longest = 40;
     std::shared_ptr<double> clock;  // a fake clock; null: the real clock
     double advance = 0;
     std::shared_ptr<bool> cancel = std::make_shared<bool>(false);
@@ -355,8 +357,12 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     const auto stub = [&t, &out, work, clock](std::int64_t frame, const Program& typed, const Value& options,
                                               bool node) -> Value {
         const Value p = to_value(typed);
-        if (t.evaluate) return t.evaluate(frame, p, options, node, *work, out);
         const std::int64_t n = duration_of(p);
+        if (n > t.longest && !t.frame_source)
+            return json(R"({"status": "unknown", "termination": "search_exhausted", "best": null,
+                            "work": {"solverCalls": 0},
+                            "nodeFeasibility": {"status": "oracle_rejected", "model": "too long"}})");
+        if (t.evaluate) return t.evaluate(frame, p, options, node, *work, out);
         const double objective = t.objective ? t.objective(p, frame) : -static_cast<double>(sneaks(p));
         const bool frame_end = !node && !is_null(get_or_null(fields(options), "finalRoute"));
         if (frame_end) {
@@ -603,7 +609,6 @@ Value setup_arrival(const Scene& prepared) {
         GenerationContext context;
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
-        context.max_inputs = 30;
         context.scene = scene;
         context.launch = AnchorScene(scene->scene).launch_of(parent);
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
@@ -712,11 +717,7 @@ struct RecoveryRun {
 // fallback); a finish of finish_tick ticks is rejected when reject_first holds and (reject_all or it jumps at tick 12).
 Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>& calls) {
     Tree t;
-    Object request = fields(scene_f());
-    const Value search = at(request, "movementSearch");
-    const std::int64_t inputs = std::max(as_int(at(fields(at(flat_request(), "movementSearch")), "maxInputs")), rule.finish_tick + 1);
-    put(request, "movementSearch", object(with(fields(search), "maxInputs", integer_value(inputs))));
-    t.request = object(std::move(request));
+    t.request = scene_f();
     t.anchor_search = json(R"({"anchors": ["goal"]})");
     t.seconds = 3;
     t.calls = 20;
@@ -1162,12 +1163,11 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
-    context.max_inputs = 20;
     context.scene = std::make_shared<const GenerationScene>(s);
     context.launch = AnchorScene(s).launch_of(rp);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
-        auto child = append_choice(rp, choice, 20);
+        auto child = append_choice(rp, choice);
         if (child && child->profile.grounded.back() && child->terminal_support == std::optional<std::string>("start")) {
             hop = std::move(child);
             break;
@@ -1502,10 +1502,9 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"scene", scene_without_search(scene)},
                           {"task", codec::encode(goal_spec(scene, get_or_null(fields(fixture), "terminalGoal")))},
                           {"roots", kNull},
-                          {"filter", object({{"initialJumpInputs", kNull},
-                                             {"searchHorizon", integer_value(cfg.domain.max_inputs)}})},
+                          {"filter", object({{"initialJumpInputs", kNull}})},
                           {"minimumRuns", boolean(minimum ? is_truthy(*minimum) : true)},
-                          {"domain", codec::encode(cfg.domain)},
+                          {"domain", codec::encode(cfg)},
                           {"postAlarm", text(post ? as_text(*post) : "pipeline")}}));
 }
 
@@ -2156,7 +2155,6 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
-        c.max_inputs = 40;
         c.scene = generation_scene;
         c.launch = AnchorScene(generation_scene->scene).launch_of(p);
         c.decision_point = decision_point;
@@ -2171,7 +2169,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
             for (const MovementChoice& c : generate_choices(MovementType::normal, context(p, std::nullopt))) {
                 if (c.profile.duration != 1 || std::any_of(c.profile.jump.begin(), c.profile.jump.end(), [](bool j) { return j; }))
                     continue;
-                auto q = append_choice(p, c, 40);
+                auto q = append_choice(p, c);
                 if (q && q->terminal_support == std::optional<std::string>("start")) next.push_back(std::move(*q));
             }
             if (next.size() != 1) throw std::runtime_error("" + std::to_string(next.size()) + " run ticks");
@@ -2184,7 +2182,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
                 c.side_variant && c.side_variant->forward)
                 boosts.push_back(c);
         if (boosts.size() != 1) throw std::runtime_error("" + std::to_string(boosts.size()) + " forward slab boosts");
-        const auto appended = append_choice(p, boosts[0], 40);
+        const auto appended = append_choice(p, boosts[0]);
         if (!appended) throw std::runtime_error("the forward slab boost does not append");
         Object child = fields(to_value(*appended));
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
@@ -2234,7 +2232,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
         "startBlock": "start", "goalBlock": "goal", "geometryBounds": [-5, -5, -5, 10, 10, 5], "blocks": [
         {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "mid", "boxes": [[2, 0, 0, 3, 2, 1]]},
-        {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"], "maxInputs": 30}})");
+        {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"]}})");
     t.anchor_search = json(R"({"anchors": ["mid"]})");
     t.motion = test::motion(json(R"({"movementAfterSupportCheck": 0.5})"));
     t.seconds = 2;

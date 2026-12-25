@@ -78,7 +78,7 @@ Program empty_program(const Value& scalar) {
     return program_from_value(object(program));
 }
 
-// The open ceiling choices (maxInputs 20, threshold 0, no gate) from rest on a floor (top 1) under `solids` (c0, c1,
+// The open ceiling choices (threshold 0, no gate) from rest on a floor (top 1) under `solids` (c0, c1,
 // ...): a context with no gate reads its own scene. A ceiling hit or grind is a transfer's start, so the floor gives it
 // its landing.
 struct Ceiling {
@@ -102,7 +102,6 @@ struct Ceiling {
         GenerationContext c;
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
-        c.max_inputs = 20;
         c.scene = scene;
         c.launch = test::launch_at(scene->scene);
         return c;
@@ -466,7 +465,7 @@ WalkOffs walk_offs(const Scene& scene, InteractionGate& gate, const std::string&
     const SpaceBox reach = approach_state(context, 0, false).value();
     const std::array<double, 2> midpoint{(0. + reach.x[0] + reach.x[1]) / 2, (0. + reach.z[0] + reach.z[1]) / 2};
     const std::string name = "walk_off:" + launch.name;
-    for (Program& p : test::children(scene, out.parent, false, landing, &gate, 60)) {
+    for (Program& p : test::children(scene, out.parent, false, landing, &gate)) {
         std::optional<Region> rectangle;
         for (const ContactEvent& e : p.profile.contact_events)
             if (e.role == ContactRole::landing && e.face == landing)
@@ -579,7 +578,7 @@ TEST(WalkOffSideTests, TheWaysOffAnLLaunchAreSiblings) {
             break;
         }
     ASSERT_EQ(1, parent.profile.duration);
-    const std::vector<Program> programs = test::children(scene, parent, false, "low", &gate, 60);
+    const std::vector<Program> programs = test::children(scene, parent, false, "low", &gate);
     ASSERT_EQ(2u, programs.size());
     std::map<std::string, std::set<std::string>> ways;  // sibling key -> its programs' ways off the launch
     for (const Program& p : programs) {

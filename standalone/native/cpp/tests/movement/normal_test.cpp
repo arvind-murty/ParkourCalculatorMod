@@ -218,7 +218,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal"])"), types(codec::encode(profile_units(program.profile)))));
 }
 
-TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingPrefix) {
+TEST(GenericCompositionTests, AWrongBoundaryIsRejectedWithoutMutatingThePrefix) {
     const Program program = empty_program(scalar_value(initial()));
     const Value saved = to_value(program);
     GenerationContext context;
@@ -228,7 +228,6 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     MovementChoice bad = *choice;
     bad.initial.velocity = 1.;
     EXPECT_THROW(append_choice(program, bad), std::invalid_argument);
-    EXPECT_FALSE(append_choice(program, *choice, 0).has_value());
     // append_choice takes the program by const reference, so this mutation check passes by construction.
     EXPECT_TRUE(json_eq(saved, to_value(program)));
 }
@@ -252,7 +251,6 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
         GenerationContext context;  // no gate: the context's own scene
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
-        context.max_inputs = 40;
         context.cases = std::set<MovementCase>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
         context.launch = AnchorScene(scene).launch_of(program);
@@ -291,33 +289,8 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
     }
 }
 
-TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
-    // At its input limit a program has no next move: on the ground, and on the ground after a grind's whole move.
-    const Scene scene = prepare_scene(key(stepping_fixture("grind"), "request"));
-    const Program grounded = default_program(scene);
-    GenerationContext context;  // no gate: the context's own scene
-    context.scene = std::make_shared<const GenerationScene>(scene);
-    const auto at = [&](const Program& program, std::int64_t max_inputs) {
-        context.program = std::make_shared<const Program>(program);
-        context.state = boundary_state(program);
-        context.max_inputs = max_inputs;
-        context.launch = AnchorScene(scene).launch_of(program);
-        return context;
-    };
-    std::optional<Program> ground;
-    for (const MovementChoice& c : generate_choices(MovementType::ceiling, at(grounded, 40)))
-        if (!ground && !c.profile.case_events.empty()) ground = append_choice(grounded, c);
-    ASSERT_TRUE(ground.has_value());
-    EXPECT_TRUE(ground->profile.grounded.back());
-    for (const Program& program : {grounded, *ground})
-        for (const std::int64_t left : {0, -1})
-            for (const MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
-                SCOPED_TRACE(std::to_string(program.profile.duration) + " ticks, " + std::to_string(left) + " left, " +
-                             std::string(codec::enum_name(kind)));
-                EXPECT_TRUE(generate_choices(kind, at(program, left)).empty());
-            }
-    // A type without an open generator is refused at any budget.
-    EXPECT_THROW(generate_choices(MovementType::ladder_climb, at(grounded, 0)), std::invalid_argument);
+TEST(GenericOpenGenerationTests, ATypeWithoutAnOpenGeneratorIsRefused) {
+    EXPECT_THROW(generate_choices(MovementType::ladder_climb, GenerationContext{}), std::invalid_argument);
 }
 
 // movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
@@ -420,8 +393,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         f.task_face = f.goal_face;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
-        f.max_inputs = settings.domain.max_inputs;
-        f.types = settings.domain.types;
+        f.types = settings.types;
         f.policy_context.reset();
         search.gate = &gate;
         search.anchors = &anchors;
@@ -465,7 +437,6 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
     Scene limited = scene;
     limited.movement_search = MovementSearch{};
     limited.movement_search->types = std::vector<MovementType>{MovementType::normal};
-    limited.movement_search->max_inputs = 3;
     const MovementSettings settings = movement_settings(limited);
     Generation report;
     Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
@@ -519,7 +490,6 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.max_inputs = 100 - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(scene);
     context.launch = AnchorScene(scene).launch_of(program);
     for (const MovementChoice& choice : generate_choices(kind, context)) {

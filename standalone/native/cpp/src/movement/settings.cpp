@@ -5,47 +5,35 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "../schema.hpp"
-#include "pkc/program.hpp"
 
 namespace pkc {
 
 MovementSettings movement_settings(const Scene& scene, const std::vector<MovementType>& registered) {
     MovementSettings s;
-    s.domain.types = registered;
+    s.types = registered;
     const MovementSearch declared = scene.movement_search.value_or(MovementSearch{});
-    const std::vector<std::tuple<const char*, const std::optional<std::int64_t>*, std::int64_t*>> limits = {
-        {"maxInputs", &declared.max_inputs, &s.domain.max_inputs},
-        {"maxEntryInputs", &declared.max_entry_inputs, &s.domain.max_entry_inputs}};
-    for (const auto& [key, value, out] : limits)
-        if (*value) {
-            const std::string name = key;
-            const std::int64_t lower = name == "maxEntryInputs" ? 0 : 1;
-            const std::int64_t upper = name == "maxInputs" ? kMaxInputs : 200000;
-            if (**value < lower || **value > upper) fail(name + " is out of range");
-            *out = **value;
-        }
+    if (declared.max_entry_inputs)
+        s.max_entry_inputs = check_range(*declared.max_entry_inputs, "maxEntryInputs", 0, 200000);
     if (declared.types) {
         bool valid = true;
         std::set<MovementType> seen;
-        s.domain.types.clear();
+        s.types.clear();
         for (MovementType name : *declared.types) {
             valid = valid && seen.insert(name).second &&
                     std::find(registered.begin(), registered.end(), name) != registered.end();
-            if (valid) s.domain.types.push_back(name);
+            if (valid) s.types.push_back(name);
         }
         if (!valid) fail("Select registered movement types");
     }
-    if (s.domain.types.empty()) fail("Select registered movement types");
+    if (s.types.empty()) fail("Select registered movement types");
     return s;
 }
 
 MovementSearch movement_search(const MovementSettings& settings) {
-    const MovementDomain& d = settings.domain;
-    return {d.max_inputs, d.max_entry_inputs, d.types};
+    return {settings.max_entry_inputs, settings.types};
 }
 
 }  // namespace pkc

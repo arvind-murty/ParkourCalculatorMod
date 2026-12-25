@@ -491,13 +491,12 @@ struct Unsupported : std::logic_error {
     using std::logic_error::logic_error;
 };
 
-// The longest program, in ticks.
-constexpr std::int64_t kMaxInputs = 400;
+// The longest single move, in ticks: how far a fall is followed. A program has no length limit.
+constexpr std::int64_t kMaxMoveInputs = 200;
 
 // The program extended by `choice`, or nullopt when the choice does not compose.
 // Malformed input throws std::invalid_argument.
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice,
-                                     std::int64_t max_inputs = kMaxInputs);
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice);
 
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);

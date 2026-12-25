@@ -224,8 +224,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         f.task_face = f.goal_face;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
-        f.max_inputs = settings.domain.max_inputs;
-        f.types = settings.domain.types;
+        f.types = settings.types;
         f.policy_context.reset();
         search.gate = &gate;
         search.anchors = &anchors;
@@ -259,8 +258,7 @@ Value marker(const Program& program) {
 TEST(PersistentGenerationTests, AReloadKeepsEveryCandidateStillWaiting) {
     Scene scene = flat_scene();
     MovementSettings cfg = movement_settings(scene);
-    cfg.domain.max_inputs = 1;
-    cfg.domain.types = std::vector<MovementType>{MovementType::normal};
+    cfg.types = std::vector<MovementType>{MovementType::normal};
     scene.movement_search = movement_search(cfg);
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
@@ -307,7 +305,7 @@ TEST(PersistentGenerationTests, AReloadKeepsEveryCandidateStillWaiting) {
     EXPECT_TRUE(resumed.report.value().continuation.exhausted);
     Scene changed = scene;
     MovementSettings wider = cfg;
-    wider.domain.max_inputs = 2;
+    wider.types.push_back(MovementType::stepping);
     changed.movement_search = movement_search(wider);
     Generation incompatible;
     incompatible.report.emplace().continuation = saved;
@@ -326,7 +324,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     // arrival needs four expansions.
     constexpr std::int64_t kExpansions = 4;
     MovementSettings cfg = movement_settings(scene);
-    cfg.domain.types = std::vector<MovementType>{MovementType::normal};
+    cfg.types = std::vector<MovementType>{MovementType::normal};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     Object root = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));

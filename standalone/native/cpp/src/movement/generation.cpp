@@ -134,9 +134,6 @@ std::optional<MovementChoice> whole_move(const GenerationContext& context, const
     return traced_choice(type, context.state, ending.trace, std::move(parts));
 }
 
-// The last input a choice can end on: the approach's horizon (the free trace's 200 inputs, or fewer left).
-std::int64_t input_limit(const GenerationContext& context) { return std::min<std::int64_t>(context.max_inputs, 200); }
-
 // A variant's rows outside its crossing span: the rows the sides of its move share (side_variants).
 Rows outside_crossing(const TransferVariant& variant) {
     Rows out(variant.rows.begin(), variant.rows.begin() + static_cast<std::ptrdiff_t>(variant.crossing_begin));
@@ -393,7 +390,6 @@ void run_tick(const GenerationContext& context, const TransferTable& table, std:
     if (!context.feet_allowed(face.name) || !candidate_option(context, face, FaceTableKind::walk_off)) return;
     context.budget();
     const std::int64_t t = table.run_tick->ticks - 1;  // the landing tick
-    if (t >= input_limit(context)) return;
     const GateLabel landing_label = label(face.name, "landing");
     const std::optional<std::vector<Region>> run = run_rectangles(context, false, face);
     for (const ReachedOption& option : reachable_option(context, face, t, false, landing_label)) {
@@ -505,8 +501,8 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
 }
 
 // Landings from a grounded state: the land endings of the launch's transfer table's starts of `kinds`, each built
-// whole, start and ending as one program. Each ending variant (a rectangle) when the face may hold the feet, its
-// landing is within the input limit and its rectangle reaches on its landing tick (and is judged); with each start
+// whole, start and ending as one program. Each ending variant (a rectangle) when the face may hold the feet and its
+// rectangle reaches on its landing tick (and is judged); with each start
 // variant its landing groups take (taken_starts, kind 1); the move's rows reaching together. A grind's or corner jump
 // cancel's crossing is then judged by the side release (kind 2); the move is judged at its start (StartJudgement) and
 // its end.
@@ -523,7 +519,7 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
                 continue;
             context.budget();
             const Face& face = context_geometry(context).face(ending.target.face);
-            if (!context.feet_allowed(face.name) || ending.airtime > input_limit(context)) continue;
+            if (!context.feet_allowed(face.name)) continue;
             const std::int64_t t = ending.airtime - 1;  // the landing tick
             const GateLabel landing_label = label(face.name, "landing");
             std::vector<Found> found;
@@ -645,8 +641,7 @@ void ground_flight_cases(const GenerationContext& context, const TransferTable& 
             const MovementCase c = flight_case(ending.kind);
             const Face& lower = geometry.face(ending.via.value());
             const Face& higher = geometry.face(ending.higher.value());
-            if (!enabled(context, c) || !context.feet_allowed(lower.name) || !context.feet_allowed(higher.name) ||
-                ending.airtime > input_limit(context))
+            if (!enabled(context, c) || !context.feet_allowed(lower.name) || !context.feet_allowed(higher.name))
                 continue;
             context.budget();
             const std::int64_t landing = ending.airtime - 1;  // the lower landing's tick
@@ -774,7 +769,6 @@ std::optional<std::vector<Region>> last_held_rectangles(const GenerationContext&
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
     if (kind != MovementType::normal && kind != MovementType::stepping && kind != MovementType::ceiling)
         fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
-    if (context.max_inputs < 1) return {};  // no input left: no move (the replays need one)
     // Every choice is built from a grounded state, from the launch's transfer table, and ends grounded (a ceiling hit,
     // grind or corner jump cancel is built whole), so nothing generates from mid-air: asking is a bug. Production
     // always has a launch (it is unset only after a ladder tick, which gives no choice).

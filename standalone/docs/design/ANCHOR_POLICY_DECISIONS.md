@@ -430,7 +430,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 
 Every resolution is logged in the frontier's `takeoffCandidates`: the landing face's key, the run count k, the total,
 A, N (the face's N_M) and the round (the face's restores, 0 at the decision's own expansion).
-Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
+Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`), at most
+`max_takeoff_run_ticks()` = 11 since the decision (`expand_type` in `search/node`).
 
 ## O10 — Backward moves at ordinary decisions are held in reserve
 

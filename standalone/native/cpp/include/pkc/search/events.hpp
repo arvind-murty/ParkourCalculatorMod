@@ -21,12 +21,11 @@ namespace pkc {
 enum class SearchEventKind {
     accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
-    held_backward, held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
+    held_backward, held_same_face, held_side, incumbent, invalid, node_solved, open, policy_rejected,
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, sibling_ranked, side_settled
 };
 enum class TakeoffRole { base, move };
-enum class RecordLimit { inputs };
 enum class SideSettlement { held, queued };
 
 // The gate's program proof or a bound's exclusion proof.
@@ -112,7 +111,6 @@ struct FateEvent : TransitionDetails {
     std::optional<std::optional<std::string>> node, decision;
     std::optional<std::string> record, source;
     std::optional<ExclusionProof> proof;
-    std::optional<RecordLimit> limit;
     std::optional<SideSettlement> outcome;
     std::optional<TakeoffSearch> reserve;
     // Absent: no query field; present null: the node table has no query, emitted as {}.

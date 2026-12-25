@@ -39,7 +39,6 @@ std::vector<MovementChoice> choices_from(const GenerationContext& base, const Pr
     GenerationContext context = base;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.max_inputs = base.max_inputs - program.profile.duration;
     context.launch = AnchorScene(context_scene(context)).launch_of(program);  // as the search sets it
     std::vector<MovementChoice> out;
     for (const MovementType kind : kinds)

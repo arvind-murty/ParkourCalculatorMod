@@ -69,7 +69,6 @@ The frontier's events carry the program's `node`:
 | --- | --- |
 | `emitted` | A complete program leaves the frontier for scoring. |
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue, or before its expansion (`proof`). |
-| `limit_drop` | Taken at the input limit (`limit`: `inputs`). |
 | `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` its runner-ups `{candidate, node}`, solved with it and expanded with its sibling group, with no `node_solved` of their own; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `sibling_ranked` | Its sibling group was ranked ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)): `guide` the face of its guide, `guideDistance` its distance to it in blocks, `kept` whether it is expanded or held, and for a duplicate `sameEnd`, the node of the expanded sibling it ends like. Written for every solution of a group with two or more. `candidate` is the solved program's own id and `source` the id it was taken under, since a held one is later `released`, and expanded, under its own. |
 | `expanded` | Its children are being generated. |
@@ -106,7 +105,7 @@ closed frames; a run stopped early keeps its open ones in `stack`, `suspended` o
 
 Only some fates say something about the move itself. A screen whose proof is reachability or a relaxed solve
 (`required_interaction_unreachable`, `fit_position_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
-verdict are physics. Policy rejections, the latch, the reserves, holds never released, limit drops, time-bound
+verdict are physics. Policy rejections, the latch, the reserves, holds never released, time-bound
 exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
 frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
 A restored backward variant's `screened` event has none: read it from the frame's saved `exclusions` by candidate id.

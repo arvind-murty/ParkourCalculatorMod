@@ -321,10 +321,9 @@ using TurnsSummary = OrderedMap<SpanTurns>;  // by span
 TurnsSummary turns_summary(const Observations& observations);
 // The scene's movement settings with only the generators the event route search runs.
 MovementSettings event_movement_settings(const Scene& scene);
-// What a checkpointed search's context hashes from the fixture: the initial-jump domain and the solve horizon.
+// What a checkpointed search's context hashes from the fixture: the initial-jump domain.
 struct CheckpointIdentity {
     std::optional<std::vector<std::int64_t>> initial_jump_inputs;
-    std::int64_t search_horizon = 0;
 };
 // The checkpoint route search for a run with an initial-jump domain.
 CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,

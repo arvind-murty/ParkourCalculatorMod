@@ -24,7 +24,7 @@ void describe(R& g, V& v, FaceGoal*) {
 
 template <>
 struct EnumNames<SearchEventKind> {
-    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 38> values{{
+    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 37> values{{
         {SearchEventKind::accepted, "accepted"}, {SearchEventKind::arrival_seen, "arrival_seen"},
         {SearchEventKind::backtrack, "backtrack"}, {SearchEventKind::candidate_exclusion, "candidate_exclusion"},
         {SearchEventKind::choose, "choose"}, {SearchEventKind::descendant_failed, "descendant_failed"},
@@ -37,7 +37,7 @@ struct EnumNames<SearchEventKind> {
         {SearchEventKind::held_backward, "held_backward"}, {SearchEventKind::held_same_face, "held_same_face"},
         {SearchEventKind::held_side, "held_side"},
         {SearchEventKind::incumbent, "incumbent"}, {SearchEventKind::invalid, "invalid"},
-        {SearchEventKind::limit_drop, "limit_drop"}, {SearchEventKind::node_solved, "node_solved"},
+        {SearchEventKind::node_solved, "node_solved"},
         {SearchEventKind::open, "open"}, {SearchEventKind::policy_rejected, "policy_rejected"},
         {SearchEventKind::policy_rejected_at_take, "policy_rejected_at_take"},
         {SearchEventKind::preparation_deferral, "preparation_deferral"}, {SearchEventKind::queued, "queued"},
@@ -54,11 +54,6 @@ template <>
 struct EnumNames<TakeoffRole> {
     inline static constexpr std::array<std::pair<TakeoffRole, std::string_view>, 2> values{
         {{TakeoffRole::base, "base"}, {TakeoffRole::move, "move"}}};
-};
-template <>
-struct EnumNames<RecordLimit> {
-    inline static constexpr std::array<std::pair<RecordLimit, std::string_view>, 1> values{{
-        {RecordLimit::inputs, "inputs"}}};
 };
 template <>
 struct EnumNames<SideSettlement> {

@@ -38,7 +38,7 @@ Normal air leading to an event can be included in a choice. The same existing Y 
 
 The anchor search drives composition through `search/frontier`.
 
-`movementSearch` accepts `maxInputs` (default 200, at most `kMaxInputs` = 400 in [`program.hpp`](../../native/cpp/include/pkc/program.hpp)), `maxEntryInputs` (14, ladders only) and `types` (all registered types by default). They impose no one-event or fixed type-order restriction. Incomplete numerical attempts do not establish global time or objective optimality.
+A program has no length limit; one move lasts at most `kMaxMoveInputs` = 200 ticks ([`program.hpp`](../../native/cpp/include/pkc/program.hpp)). `movementSearch` accepts `maxEntryInputs` (14, ladders only) and `types` (all registered types by default). They impose no one-event or fixed type-order restriction. Incomplete numerical attempts do not establish global time or objective optimality.
 
 ## Evidence and current limits
 

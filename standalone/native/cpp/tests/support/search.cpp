@@ -40,7 +40,7 @@ Object flat_request() {
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
         "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
         "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
+        "movementSearch": {"types": ["normal"]}})"));
 }
 
 Scene flat_scene() { return prepare_scene(object(flat_request())); }
@@ -93,8 +93,7 @@ NodeSearch FrontierRun::node_search() {
     if (guides) f.guide_plan = *guides;
     f.motion = MotionBound{};
     f.caps = caps;
-    const MovementDomain domain = movement_settings(scene).domain;
-    f.max_inputs = domain.max_inputs;
+    const MovementSettings domain = movement_settings(scene);
     f.types = domain.types;
     f.policy_context = policy_context;
     search.gate = &gate;
@@ -176,11 +175,10 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
 }
 
 std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
-                              InteractionGate* gate, std::int64_t max_inputs) {
+                              InteractionGate* gate) {
     GenerationContext context;
     context.program = std::make_shared<Program>(parent);
     context.state = boundary_state(parent);
-    context.max_inputs = max_inputs;
     context.gate = gate;
     if (!gate) context.scene = std::make_shared<const GenerationScene>(base);
     context.launch = AnchorScene(base).launch_of(parent);

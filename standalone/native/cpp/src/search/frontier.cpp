@@ -65,7 +65,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
                          {"comparisonPolicy", integer_value(options_.comparison_policy)},
                          {"proposalPolicy", integer_value(1)},
                          {"scene", scene_without_search(options_.scene)},
-                         {"settings", codec::encode(settings.domain)},  // a resume may change the budget
+                         {"settings", codec::encode(settings)},
                          {"roots", array(std::move(roots))},
                          {"threshold", real(options_.threshold)}};
     put(context_value, "version", integer_value(4));
@@ -90,9 +90,8 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     seen_.insert(state_->seen.begin(), state_->seen.end());
     const double x = options_.scene.initial.position[0], z = options_.scene.initial.position[2];
     initial_bounds_ = {x, x, z, z};
-    types_ = settings.domain.types;
+    types_ = settings.types;
     goal_face_ = scene_geometry(options_.scene).goal_face(options_.scene).name;
-    max_inputs_ = settings.domain.max_inputs;
 }
 
 bool Frontier::complete(const Program& p) const {
@@ -200,7 +199,7 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const FasterTakeoffs result =
-        pkc::faster_takeoffs(native, e.program, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
+        pkc::faster_takeoffs(native, e.program, e.landings, initial_bounds_, seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
@@ -388,7 +387,7 @@ void Frontier::expand(ExpansionState& e) {
     std::string context_id;
     const NodeSearch search = hooks_.node_search(context_id);
     const std::vector<ProposalRecord> records =
-        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), initial_bounds_, max_inputs_,
+        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), initial_bounds_,
                     e.landings.has_value(), seen_, hooks_.budget);
     for (const ProposalRecord& record : records) hooks_.apply(record.effects, context_id);
     const std::optional<std::string> node = node_id(e.program);
@@ -513,13 +512,6 @@ bool Frontier::check_member() {
         enqueue(program);
         leave();
         reserves_->finish_at_restore(node_id(program));  // it left the group
-        return true;
-    }
-    if (program.profile.duration >= max_inputs_) {
-        FateEvent event;
-        event.limit = RecordLimit::inputs;
-        record(taken, node_id(program), SearchEventKind::limit_drop, std::move(event));
-        die();
         return true;
     }
     if (!program.notes.needs_node_solve.value_or(false)) {  // a run tick, or a solved program that came back
