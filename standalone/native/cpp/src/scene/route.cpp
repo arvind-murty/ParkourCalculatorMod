@@ -14,7 +14,6 @@
 #include "pkc/constraints/hit_events.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/ladder/events.hpp"
-#include "pkc/movement/units.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/objectives.hpp"
 #include "pkc/vertical.hpp"
@@ -212,7 +211,6 @@ Route prepare_route(const Value& request) {
     const bool shared = prepared.shared_movement.value_or(false);
     validate_ceiling_events(prepared.ceiling_events, duration, shared);
     validate_contact_events(prepared.profile.profile.contact_events, duration, shared);
-    prepared.movement_units = route_movement_units(prepared);
     return prepared;
 }
 
@@ -287,7 +285,6 @@ Plan schedule(const Route& route) {
     walls.insert(walls.end(), compiled.rows.begin(), compiled.rows.end());
     scene_contacts.insert(scene_contacts.end(), compiled.scene.begin(), compiled.scene.end());
     if (!compiled.vertical.empty()) plan.vertical_contacts = merge_vertical_contacts(compiled.vertical);
-    plan.movement_units = route.movement_units ? *route.movement_units : movement_program(ticks);
     plan.contacts = merge_contacts(compiled.horizontal);
     plan.scene_contacts = merge_contacts(scene_contacts);
     return plan;

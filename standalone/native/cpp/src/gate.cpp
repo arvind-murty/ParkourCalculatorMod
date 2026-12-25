@@ -4,7 +4,6 @@
 
 #include "pkc/scene/route.hpp"
 #include "pkc/movement/contact_combinations.hpp"
-#include "pkc/movement/ladder/events.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "codec.hpp"
 #include "scene/records.hpp"
@@ -65,7 +64,6 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
     if (program.threshold && *program.threshold < 0) fail("physicsThreshold must be nonnegative");
     validate_route_start(route);
     validate_contact_events(route.profile.profile.contact_events, program.profile.duration, true);
-    route.movement_units = route_movement_units(route);
     return route;
 }
 

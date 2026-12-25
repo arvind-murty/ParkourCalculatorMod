@@ -65,7 +65,6 @@ struct Route {
     std::vector<ConstraintRow> constraints;
     std::vector<LadderEvent> ladder_events;
     std::vector<CeilingEvent> ceiling_events;
-    std::optional<std::vector<MovementUnit>> movement_units;
     std::optional<ProfileDerivation> profile_derivation;
     std::optional<bool> shared_movement;
     std::optional<bool> terminal_support_required;
@@ -130,7 +129,6 @@ struct Plan {
     std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
     std::optional<std::vector<VerticalContact>> vertical_contacts;
-    std::vector<MovementUnit> movement_units;
     std::optional<VerticalSetup> vertical;  // set once the schedule is checked
 };
 

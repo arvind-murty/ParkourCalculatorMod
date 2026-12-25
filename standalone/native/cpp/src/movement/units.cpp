@@ -246,6 +246,18 @@ UnitMasks compile_units(std::int64_t ticks, const std::vector<MovementUnit>& uni
     return masks;
 }
 
+void validate_units(const Profile& move) {
+    const UnitMasks compiled = compile_units(move.duration, move.generated_units);
+    for (const MovementUnit& unit : move.generated_units)
+        for (const auto& [listed, flags] : {std::pair{&unit.jump_inputs, &move.jump},
+                                            std::pair{&unit.grounded_inputs, &move.grounded},
+                                            std::pair{&unit.sneak_inputs, &move.sneak}})
+            if (*listed && **listed != inputs_where(*flags, unit.start, unit.end))
+                fail("Movement unit controls disagree with scalar profile");
+    if (std::find(compiled.ladder_ticks.begin(), compiled.ladder_ticks.end(), true) != compiled.ladder_ticks.end())
+        fail("Movement units disagree with ladder occupancy");
+}
+
 MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset) {
     unit.start += offset;
     unit.end += offset;

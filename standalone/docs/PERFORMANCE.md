@@ -29,7 +29,7 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 47 s with the save at the end, of which the search is 33 s; peak memory footprint 2.5 GB, nearly all of it the search's own |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 38 s with the save at the end, of which the search is 31 s; peak memory footprint 1.2 GB, nearly all of it the search's own |
 
 Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (4.2 s;
 shares overlap):
@@ -82,6 +82,9 @@ above (shares overlap):
 - Children extend their parent: an append without ladder involvement traces only its new ticks and copies the
   rest of the parent's history, and program identity is a per-state chain a child resumes from its parent
   ([parent-linked programs](../research/parent-linked-programs/README.md)).
+- Saved state holds what something reads: a solved node keeps its repair's log and not its routes and plans (a
+  `--debug` run keeps both), a result holds its route's profile once, and a program keeps two values of its last tick
+  instead of its trace and no movement units.
 - Waiting programs sit in a map sorted by priority key (`ProgramQueue` in `search/frontier`). A program is keyed once,
   when it is queued, so taking the next one does not grow with the queue. Equal keys keep the order they were added,
   so no program identity is hashed: every tied program is expanded eventually.

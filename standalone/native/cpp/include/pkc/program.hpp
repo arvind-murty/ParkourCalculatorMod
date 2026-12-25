@@ -148,7 +148,7 @@ struct CaseEvent {  // profile.caseEvents
     std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };
 
-// generatedUnits entries (movementUnits on a route, plan or ladder schedule). Ladder units add region and state
+// generatedUnits entries (movementUnits on a ladder schedule). Ladder units add region and state
 // windows; a unit's effects are the case units it overlaps, shaped like units
 // plus their contact geometry.
 struct MovementUnit {
@@ -176,6 +176,8 @@ struct Profile {
     std::vector<CaseEvent> case_events;
     std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
+    // A move's units, checked against its inputs when it is appended. A program stores them only when it has ladders:
+    // the ladder rebuild reads them, and nothing reads another program's (profile_units derives them).
     std::vector<MovementUnit> generated_units;
     LandingPhase landing_phase = LandingPhase::pre;
     std::optional<double> threshold;

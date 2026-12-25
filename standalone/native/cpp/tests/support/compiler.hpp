@@ -32,8 +32,7 @@ Value scene_check(const Value& scene, const Value& positions, const Value& movem
 // verdict as JSON. `faces` is the face table the plan's contacts name (null: face_table(geometry)).
 Value geometry_check(const Value& geometry, const Object& plan, const Object& candidate, const Object& vertical,
                      const SolveHooks& hooks, double seconds, const SceneGeometry* faces = nullptr);
-// A saved evidence plan for geometry_check, which reads no movement units: the evidence predates plans carrying the
-// current ones.
+// A saved evidence plan without the movement units some carry: a plan no longer has them.
 Object evidence_plan(const Value& plan);
 // A saved evidence route in its historical format, as the vertical replay reads it: its initial state and physics
 // threshold over a default route.

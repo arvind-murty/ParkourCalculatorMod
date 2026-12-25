@@ -165,7 +165,7 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
     }
     EXPECT_TRUE(json_eq(json("[1, 1.5, 2, 2.5, 3, 3.5]"), profile_field(program, "position")));
     EXPECT_TRUE(json_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"),
-                        types(profile_field(program, "generatedUnits"))));
+                        types(codec::encode(profile_units(program.profile)))));
     Array hits, states;
     const Value case_events = profile_field(program, "caseEvents"), contacts = profile_field(program, "contacts");
     for (const Value& e : items(case_events)) {
@@ -208,7 +208,8 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     // equal to 7 decimal places
     EXPECT_LT(std::abs(program.profile.position.back() - (1 + f32(.42))), 0.5e-7);
     EXPECT_TRUE(json_eq(json("[true, false, true]"), profile_field(program, "jump")));
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(profile_field(program, "generatedUnits"))));
+    // Derived over the whole program, neighbouring normal ticks are one unit.
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal"])"), types(codec::encode(profile_units(program.profile)))));
 }
 
 TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingPrefix) {
@@ -563,7 +564,7 @@ TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
     EXPECT_TRUE(json_eq(json("5"), key(plan, "ticks")));
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "stepping"])"), types(key(plan, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "stepping"])"), types(codec::encode(profile_units(program.profile)))));
     EXPECT_TRUE(none_between(key(key(best, "candidate"), "onGround")));
     EXPECT_TRUE(json_eq(json("[true, false, false, false, false]"), key(plan, "jump")));
 }
@@ -629,7 +630,7 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     const Value plan = key(best, "plan");
     EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
     std::int64_t ceilings = 0;
-    for (const Value& u : items(key(plan, "movementUnits"))) ceilings += json_equal(key(u, "type"), text("ceiling"));
+    for (const MovementUnit& u : profile_units(program.profile)) ceilings += u.type == MovementType::ceiling;
     EXPECT_EQ(2, ceilings);
     const Array& y = items(key(key(best, "candidate"), "y"));
     ASSERT_GE(y.size(), 9u);  // y holds items 5 to 8

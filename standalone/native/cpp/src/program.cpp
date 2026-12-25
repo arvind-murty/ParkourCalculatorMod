@@ -141,14 +141,13 @@ std::optional<std::pair<Profile, LastTick>> first_append(const Program& program,
     if (!same_numbers(trace.position, tail.position) || !same_numbers(trace.velocity, tail.velocity) ||
         trace.on_ground != tail.grounded)
         return std::nullopt;
-    std::vector<MovementUnit> units = tail.generated_units;
     try {
-        std::tie(contacts, units) = own_ceiling_contacts(std::move(contacts), std::move(units));
+        contacts = own_ceiling_contacts(std::move(contacts), tail.generated_units).first;
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
-    Profile profile = assemble_profile(trace, std::move(contacts), tail.case_events, tail.position_constraints,
-                                       std::move(units), tail.landing_phase);
+    Profile profile = assemble_profile(trace, std::move(contacts), tail.case_events, tail.position_constraints, {},
+                                       tail.landing_phase);
     return std::pair{std::move(profile), last_tick(trace)};
 }
 
@@ -284,7 +283,8 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         !same_numbers(rest(trace.velocity, cut), tail.velocity) || rest(trace.on_ground, cut) != tail.grounded)
         return std::nullopt;
     ShiftedProfileParts parts = shifted_parts(old, tail, cut);
-    std::vector<MovementUnit> unit_list = old.generated_units;
+    // Only a program with ladders stores its units.
+    std::vector<MovementUnit> unit_list = program.ladder_events.empty() ? profile_units(old) : old.generated_units;
     for (const MovementUnit& u : tail.generated_units) unit_list.push_back(shifted_unit(u, cut));
     std::vector<LadderEvent> events = program.ladder_events;
     for (const LadderEvent& e : choice.ladder_events) events.push_back(shift_event(e, cut));
@@ -349,12 +349,10 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
 std::optional<std::pair<Profile, LastTick>> extend(const Program& program, const MovementChoice& choice) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
-    std::vector<ContactEvent> shifted = tail.contact_events;
-    for (auto& c : shifted) c.offset += cut;
-    std::vector<ContactEvent> contacts = merge_events(std::move(shifted));
+    std::vector<ContactEvent> contacts = merge_events(tail.contact_events);
     std::vector<bool> hit(size, false);
     for (const auto& c : contacts)
-        if (c.axis != Axis::y && c.offset >= cut && c.offset < cut + size) hit[c.offset - cut] = true;
+        if (c.axis != Axis::y && c.offset >= 0 && c.offset < size) hit[c.offset] = true;
     Trace piece = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
                                         jump_impulses(tail.jump), tail.contacts,
                                         program.threshold.value_or(kDefaultThreshold));
@@ -362,16 +360,13 @@ std::optional<std::pair<Profile, LastTick>> extend(const Program& program, const
     if (!same_numbers(piece.position, tail.position) || !same_numbers(piece.velocity, tail.velocity) ||
         piece.on_ground != tail.grounded)
         return std::nullopt;
-    ShiftedProfileParts parts = shifted_parts(old, tail, cut);
-    std::vector<MovementUnit> units;
-    units.reserve(tail.generated_units.size());
-    for (const auto& unit : tail.generated_units) units.push_back(shifted_unit(unit, cut));
     try {
-        std::tie(contacts, units) = own_ceiling_contacts(std::move(contacts), std::move(units));
+        contacts = own_ceiling_contacts(std::move(contacts), tail.generated_units).first;
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
-    compile_units(size, tail.generated_units);
+    for (ContactEvent& c : contacts) c.offset += cut;
+    ShiftedProfileParts parts = shifted_parts(old, tail, cut);
     Profile profile;
     profile.duration = cut + size;
     profile.position = old.position;
@@ -395,8 +390,6 @@ std::optional<std::pair<Profile, LastTick>> extend(const Program& program, const
     append_all(profile.contact_events, contacts);
     profile.case_events = std::move(parts.cases);
     profile.position_constraints = std::move(parts.constraints);
-    profile.generated_units = old.generated_units;
-    append_all(profile.generated_units, units);
     profile.landing_phase = tail.landing_phase;
     profile.threshold = old.threshold;
     return std::pair{std::move(profile), last_tick(piece)};
@@ -588,8 +581,10 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
         if (!rebuilt) return std::nullopt;
         built = std::pair{std::move(rebuilt->profile), rebuilt->last_tick};
         ladder_events = std::move(rebuilt->events);
+        if (ladder_events.empty()) built->first.generated_units = std::vector<MovementUnit>();
     } else {
         built = program.last_tick ? extend(program, choice) : first_append(program, choice);
+        if (built) validate_units(tail);
     }
     if (!built) return std::nullopt;
     auto& [profile, last] = *built;
@@ -718,7 +713,7 @@ std::string sibling_of(const Program& program, const Chains& chains) {
         // Hashed tick by tick by the chain, the rows by part with their owners.
         "position", "velocity", "grounded", "jump", "sneak", "ladderTicks", "contacts", "contactEvents", "caseEvents",
         "positionConstraints", "constraintOwners",
-        "generatedUnits",  // follows from the keyed profile (every production program's units come from append)
+        "generatedUnits",  // follows from the keyed profile and ladder events
     };
     profile.fields(program.profile);
     key.append(profile.bytes);
