@@ -75,10 +75,13 @@ hop back onto the base's face, a jump, step, slab boost or blip onto another fac
 a walk-off, including a one-input crossing or step-up onto another face. The live
 search uses the same split (`forms_node`): every choice but a plain run forms a
 decision node in `link`, and only plain runs seed the take-off search's run-tick
-levels. `meaningful_choice` alone sees only the choice, and a one-input crossing
-stands on its new face at offset 0 like a run tick, so the rule also compares the
-base's and the child's supports. A choice that ends airborne (a ceiling hit, grind or
-corner jump cancel) is a shared prefix, never a move of its own. Its continuations
+levels. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in a
+rectangle its parent did not last hold them in (`last_held_rectangles`, `movement/generation`): only then can its own
+screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
+seeds nothing; one that stayed in its rectangle is linked unchecked.
+`meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
+run tick, so the rule also compares the base's and the child's supports. A choice that ends airborne (a ceiling hit,
+grind or corner jump cancel) is a shared prefix, never a move of its own. Its continuations
 always land, and each is a move, so one prefix can land on several faces, or on one
 face at one tick through different rows; every such landing holds the same `prefix`
 program. A move keeps both choices and the actual inputs through its landing; one

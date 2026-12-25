@@ -63,6 +63,11 @@ struct GenerationContext {
 const Scene& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
 
+// The rectangles of `face` the context's program last held the player in, as its next run tick reads them: the latest
+// landing's, run tick's or case position after's there, or on the start face before any, each rectangle holding the
+// start point. None when the player does not stand on `face`.
+std::optional<std::vector<Region>> last_held_rectangles(const GenerationContext& context, const Face& face);
+
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order; none when
 // the context has no input left (max_inputs < 1). A context checkBudget that throws stops it.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);

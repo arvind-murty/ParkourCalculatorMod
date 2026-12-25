@@ -1228,9 +1228,9 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};
     std::vector<std::shared_ptr<std::vector<Item>>> levels;
 
-    // `role` and `level` (the run-tick bases below the item) describe the check for the search records: `base` for a
+    // `role` and `k` (the run ticks before the item's choice) describe the check for the search records: `base` for a
     // run-tick base, `move` for an entry's move, `scan` for a scanned landing.
-    auto check_item = [&](Item& item, TakeoffRole role, std::size_t level,
+    auto check_item = [&](Item& item, TakeoffRole role, std::size_t k,
                           const TakeoffEntry* entry = nullptr) -> Item& {
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
@@ -1247,7 +1247,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 // An accepted move's fate is set where it is queued (enqueue); a base stays a base.
                 const SearchEventKind fate = c.outcome != CheckedOutcome::accepted ? checked_fate(c)
                     : role == TakeoffRole::base ? SearchEventKind::run_base : SearchEventKind::accepted;
-                TakeoffRule rule{role, static_cast<std::int64_t>(level), std::nullopt};
+                TakeoffRule rule{role, static_cast<std::int64_t>(k), std::nullopt};
                 if (entry) rule.entry = entry->key;
                 item.candidate = out.candidates.size();
                 out.candidates.push_back(candidate_event(search, *item.base, item.choice,
@@ -1263,6 +1263,28 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         CandidateEvent& event = out.candidates[*item.candidate];
         if (event.fate == SearchEventKind::accepted) event.fate = fate;
     };
+    // The rectangles of the launch face `p` last held the player in (movement/generation); a base always stands there.
+    auto held_on_launch = [&](const std::shared_ptr<const Program>& p) {
+        const GenerationContext context = expansion_context(search, p, program, settings_max_inputs, true, budget);
+        const std::optional<std::vector<Region>> held =
+            last_held_rectangles(context, context_geometry(context).face(launch.value().face));
+        if (!held) fail("A run-tick base holds the player in no rectangle of its face: " + program_key(*p));
+        return *held;
+    };
+    std::map<const Program*, std::vector<Region>> parents_held;  // by base
+    // Whether a plain run's tick holds the player in a rectangle its base did not last hold them in: only then can the
+    // screen tell something a later transfer's own screen would not (owner, 2026-12-25: "screening run ticks on the
+    // same rectangle is pretty retarded. it only really matters for switching rectangles").
+    auto switched = [&](const Item& item) {
+        auto parent = parents_held.find(item.base.get());
+        if (parent == parents_held.end())
+            parent = parents_held.emplace(item.base.get(), held_on_launch(item.base)).first;
+        // Not owned: the context reading it lives only inside held_on_launch.
+        const std::shared_ptr<const Program> child(std::shared_ptr<const Program>{}, &*item.proposal);
+        for (const Region& r : held_on_launch(child))
+            if (std::find(parent->second.begin(), parent->second.end(), r) == parent->second.end()) return true;
+        return false;
+    };
     std::function<std::vector<Item>&(std::size_t)> level = [&](std::size_t k) -> std::vector<Item>& {
         while (levels.size() <= k) {
             if (levels.size() == bases.size()) {
@@ -1271,7 +1293,14 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 for (auto& item : *levels.back()) {
                     const Program* child = item.proposal ? &*item.proposal : nullptr;
                     if (forms_node(*item.base, item.choice, *item.proposal) || lands(*child) == upcoming) continue;
-                    check_item(item, TakeoffRole::base, levels.size() - 1);
+                    if (switched(item)) {
+                        check_item(item, TakeoffRole::base, levels.size() - 1);
+                    } else {
+                        // Unchecked: each transfer built after it is checked whole, its run ticks included.
+                        item.identity = program_key(*item.proposal);
+                        link(search, *item.base, false, *item.proposal, item.identity, complete(*item.proposal));
+                        item.has_child = true;
+                    }
                     if (item.has_child && ids.insert(item.identity).second)
                         found.push_back(std::make_shared<const Program>(*item.proposal));
                 }

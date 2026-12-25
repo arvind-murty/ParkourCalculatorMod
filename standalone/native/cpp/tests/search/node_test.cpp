@@ -776,6 +776,62 @@ TEST(FasterTakeoffTests, NoRunOptionOrReservePastTheCap) {
     EXPECT_TRUE(json_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
 }
 
+// The rectangles of start the run ticks of `p` (its first R inputs) hold the player in, in order.
+std::vector<Region> run_tick_rectangles(const Program& p) {
+    std::vector<Region> out;
+    const std::size_t runs = static_cast<std::size_t>(local_counts(p).R);
+    for (const ContactEvent& e : p.profile.contact_events)
+        if (out.size() < runs && e.axis == Axis::y && e.direction == -1 && e.face.value_or("") == "start")
+            out.push_back(contact_rectangle(p.profile.position_constraints, p.profile.case_events, e).value());
+    return out;
+}
+
+// Whether a run tick of `rectangles` holds the player in another rectangle than the one before it.
+bool switches(const std::vector<Region>& rectangles) {
+    return std::adjacent_find(rectangles.begin(), rectangles.end(), std::not_equal_to<>()) != rectangles.end();
+}
+
+TEST(FasterTakeoffTests, ARunTickBaseIsScreenedOnlyWhenItSwitchedRectangle) {
+    // step35's start top has three rectangles (the goal's side clips its +x edge, x 3.2..3.3 for z -1.3..1.3); no
+    // goal arrival passes, so the take-off search builds its run-tick bases up to the cap. A base (run ticks only, on
+    // start) reaches the screen only when its newest run tick holds another rectangle than the one before it (the
+    // first run tick holds the start point's, so it never switches).
+    const Scene s = step35();
+    const std::int64_t cap = max_takeoff_run_ticks();
+    const Screen none_arrive = late(cap + 1);
+    auto base = [](const Program& p) {
+        return support(p) == "start" && p.profile.duration > 0 && !local_counts(p).J && grounded_end(p);
+    };
+    std::vector<Program> seen;
+    frontier(s, screened([&](const Program& p) {
+        seen.push_back(p);
+        return none_arrive(p);
+    }));
+    std::size_t bases = 0;
+    for (const Program& p : seen)
+        if (base(p)) {
+            ++bases;
+            const std::vector<Region> r = run_tick_rectangles(p);
+            ASSERT_GE(r.size(), 2u);
+            EXPECT_NE(r[r.size() - 2], r.back()) << program_key(p);
+        }
+    EXPECT_GT(bases, 0u);
+    // Rejecting every switched base drops whatever its runs lead to; the transfers after staying bases are still
+    // screened.
+    seen.clear();
+    frontier(s, screened([&](const Program& p) {
+        seen.push_back(p);
+        return base(p) ? json(R"({"reason": "no_program"})") : none_arrive(p);
+    }));
+    std::size_t after_runs = 0;
+    for (const Program& p : seen)
+        if (!base(p) && local_counts(p).R) {
+            ++after_runs;
+            EXPECT_FALSE(switches(run_tick_rectangles(p))) << program_key(p);
+        }
+    EXPECT_GT(after_runs, 0u);
+}
+
 Value program_keys(const std::vector<Program>& programs) {  // the programs' keys, sorted
     std::vector<std::string> keys;
     for (const Program& p : programs) keys.push_back(program_key(p));

@@ -43,7 +43,7 @@ void SearchRecords::write(const SearchEvent& event) {
             } else {
                 const TakeoffRule& r = std::get<TakeoffRule>(e.rule);
                 rule.req("role", r.role);
-                rule.req("level", r.level);
+                rule.req("k", r.k);
                 rule.opt("entry", r.entry);
             }
             v.req("rule", rule.done());

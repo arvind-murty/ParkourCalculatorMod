@@ -38,7 +38,7 @@ struct ExpansionRule {
 };
 struct TakeoffRule {
     TakeoffRole role = TakeoffRole::base;
-    std::int64_t level = 0;
+    std::int64_t k = 0;  // the run ticks before the checked choice
     std::optional<EntryKey> entry;
 };
 using CandidateRule = std::variant<ExpansionRule, TakeoffRule>;

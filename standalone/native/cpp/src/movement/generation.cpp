@@ -761,6 +761,12 @@ const SceneGeometry& context_geometry(const GenerationContext& context) {
     return context.gate ? context.gate->geometry() : scene_geometry(own_scene(context).scene);
 }
 
+std::optional<std::vector<Region>> last_held_rectangles(const GenerationContext& context, const Face& face) {
+    const std::optional<HeldRectangles> held = held_rectangles(context, face);
+    if (!held) return std::nullopt;
+    return held->last;
+}
+
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
     if (kind != MovementType::normal && kind != MovementType::stepping && kind != MovementType::ceiling)
         fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
