@@ -11,7 +11,8 @@
 
 namespace pkc {
 
-std::string node_identity(const Program& program, const std::optional<DecisionPolicy>& context);  // no repairState
+// The decision node of the program with this key (program_key) under a policy.
+std::string node_identity(const std::string& program_key, const std::optional<DecisionPolicy>& context);
 bool meaningful_choice(const MovementChoice& choice);
 NodeFeasibility outcome(const SolveResult& result, const std::string& model, const SolvePolicy& policy);
 // The solve policy a partial policy `value` names over the defaults (null: the defaults). An invalid policy throws

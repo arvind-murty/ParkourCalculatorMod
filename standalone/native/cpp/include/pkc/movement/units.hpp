@@ -37,6 +37,8 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
 // Whether a ladder exit of `kind` (side, top or bottom) at height y leaves the region's heights [min_y, max_y).
 bool exit_matches(LadderExitKind kind, double y, double min_y, double max_y);
 UnitMasks compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units);
+// Fails unless the units of a move without ladders partition its ticks and list its profile's inputs.
+void validate_units(const Profile& move);
 MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset);
 std::vector<MovementUnit> profile_program(const ProfileTimeline& profile);
 // The units with their non-ladder spans replaced by the templates over them.

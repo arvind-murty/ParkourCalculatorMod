@@ -254,12 +254,11 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "velocity", test::every_other(key(initial, "velocity")));
         put(request, "yaw", key(candidate, "yaw"));
         put(request, "walls", key(plan, "walls"));
-        put(request, "vertical", key(best, "vertical"));
+        put(request, "vertical", key(plan, "vertical"));
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Problem problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(to_value(validate(problem, nums(key(candidate, "yaw")))), "feasible")));
-        const RouteProfile profile = codec::from_value<RouteProfile>(key(best, "profile"), "profile");
-        const VerticalCheck vertical = validate_vertical_schedule(route, profile.profile, typed_plan);
+        const VerticalCheck vertical = validate_vertical_schedule(route, route.profile.profile, typed_plan);
         EXPECT_TRUE(check_geometry(scene_geometry(scene), scene.collision_scene.value(), typed_plan,
                                    candidate_from_value(candidate), vertical, compiler, 3)
                         .feasible);

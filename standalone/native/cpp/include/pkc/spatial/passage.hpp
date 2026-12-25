@@ -1,5 +1,5 @@
-// The passages an obstacle encounter's faces describe, the sides they are made of, and their gates on a plan; the
-// constraint generator builds them and the route evidence reads them.
+// The passages an obstacle encounter's faces describe and the sides they are made of; the constraint generator builds
+// them.
 #pragma once
 
 #include <array>
@@ -61,20 +61,6 @@ struct Passage {
     PassageKind kind = PassageKind::passage;
     BlockageCounts blockage_counts;
     std::int64_t blockage_count = 0;
-};
-
-// One switch of a passage on a plan: its hit face, the plan states the switch spans, its movement phase, the face axes
-// it switches between ("X->Z") and whether the vertical takes part.
-struct GateEvent {
-    std::string owner;
-    std::int64_t first_state = 0, second_state = 0, phase = 0;
-    std::string type, kind;
-};
-
-// A hit face's blockage counts summed over the passages around it.
-struct BlockageUsage {
-    std::string owner;
-    std::int64_t horizontal = 0, vertical = 0, total = 0;
 };
 
 }  // namespace pkc

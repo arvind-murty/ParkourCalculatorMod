@@ -23,8 +23,8 @@ using test::json;
 using test::key;
 using test::json_eq;
 
-// The study's answers (research/ipopt-seeds 1a5dcb53, configuration "O2 + no iterative refinement"); this source's
-// disk points differ by its contact margin, so answers agree to solver precision.
+// The study's answers (research/ipopt-seeds 1a5dcb53, configuration "O2 + no iterative refinement"), on Clarabel. The
+// push stops at the first answer within G of its bound, so another solver's answers agree within G.
 const std::map<std::string, double> kStudy = {
     {"push", -385.9620712857143}, {"probe", -385.3082456476679}, {"race", 754.6023070789445}};
 // IPOPT's answers to the requests the pipeline now answers without it: the study's production-seed and polish calls,
@@ -76,7 +76,7 @@ std::pair<Value, std::vector<Value>> confirm(const Problem& p, double seconds = 
 void assert_answer(const Problem& p, const Value& result, const std::string& method, const std::string& termination,
                    double reference, double delta) {
     const Value& confirmation = key(result, "confirmation");
-    EXPECT_TRUE(json_eq(seq({text("feasible"), text(termination), text(method), text("clarabel")}),
+    EXPECT_TRUE(json_eq(seq({text("feasible"), text(termination), text(method), text("tick_solver")}),
                       seq({key(result, "status"), key(result, "termination"), key(confirmation, "method"),
                            key(result, "backend")})));
     EXPECT_NEAR(number(key(key(result, "candidate"), "objective")), reference, delta);
@@ -86,26 +86,44 @@ void assert_answer(const Problem& p, const Value& result, const std::string& met
     EXPECT_TRUE(is_truthy(key(to_value(validate(p, nums(key(key(result, "candidate"), "yaw")))), "feasible")));
 }
 
+// A minimized request whose push stops more than G above its bound, and whose probe improves it.
+Problem probed() {
+    Problem p = alarmed("probe");
+    p.objective.sense = ObjectiveSense::minimize;
+    return p;
+}
+
 TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {
     const Problem p = alarmed("push");
     Gate gate;
     const auto [result, incumbents] = confirm(p, gate);
     const Value again = confirm(p, gate).first;
-    assert_answer(p, result, "push", "post_alarm_push", kStudy.at("push"), 1e-6);
-    EXPECT_GT(number(key(key(result, "confirmation"), "clarabelSolves")), 0);
+    assert_answer(p, result, "push", "post_alarm_push", kStudy.at("push"), kG);
+    EXPECT_GT(number(key(key(result, "confirmation"), "tickSolves")), 0);
     EXPECT_TRUE(json_eq(array({key(result, "candidate")}), array(incumbents)));
     EXPECT_TRUE(json_eq(key(result, "candidate"), key(again, "candidate")));
     const Value& c = key(again, "confirmation");
-    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
+    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "tickSolves": 0})"),
                       object({{"cached", key(c, "cached")}, {"ipoptCalls", key(c, "ipoptCalls")},
-                              {"clarabelSolves", key(c, "clarabelSolves")}})));
+                              {"tickSolves", key(c, "tickSolves")}})));
 }
 
 TEST(PipelineTests, AnAnswerFarBelowTheBoundIsImprovedByObjectiveCutProbes) {
-    const Problem p = alarmed("probe");
+    const Problem p = probed();
     const Value result = confirm(p).first;
-    assert_answer(p, result, "probe", "post_alarm_probe", kStudy.at("probe"), 1e-6);
+    Gate push_only;  // the deadline passes on entering the probes step
+    push_only.services.deadline_at = [](const std::string& step) { return step == "probes"; };
+    const Value pushed = confirm(p, push_only).first;
+    const double bound = number(key(key(result, "disk"), "objective"));
+    const double probed_gap = number(key(key(result, "candidate"), "objective")) - bound;
+    const double pushed_gap = number(key(key(pushed, "candidate"), "objective")) - bound;
+    EXPECT_TRUE(json_eq(seq({text("post_alarm_probe"), text("probe")}),
+                      seq({key(result, "termination"), key(key(result, "confirmation"), "method")})));
     EXPECT_GE(number(key(key(result, "confirmation"), "probes")), 1);
+    EXPECT_GT(pushed_gap, kG);
+    EXPECT_LT(probed_gap, pushed_gap);
+    // The study's request, on which its probe was the best answer: this push alone reaches as far.
+    EXPECT_NEAR(kStudy.at("probe"), number(key(key(confirm(alarmed("probe")).first, "candidate"), "objective")), kG);
 }
 
 TEST(PipelineTests, ASectorCertificateRejectsAndIsCached) {
@@ -144,9 +162,7 @@ TEST(PipelineTests, ADecayingPushAnswersWhatIpoptAnswered) {
 }
 
 TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
-    Problem p = alarmed("probe");
-    p.objective.sense = ObjectiveSense::minimize;
-    const Value result = confirm(p).first;
+    const Value result = confirm(probed()).first;
     EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     const double gap = number(key(key(result, "confirmation"), "gap"));
     EXPECT_TRUE(0 <= gap && gap <= kG) << gap;
@@ -154,9 +170,6 @@ TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
 }
 
 TEST(PipelineTests, TheDeadlineLeavesTheRequestUndecidedAndUncached) {
-    // The pipeline needs this request's relaxed solve in the process-wide decided cache (without it it ends
-    // 'disk_finished'); ctest runs each test alone, so prime it.
-    disk_cached_solve(disk_spec(alarmed("quadrant"), {}, nullptr, true).value(), 20., "candidate", DiskLimits{});
     Gate gate;
     const Value result = confirm(alarmed("quadrant"), gate, 1e-3).first;
     EXPECT_TRUE(json_eq(json(R"(["unknown", "time_limit"])"), seq({key(result, "status"), key(result, "termination")})));
@@ -167,10 +180,9 @@ TEST(PipelineTests, TheDeadlineKeepsTheAnswerFoundBeforeIt) {
     // The deadline passes on entering the probes step.
     Gate gate;
     gate.services.deadline_at = [](const std::string& step) { return step == "probes"; };
-    const Value result = confirm(alarmed("probe"), gate).first;
+    const Value result = confirm(probed(), gate).first;
     EXPECT_TRUE(json_eq(json(R"(["feasible", "post_alarm_push", "push"])"),
                       seq({key(result, "status"), key(result, "termination"), key(key(result, "confirmation"), "method")})));
-    EXPECT_LT(number(key(key(result, "candidate"), "objective")), kStudy.at("probe"));
 }
 
 const std::pair<double, double>& sector(const Sectors& sectors, std::int64_t tick) {

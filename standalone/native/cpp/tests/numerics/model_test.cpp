@@ -212,11 +212,17 @@ TEST(ModelTests, PrepareCopiesRequestAndHashExcludesExecutionSettings) {
     EXPECT_TRUE(json_eq(snapshot, original));
     Object other = fields(to_value(ready));
     const Value settings = json(R"({"seconds": 8, "yaw": [20, 30], "fallbackYaw": [10, 15],
-                                     "stopOnFeasible": true, "warmYaw": [20]})");
+                                     "stopOnFeasible": true, "warmYaw": [20], "objectiveMode": "constant_zero",
+                                     "maxIterations": 7})");
     for (const auto& [name, value] : fields(settings)) put(other, name, value);
     EXPECT_EQ(fingerprint(ready), fingerprint(prepare_problem(object(other))));
-    put(other, "threshold", real(0.005));
-    EXPECT_NE(fingerprint(ready), fingerprint(prepare_problem(object(other))));
+    const Value physical = json(R"({"threshold": 0.005, "startYaw": 1.0, "velocity": [0.5, 0.25],
+                                     "walls": [{"mode": "X", "t1": 1, "cmp": "LE", "rhs": 9.0}],
+                                     "objective": {"tick": 1, "axis": "Z", "sense": "MIN"}})");
+    for (const auto& [name, value] : fields(physical)) {
+        SCOPED_TRACE(name);
+        EXPECT_NE(fingerprint(ready), fingerprint(prepare_problem(object(with(other, name, value)))));
+    }
 }
 
 // ---- LadderModelTests

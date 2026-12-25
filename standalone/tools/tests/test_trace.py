@@ -18,7 +18,7 @@ class TraceTests(unittest.TestCase):
         requests = [dict(index=1, fingerprint='h1', status='unknown', workerStatus='Infeasible_Problem_Detected'),
                     dict(index=2, fingerprint='h3', status='unknown', workerStatus='Infeasible_Problem_Detected'),
                     dict(index=3, fingerprint='h4', status='feasible'),
-                    dict(index=4, fingerprint='h5', status='unknown', backend='clarabel', workerStatus='NumericalError')]
+                    dict(index=4, fingerprint='h5', status='unknown', backend='tick_solver', workerStatus='NumericalError')]
         for request in requests:
             request['owners'] = owners.get(request['fingerprint'], [])
         report = stop_report(state, requests)
@@ -28,7 +28,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual([(r['index'], [o['record'] for o in r['owners']]) for r in report['unknownRequests']],
                          [(1, ['a']), (2, ['b']), (4, [])])
         self.assertEqual(requests[2]['owners'], [])
-        # Every unsolved Clarabel request is an infeasible verdict, whatever its status.
+        # Every unsolved relaxed request is an infeasible verdict, whatever its status.
         self.assertEqual(counted_as(report['unknownRequests'][2]), 'infeasible (disk relaxation)')
 
     def test_alternatives_without_a_solution_name_the_check_that_proved_them_infeasible(self):
@@ -127,11 +127,11 @@ class TraceTests(unittest.TestCase):
                          ('p', [dict(avoid, t2=2)], True))
         from tools.profiling.trace import render, stop_report
         requests = [dict(index=1, fingerprint='h1', status='feasible', workerStatus='Solve_Succeeded', seconds=.25)]
-        relaxation = dict(screen=dict(solved=5, cacheHits=4, infeasible=1), candidate=dict(solved=7))
+        relaxation = dict(screen=dict(solved=5, infeasible=1), candidate=dict(solved=7))
         report = dict(result=dict(best=None, termination='exhausted', elapsedSeconds=1., work=dict(solverCalls=1, workerLaunches=1),
                                   expandedPrefixes=2, searchState=state, interactionGate=dict(relaxation=relaxation)))
         markdown = render(report, requests, list(routes.values()), stop_report(state, requests), {})
-        self.assertIn('Disk-relaxation pre-checks: 5 solved (4 more from cache), 1 proved infeasible.', markdown)
+        self.assertIn('Disk-relaxation pre-checks: 5 solved, 1 infeasible.', markdown)
         self.assertIn('- Frame 0 → B2: 2 routes (2 feasible)\n  - Frame 1 → B3: 1 route (1 feasible), from route 0.1 (lands B2 t3)', markdown)
         self.assertIn('#### Movement: jumps at t0; lands B2 t3; no ceiling hit', markdown)
         self.assertIn('| 0.2 | feasible | 4 | -2.000 | Z ≤ -2.000 at t2 |', markdown)
@@ -151,9 +151,9 @@ class TraceTests(unittest.TestCase):
         def land(t, face):
             return dict(offset=t, axis='Y', direction=-1, face=face, role='landing')
         def node(parent, status, end, jumps, events, cases=(), rows=(), repair=None):
-            profile = dict(jump=[t in jumps for t in range(end)], contactEvents=events, caseEvents=list(cases),
-                           positionConstraints=list(rows))
-            return dict(status=status, parent=parent, depth=1, program=dict(movementUnits=[dict(end=end)], profile=profile),
+            profile = dict(duration=end, jump=[t in jumps for t in range(end)], contactEvents=events,
+                           caseEvents=list(cases), positionConstraints=list(rows))
+            return dict(status=status, parent=parent, depth=1, program=dict(profile=profile),
                         **(dict(repairState=repair) if repair else {}))
         repair = dict(completed=[dict(branch=branch_key([]), rows=[], status='feasible', validationStatus='accepted',
                                       problemHashes=['h1'])],
@@ -166,7 +166,7 @@ class TraceTests(unittest.TestCase):
                      c=node('reserve', 'exhausted', 9, {3, 7}, ground+[land(8, 'b2')], grind, outside))
         # A node built from a held reserve belongs to the node holding it, as does a child queued from the reserve.
         continuation = dict(nodes=nodes, decisionParents=dict(reserve='b'),
-                            pending=[dict(needsNodeSolve=True, decisionParent='reserve')], exclusions=[
+                            pending=[[[], dict(needsNodeSolve=True, decisionParent='reserve')]], exclusions=[
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
             takeoffCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
                                   dict(node='a', key='["step", "b2"]', k=None, total=None, N=None, outcome='unreached', nodes=[])],
@@ -184,7 +184,7 @@ class TraceTests(unittest.TestCase):
         scene = dict(blocks=[dict(id=name, solidIndex=i) for i, name in enumerate(('b1', 'b2', 'b3', 'b4'))],
                      collisionScene=dict(solids=[low, high, lid, [0, 4, 0, 1, 5, 1]]))
         trees = node_trace(state, scene)
-        requests = [dict(index=4, fingerprint='h1', status='feasible', workerStatus='Solved', backend='clarabel', seconds=.01)]
+        requests = [dict(index=4, fingerprint='h1', status='feasible', workerStatus='Solved', backend='tick_solver', seconds=.01)]
         report = dict(result=dict(best=None, termination='deadline', elapsedSeconds=1., work=dict(solverCalls=1, workerLaunches=0),
                                   expandedPrefixes=2, searchState=state, task=dict(scene=scene)))
         markdown = render(report, requests, [], stop_report(state, requests), trees)
@@ -201,7 +201,7 @@ class TraceTests(unittest.TestCase):
                       'control relaxation.\nFaster take-offs: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
                       '(bound 12) → node 3.1.', markdown)
         self.assertIn('Solved children: node 3.3.\nChildren queued but not yet solved: 1.', markdown)
-        self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, Clarabel Solved, 0.01 s |', markdown)
+        self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, tick solver Solved, 0.01 s |', markdown)
         self.assertIn('Solved children: node 3.2.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 '
                       'search policy (time, hard-anchor latch '
                       'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: step-up '
@@ -220,8 +220,8 @@ class TraceTests(unittest.TestCase):
                       constraintGeneration=dict(encounterLog=[dict(owner='b3 X-', faces=['b3 X-'], segment=[0, 4],
                           possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
-                    program=dict(movementUnits=[dict(end=5)], profile=dict(jump=[True]+[False]*4, contactEvents=[],
-                                                                           caseEvents=[], positionConstraints=[])))
+                    program=dict(profile=dict(duration=5, jump=[True]+[False]*4, contactEvents=[], caseEvents=[],
+                                              positionConstraints=[])))
         frame = dict(id=1, goal=dict(kind='landing', face='b2'), parents=[dict(decisionNode='root')],
                      goalRequest=dict(afterTick=0), records=[],
                      generation=dict(continuation=dict(nodes=dict(a=node), decisionParents={})))

@@ -1,7 +1,11 @@
-// The field lists of the coefficient compiler's request and result, shared by their JSON conversions.
+// The coefficient compiler's request and result: their field lists for JSON, and the request's cache key.
 #pragma once
 
+#include <string>
+
 #include "codec.hpp"
+#include "key_bytes.hpp"
+#include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "scene/records.hpp"
 
@@ -51,3 +55,14 @@ void describe(R& c, V& v, Coefficients*) {
 }
 
 }  // namespace pkc::codec
+
+namespace pkc {
+
+// The key a request's compiled coefficients are cached by.
+inline std::string coefficients_key(const CoefficientRequest& request) {
+    codec::KeyBytes key;
+    key.fields(request);
+    return sha256_hex(key.bytes);
+}
+
+}  // namespace pkc

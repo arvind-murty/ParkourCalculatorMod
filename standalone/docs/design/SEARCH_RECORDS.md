@@ -128,7 +128,9 @@ accepted plus excluded can exceed `generated`; run-tick bases enter neither.
 
 `pkc_solve --records PATH --debug` (or `tools.profiling.run --debug`) also writes what each repair saw and decided,
 for investigations: the saved state keeps a repair only for feasible nodes and keeps no rejected confirmation, so
-these are otherwise lost. They change nothing: with and without them the report and the other records are identical
+these are otherwise lost. A debug run's report also keeps each feasible node's `repairState.context`,
+`acceptedResult` and `acceptedVariants` (whole routes and plans); a plain run drops them, since nothing solves the node
+again. Nothing else changes: the search, the rest of the report and the other records are identical
 (`SolveToolTests.DebugEventsOnlyAddRecords`). Diagnostics an investigation needs go here, not into temporary prints.
 
 Each is `{"event": "debug", "kind": K, "frame": F, "node": <decision node id, null for a leg solve>, "candidate":
@@ -140,7 +142,7 @@ axis, direction]), `objective`, `positions` ([x, z] per state) and `y` (the vert
 
 | Kind | Where | Fields |
 |---|---|---|
-| `solve` | each repair branch's relaxed solve | `branch`, `rows` (the branch's), `inherited` (the route's `avoidance:` rows), `family`/`switches`/`origin` for a generated branch; `relaxed` (each relaxed call's `cached` and, for a decided-cache hit, `cachedFrom`: `screen` when a child's creation screen solved it, `candidate` when a solve did); `status`, `termination`, `outcome`: `accepted`, `hit` (`hit`: the stretch's begin, face, tick and position; `repeat` when the path already had it), `rejected` (`reason`) or `none` (`proven`, `oracleRejected`); `sceneCheck`; the trajectory, `slack` (the switches whose hit-face rows it left slack) and `alarmTicks` |
+| `solve` | each repair branch's relaxed solve | `branch`, `rows` (the branch's), `inherited` (the route's `avoidance:` rows), `family`/`switches`/`origin` for a generated branch; `status`, `termination`, `outcome`: `accepted`, `hit` (`hit`: the stretch's begin, face, tick and position; `repeat` when the path already had it), `rejected` (`reason`) or `none` (`proven`, `oracleRejected`); `sceneCheck`; the trajectory, `slack` (the switches whose hit-face rows it left slack) and `alarmTicks` |
 | `confirmation` | each post-alarm confirmation of the walk | the branch fields, `relaxedObjective`, `alarmTicks`, `status`, `termination`, `outcome`: `confirmed`, `hit`, `rejected` or `no_point`; the audit's fields and the confirmed solve's trajectory |
 | `climb` | each step of a family's switch climb that visits timings, and when it becomes done | `family`, `source` (hit point), `forward`, `members` (`switches`, `status`, `objective`, `slack`), `best`, `visit`, `skipped` back steps (`switch`, `reason`: `forward` or `slack`), `done` |
 | `walk` | each confirmation walk | `order` (the branch fields, `objective`, `alarmed`, `confirmed`: objective, null for no point, absent while unconfirmed), `examined`, `stop` (`limit`, `not_competitive`, `no_budget`, `end`), `incumbent` |

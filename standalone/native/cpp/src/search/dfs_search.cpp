@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
@@ -54,6 +55,10 @@ std::optional<std::string> node_of(const Program& program) {
     return program.notes.decision_node.value_or(std::optional<std::string>{});
 }
 
+// Whether the slower run set aside in `f` can still be released.
+bool unreleased(const MinimumRunExclusion& run, const Frame& f) {
+    return run.frame == f.id && !run.restored.value_or(false) && !run.retired.value_or(false);
+}
 
 double sum_values(const OrderedMap<double>& timings) {
     double sum = 0.;
@@ -627,14 +632,23 @@ void DfsSearch::generate(Frame& f) {
         hooks_.check();
         if (hooks_.monotonic() >= options_.deadline) throw Timeout(Termination::deadline);
     };
-    h.priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
+    h.priority = [this, &f](const Program& p) { return priority(p, f); };
     h.ineligibility = [this, &f](Program& p) {
         auto shared = std::make_shared<Program>(p);
         std::optional<ExclusionProof> proof = ineligibility(shared, f);
         p = *shared;  // run_bound's notes on the frontier's program
         return proof;
     };
-    h.live_programs = [this, &f] { return live_programs(f); };
+    // While the frame generates, its live work only grows, by the slower runs `apply` reserves.
+    h.frame_work = [this, &f, reserved = std::optional<std::size_t>{}]() mutable {
+        const std::vector<MinimumRunExclusion>& runs = state_.minimum_run_exclusions;
+        const std::optional<std::size_t> before = std::exchange(reserved, runs.size());
+        if (!before) return live_work(f);
+        std::vector<NodeId> added;
+        for (std::size_t i = *before; i < runs.size(); ++i)
+            if (unreleased(runs[i], f)) added.push_back(runs[i].decision);
+        return added;
+    };
     h.evaluate_node = [this, &f](Program& p, OrderedMap<NodeEntry>& nodes) { return evaluate_node(p, nodes, f); };
     h.node_search = [this, &f, &policy_context](std::string& context_id) {
         if (state_.best)
@@ -766,8 +780,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings["programCompilation"] = prepared_at - started;
-    return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, prepared->profile,
-                             prepared->vertical, evaluate, eo);
+    return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, prepared->vertical, evaluate, eo);
 }
 
 void DfsSearch::score_progress(const NodeHooks::Repair& repair) {
@@ -1079,7 +1092,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
                     linked.notes.decision_parent = parent;
                     (*continuation->decision_parents)[node] = parent;
                 }
-                continuation->pending.push_back(std::move(linked));
+                continuation->pending.emplace(priority(linked, f), std::move(linked));
                 continuation->exhausted = false;
                 f.source_exhausted = false;
             }
@@ -1127,23 +1140,16 @@ void DfsSearch::close_frame(const FramePtr& f) {
     transition(SearchEventKind::backtrack, *f, std::move(backtracked));
 }
 
-std::vector<Program> DfsSearch::live_programs(Frame& f) {
-    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves not yet
-    // released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24). A reserve
-    // stands in as an empty program at its node.
-    const auto at_node = [](const std::optional<std::string>& node) {
-        Program marker;
-        marker.notes.decision_node = node;
-        return marker;
-    };
-    std::vector<Program> out;
-    for (const SharedProgram& p : f.ready) out.push_back(*p);
-    if (f.in_flight) out.push_back(*f.in_flight->program);
+std::vector<NodeId> DfsSearch::live_work(const Frame& f) const {
+    // The nodes of the frame programs outside the frontier that can still produce a group-end arrival, and of the slower
+    // runs not yet released: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
+    std::vector<NodeId> out;
+    for (const SharedProgram& p : f.ready) out.push_back(node_of(*p));
+    if (f.in_flight) out.push_back(node_of(*f.in_flight->program));
     for (const RecordPtr& r : f.records)
-        if (!r->witness && numerical_pending(*r)) out.push_back(*r->program);
+        if (!r->witness && numerical_pending(*r)) out.push_back(node_of(*r->program));
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
-        if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
-            out.push_back(at_node(std::optional<std::string>{r.decision}));
+        if (unreleased(r, f)) out.push_back(r.decision);
     return out;
 }
 
@@ -1165,14 +1171,14 @@ void DfsSearch::succeed(Frame& f, const Program& program) {
 
 bool DfsSearch::restore_alternatives(Frame& f) {
     Continuation* continuation = f.generation.continuation();
-    const auto by_priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
     if (!continuation || !continuation->alternatives) return false;
-    const std::size_t before = continuation->pending.size();
-    if (!pkc::restore_alternatives(*continuation, live_programs(f), by_priority)) return false;
-    for (std::size_t i = before; i < continuation->pending.size(); ++i) {
+    const std::vector<const Program*> restored = pkc::restore_alternatives(
+        *continuation, live_work(f), [this, &f](const Program& p) { return priority(p, f); });
+    if (restored.empty()) return false;
+    for (const Program* program : restored) {
         FateEvent event;
-        event.node = node_of(continuation->pending[i]);
-        record(f, program_key(continuation->pending[i]), SearchEventKind::released, std::move(event));
+        event.node = node_of(*program);
+        record(f, program_key(*program), SearchEventKind::released, std::move(event));
     }
     continuation->exhausted = false;
     f.source_exhausted = false;
@@ -1244,7 +1250,13 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.store = [&](const std::string& key, const NodeEntry& record, const NodeResult& node,
                   const std::optional<Recovery>& recovery) {
         if (recovery) f.recovery_failure = recovery;
-        nodes[key] = record;
+        NodeEntry& stored = nodes[key] = record;
+        // A feasible node is never solved again, so only its repair's log is kept, for the report.
+        if (!options_.debug && stored.status == NodeStatus::feasible && stored.repair_state) {
+            auto log = std::make_shared<RepairState>();
+            static_cast<RepairLog&>(*log) = *stored.repair_state;
+            stored.repair_state = std::move(log);
+        }
         state_.node_results[key] = node;
         publish();
     };

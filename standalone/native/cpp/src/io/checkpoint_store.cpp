@@ -27,8 +27,9 @@ bool short_text(const Value& value) {
     return !s || code_points(*s) < kChunkBytes;
 }
 
-// A scalar (a short string), or a container of at most 16 such scalars.
-bool flat(const Value& item) {
+}  // namespace
+
+bool CheckpointEncoder::flat(const Value& item) {
     if (!is_container(item)) return short_text(item);
     std::size_t size = 0;
     bool scalars = true;
@@ -43,8 +44,6 @@ bool flat(const Value& item) {
     }
     return size <= 16 && scalars;
 }
-
-}  // namespace
 
 const std::string* EncodeCache::find(const void* identity) {
     const auto found = entries_.find(identity);
@@ -70,29 +69,27 @@ void EncodeCache::begin_snapshot() {
         it = it->second.epoch + 1 < epoch_ || it->second.container.expired() ? entries_.erase(it) : std::next(it);
 }
 
-CheckpointEncoder::CheckpointEncoder(std::function<bool(const std::string& key)> known, EncodeCache* cache)
-    : known_(std::move(known)), cache_(cache) {}
+CheckpointEncoder::CheckpointEncoder(std::function<void(const std::string& key, const std::string& data)> store,
+                                     EncodeCache* cache)
+    : store_(std::move(store)), cache_(cache) {}
 
 std::string CheckpointEncoder::reference(const std::string& key) const { return "[\"r\",\"" + key + "\"]"; }
 
 std::string CheckpointEncoder::remember(const std::string& data) {
     std::string key = sha256_hex(data);
-    if (!known_(key)) {
-        if (const auto found = pending_index_.find(key); found != pending_index_.end()) {
-            pending[found->second].second = data;
-        } else {
-            pending_index_.emplace(key, pending.size());
-            pending.emplace_back(key, data);
-        }
-    }
+    store_(key, data);
     return key;
 }
 
-std::string CheckpointEncoder::encode(const Value& value) {
+std::string CheckpointEncoder::encode(const Value& value) { return encode(value, true); }
+
+std::string CheckpointEncoder::encode_once(const Value& value) { return encode(value, false); }
+
+std::string CheckpointEncoder::encode(const Value& value, bool keep) {
     const bool container = is_container(value);
     const void* identity = nullptr;
-    if (is_object(value)) identity = std::get<std::shared_ptr<const Object>>(value.data).get();
-    if (is_list(value)) identity = std::get<std::shared_ptr<const Array>>(value.data).get();
+    if (keep && is_object(value)) identity = std::get<std::shared_ptr<const Object>>(value.data).get();
+    if (keep && is_list(value)) identity = std::get<std::shared_ptr<const Array>>(value.data).get();
     if (identity) {
         if (const auto found = memo_.find(identity); found != memo_.end()) return found->second.second;
         if (cache_)
@@ -118,7 +115,7 @@ std::string CheckpointEncoder::encode(const Value& value) {
             data += '[';
             data += json(Value{key});
             data += ',';
-            data += encode(child);
+            data += encode(child, keep);
             data += ']';
         }
         data += "]]";
@@ -128,7 +125,7 @@ std::string CheckpointEncoder::encode(const Value& value) {
         for (const Value& child : items(value)) {
             if (!first) data += ',';
             first = false;
-            data += encode(child);
+            data += encode(child, keep);
         }
         data += "]]";
     } else {
@@ -148,9 +145,18 @@ std::string CheckpointEncoder::encode(const Value& value) {
 std::string CheckpointEncoder::references(const std::vector<std::string>& stored) {
     // A list of references is never flat; an empty one is.
     if (stored.empty()) return "[\"j\",[]]";
-    std::string out = "[\"l\",[";
-    for (std::size_t i = 0; i < stored.size(); ++i) out += (i ? "," : "") + reference(stored[i]);
-    return chunk(out + "]]");
+    std::vector<std::string> encoded;
+    for (const std::string& key : stored) encoded.push_back(reference(key));
+    return list(encoded);
+}
+
+std::string CheckpointEncoder::list(const std::vector<std::string>& encoded) {
+    std::string data = "[\"l\",[";
+    for (std::size_t i = 0; i < encoded.size(); ++i) {
+        if (i) data += ',';
+        data += encoded[i];
+    }
+    return chunk(data + "]]");
 }
 
 std::string CheckpointEncoder::entries(const std::vector<std::pair<std::string, std::string>>& encoded) {

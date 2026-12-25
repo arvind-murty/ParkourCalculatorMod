@@ -1,18 +1,18 @@
-# Numerical solver: the relaxed Clarabel pipeline and the IPOPT final solve
+# Numerical solver: the relaxed pipeline and the IPOPT final solve
 
 ## Contract
 
-- Every solve the search runs is the relaxed Clarabel pipeline: the disk relaxation (`|a| <= magnitude`, convex)
-  and, for an alarmed point, the post-alarm pipeline, which reaches full strength with Clarabel alone. A relaxed
-  infeasible verdict excludes the full request.
+- Every solve the search runs is the relaxed pipeline: the disk relaxation (`|a| <= magnitude`, convex) on the tick solver
+  and, for an alarmed point, the post-alarm pipeline, which reaches full strength on the same solver. A relaxed
+  infeasible verdict excludes the full request. `backend: tick_solver` names this pipeline and `tickSolves` counts its
+  solves.
 - IPOPT, the worker on the full model and a local optimizer, is the final solve: it polishes a chosen witness's
   frame-end re-solve, answers requests the disk relaxation cannot express (inertia thresholds or patterns, ladder ticks,
   rows other than X/Z), answers alarmed points instead of the pipeline when the case sets `post_alarm: ipopt`, and backs
   the `pkc_ipopt` command.
 - The parent validator replays every returned witness in scalar arithmetic; returned positions and success flags are
   never trusted.
-- Clarabel never leaves a request undecided: `Solved`/`AlmostSolved` is feasible, a limit is retried once, and every
-  other outcome is infeasible.
+- No relaxed request stays undecided: what the tick solver can't decide, which has under 1e-7 blocks of room, is infeasible.
 - A relaxed point is alarmed when a jump tick leaves more than 10% of its acceleration unused; alarmed points are
   answered at full strength (post-alarm pipeline, or IPOPT under `post_alarm: ipopt`).
 - Neither backend certifies global optimality or infeasibility.
@@ -27,27 +27,29 @@ optional `CandidateModel::relaxed_disk` marks a control-vector witness; an ordin
 
 ## Disk relaxation
 
-`numerics/disk` solves the convex relaxation of a threshold-0 request with
-Clarabel (Clarabel.cpp 0.11.1, built in; nothing installs at run time): each tick's acceleration `|a[t]| == magnitude[t]`
-becomes `|a[t]| <= magnitude[t] + 1e-9`. Every other row is the worker's, with
-retained position/velocity/acceleration states: exact dynamics, fixed or interval
-starts, contact resets with the `kSolverMargin` reach row, and X/Z walls. Equalities go in
-Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
-Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9`
-feasibility/gap tolerances (`1e-8` infeasibility) and iterative refinement off
-(same verdicts, faster solves: [evidence](../../research/clarabel-refinement/README.md)); a run that ends `MaxIterations`
-or `MaxTime` is solved once more with 500 iterations and a 0.5 s cap
-(`retried: true`). A [work-only run](../RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) lifts both
-time caps and keeps both iteration limits. Requests with an inertia
-threshold, ladder ticks, an inertia pattern or non-X/Z rows have no spec.
+`numerics/disk` solves the convex relaxation of a threshold-0 request: each tick's acceleration
+`|a[t]| == magnitude[t]` becomes `|a[t]| <= magnitude[t] + 1e-9`. Every other row is the worker's: exact dynamics, a
+fixed start and X/Z walls. Requests with an inertia threshold, ladder ticks, an inertia pattern or non-X/Z rows have no
+spec.
 
-`Solved`/`AlmostSolved` with a finite point give a relaxed point;
-`PrimalInfeasible`/`AlmostPrimalInfeasible` exclude the full request (the disk
-contains the circle). Every other status (a non-finite point, `NumericalError`,
-`InsufficientProgress`, an exception, a limit hit on the retry too) is also
-infeasible, so Clarabel never leaves a request undecided.
-Results are cached process-wide by the canonical spec (1024 entries), shared with the interaction gate's program
-screens. `validate_controls` (`validation/numerical.hpp`)
+`disk_solve` answers the interaction gate's program screens and every relaxed request on the [tick solver](#tick-solver).
+`Solved` gives a relaxed point; `PrimalInfeasible` excludes the full request (the disk contains the circle), and so does
+`Undecided`. It does not support wall contacts, a start given as ranges, rows linking two ticks, or an objective that is
+`MOTION` or before the last tick, and throws `std::invalid_argument` naming the shape. Nothing is cached: a candidate's node
+solve solves again what its screen solved.
+
+`disk_decide` solves a spec with Clarabel (Clarabel.cpp 0.11.1, built in; nothing installs at run time). No search solve
+calls it: the tests check the tick solver against it. It also takes the shapes above: interval starts, contact resets
+with the `kSolverMargin` reach row, and two-state rows. Equalities go in Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
+Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9` feasibility/gap tolerances (`1e-8` infeasibility)
+and iterative refinement off (same verdicts, faster solves:
+[evidence](../../research/clarabel-refinement/README.md)); a run that ends `MaxIterations` or `MaxTime` is solved once
+more with 500 iterations and a 0.5 s cap (`retried: true`). A
+[work-only run](../RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) lifts both time caps and keeps both
+iteration limits. `Solved`/`AlmostSolved` with a finite point are feasible; every other status, a limit hit on the retry
+too, is infeasible, so Clarabel never leaves a request undecided.
+
+`validate_controls` (`validation/numerical.hpp`)
 replays the returned acceleration vectors through the same scalar checks as
 `validate` (which converts facings to full-strength vectors first) and also
 rejects a vector outside its disk by more than `kReplayTolerance`. `deficits` reports each
@@ -57,8 +59,8 @@ tick's relative acceleration shortfall.
 shape and is what the anchor search hands `find_route`. A feasible relaxed point
 that passes `validate_controls` returns `status: feasible` with the candidate
 (`model: relaxed_disk`, `controls`, derived facings as a seed), `backend:
-clarabel`, `termination: disk_finished` and `workerLaunched: false`; an infeasible
-request returns `unknown` with the Clarabel status in `workerStatus`, and so does
+tick_solver`, `termination: disk_finished` and `workerLaunched: false`; an infeasible
+request returns `unknown` with the relaxed solve's status in `workerStatus`, and so does
 a relaxed point the validator rejects (`termination: disk_rejected`; the replay
 only fails a solved point by numerical error). IPOPT answers, with
 `backend: ipopt` and `fallback: unsupported`, only requests with no spec. Every relaxed result lists its
@@ -73,7 +75,7 @@ impossible at full strength.
 IPOPT re-solves the same request once and its result replaces the relaxed one.
 Every tick is seeded with its disk direction turned by `kSeedTilt` (`1e-4` rad,
 `ipopt_seed`), as a frame-end re-solve without a full-strength answer is; the request's fallback facing stays. The
-turn breaks mirror symmetry: on a symmetric request Clarabel returns the
+turn breaks mirror symmetry: on a symmetric request the disk relaxation returns the
 symmetric optimum, whose short-tick direction lies exactly between the two
 full-strength completions, and IPOPT started on that line stops at a local
 infeasibility. The seed is an assumption resting on a measurement
@@ -92,19 +94,52 @@ the resume tests record them. Search's use of it is in the
 `post_alarm: pipeline` (default `PostAlarm::pipeline`) answers the alarm with the post-alarm pipeline below;
 `post_alarm: ipopt` (`PostAlarm::ipopt`) makes that IPOPT call instead.
 
+### Tick solver
+
+`solve_ticks` (`numerics/tick_solver.hpp`) solves the disk relaxation tick by tick: position limits per tick, one push disk
+per tick, and an optional goal on the last position plus `coast` times the last velocity. Both methods below are
+interior-point methods (NT scaling, Mehrotra's corrector). Each tick only touches the next one, so one backward and one
+forward pass over the ticks replace the general matrix factorization.
+
+The [post-alarm pipeline](#post-alarm-pipeline) adds three things to a problem: a pull on each push (`pull`, counted with the
+goal), a least push along a direction on some ticks (`cuts`, at most one per tick), and a least goal value (`level`).
+
+- **With a goal or a pull** (node and repair solves, the pipeline's push steps): Clarabel's method, a homogeneous
+  self-dual one.
+- **Without** (screens, the pipeline's starting points and sector check): it asks for the most room `r` that every limit
+  can keep at once, at most 0.05, as [upstream's plan search](../../research/upstream-plan-search/README.md) does. Any pushes inside the disks are a valid start, with a
+  negative `r` if needed. It stops as soon as the sign of the best `r` is known: a point keeps every limit, or the weights
+  prove that none can. Its point is only the first one that fits, not the one with the most room.
+
+The answers:
+
+- **Feasible:** a point that breaks no limit or disk by more than 1e-9. With a goal it stops once weak duality proves the value
+  within `gap_wanted` (1e-6) of the best; if rounding stalls it first, it returns the point with the smallest proven gap (`gap`).
+- **Infeasible:** only with a proof. The answer lists the limits and weights whose sum no pushes inside the disks can meet,
+  so a caller can recompute it.
+- **Undecided:** neither. With a goal, after 60 rounds and a second solve with every linear solve refined; without one, once
+  rounding ends the progress. It happens only to problems that become impossible when every limit and disk tightens by 1e-7
+  blocks (and, with a goal, to some that fix a position exactly).
+- It reads no clock, so an answer never depends on the machine's load.
+
+`tests/numerics/tick_solver_test.cpp` checks each yes by replaying it, each no by recomputing its proof, and both against
+Clarabel on random problems, most of them near the edge of impossible.
+
 ### Post-alarm pipeline
 
-`post_alarm_run` (`numerics/post_alarm.hpp`) answers an alarmed request with Clarabel alone; it never
+`post_alarm_run` (`numerics/post_alarm.hpp`) answers an alarmed request with the [tick solver](#tick-solver) alone; it never
 calls IPOPT. Every constant was measured on 371 study and 482 Real11 alarmed
-requests ([evidence](../../research/post-alarm/README.md)). The first acceptable
+requests, on Clarabel ([evidence](../../research/post-alarm/README.md)). The first acceptable
 answer ends the search; later steps run only without one.
 
 1. Setup: the request's own disk solve gives the bound (its objective) and the disk
-   point; one more solve gives the central point (no objective). Push problems use
-   the exact disk `|a| <= magnitude`. Setup solves follow the disk solve's limits
-   (`decide`); a limit the deadline cut short is no verdict.
-2. Push: up to `PUSH_CAP` (10) solves of `w*cost - sum_t y_t.a_t` updated through
-   Clarabel's linear-cost update, from the central point, except the ticks
+   point; one more solve gives the start, the first point found that fits (no
+   objective). A tick whose push there is zero has no direction, as when its limits
+   balance; it gets a push of 1e-3 of its magnitude on both axes. Push problems use
+   the exact disk `|a| <= magnitude`. The deadline is checked before every solve and
+   never cuts one short.
+2. Push: up to `PUSH_CAP` (10) solves that maximize `w*objective + sum_t y_t.a_t`, to
+   a gap of 1e-10, `y` beginning at the start, except the ticks
    `warmYaw` covers, which start at full strength along those facings. A repair
    walk's confirmation passes its branch's own relaxed point's facings, every tick;
    a frame-end re-solve passes its repair branch's seed (the repair incumbent's
@@ -119,7 +154,7 @@ answer ends the search; later steps run only without one.
    3 steps, or at the cap.
 3. An accepted answer more than `G` below the bound gets up to 3 objective-cut
    probes: the row objective >= answer + 1e-2 (MAX; <= answer - 1e-2 for MIN)
-   on a fresh problem, a 5-step decaying push (step 6) from its central point,
+   on a fresh problem, a 5-step decaying push (step 6) from its own start,
    and the next probe only after a better answer.
 4. Without an answer: the sector check (7 solves) branches on the worst tick's
    direction, 4 quadrants and then halves, each sector relaxed to its chord; all
@@ -131,18 +166,18 @@ answer ends the search; later steps run only without one.
    the answer is at least the next candidate's bound. Only when no screen answers
    does the best-bound candidate's push go on, to 30 steps in all. A race answer
    gets the probes of step 3, which are not held by the cut.
-6. Decaying push: the plain push again from the central point, up to `DECAY_CAP`
+6. Decaying push: the plain push again from step 1's start, up to `DECAY_CAP`
    (30) steps, with `w` halved after every step short of full strength until the
    first full-strength one (at a fixed 0.3 the objective can hold ticks short
    indefinitely). Its answer gets no probes.
 
-The result has `solve`'s shape with `backend` `clarabel`: `feasible` with the
+The result has `solve`'s shape with `backend` `tick_solver`: `feasible` with the
 accepted candidate, `unknown` (`quadrant_infeasible`, `post_alarm_none`,
 `time_limit`) or `cancelled`; `termination` names the step that answered
 (`post_alarm_push`, `_probe`, `_race`, `_decay`). `confirmation` keeps the IPOPT
 confirmation's fields (`ipoptObjective` is the answer's objective, `ipoptCalls`
 is 0) and adds `method`, `pushSteps`, `probes`,
-`reversalTick`, `raced`, `quadrant` and `clarabelSolves`. Answers, certificates
+`reversalTick`, `raced`, `quadrant` and `tickSolves`. Answers, certificates
 and `post_alarm_none` are cached like confirmations; a cache hit reports 0 solves.
 The problem field `warmYaw` is a hint: validated by `prepare`, left out of
 `fingerprint`, and read only by the pipeline.
@@ -166,9 +201,9 @@ infeasible or validator-rejected point is `unknown` as in `solve`):
    the request's `fallbackYaw`.
 
 The result has `solve`'s shape: `backend` is `ipopt` when IPOPT's point is kept,
-else `clarabel` (with `workerLaunched` when the polish ran). `frameEnd` records
+else `tick_solver` (with `workerLaunched` when the polish ran). `frameEnd` records
 `method` (`direct`, the pipeline's method, or `none`), `pushObjective`,
-`ipoptObjective`, `ipoptCalls`, `clarabelSolves` and `cached`. Answers,
+`ipoptObjective`, `ipoptCalls`, `tickSolves` and `cached`. Answers,
 certificates and IPOPT's `worker_finished` verdicts are cached per run under the
 problem fingerprint; a cache hit reports 0 calls and 0 solves.
 

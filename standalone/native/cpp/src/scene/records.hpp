@@ -265,7 +265,6 @@ void describe(R& p, V& v, Plan*) {
     v.opt("ladderTicks", p.ladder_ticks);
     v.opt("sneak", p.sneak);
     v.opt("verticalContacts", p.vertical_contacts);
-    v.req("movementUnits", p.movement_units);
     v.opt("vertical", p.vertical);
 }
 
@@ -313,8 +312,6 @@ void describe(R& r, V& v, Route*) {
     v.req("constraints", r.constraints);
     v.req("ceilingEvents", r.ceiling_events);
     v.req("ladderEvents", r.ladder_events);
-    v.opt("movementUnits", r.movement_units);
-    v.req("contactEvents", r.contact_events);
     v.opt("profileDerivation", r.profile_derivation);
     v.opt("sharedMovement", r.shared_movement);
     v.opt("terminalSupportRequired", r.terminal_support_required);

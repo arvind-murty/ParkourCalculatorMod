@@ -90,29 +90,28 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
 
 std::vector<std::pair<Visit, AnchorScene::VisitSource>> AnchorScene::sourced_visits(const Program& program) const {
     const Profile& profile = program.profile;
-    // (tick, kind, tie-break, face, source)
-    std::vector<std::tuple<std::int64_t, int, std::string, std::string, VisitSource>> events;
+    std::vector<std::tuple<std::int64_t, int, std::string, VisitSource>> events;  // tick, kind, face, source
     for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
         const ContactEvent& e = profile.contact_events[i];
         if (e.axis == Axis::y && e.direction == -1 && e.face)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face, VisitSource{i, {}, false});
+            events.emplace_back(e.offset, 0, *e.face, VisitSource{i, {}, false});
     }
     for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
         const CaseEvent& e = profile.case_events[i];
         const Stepping s = stepping(e);
         if (s.landing)
-            events.emplace_back(s.landing->input, 1, s.landing->face, s.landing->face, VisitSource{{}, i, true});
+            events.emplace_back(s.landing->input, 1, s.landing->face, VisitSource{{}, i, true});
         // A case visits its higher top when its position after is on or over it, airborne (a slab boost) or above it
         // (a blip-up) included; a corner case ends beside its face and a grind under one.
         if (s.after == After::top && s.face)
-            events.emplace_back(e.input, 2, digest(to_value(e)), *s.face, VisitSource{{}, i, false});
+            events.emplace_back(e.input, 2, *s.face, VisitSource{{}, i, false});
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
     std::vector<std::pair<Visit, VisitSource>> result{{{0, geometry_.start_face(scene_).name}, {}}};
-    for (const auto& [tick, _, __, name, source] : events) result.push_back({{tick + 1, name}, source});
+    for (const auto& [tick, _, name, source] : events) result.push_back({{tick + 1, name}, source});
     if (program.terminal_support) result.push_back({{profile.duration, *program.terminal_support}, {}});
     return result;
 }
@@ -366,7 +365,7 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     if (program.terminal_support) visited.pop_back();
     const auto& [last, source] = visited.back();
     const auto on_contact = [&](std::size_t i) {
-        const ContactEvent& e = route.contact_events.at(i);
+        const ContactEvent& e = route.profile.profile.contact_events.at(i);
         return EndSet{contact_set(profile, e, target, reach), contact_region_offset(e), e.face};
     };
     // A case's face at `state`, within every row `rows` keeps there.

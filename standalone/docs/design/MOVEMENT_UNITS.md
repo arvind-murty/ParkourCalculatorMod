@@ -11,7 +11,7 @@ the wire names and rejects unknown names. `ladder_ceiling` is an owned effect us
 excluded from the generator registry. Default generator order remains `ceiling`, `stepping`, `normal`,
 `ladder_climb`, `ladder_fall`; ordered sets retain lexical name order.
 
-`route.movementUnits` holds the route's program units at their program ticks, and `schedule(...).movementUnits` exposes them on the plan. The global key/ground/contact history still goes through the existing shared movement compiler. Types do not replace its physics.
+A move carries its units (`MovementChoice::units` and its profile's `generated_units`). `append_choice` checks a move without ladders against its own inputs (`validate_units`) and does not keep its units: `profile_units` derives a whole program's from its profile, with neighbouring normal ticks as one unit. Only a program with ladder events stores its units, which the ladder rebuild reads. The global key/ground/contact history still goes through the existing shared movement compiler. Types do not replace its physics.
 
 Within one region, the exact allowed phase grammar is:
 
@@ -57,4 +57,4 @@ Ladder evidence (contracts, accepted candidates and their measurements) is in [c
 
 `generate_choices` (`movement/generation`) dispatches candidate generation by movement type. Each choice supplies a typed input interval plus its relative inputs, occupancy/contact requirements and duration. Normal support choices carry the existing jump/run-off vertical profiles and source/target-height conditions. Ladder choices carry occupied-state intervals, contiguous climbing contacts, planned hit windows and omitted endpoint hits. Sneak domains are supplied by the owning type. The composer chooses the five permitted per-region sequences before scalar simulation; it no longer identifies new unit choices after replaying a whole hit mask.
 
-Generated units are retained through schedule materialization, episode retiming and common compilation. Their semantic masks are checked against the selected timeline so stale or altered metadata cannot hide a restart of climbing. Water is deferred.
+Generated ladder units are retained through schedule materialization, episode retiming and common compilation. Their semantic masks are checked against the selected timeline so stale or altered metadata cannot hide a restart of climbing. Water is deferred.

@@ -427,7 +427,8 @@ rejected there is never queued. The family state and held variants persist in th
 solves nothing twice.
 
 The DFS context fingerprints the constraint generation and repair policies, so a generator cursor saved under
-another policy is refused. The scene fields `maxContactBranches`, `maxPassageCandidates`, `maxBlockagesPerObstacle`,
+another policy is refused. Within a run a saved cursor resumes only in the solve that saved it (the same
+`solveIdentity`); any other solve starts its generator over. The scene fields `maxContactBranches`, `maxPassageCandidates`, `maxBlockagesPerObstacle`,
 `maxHorizontalBlockagesPerObstacle` and `maxVerticalBlockagesPerObstacle` limit nothing; scene normalization
 (`scene/normalize`) strips them.
 

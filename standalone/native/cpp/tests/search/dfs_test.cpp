@@ -991,7 +991,7 @@ Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, 
     if (!is_null(resume_state)) options.load_resume_state = [resume_state] {
         return codec::from_value<EventSearchState>(resume_state, "state");
     };
-    return key(solve_case(fixture, options), "result");
+    return key(to_value(solve_case(fixture, options)), "result");
 }
 
 // Real frontier on Scene F with the finish touching A's +X face, half a block higher: "15 not dispatched" becomes "no
@@ -2248,7 +2248,6 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                          {"objective", real(0.)}})},
                                    {"plan", object(std::move(plan))},
-                                   {"profile", key(p, "profile")},
                                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}});

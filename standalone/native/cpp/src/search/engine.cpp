@@ -44,7 +44,7 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
                 bump("confirmations", 1);
                 // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
                 bump("confirmationIpoptCalls", c.ipopt_calls ? *c.ipopt_calls : !c.cached);
-                bump("confirmationClarabelSolves", c.clarabel_solves.value_or(0));
+                bump("confirmationTickSolves", c.tick_solves.value_or(0));
                 bump("materialGaps", c.material);
             }
             if (d.fallback) {
@@ -56,8 +56,8 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
 }
 
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
-                              const RouteProfile& profile, const VerticalCheck& vertical,
-                              const EvaluateHooks& hooks, const EvaluateOptions& options) {
+                              const VerticalCheck& vertical, const EvaluateHooks& hooks,
+                              const EvaluateOptions& options) {
     OrderedMap<double> timings = options.timings;
     double marked = monotonic();
     auto mark = [&](const char* name) {
@@ -97,18 +97,13 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         program.repair_state && program.repair_state->context ? &*program.repair_state->context : nullptr;
     const RepairScope* saved_scope =
         saved_context && saved_context->scope.scope ? &*saved_context->scope.scope : nullptr;
-    const SolvePolicy* previous = saved_scope ? &saved_scope->solve_policy : nullptr;
-    const bool same_policy = previous && previous->version == policy.version && previous->purpose == policy.purpose &&
-                             previous->stop_on_feasible == policy.stop_on_feasible &&
-                             previous->rank_equal_cost == policy.rank_equal_cost &&
-                             previous->oracle_rejection == policy.oracle_rejection &&
-                             previous->numerical == policy.numerical;
+    const bool same_solve = saved_scope && saved_scope->solve_identity == identity;  // the identity holds the policy
     const Route& repair_route = options.final_route ? *options.final_route : route;
 
     // A frame-end re-solve's generator holds the witness's route: its hit nodes keep the witness's rows and objective.
     VariantInputs inputs;
     inputs.route = repair_route;
-    inputs.profile = variant_profile(profile.profile);
+    inputs.profile = variant_profile(route.profile.profile);
     inputs.geometry = scene.geometry;
     inputs.through = program.profile.duration;
     inputs.envelopes = envelopes;
@@ -117,9 +112,10 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.start_face = scene_geometry(scene).start_face(scene).name;
     inputs.check = hooks.check_generation;
     inputs.debug = hooks.debug;
-    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
+    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own. Only the solve that
+    // saved a generator resumes it, as the repair loop does its nodes.
     std::unique_ptr<ConstraintVariants::State> saved_generation;
-    if (same_policy && program.repair_state && program.repair_state->constraint_generation)
+    if (same_solve && program.repair_state->constraint_generation)
         saved_generation = std::make_unique<ConstraintVariants::State>(*program.repair_state->constraint_generation);
     ConstraintVariants variants(std::move(inputs), Obstacles{}, std::move(saved_generation));
     if (hooks.observe_variants) hooks.observe_variants(variants);
@@ -155,7 +151,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         return verdict;
     };
     // A frame-end re-solve starts at the witness's own branch route.
-    SolveResult result = solve_contact_branches(repair_route, profile, hooks.solve, repair, &variants);
+    SolveResult result = solve_contact_branches(repair_route, hooks.solve, repair, &variants);
     if (hooks.observe_repair) hooks.observe_repair(repair_route, !repair.fixed_branch, policy, result.best);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;

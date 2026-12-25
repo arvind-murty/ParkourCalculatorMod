@@ -63,7 +63,11 @@ Value geometry_check(const Value& geometry, const Object& plan, const Object& ca
                                    seconds));
 }
 
-Object evidence_plan(const Value& plan) { return with(fields(plan), "movementUnits", array({})); }
+Object evidence_plan(const Value& plan) {
+    Object out = fields(plan);
+    erase(out, "movementUnits");
+    return out;
+}
 
 Route evidence_route(const Value& route) {
     Object current = fields(to_value(Route{}));

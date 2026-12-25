@@ -178,9 +178,8 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(c, "y")));
-        // The evidence predates plans carrying movement units and the current ladder event record; the vertical check
-        // reads neither.
-        const Plan saved_plan = plan_from_value(test::with_field(key(e, "plan"), "movementUnits", array({})));
+        // The evidence predates the current ladder event record, which the vertical check does not read.
+        const Plan saved_plan = plan_from_value(object(test::evidence_plan(key(e, "plan"))));
         EXPECT_TRUE(test::evidence_vertical_check(key(e, "route"), key(e, "profile"), saved_plan).feasible);
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};

@@ -39,11 +39,19 @@ private:
 
 class CheckpointEncoder {
 public:
-    // `known(key)`: whether the store already holds that object; `cache`, when given, the store's encode cache.
-    explicit CheckpointEncoder(std::function<bool(const std::string& key)> known, EncodeCache* cache = nullptr);
+    // `store(key, data)` takes each object as soon as it is encoded, the same one again when it recurs; `cache`, when
+    // given, is the store's encode cache.
+    explicit CheckpointEncoder(std::function<void(const std::string& key, const std::string& data)> store,
+                               EncodeCache* cache = nullptr);
+
+    // Whether `value` is a short scalar or a container of at most 16 of them. A container of only flat items is encoded
+    // as one JSON text, any other as a list or object of its items' encodings.
+    static bool flat(const Value& value);
 
     std::string encode(const Value& value);  // a value's encoding; a reference once it reaches CHUNK_BYTES
-    std::string remember(const std::string& data);  // stores `data` unless known; its key
+    // The same encoding for a value that is dropped afterwards: neither it nor its parts are kept or looked up.
+    std::string encode_once(const Value& value);
+    std::string remember(const std::string& data);  // stores `data`; its key
     std::string reference(const std::string& key) const;  // ['r', key]
     // The object with its `key` entry replaced by references to objects already in the store.
     std::string encode_replacing(const Value& object, const std::string& key, const std::vector<std::string>& stored);
@@ -51,18 +59,16 @@ public:
     std::string references(const std::vector<std::string>& stored);
     // An object whose values are already encoded and are not all flat (a saved document's levels).
     std::string entries(const std::vector<std::pair<std::string, std::string>>& encoded);
+    std::string list(const std::vector<std::string>& encoded);  // the same for a list
     std::string chunk(std::string data);  // a reference once `data` reaches CHUNK_BYTES
 
-    // New objects for the store, in first-seen order.
-    std::vector<std::pair<std::string, std::string>> pending;
-
 private:
+    std::string encode(const Value& value, bool keep);
 
-    std::function<bool(const std::string&)> known_;
+    std::function<void(const std::string&, const std::string&)> store_;
     EncodeCache* cache_ = nullptr;
     // Containers already encoded in this archive, each held so a temporary's address is never reused while it is named.
     std::unordered_map<const void*, std::pair<Value, std::string>> memo_;
-    std::unordered_map<std::string, std::size_t> pending_index_;
 };
 
 }  // namespace pkc

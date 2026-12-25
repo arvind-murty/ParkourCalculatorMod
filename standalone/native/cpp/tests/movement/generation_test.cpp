@@ -60,8 +60,8 @@ Program empty_program(const Value& scalar) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
-        "terminalSupport": null, "trace": null})"));
+    Object program = fields(json(R"({"ladderEvents": [],
+        "terminalSupport": null, "lastTick": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -180,7 +180,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const Value result = to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
@@ -202,7 +202,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     EXPECT_EQ(1, *first_up);
     EXPECT_TRUE(validate_vertical_schedule(route, route.profile.profile, plan_from_value(plan)).feasible);
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
-    const Object vertical{{"vertical", key(best, "vertical")},
+    const Object vertical{{"vertical", key(key(best, "plan"), "vertical")},
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
@@ -473,7 +473,7 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
         EXPECT_EQ(std::optional<RowPart>(RowPart::variant), sides[0].part);
         physics.insert(program_physics_key(p));
         search.insert(program_key(p));
-        EXPECT_FALSE(gate.check_program(std::make_shared<const Program>(p), std::nullopt).has_value());
+        EXPECT_FALSE(gate.check_program(std::make_shared<const Program>(p)).has_value());
     }
     EXPECT_EQ(2u, physics.size());
     EXPECT_EQ(2u, search.size());

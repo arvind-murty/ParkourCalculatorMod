@@ -55,8 +55,6 @@ struct DiskRecord {
     std::string status;
     DiskOutcome outcome = DiskOutcome::infeasible;
     std::int64_t iterations = 0;
-    bool cached = false;
-    std::optional<std::string> cached_from;  // DiskDecision::cached_from; for debug events, not recorded
     std::optional<double> peak_relative_deficit;
     std::optional<std::int64_t> peak_tick;
     std::optional<std::vector<std::int64_t>> alarm_ticks;
@@ -78,7 +76,7 @@ struct Confirmation {
     std::optional<std::int64_t> reversal_tick;
     std::optional<std::int64_t> raced;
     std::optional<QuadrantVerdict> quadrant;
-    std::optional<std::int64_t> ipopt_calls, clarabel_solves;
+    std::optional<std::int64_t> ipopt_calls, tick_solves;
 };
 
 // A full-strength (frame-end) re-solve: how the answer was found (direct, or the post-alarm pipeline's method), its
@@ -86,7 +84,7 @@ struct Confirmation {
 struct FrameEndRecord {
     PostAlarmMethod method = PostAlarmMethod::direct;
     std::optional<double> push_objective, ipopt_objective;
-    std::int64_t ipopt_calls = 0, clarabel_solves = 0;
+    std::int64_t ipopt_calls = 0, tick_solves = 0;
     bool cached = false;
 };
 
@@ -131,7 +129,7 @@ struct WorkerPhase {
     bool stop_on_feasible = false;
 };
 
-enum class DiagnosticBackend { clarabel, ipopt };
+enum class DiagnosticBackend { tick_solver, ipopt };
 
 struct NumericalResult {
     std::int64_t version = 1;

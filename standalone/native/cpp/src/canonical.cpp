@@ -23,6 +23,14 @@ void append_string(std::string& out, std::string_view text) {
     };
     out += '"';
     for (std::size_t i = 0; i < text.size();) {
+        std::size_t plain = i;  // copied whole: nearly every string is all plain characters
+        while (plain < text.size() && text[plain] >= ' ' && text[plain] <= '~' && text[plain] != '"' && text[plain] != '\\')
+            ++plain;
+        if (plain > i) {
+            out.append(text, i, plain - i);
+            i = plain;
+            continue;
+        }
         unsigned char c = static_cast<unsigned char>(text[i]);
         if (c < 0x80) {
             ++i;
@@ -34,9 +42,7 @@ void append_string(std::string& out, std::string_view text) {
                 case '\t': out += "\\t"; break;
                 case '\b': out += "\\b"; break;
                 case '\f': out += "\\f"; break;
-                default:
-                    if (c < 0x20 || c == 0x7F) escape(c);
-                    else out += static_cast<char>(c);
+                default: escape(c);
             }
             continue;
         }
@@ -292,32 +298,44 @@ std::string float_text(double value) {
     auto result = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::scientific);
     if (result.ec != std::errc()) throw std::runtime_error("to_chars failed");
     std::string_view text(buffer, result.ptr - buffer);
-    std::string out;
+    // Laid out on the stack: saves and keys write numbers by the million. At most 17 digits, so 32 characters fit.
+    char out[32];
+    char* to = out;
+    auto put = [&](std::string_view part) { to = std::copy(part.begin(), part.end(), to); };
     if (text.front() == '-') {
-        out += '-';
+        *to++ = '-';
         text.remove_prefix(1);
     }
-    std::size_t e = text.find('e');
-    std::string digits;
-    for (char c : text.substr(0, e)) if (c != '.') digits += c;
-    int exponent = std::stoi(std::string(text.substr(e + 1)));
-    int point = exponent + 1;
-    int n = static_cast<int>(digits.size());
+    // text is d[.ddd]e±xx, whose exponent already has the sign and the two or more digits wanted.
+    const std::size_t e = text.find('e');
+    int exponent = 0;
+    std::from_chars(text.data() + e + 2, text.data() + text.size(), exponent);
+    if (text[e + 1] == '-') exponent = -exponent;
+    const int point = exponent + 1;
     if (point <= -4 || point > 16) {
-        out += digits[0];
-        if (n > 1) out += '.' + digits.substr(1);
-        out += exponent < 0 ? "e-" : "e+";
-        int magnitude = exponent < 0 ? -exponent : exponent;
-        if (magnitude < 10) out += '0';
-        out += std::to_string(magnitude);
-    } else if (point <= 0) {
-        out += "0." + std::string(-point, '0') + digits;
-    } else if (point >= n) {
-        out += digits + std::string(point - n, '0') + ".0";
-    } else {
-        out += digits.substr(0, point) + '.' + digits.substr(point);
+        put(text);
+        return std::string(out, to);
     }
-    return out;
+    char all[24];
+    all[0] = text[0];
+    const std::string_view rest = e > 1 ? text.substr(2, e - 2) : std::string_view();
+    std::copy(rest.begin(), rest.end(), all + 1);
+    const std::string_view digits(all, 1 + rest.size());
+    const int n = static_cast<int>(digits.size());
+    if (point <= 0) {
+        put("0.");
+        to = std::fill_n(to, -point, '0');
+        put(digits);
+    } else if (point >= n) {
+        put(digits);
+        to = std::fill_n(to, point - n, '0');
+        put(".0");
+    } else {
+        put(digits.substr(0, point));
+        put(".");
+        put(digits.substr(point));
+    }
+    return std::string(out, to);
 }
 
 std::string dumps(const Value& value, bool sort_keys, bool compact) {

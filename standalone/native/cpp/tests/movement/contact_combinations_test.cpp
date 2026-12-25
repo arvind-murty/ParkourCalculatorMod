@@ -94,11 +94,11 @@ Value route_request(const Array& contacts, const char* faces = R"([{"bounds": [-
                                                                    {"bounds": [0, 2, 0, 2], "top": 1}])") {
     Object request = fields(json(R"({"version": 2, "initial": {"position": [0, 1, 0], "velocity": [0, 0, 0]},
         "sharedMovement": true})"));
-    put(request, "profile", codec::encode(test::evidence_profile(json(R"({"duration": 4,
+    const Value profile = codec::encode(test::evidence_profile(json(R"({"duration": 4,
         "grounded": [true, false, false, false, true], "jump": [true, false, false, false], "landingPhase": "pre",
-        "contacts": []})"))));
+        "contacts": []})")));
+    put(request, "profile", object(with(fields(profile), "contactEvents", array(contacts))));
     put(request, "faces", json(faces));
-    put(request, "contactEvents", array(contacts));
     return object(std::move(request));
 }
 
@@ -246,11 +246,10 @@ TEST(CombinationTests, ContactOnLandingInputAndActualStepHaveExplicitRepresentat
     const Value plan = to_value(schedule(r));
     for (const Value& c : items(key(plan, "sceneContacts"))) states.insert(as_int(key(c, "state")));
     EXPECT_EQ((std::set<std::int64_t>{4}), states);
-    Object changed = fields(to_value(r));
-    Array events = items(at(changed, "contactEvents"));
+    Array events = items(key(key(to_value(r), "profile"), "contactEvents"));
     events[0] = object(with(fields(events[0]), "plane", value(num(key(events[0], "plane")) + 1.)));
-    put(changed, "contactEvents", array(events));
-    EXPECT_THROW(prepare_route(object(changed)), std::invalid_argument);
+    EXPECT_THROW(prepare_route(test::replaced(to_value(r), {"profile", "contactEvents"}, array(events))),
+                 std::invalid_argument);
 }
 
 Value flags(std::initializer_list<bool> values) {

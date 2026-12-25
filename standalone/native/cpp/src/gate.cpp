@@ -4,7 +4,6 @@
 
 #include "pkc/scene/route.hpp"
 #include "pkc/movement/contact_combinations.hpp"
-#include "pkc/movement/ladder/events.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "codec.hpp"
 #include "scene/records.hpp"
@@ -58,15 +57,13 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
     route.profile_derivation =
         ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
     route.shared_movement = true;
-    route.contact_events = program.profile.contact_events;
     if (!require_complete) route.terminal_support_required = false;
     route.physics_threshold = program.threshold;
     route.warm_yaw = program.guide_seed_yaw;
     if (program.profile.duration < 1 || program.profile.duration > kMaxInputs) fail("duration is out of range");
     if (program.threshold && *program.threshold < 0) fail("physicsThreshold must be nonnegative");
     validate_route_start(route);
-    validate_contact_events(route.contact_events, program.profile.duration, true);
-    route.movement_units = route_movement_units(route);
+    validate_contact_events(route.profile.profile.contact_events, program.profile.duration, true);
     return route;
 }
 
@@ -77,15 +74,13 @@ std::optional<Preparation> gate_prepare(const Scene& scene, const SceneGeometry&
     VerticalCheck vertical = validate_vertical_schedule(route, route.profile.profile, plan);
     if (!vertical.feasible) return std::nullopt;
     plan.vertical = with_reference(vertical);
-    RouteProfile profile = route.profile;
-    return Preparation{"", std::move(route), std::move(profile), std::move(plan), std::move(vertical)};
+    return Preparation{"", std::move(route), std::move(plan), std::move(vertical)};
 }
 
 Value to_value(const Preparation& p) {
     Object out;
     if (!p.key.empty()) out.emplace_back("key", text(p.key));
     out.emplace_back("route", to_value(p.route));
-    out.emplace_back("profile", codec::encode(p.profile));
     out.emplace_back("plan", to_value(p.plan));
     out.emplace_back("vertical", to_value(p.vertical));
     return object(std::move(out));

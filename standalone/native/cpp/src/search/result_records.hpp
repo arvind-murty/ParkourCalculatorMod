@@ -238,14 +238,6 @@ void describe(R& b, V& v, RouteBest*) {
     v.opt("alternativeBranchChoices", b.alternative_branch_choices);
     v.opt("alternativeBranchKey", b.alternative_branch_key);
     v.opt("turned", b.turned);
-    v.opt("profile", b.profile);
-    v.opt("passages", b.passages);
-    v.opt("ceilingEvents", b.ceiling_events);
-    v.opt("blockageTimeline", b.blockage_timeline);
-    v.opt("blockageUsage", b.blockage_usage);
-    v.opt("vertical", b.vertical);
-    v.opt("selectedInteractions", b.selected_interactions);
-    v.opt("selectedInteractionAlternatives", b.selected_interaction_alternatives);
     v.opt("corridorCheck", b.corridor_check);
 }
 
@@ -481,7 +473,6 @@ void describe(R& s, V& v, RepairState*) {
     v.req("completed", s.completed);
     v.req("referenceWarmYaw", s.reference_warm_yaw);
     v.req("interactionChoices", s.interaction_choices);
-    v.req("interactionAlternatives", s.interaction_alternatives);
     v.opt("constraintGeneration", s.constraint_generation);
     v.req("attemptLog", s.attempt_log);
     v.req("contactLog", s.contact_log);

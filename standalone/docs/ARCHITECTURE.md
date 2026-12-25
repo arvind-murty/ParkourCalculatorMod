@@ -39,8 +39,8 @@ repeated jumps on the current face are generated.
    [collision on faces](design/SCENE_SURFACES.md#collision-on-faces)) and `scene/geometry`, held to the Java
    compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
    (`search/engine`) runs the repair loop (`search/repair`), which chooses concrete contact and avoidance rows
-   (`constraints/variants`, `constraints/encounters`) and solves each on the Clarabel disk relaxation
-   (`numerics/disk`); an alarmed candidate goes through the post-alarm pipeline (`numerics/post_alarm`) or IPOPT
+   (`constraints/variants`, `constraints/encounters`) and solves each on the disk relaxation
+   (`numerics/disk`, `numerics/tick_solver`); an alarmed candidate goes through the post-alarm pipeline (`numerics/post_alarm`) or IPOPT
    (`numerics/solver`, which runs the worker process `numerics/worker`), per the case's `post_alarm` setting.
    Scalar validation (`validation/`) checks every witness independently, and the scene check replays it.
 

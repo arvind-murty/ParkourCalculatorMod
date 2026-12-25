@@ -12,6 +12,7 @@
 #include "pkc/io/store.hpp"
 #include "support/process.hpp"
 #include "support/values.hpp"
+#include "value_ops.hpp"
 
 namespace pkc {
 namespace {
@@ -22,6 +23,13 @@ using test::key;
 using test::timeless;
 
 const std::string kData = std::string(PKC_TEST_FIXTURES) + "/numerics/";
+
+// The run without its output's problem hash: the Python solver that wrote the expected runs hashed the problem's JSON.
+Value unhashed(const Value& run) {
+    Object output = fields(key(run, "output"));
+    erase(output, "problemHash");
+    return object(with(fields(run), "output", object(std::move(output))));
+}
 
 TEST(IpoptToolTests, ResultsMatchTheExpectedResults) {
 #ifndef PKC_NUMERICS_WORKER
@@ -38,6 +46,7 @@ TEST(IpoptToolTests, ResultsMatchTheExpectedResults) {
     warm.push_back(initial);
     const std::vector<std::pair<std::string, std::vector<std::string>>> runs = {
         {"ladder", ladder}, {"warm", warm}, {"misuse", {"--input", kData + "real11-200.json.gz", "--capture-start", "3"}}};
+    std::vector<std::string> hashes;
     for (const auto& [name, arguments] : runs) {
         SCOPED_TRACE(name);
         const std::string output = (directory.path() / (name + "-native.json")).string();
@@ -47,8 +56,12 @@ TEST(IpoptToolTests, ResultsMatchTheExpectedResults) {
         const test::Completed completed = test::run(PKC_IPOPT_BINARY, all);
         const Value native = object({{"code", integer_value(completed.code)}, {"stdout", loads(completed.out)},
                                      {"output", timeless(read_json(output))}});
-        EXPECT_TRUE(identical(key(key(g, "runs"), name), native)) << completed.err;
+        EXPECT_TRUE(identical(unhashed(key(key(g, "runs"), name)), unhashed(native))) << completed.err;
+        if (const Value* hash = get(fields(key(native, "output")), "problemHash")) hashes.push_back(as_text(*hash));
     }
+    // The warm run differs only in its run settings.
+    ASSERT_EQ(2u, hashes.size());
+    EXPECT_EQ(hashes[0], hashes[1]);
 }
 
 // ---- pkc_ipopt's process behavior

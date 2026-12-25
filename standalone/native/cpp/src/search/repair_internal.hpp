@@ -12,7 +12,4 @@ namespace pkc {
 struct RepairContext;
 bool compatible_repair_context(const RepairContext& previous, const RepairContext& current);
 
-// The timeline of the passages' gates.
-std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages);
-
 }  // namespace pkc

@@ -44,7 +44,7 @@ std::optional<RouteBest> solved_best(const Object& request) {
                                   {"settings", json(R"({"seconds": 20, "max_solver_calls": 40})")}});
     SolveCaseOptions options;
     options.worker = test::worker();
-    const Value best = key(key(solve_case(fixture, options), "result"), "best");
+    const Value best = key(key(to_value(solve_case(fixture, options)), "result"), "best");
     if (is_null(best)) return std::nullopt;
     return codec::from_value<Incumbent>(best, "best").witness;
 }
