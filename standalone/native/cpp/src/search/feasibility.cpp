@@ -12,9 +12,9 @@
 
 namespace pkc {
 
-std::string node_identity(const Program& program, const std::optional<DecisionPolicy>& context) {
+std::string node_identity(const std::string& program_key, const std::optional<DecisionPolicy>& context) {
     return digest(object({{"version", integer_value(1)},
-                          {"program", text(program_key(program))},
+                          {"program", text(program_key)},
                           {"context", decision_policy_key(context)}}));
 }
 

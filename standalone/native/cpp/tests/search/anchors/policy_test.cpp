@@ -860,7 +860,7 @@ TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentity) {
     const Program p = history(scene(), {"mid"});
     Program q = p;
     q.repair_state = test::repair_state(json(R"({"seen": ["cursor"]})"));
-    EXPECT_EQ(node_identity(p, DecisionPolicy{}), node_identity(q, DecisionPolicy{}));
+    EXPECT_EQ(node_identity(program_key(p), DecisionPolicy{}), node_identity(program_key(q), DecisionPolicy{}));
 }
 
 TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRejection) {

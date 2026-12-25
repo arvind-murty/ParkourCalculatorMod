@@ -356,9 +356,8 @@ void Frontier::expand(ExpansionState& e) {
             child = *record.child;
             if (record.meaningful)
                 reserves_->link(node_id(child).value(), *child.notes.decision_parent);
-            const std::string identity = program_key(*record.child);
-            seen_.insert(identity);
-            state_->seen.push_back(identity);
+            seen_.insert(record.identity);
+            state_->seen.push_back(record.identity);
         }
         if (record.outcome == ProposalOutcome::held) {
             // Held, not live: it sets no N and beats no faster take-off.

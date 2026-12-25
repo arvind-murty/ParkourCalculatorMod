@@ -1503,7 +1503,9 @@ TEST(CompleteMoveTests, TheSearchLinksAOneInputCrossingAsADecisionNodeAndARunTic
     ASSERT_TRUE(next_run);
     EXPECT_TRUE(crossing->meaningful);
     EXPECT_EQ(1, crossing->child->notes.decision_depth);
-    EXPECT_EQ(node_identity(*crossing->child, search.frame.policy_context), crossing->child->notes.decision_node);
+    // The record's key is the linked child's: linking sets only search notes, which the key leaves out.
+    EXPECT_EQ(program_key(*crossing->child), crossing->identity);
+    EXPECT_EQ(node_identity(crossing->identity, search.frame.policy_context), crossing->child->notes.decision_node);
     EXPECT_FALSE(next_run->meaningful);
     EXPECT_EQ(0, next_run->child->notes.decision_depth);
 }
