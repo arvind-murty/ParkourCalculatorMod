@@ -1,6 +1,7 @@
 #include "pkc/envelopes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -9,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
@@ -119,6 +121,39 @@ Model rest_model(std::vector<ConstraintRow> walls, std::vector<double> push = {.
     model.walls = std::move(walls);
     model.magnitude = std::move(push);
     return model;
+}
+
+// From a start moving at 0.3 along +x, every state's reach runs from the replay that pushes back on every tick to the
+// one that pushes on: the player cannot stop at once.
+TEST(EnvelopeTests, AMovingStartKeepsItsSpeed) {
+    Problem problem;
+    static_cast<Model&>(problem) = rest_model({}, {.02, .02, .02, .02, .02});
+    problem.velocity = {.3, 0.};
+    problem.yaw = problem.base = std::vector<double>(5, 0.);
+    const Envelopes reach = reachable_envelopes(problem, std::nullopt, std::nullopt);
+    const auto pushed = [&](double x) {
+        return validate_controls(problem, std::vector<std::array<double, 2>>(5, {x, 0.})).positions;
+    };
+    const auto back = pushed(-.02), on = pushed(.02);
+    ASSERT_EQ(reach.states.size(), back.size());
+    for (std::size_t t = 0; t < back.size(); ++t) {
+        SCOPED_TRACE(t);
+        EXPECT_LE(reach.states[t].x[0], back[t][0]);
+        EXPECT_NEAR(reach.states[t].x[0], back[t][0], 1e-6);
+        EXPECT_GE(reach.states[t].x[1], on[t][0]);
+        EXPECT_NEAR(reach.states[t].x[1], on[t][0], 1e-6);
+    }
+    EXPECT_GT(reach.states[1].x[0], .27);
+}
+
+// From rest the player can go either way: the reach is the travel radius on both sides.
+TEST(EnvelopeTests, AStartAtRestReachesAsFarBothWays) {
+    const Envelopes reach = reachable_envelopes(rest_model({}), std::nullopt, std::nullopt);
+    for (std::size_t t = 0; t < reach.states.size(); ++t) {
+        SCOPED_TRACE(t);
+        EXPECT_NEAR(reach.states[t].x[0], -reach.radii[t], 1e-6);
+        EXPECT_NEAR(reach.states[t].x[1], reach.radii[t], 1e-6);
+    }
 }
 
 ConstraintRow held_row(ConstraintMode mode, Comparison cmp, double rhs, std::int64_t state) {

@@ -1412,21 +1412,21 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15",
-                        "|jump|goal@15", "|jump|goal@15", "|jump|higher@15", "|jump|start@12", "|run|goal@10",
+                        "|jump|goal@15", "|jump|higher@15", "|jump|start@12", "|run|goal@10",
                         "|run|goal@10", "|run|higher@10"])"},
         {"corner_blip", R"(["blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "corner_blip|jump|@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
                             "corner_blip|jump|@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
-                            "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@13", "|jump|start@12",
+                            "|jump|goal@14", "|jump|goal@14", "|jump|higher@13", "|jump|start@12",
                             "|run|goal@8", "|run|goal@8", "|run|goal@8", "|run|goal@8"])"},
         {"corner_blip_up", R"(["blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
-                               "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@14",
+                               "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@14",
                                "|jump|start@12", "|run|goal@8", "|run|goal@8", "|run|goal@8", "|run|goal@8"])"},
         {"corner_jump_cancel", R"(["blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
@@ -1453,9 +1453,17 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
     }
 }
 
-// A stepping fixture's scene with the movement types the frontier runs.
-Scene stepping_scene(const std::string& name) {
+// A stepping fixture's request; grind's and corner_jump_cancel's start slower than the fixture's .25, at which the
+// player is off start (its edge .1 ahead) before the run ticks these tests need.
+Value stepping_request(const std::string& name) {
     const Value raw = key(test::stepping_fixture(name), "request");
+    if (name != "grind" && name != "corner_jump_cancel") return raw;
+    return test::replaced(raw, {"initial", "velocity", "0"}, real(.1));
+}
+
+// stepping_request's scene with the movement types the frontier runs.
+Scene stepping_scene(const std::string& name) {
+    const Value raw = stepping_request(name);
     return prepare_scene(
         object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
 }
@@ -1485,21 +1493,21 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
                      "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|goal@9", "|jump|start@12",
                      "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
         {"blip_up", R"(["|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15",
-                        "|jump|goal@15", "|jump|goal@15", "|run|goal@10", "|run|goal@10", "|run|higher@10",
+                        "|jump|goal@15", "|run|goal@10", "|run|goal@10", "|run|higher@10",
                         "|jump|higher@15", "blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15", "|jump|start@12", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15"])"},
-        {"corner_blip", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
+        {"corner_blip", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                             "|jump|goal@14", "|jump|goal@14", "|run|goal@8", "|run|goal@8", "|run|goal@8",
                             "|run|goal@8", "|jump|higher@13", "blip|jump|higher@14", "corner_blip|jump|@14",
                             "corner_blip|jump|@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "corner_blip|jump|@14", "corner_blip|jump|@14"])"},
-        {"corner_blip_up", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
+        {"corner_blip_up", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                                "|jump|goal@14", "|jump|goal@14", "|run|goal@8", "|run|goal@8", "|run|goal@8",
                                "|run|goal@8", "|jump|higher@14", "blip_up|jump|@14", "corner_blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
@@ -4658,7 +4666,7 @@ TEST(MoveFitTests, ACasesVerdictNeedsBothPositions) {
 TEST(MoveFitTests, AGrindsLandingsAreMeasuredAtTheirOwnRowsAfterRuns) {
     // The lowered grind with the task beyond: one grind flight lands flush on start in two inputs and on goal in five,
     // their landing rows binding one input before each; one run shifts both by one.
-    Value raw = key(test::stepping_fixture("grind"), "request");
+    Value raw = stepping_request("grind");
     const std::string last = std::to_string(items(key(raw, "blocks")).size() - 1);
     raw = test::replaced(raw, {"blocks", "0", "boxes", "0", "3"}, real(.55));
     raw = test::replaced(raw, {"blocks", last, "boxes", "0", "4"}, real(.5));
