@@ -670,11 +670,19 @@ SideRun side_frontier(const SideOptions& o) {
     context.scene = std::make_shared<const GenerationScene>(s);
     context.launch = AnchorScene(s).launch_of(start);
     std::optional<Program> root;
+    // The run tick that stays in a rectangle holding the start point (a run may also cross into one meeting it).
+    const auto stays = [&](const Program& child) {
+        const Region r = contact_rectangle(child.profile.position_constraints, child.profile.case_events,
+                                           child.profile.contact_events.back())
+                             .value();
+        const double x = s.initial.position[0], z = s.initial.position[2];
+        return r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3];
+    };
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
         std::optional<Program> child = append_choice(start, choice, 40);
-        if (child && child->terminal_support == start_block) {
+        if (child && child->terminal_support == start_block && stays(*child)) {
             root = std::move(child);
             break;
         }

@@ -1648,5 +1648,117 @@ TEST(RunTickChoiceTests, FasterTakeoffRunTicksStopBeforeAFlatJumpCouldLand) {
     EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{12, 11}), (std::pair{flat_jump_ticks(), max_takeoff_run_ticks()}));
 }
 
+// The scene of the walk-off tests: start, with arm making it an L (with_arm), deep below and the goal, the player
+// starting at x .8, z 0.
+Scene run_scene(bool with_arm) {
+    Named blocks{{"start", json("[-2, 0, -2, 1, 1, 0]")}};
+    if (with_arm) blocks.emplace_back("arm", json("[-2, 0, 0, -1, 1, 2]"));
+    blocks.emplace_back("deep", json("[0, -31, 1, 8, -30, 12]"));
+    blocks.emplace_back("goal", json("[12, -31, 8, 13, -30, 9]"));
+    Object request = fields(boxes_request(json("[0.8, 1, 0]"), json("[0, -0.0784000015258789, 0.25]"), 0, blocks));
+    put(request, "geometryBounds", json("[-10, -32, -10, 20, 12, 14]"));
+    return prepare_scene(object(request));
+}
+
+// The run ticks generated from `program` (no gate) on `face`, each with the rectangle it holds the player in.
+std::vector<std::pair<Region, MovementChoice>> run_ticks(const Scene& scene, const Program& program,
+                                                         const std::string& face) {
+    std::vector<std::pair<Region, MovementChoice>> out;
+    for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene, 60))) {
+        const Profile& p = c.profile;
+        const bool walks_off =
+            std::any_of(p.position_constraints.begin(), p.position_constraints.end(),
+                        [](const ConstraintRow& r) { return r.name && r.name->rfind("walk_off:", 0) == 0; });
+        if (p.duration != 1 || p.jump.at(0) || c.terminal_support != face || walks_off || !p.case_events.empty())
+            continue;
+        const Region r = contact_rectangle(p.position_constraints, p.case_events, p.contact_events.at(0)).value();
+        out.emplace_back(r, std::move(c));
+    }
+    return out;
+}
+
+std::set<Region> rectangles_of(const std::vector<std::pair<Region, MovementChoice>>& runs) {
+    std::set<Region> out;
+    for (const auto& [r, _] : runs) out.insert(r);
+    return out;
+}
+
+TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
+    // On the L (wide x -2.3..1.3 by z -2.3..0.3, tall x -2.3..-.7 by z -2.3..2.3, overlapping) the player starts in the
+    // wide rectangle only. A run tick may stay in it or cross into the tall one, which meets it, on any tick; once a
+    // run tick has held the tall one, every later one holds it (the wide one was held in this stay). A walk-off after
+    // the crossing leaves by the tall rectangle's ways only.
+    const Scene scene = run_scene(true);
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const std::string launch = geometry.block_top("start").name;
+    const Face& face = geometry.face(launch);
+    ASSERT_EQ(2u, face.regions.size());
+    const Region wide = face.regions[0][3] < 1. ? face.regions[0] : face.regions[1];
+    const Region tall = face.regions[0][3] < 1. ? face.regions[1] : face.regions[0];
+    const Program empty = empty_program(to_value(scene.initial));
+    const auto first = run_ticks(scene, empty, launch);
+    EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(first));
+    std::optional<Program> stayed, crossed;
+    for (const auto& [r, c] : first) (r == wide ? stayed : crossed) = append_choice(empty, c);
+    ASSERT_TRUE(stayed && crossed);
+    // Still in the wide rectangle after a tick there: it may cross on the next tick.
+    EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(run_ticks(scene, *stayed, launch)));
+    // After the crossing, the tall rectangle only, tick after tick.
+    Program program = *crossed;
+    for (int tick = 0; tick < 3; ++tick) {
+        const auto next = run_ticks(scene, program, launch);
+        ASSERT_EQ((std::set<Region>{tall}), rectangles_of(next)) << tick;
+        program = append_choice(program, next.front().second).value();
+    }
+    // A hop landing back in the tall rectangle is a new arrival: the next run may cross into the wide one again.
+    std::optional<Program> hopped;
+    for (const MovementChoice& c :
+         generate_choices(MovementType::normal, program_context(program, nullptr, scene, 60))) {
+        const Profile& p = c.profile;
+        if (hopped || !p.jump.at(0) || c.terminal_support != launch || !p.case_events.empty()) continue;
+        if (contact_rectangle(p.position_constraints, p.case_events, p.contact_events.back()) == tall)
+            hopped = append_choice(program, c);
+    }
+    ASSERT_TRUE(hopped);
+    EXPECT_EQ((std::set<Region>{wide, tall}), rectangles_of(run_ticks(scene, *hopped, launch)));
+    // Its walk-offs leave by ways the tall rectangle borders: the table's walk-off variants of the tall rectangle.
+    using Forms = std::set<std::tuple<ConstraintMode, Comparison, double>>;  // a way's rows, at any state
+    auto forms = [&](const std::vector<ConstraintRow>& rows) {
+        Forms out;
+        for (const ConstraintRow& r : rows)
+            if (r.name == "walk_off:" + launch) out.insert({r.mode, r.cmp, r.rhs});
+        return out;
+    };
+    std::set<Forms> ways;
+    InteractionGate gate(scene);
+    for (const AirborneStart& start : gate.transfers(geometry.launch_on(launch)).starts)
+        if (start.kind == StartKind::walk_off)
+            for (const TransferVariant& v : start.variants)
+                if (v.launch == tall) ways.insert(forms(v.rows));
+    std::size_t walk_offs = 0;
+    for (const MovementChoice& c :
+         generate_choices(MovementType::normal, program_context(*crossed, nullptr, scene, 60))) {
+        const Forms f = forms(c.profile.position_constraints);
+        if (f.empty()) continue;
+        ++walk_offs;
+        EXPECT_TRUE(ways.count(f)) << f.size();
+    }
+    EXPECT_GT(walk_offs, 0u);
+}
+
+TEST(RunTickChoiceTests, ARunOnAFaceOfOneRectangleKeepsIt) {
+    const Scene scene = run_scene(false);
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const std::string launch = geometry.block_top("start").name;
+    ASSERT_EQ(1u, geometry.face(launch).regions.size());
+    const std::set<Region> only{geometry.face(launch).regions[0]};
+    Program program = empty_program(to_value(scene.initial));
+    for (int tick = 0; tick < 3; ++tick) {
+        const auto next = run_ticks(scene, program, launch);
+        ASSERT_EQ(only, rectangles_of(next)) << tick;
+        program = append_choice(program, next.front().second).value();
+    }
+}
+
 }  // namespace
 }  // namespace pkc

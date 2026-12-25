@@ -204,37 +204,73 @@ void judge_move(MovementChoice& choice, const StartJudgement* start, const std::
     choice.backward_verdict = start && start->backward ? start->backward : end;
 }
 
-// The rectangles of `face` the program last held the player in, when the player stands on it (at its height; the
-// program's terminal support, or for an empty program the start face): the latest landing's, run tick's or case
-// position after's there; before any, on the start face, each rectangle holding the start point. None when the player
-// stands elsewhere or never held on the face.
-std::optional<std::vector<Region>> held_rectangles(const GenerationContext& context, const Face& face) {
+// The rectangles of a face the program held the player in: the ones it last held them in, and every one it held them
+// in since they arrived on the face (the current stay).
+struct HeldRectangles {
+    std::vector<Region> last, stay;
+};
+
+// The rectangles of `face` the program held the player in, when the player stands on it (at its height; the program's
+// terminal support, or for an empty program the start face). `last`: the latest landing's, run tick's or case position
+// after's there; before any, on the start face, each rectangle holding the start point. `stay`: back from the latest,
+// every landing there whose input started grounded (a run tick, or a crossing onto the face at the feet's height),
+// down to the arrival: a landing from the air or a case's position after there, or the scene start (each rectangle
+// holding the start point); a state on another face ends it too. None when the player stands elsewhere or never held
+// on the face.
+std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, const Face& face) {
     const bool empty = context.program->profile.duration == 0;  // where the scene starts, on its start face
     if (!context.state.on_ground || (!empty && context.program->terminal_support != face.name) ||
         std::fabs(face.plane - context.state.position) >= 1e-7)
         return std::nullopt;
     const Profile& profile = context.program->profile;
-    std::optional<std::pair<std::int64_t, Region>> last;  // the latest state holding the player on the face
-    const auto held = [&](std::int64_t state, const std::optional<Region>& rectangle) {
-        if (rectangle && (!last || state >= last->first)) last = {{state, *rectangle}};
+    struct Stand {  // a state holding the player on a top: a landing's (its input's first state) or a case's after
+        std::int64_t state = 0;
+        bool after_case = false, arrival = false;
+        std::string face;
+        std::optional<Region> rectangle;  // on `face` only
     };
+    std::vector<Stand> stands;
     for (const ContactEvent& e : profile.contact_events)
-        if (e.axis == Axis::y && e.direction == -1 && e.face == face.name)
-            held(contact_region_offset(e), contact_rectangle(profile.position_constraints, profile.case_events, e));
+        if (e.axis == Axis::y && e.direction == -1 && e.face)
+            stands.push_back({contact_region_offset(e), false, !profile.grounded.at(static_cast<std::size_t>(e.offset)),
+                              *e.face,
+                              e.face == face.name
+                                  ? contact_rectangle(profile.position_constraints, profile.case_events, e)
+                                  : std::nullopt});
     for (const CaseEvent& e : profile.case_events) {
         const Stepping s = stepping(e);
-        if (s.after == After::top && s.face == face.name)
-            held(s.state, named_rectangle(profile.position_constraints, s.state, region_rows(After::top)));
+        if (s.after == After::top && s.face)
+            stands.push_back({s.state, true, true, *s.face,
+                              s.face == face.name
+                                  ? named_rectangle(profile.position_constraints, s.state, region_rows(After::top))
+                                  : std::nullopt});
     }
-    if (last) return std::vector<Region>{last->second};
+    // In state order; on one state a case's position after comes before the landing of the move after it.
+    std::stable_sort(stands.begin(), stands.end(), [](const Stand& a, const Stand& b) {
+        return a.state != b.state ? a.state < b.state : a.after_case && !b.after_case;
+    });
+    HeldRectangles out;
+    for (const Stand& s : stands)
+        if (s.rectangle) out.last = {*s.rectangle};
+    bool arrived = false;
+    for (auto it = stands.rbegin(); it != stands.rend() && !arrived; ++it) {
+        arrived = it->face != face.name || it->arrival;
+        if (it->rectangle) out.stay.push_back(*it->rectangle);
+    }
+    if (arrived && !out.last.empty()) return out;
     const SceneGeometry& geometry = context_geometry(context);
     const Scene& scene = context_scene(context);
-    if (geometry.start_face(scene).name != face.name) return std::nullopt;
+    if (geometry.start_face(scene).name != face.name) {
+        if (out.last.empty()) return std::nullopt;
+        return out;
+    }
     const double x = scene.initial.position[0], z = scene.initial.position[2];
     std::vector<Region> holding;
     for (const Region& r : face.regions)
         if (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]) holding.push_back(r);
-    return holding;
+    if (out.last.empty()) out.last = holding;
+    if (!arrived) out.stay.insert(out.stay.end(), holding.begin(), holding.end());
+    return out;
 }
 
 // The start variants (indices into `start.variants`) a transfer through `ending` takes (kind 1, by the landing): the
@@ -264,11 +300,11 @@ std::vector<std::size_t> taken_starts(const GenerationContext& context, const Ai
         if (walk_off) {
             if (const std::optional<SpaceBox> reach = approach_state(context, 0, jumping))
                 midpoint = {{(0. + reach->x[0] + reach->x[1]) / 2, (0. + reach->z[0] + reach->z[1]) / 2}};
-            const std::optional<std::vector<Region>> held =
+            const std::optional<HeldRectangles> held =
                 held_rectangles(context, context_geometry(context).face(context.launch->face));
-            if (!held || held->empty())
+            if (!held || held->last.empty())
                 fail("A walk-off from " + context.launch->face + " has no launch rectangle");
-            launch_rectangles = *held;
+            launch_rectangles = held->last;
         }
         const auto from_launch = [&](const std::vector<std::size_t>& group) {
             if (!walk_off) return group;
@@ -304,13 +340,31 @@ std::vector<std::size_t> taken_starts(const GenerationContext& context, const Ai
     return out;
 }
 
+// Whether two rectangles of one face meet along more than a point: they overlap, or touch along an edge segment (two
+// largest rectangles can share an edge without overlapping).
+bool meet(const Region& a, const Region& b) {
+    const double x = std::min(a[2], b[2]) - std::max(a[0], b[0]), z = std::min(a[3], b[3]) - std::max(a[1], b[1]);
+    return x > -kEdgeTolerance && z > -kEdgeTolerance && (x > kEdgeTolerance || z > kEdgeTolerance);
+}
+
 // A run tick's rectangles: a no-jump landing on the top the player stands on keeps the rectangles it last held the
-// player in there (held_rectangles). None for every other landing, which offers each reachable rectangle. An interim
-// until transfer-first generation places runs (owner, 2026-12-20: "we will deal with it in checkpoint 5. we will do
-// (b) as an interim").
+// player in there, or crosses into one of the face's rectangles meeting them that the current stay has not held yet
+// (held_rectangles), so a run enters each rectangle once and never goes back (owner, 2026-12-24: "we can cross from
+// one rectangle to the next on any tick, but we cant go back"). None for every other landing, which offers each
+// reachable rectangle.
 std::optional<std::vector<Region>> run_rectangles(const GenerationContext& context, bool jumping, const Face& face) {
     if (jumping) return std::nullopt;
-    return held_rectangles(context, face);
+    const std::optional<HeldRectangles> held = held_rectangles(context, face);
+    if (!held) return std::nullopt;
+    std::vector<Region> out = held->last;
+    for (const Region& r : face.regions) {
+        if (std::find(held->stay.begin(), held->stay.end(), r) != held->stay.end() ||
+            std::find(out.begin(), out.end(), r) != out.end())
+            continue;
+        if (std::any_of(held->last.begin(), held->last.end(), [&](const Region& l) { return meet(l, r); }))
+            out.push_back(r);
+    }
+    return out;
 }
 
 // A landing's parts: on `face` at tick `t` (its vertical contact on the next state is in the trace), with `rows`.
@@ -325,7 +379,7 @@ ChoiceParts landing_parts(const Face& face, std::int64_t t, Rows rows) {
 
 // The run tick: a no-jump landing on the supported launch face the player stands on, along the table's run-tick trace.
 // It is no transfer, so it keeps its own rows: each rectangle reachable on its landing tick, held to run_rectangles',
-// when its rows reach together. An interim until transfer-first generation places runs (checkpoint 5).
+// when its rows reach together.
 void run_tick(const GenerationContext& context, const TransferTable& table, std::vector<MovementChoice>& out) {
     if (!context.launch->supported || !table.run_tick) return;
     const Face& face = context_geometry(context).face(context.launch->face);
