@@ -56,9 +56,6 @@ namespace {
 constexpr std::int64_t kComparisonPolicy = 1;  // the comparison policy version
 constexpr std::int64_t kMinimumRunPolicy = 3;  // the minimum-run deferral policy version
 
-// The vertical carry at rest; a function, since kYDrag is initialized dynamically in another translation unit.
-double rest_carry() { return -kGravity * kYDrag; }
-
 // The numerical counters the event search reports.
 const char* const kNumericalCounts[] = {"workerLaunches", "feasibleSeedReturns", "conicCandidates", "relaxedFallbacks",
                                         "confirmations", "confirmationIpoptCalls", "confirmationClarabelSolves",
@@ -104,51 +101,19 @@ MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds)
 
 namespace {
 
-// An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
-// and the target contact.
-struct OrdinaryJump {
-    std::int64_t duration = 0;
-    std::vector<double> positions, velocities;
-    std::vector<bool> grounded;
-    std::vector<VerticalContactRow> contacts;
-};
-
-// The ordinary jump from `source_top` to `target_top`, or nullopt when it never lands.
-std::optional<OrdinaryJump> ordinary_jump(double source_top, double target_top, double threshold) {
-    constexpr std::int64_t kMaxInputs = 200;
-    std::vector<std::optional<double>> jumps(kMaxInputs);
+// The ordinary jump from rest on `source_top` until it lands on `target_top` (the shared simulator with a target
+// top), or nullopt when it never lands.
+std::optional<Trace> ordinary_jump(double source_top, double target_top, double threshold) {
+    std::vector<std::optional<double>> jumps(200);
     jumps[0] = kJumpVelocity;
-    const std::vector<bool> sneak(kMaxInputs, false);
-    OrdinaryJump out;
-    std::vector<VerticalContactRow>& contacts = out.contacts;
-    double y = source_top, vy = rest_carry();
-    bool ground = true;
-    out.positions = {y};
-    out.velocities = {vy};
-    out.grounded = {ground};
-    for (std::int64_t tick = 0; tick < kMaxInputs; ++tick) {
-        std::vector<VerticalFailure> failures;
-        StepResult step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
-        if (step.carry < 0 && y >= target_top && step.proposed <= target_top) {
-            contacts = {VerticalContactRow{tick + 1, -1, target_top, false, {}, {}, {}, {}}};
-            failures.clear();
-            step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
-        }
-        if (!failures.empty())
-            throw std::invalid_argument("The existing vertical model rejected the derived profile: " +
-                                        dumps(codec::encode(failures), false, false));
-        vy = vertical_carry(step.carry, false, false);
-        y = step.proposed;
-        ground = step.ground;
-        out.positions.push_back(y);
-        out.velocities.push_back(vy);
-        out.grounded.push_back(ground);
-        if (ground) {
-            out.duration = tick + 1;
-            return out;
-        }
-    }
-    return std::nullopt;
+    TraceOptions options;
+    options.target_top = target_top;
+    options.stop_on_landing = true;
+    Trace trace = trace_ladder_schedule(rest_state(source_top), std::vector<bool>(201, false),
+                                        std::vector<bool>(200, false), std::vector<bool>(200, false), jumps, {},
+                                        threshold, options);
+    if (trace.status != TraceStatus::landed) return std::nullopt;
+    return trace;
 }
 
 }  // namespace
@@ -157,29 +122,16 @@ std::optional<OrdinaryJump> ordinary_jump(double source_top, double target_top, 
 std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(double source_top,
                                                                                   double target_top,
                                                                                   double threshold) {
-    const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
+    const std::optional<Trace> jump = ordinary_jump(source_top, target_top, threshold);
     if (!jump) return std::nullopt;
-    std::vector<double> positions;
-    for (double y : jump->positions) positions.push_back(y);
-    return std::make_pair(jump->duration, std::move(positions));
+    return std::make_pair(jump->ticks, jump->position);
 }
 
 std::optional<Profile> ordinary_jump_program_profile(double source_top, double target_top,
                                                      double threshold) {
-    const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
+    const std::optional<Trace> jump = ordinary_jump(source_top, target_top, threshold);
     if (!jump) return std::nullopt;
-    Profile p;
-    p.duration = jump->duration;
-    p.position = jump->positions;
-    p.velocity = jump->velocities;
-    p.grounded = jump->grounded;
-    p.jump.assign(static_cast<std::size_t>(jump->duration), false);
-    p.jump.at(0) = true;
-    p.sneak.assign(static_cast<std::size_t>(jump->duration), false);
-    p.ladder_ticks.assign(static_cast<std::size_t>(jump->duration) + 1, false);
-    for (const VerticalContactRow& c : jump->contacts) p.contacts.push_back({c.state, c.direction, c.plane});
-    p.landing_phase = LandingPhase::pre;
-    return p;
+    return assemble_profile(*jump, {}, {}, {}, {}, LandingPhase::pre);
 }
 
 namespace {
@@ -265,7 +217,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         if (check) check();
         Scene family_scene = scene;
         family_scene.initial.position = start;
-        family_scene.initial.velocity = {0., rest_carry(), 0.};
+        family_scene.initial.velocity = {0., rest_state(start[1]).velocity, 0.};
         family_scene.start_face = source;
         family_scene.goal_face = target;
         Program prefix = empty_program(family_scene.initial, kVerticalThreshold);

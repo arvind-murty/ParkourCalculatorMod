@@ -893,6 +893,56 @@ TEST(GenerationTests, EveryChoiceRunsAlongItsTransfersOneSimulatedTrace) {
         EXPECT_TRUE(cases.count(c)) << codec::enum_name(c);
 }
 
+TEST(OrdinaryJumpTests, TheOrdinaryJumpIsTheFreeJumpUntilItLandsOnTheTarget) {
+    // The transfer-time bound's ordinary jump from rest on a source top is the free jump's states up to its first
+    // descent through the target top, landing there on the next state with one landing contact; none when the free
+    // jump never descends through it. Over a 1/16 grid of heights and every scene top of the stepping fixtures and 20
+    // random box scenes, the target at most 1.3 above the source.
+    std::set<double> heights;
+    for (int i = -160; i <= 160; ++i) heights.insert(i / 16.);
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                   "normal_step", "slab_boost"})
+        for (const Face& f : scene_geometry(prepare_scene(key(test::stepping_fixture(name), "request"))).faces(1, 1))
+            heights.insert(f.plane);
+    test::Random rng(20261224);
+    for (int i = 0; i < 20; ++i)
+        for (const Face& f : scene_geometry(prepare_scene(test::random_box_request(rng))).faces(1, 1))
+            heights.insert(f.plane);
+    std::size_t landed = 0, missed = 0;
+    for (const double s : heights) {
+        const Trace free = pkc::replay(pkc::rest_state(s), 200, true, {}, {}, kVerticalThreshold);
+        for (const double t : heights) {
+            if (t > s + 1.3) continue;
+            SCOPED_TRACE(std::to_string(s) + " -> " + std::to_string(t));
+            const std::optional<Profile> p = ordinary_jump_program_profile(s, t, kVerticalThreshold);
+            const std::optional<std::int64_t> d = first_descent(free, t);
+            ASSERT_EQ(d.has_value(), p.has_value());
+            if (!d) {
+                ++missed;
+                continue;
+            }
+            ++landed;
+            const auto L = static_cast<std::size_t>(*d);
+            ASSERT_EQ(*d + 1, p->duration);
+            EXPECT_EQ(std::vector<double>(free.position.begin(), free.position.begin() + L + 1),
+                      std::vector<double>(p->position.begin(), p->position.end() - 1));
+            EXPECT_EQ(t, p->position.back());
+            EXPECT_TRUE(p->grounded.back());
+            EXPECT_TRUE(std::none_of(p->grounded.begin() + 1, p->grounded.end() - 1, [](bool g) { return g; }));
+            EXPECT_TRUE(json_eq(codec::encode(std::vector<VerticalContact>{VerticalContact{*d + 1, -1, t}}),
+                                codec::encode(p->contacts)));
+            EXPECT_TRUE(p->jump.at(0));
+            EXPECT_TRUE(std::none_of(p->jump.begin() + 1, p->jump.end(), [](bool j) { return j; }));
+            const auto pair = ordinary_jump_profile(s, t, kVerticalThreshold);
+            ASSERT_TRUE(pair);
+            EXPECT_EQ(p->duration, pair->first);
+            EXPECT_EQ(p->position, pair->second);
+        }
+    }
+    EXPECT_GT(landed, 0u);
+    EXPECT_GT(missed, 0u);
+}
+
 TEST(GenerationTests, AChoiceAppendsOnlyWhereItsTraceStarts) {
     // A choice's trace starts at its decision, so appending it to a program that ends anywhere else (another height,
     // still moving) is a bug, never a silently missing child.
