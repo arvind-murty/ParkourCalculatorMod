@@ -94,8 +94,8 @@ Program empty_program(const Value& initial_value) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
-        "terminalSupport": null, "trace": null})"));
+    Object program = fields(json(R"({"ladderEvents": [],
+        "terminalSupport": null, "lastTick": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -170,8 +170,8 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         program = *child;
     }
     EXPECT_TRUE(json_eq(json("[1, 1.5, 2, 2.5, 3, 3.5]"), profile_field(program, "position")));
-    const Value p = to_value(program);
-    EXPECT_TRUE(json_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"), types(key(p, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"),
+                        types(codec::encode(profile_units(program.profile)))));
     Array hits, states;
     const Value case_events = profile_field(program, "caseEvents"), contacts = profile_field(program, "contacts");
     for (const Value& e : items(case_events)) {
@@ -214,8 +214,8 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     // equal to 7 decimal places
     EXPECT_LT(std::abs(program.profile.position.back() - (1 + f32(.42))), 0.5e-7);
     EXPECT_TRUE(json_eq(json("[true, false, true]"), profile_field(program, "jump")));
-    const Value p = to_value(program);
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(key(p, "movementUnits"))));
+    // Derived over the whole program, neighbouring normal ticks are one unit.
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal"])"), types(codec::encode(profile_units(program.profile)))));
 }
 
 TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingPrefix) {
@@ -355,8 +355,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     EXPECT_TRUE(json_eq(json("[false, true, false]"), profile_field(*combined, "ladderTicks")));
     EXPECT_TRUE(json_eq(real(kClimbCarry), items(profile_field(*combined, "velocity")).at(1)));
     EXPECT_TRUE(json_eq(real(1 + f32(.42)), items(profile_field(*combined, "position")).at(1)));
-    const Value combined_value = to_value(*combined);
-    const Value unit = items(key(combined_value, "movementUnits")).at(0);
+    const Value unit = items(profile_field(*combined, "generatedUnits")).at(0);
     EXPECT_TRUE(json_eq(json(R"("ladder_climb")"), key(unit, "type")));
     EXPECT_TRUE(json_eq(json("[0]"), key(unit, "hitInputs")));
     // append_choice takes the program by const reference, so this mutation check passes by construction.
@@ -402,11 +401,11 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = std::move(budget);
-    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
+    hooks.priority = [](const Program& p) {
+        return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [](Program&) { return std::optional<ExclusionProof>{}; };
-    hooks.live_programs = [] { return std::vector<Program>{}; };
+    hooks.frame_work = [] { return std::vector<NodeId>{}; };
     hooks.evaluate_node = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
@@ -542,7 +541,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.retries = 1;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const Value result = to_value(solve_contact_branches(route, route.profile, route_compiler(), options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");
@@ -578,7 +577,7 @@ TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
     EXPECT_TRUE(json_eq(json("5"), key(plan, "ticks")));
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "stepping"])"), types(key(plan, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "stepping"])"), types(codec::encode(profile_units(program.profile)))));
     EXPECT_TRUE(none_between(key(key(best, "candidate"), "onGround")));
     EXPECT_TRUE(json_eq(json("[true, false, false, false, false]"), key(plan, "jump")));
 }
@@ -592,9 +591,10 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     const Value fixture = object({{"request", request}, {"settings", json(R"({"seconds": 60})")}});
     const SearchTask task = prepare_search_task(fixture);
     const Settings settings = prepare_search_settings(fixture, options, task);
-    const Value result = to_value(find_checkpoint_route(run, task, settings, {}), settings);
+    const CaseSearchResult found = find_checkpoint_route(run, task, settings, {});
+    const Value result = to_value(found, settings);
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
-    const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
+    const Value frames = key(to_value(std::get<EventSearchResult>(found).state.dfs.value()), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...
     const Value records = key(items(frames)[0], "records");
     const Value* grind_blip = nullptr;
@@ -640,7 +640,7 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     const Value plan = key(best, "plan");
     EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
     std::int64_t ceilings = 0;
-    for (const Value& u : items(key(plan, "movementUnits"))) ceilings += json_equal(key(u, "type"), text("ceiling"));
+    for (const MovementUnit& u : profile_units(program.profile)) ceilings += u.type == MovementType::ceiling;
     EXPECT_EQ(2, ceilings);
     const Array& y = items(key(key(best, "candidate"), "y"));
     ASSERT_GE(y.size(), 9u);  // y holds items 5 to 8

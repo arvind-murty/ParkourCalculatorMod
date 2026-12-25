@@ -57,7 +57,7 @@ enum class InteractionReason { all_scoped_phases_excluded, interaction_retained,
 // The query's verdict: absent when every window's phase is ruled out, valid only in its exact context.
 struct InteractionProof {
     std::int64_t policy = 0;
-    std::string id, context;
+    std::string context;
     InteractionRole role = InteractionRole::required_contact;
     bool ruled_out = false;
     InteractionStatus status = InteractionStatus::unknown;
@@ -71,6 +71,8 @@ struct InteractionProof {
 // in.
 InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
                                    const std::string& context);
+// The id a record cites the query's proof by: a digest, so built only for a proof that is cited.
+std::string interaction_proof_id(const InteractionQuery& query, const std::string& context);
 
 // Why a program cannot go on: a contact it requires is unreachable (required_interaction_unreachable at an input, with
 // its face, or its boxes for ladder geometry, and the reach verdict or interaction proof), its run-off cannot leave the

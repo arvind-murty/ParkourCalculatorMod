@@ -46,6 +46,8 @@ namespace {
 using test::json;
 using test::key;
 using test::json_eq;
+using test::queue_of;
+using test::waiting;
 
 // A marker program: only its decision node (null: a null node) is set.
 Program node(const Value& name) {
@@ -91,7 +93,9 @@ Continuation state(OrderedMap<std::optional<std::string>> decision_parents, Orde
     return s;
 }
 
-bool restore(Continuation& s, const std::vector<Program>& extra_live = {}) { return restore_alternatives(s, extra_live, {}); }
+bool restore(Continuation& s, const std::vector<NodeId>& frame_work = {}) {  // every program under one key
+    return !restore_alternatives(s, frame_work, [](const Program&) { return PriorityKey{}; }).empty();
+}
 
 Value value_of(const HeldAlternative& h) {
     Array restored;
@@ -112,47 +116,58 @@ Value value_of(const HeldAlternative& h) {
 
 using test::saved_and_resumed;
 
-// take_first(items, key) is the frontier's take with `key` as its priority hook; nothing else of the frontier runs.
-Frontier taking(Generation& generation, PriorityHook priority) {
+// The first `limit` programs a frontier over `initial` takes: its filter refuses each one, so nothing else runs.
+std::vector<Program> taken(Generation& generation, const std::vector<Program>& initial, PriorityHook priority,
+                           std::size_t limit) {
     FrontierOptions options;
     options.scene = test::flat_scene();
     options.settings = movement_settings(options.scene);
+    options.initial_programs = initial;
+    std::vector<Program> out;
     FrontierHooks hooks;
+    hooks.budget = [&] {
+        if (out.size() == limit) throw Timeout(Termination::deadline);
+    };
     hooks.priority = std::move(priority);
-    return Frontier(generation, std::move(options), std::move(hooks));
+    hooks.ineligibility = [&](Program& p) {
+        out.push_back(p);
+        ExclusionProof proof;
+        proof.reason = ExclusionReason::stage_policy;
+        return std::optional<ExclusionProof>{proof};
+    };
+    hooks.frame_work = [] { return std::vector<NodeId>{}; };
+    hooks.termination = [] { return std::optional<Termination>{}; };
+    Frontier frontier(generation, std::move(options), std::move(hooks));
+    EXPECT_FALSE(frontier.next().has_value());
+    return out;
 }
 
-// A take test's item: T and J in the decision depths, its id as its node, a copy marked as its search parent.
-Program item(std::int64_t T, std::int64_t J, const char* id, bool copy = false) {
-    Program p = node(id);
+Program item(std::int64_t T, std::int64_t J, const char* id) {  // T and J in the decision depths, its id as its node
+    Program p = empty_program(test::flat_scene().initial, kVerticalThreshold);
+    p.notes = node(id).notes;
     p.notes.decision_depth = T;
     p.notes.last_solved_depth = J;
-    if (copy) p.notes.search_parent = "copy";
     return p;
 }
 
-TEST(FrontierTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
-    Generation generation;
-    Frontier frontier = taking(generation, [](const Program& p, const std::string& identity) {
-        return PriorityKey{*p.notes.decision_depth, -*p.notes.last_solved_depth, 0, identity};
-    });
-    const std::vector<std::pair<std::vector<Program>, Value>> cases{
-        {{item(3, 1, "a"), item(2, 1, "z"), item(2, 2, "y"), item(2, 2, "b")}, text("y")},
-        {{item(5, 0, "q"), item(4, 0, "p")}, text("p")},
-        {{item(1, 0, "same"), item(1, 0, "same", true)}, kNull}};
-    for (const auto& [all, expected] : cases) {
-        std::vector<Program> queue = all;
-        const Program taken = frontier.take(queue);
-        std::optional<std::size_t> wanted;
-        for (std::size_t i = 0; i < all.size() && !wanted; ++i)
-            if (is_null(expected) ? i == 0 : json_equal(items(programs({all[i]})).at(0), expected)) wanted = i;
-        ASSERT_TRUE(wanted.has_value());
-        // The item is matched by value, which no other item in its list shares.
-        for (std::size_t i = 0; i < all.size(); ++i)
-            if (i != *wanted) ASSERT_FALSE(json_equal(to_value(all[i]), to_value(all[*wanted])));
-        EXPECT_TRUE(json_eq(to_value(all[*wanted]), to_value(taken)));
-        EXPECT_EQ(all.size() - 1, queue.size());
-    }
+TEST(FrontierTests, TheSmallestKeyIsTakenFirstAndEqualKeysInTheOrderTheyWereAdded) {
+    const std::vector<Program> initial{item(3, 1, "a"), item(2, 1, "z"), item(2, 2, "y"), item(2, 2, "b")};
+    const PriorityHook priority = [](const Program& p) {
+        return PriorityKey{*p.notes.decision_depth, -*p.notes.last_solved_depth, 0, ""};
+    };
+    Generation whole;
+    EXPECT_TRUE(json_eq(json(R"(["y", "b", "z", "a"])"), programs(taken(whole, initial, priority, 5))));
+    EXPECT_TRUE(whole.continuation()->pending.empty());
+    // Stopped between two equal keys, saved and resumed: the rest come in the same order, under their saved keys.
+    Generation stopped;
+    EXPECT_TRUE(json_eq(json(R"(["y"])"), programs(taken(stopped, initial, priority, 1))));
+    Generation resumed;
+    resumed.report.emplace().continuation = saved_and_resumed(*stopped.continuation());
+    const PriorityHook unused = [](const Program&) {
+        ADD_FAILURE() << "a waiting program was keyed again";
+        return PriorityKey{};
+    };
+    EXPECT_TRUE(json_eq(json(R"(["b", "z", "a"])"), programs(taken(resumed, initial, unused, 4))));
 }
 
 TEST(FrontierTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
@@ -163,23 +178,23 @@ TEST(FrontierTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
                      std::move(alternatives));
     };
     Continuation s = fresh();
-    s.pending = {node("g")};
+    s.pending = queue_of({node("g")});
     EXPECT_FALSE(restore(s));
     Continuation other = fresh();
-    EXPECT_FALSE(restore(other, {node("c")}));
+    EXPECT_FALSE(restore(other, {named("c")}));
     other = fresh();
     other.succeeded_nodes = std::vector<std::string>{"N"};
     EXPECT_FALSE(restore(other));
     s.pending.clear();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(json_eq(programs({node("a0")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("a0")}), programs(waiting(s.pending))));
     // The restored alternative's own subtree keeps the next one held, also across a saved resume.
     s = saved_and_resumed(s);
-    s.pending = {node("x")};
+    s.pending = queue_of({node("x")});
     EXPECT_FALSE(restore(s));
     s.pending.clear();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(json_eq(programs({node("a1")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("a1")}), programs(waiting(s.pending))));
     s.pending.clear();
     EXPECT_FALSE(restore(s));
     const HeldAlternative* n = s.alternatives->find("N");
@@ -196,35 +211,35 @@ TEST(FrontierTests, WatchedAlternativesWaitForEveryWatchedBranch) {
         return state(parents({{"R", "P"}, {"o1", "P"}, {"o2", "P"}, {"c", "o2"}}), std::move(alternatives));
     };
     Continuation s = fresh();
-    s.pending = {node("o1")};
+    s.pending = queue_of({node("o1")});
     EXPECT_FALSE(restore(s));
     s = fresh();
-    s.ready = {node("c")};
+    s.ready = queue_of({node("c")});
     EXPECT_FALSE(restore(s));
     s = fresh();
     s.succeeded_nodes = std::vector<std::string>{"o2", "P"};
     EXPECT_FALSE(restore(s));
     // The parent P staying alive through other children does not hold the reserve back.
     s = fresh();
-    s.pending = {node("P")};
+    s.pending = queue_of({node("P")});
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(json_eq(programs({node("P"), node("R")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("P"), node("R")}), programs(waiting(s.pending))));
 }
 
 TEST(FrontierTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
-    // The search passes its reserves as markers at the node that reserved them (user, 2026-11-24).
+    // The search passes the node that reserved each slower run as its own live work (user, 2026-11-24).
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
         alternatives["hop"] = held({node("hop")}, std::vector<std::optional<std::string>>{named("N")});
         return state(parents({{"N", "P"}, {"c", "N"}}), std::move(alternatives));
     };
     Continuation s = fresh();
-    EXPECT_FALSE(restore(s, {node("N")}));
+    EXPECT_FALSE(restore(s, {named("N")}));
     s = fresh();
-    EXPECT_FALSE(restore(s, {node("c")}));
+    EXPECT_FALSE(restore(s, {named("c")}));
     s = fresh();
-    EXPECT_TRUE(restore(s, {node("P")}));
-    EXPECT_TRUE(json_eq(programs({node("hop")}), programs(s.pending)));
+    EXPECT_TRUE(restore(s, {named("P")}));
+    EXPECT_TRUE(json_eq(programs({node("hop")}), programs(waiting(s.pending))));
 }
 
 TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
@@ -237,10 +252,9 @@ TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     alternatives["long"] = held({timed("long", 12)}, std::vector<std::optional<std::string>>{named("P")});
     alternatives["short"] = held({timed("short", 2)}, std::vector<std::optional<std::string>>{named("P")});
     Continuation s = state(parents({{"long", "P"}, {"short", "P"}}), std::move(alternatives));
-    EXPECT_TRUE(restore_alternatives(s, {}, [](const Program& p, const std::string& identity) {
-        return PriorityKey{*p.notes.decision_depth, 0, 0, identity};
-    }));
-    EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(s.pending)));
+    const PriorityHook priority = [](const Program& p) { return PriorityKey{*p.notes.decision_depth, 0, 0, ""}; };
+    EXPECT_FALSE(restore_alternatives(s, {}, priority).empty());
+    EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(waiting(s.pending))));
 }
 
 TEST(FrontierTests, ReservesComeBackDeepestDecisionFirstAndBackwardVariantsLastOneAtATime) {
@@ -262,16 +276,14 @@ TEST(FrontierTests, ReservesComeBackDeepestDecisionFirstAndBackwardVariantsLastO
     alternatives["pb2"] = reserve("pb2", "P", 2, true, 3);
     Continuation s =
         state(parents({{"P", "Q"}, {"qr", "Q"}, {"pr", "P"}, {"pb", "P"}, {"pb2", "P"}}), std::move(alternatives));
-    const PriorityHook priority = [](const Program& p, const std::string& identity) {
-        return PriorityKey{*p.notes.last_solved_depth, 0, 0, identity};
-    };
+    const PriorityHook priority = [](const Program& p) { return PriorityKey{*p.notes.last_solved_depth, 0, 0, ""}; };
     for (const char* next : {"pr", "pb2", "pb", "qr"}) {
         SCOPED_TRACE(next);
-        EXPECT_TRUE(restore_alternatives(s, {}, priority));
-        EXPECT_TRUE(json_eq(programs({node(next)}), programs(s.pending)));
+        EXPECT_FALSE(restore_alternatives(s, {}, priority).empty());
+        EXPECT_TRUE(json_eq(programs({node(next)}), programs(waiting(s.pending))));
         s.pending.clear();  // it died
     }
-    EXPECT_FALSE(restore_alternatives(s, {}, priority));
+    EXPECT_TRUE(restore_alternatives(s, {}, priority).empty());
 }
 
 TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
@@ -281,19 +293,19 @@ TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
         return state(parents({{"c", nullptr}}), std::move(alternatives));
     };
     Continuation s = fresh();
-    s.pending = {node("c")};
+    s.pending = queue_of({node("c")});
     EXPECT_FALSE(restore(s));
     s = fresh();
-    s.pending = {node(kNull)};
+    s.pending = queue_of({node(kNull)});
     EXPECT_FALSE(restore(s));
     s = fresh();
-    EXPECT_FALSE(restore(s, {node(kFrameStart)}));
+    EXPECT_FALSE(restore(s, {named(kFrameStart)}));
     s = fresh();
     s.succeeded_nodes = std::vector<std::string>{kFrameStart};
     EXPECT_FALSE(restore(s));
     s = fresh();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(json_eq(programs({node("hop")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("hop")}), programs(waiting(s.pending))));
 }
 
 
@@ -954,7 +966,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     const SideReserve& reserve = r.state.side_reserves->at(0);
     Object outcomes;
     for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, codec::encode(v));
-    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(r.state.pending), sides(reserve.programs), object(outcomes)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(waiting(r.state.pending)), sides(reserve.programs), object(outcomes)})));
     // A screened forward leaves its sides queued.
     o = corridor_long();
     o.live = Live::forwards;
@@ -997,16 +1009,16 @@ Value decision_nodes(const std::vector<Program>& items) { return programs(items)
 
 TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     Continuation s = side_state();
-    s.pending = {decision("child", "forward")};
+    s.pending = queue_of({decision("child", "forward")});
     EXPECT_FALSE(restore(s));
     // The forward's branch died: the side is restored and the reserve waits for it, then for its branch.
     s = side_state();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(json_eq(json(R"(["side"])"), decision_nodes(s.pending)));
+    EXPECT_TRUE(json_eq(json(R"(["side"])"), decision_nodes(waiting(s.pending))));
     EXPECT_FALSE(restore(s));
     s.pending.clear();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(json_eq(json(R"(["run"])"), decision_nodes(s.pending)));
+    EXPECT_TRUE(json_eq(json(R"(["run"])"), decision_nodes(waiting(s.pending))));
     // A side still waiting for its forward's outcome is held too.
     s = side_state();
     SideReserve reserve;

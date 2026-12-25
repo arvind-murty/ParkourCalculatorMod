@@ -200,36 +200,27 @@ void CheckpointStore::execute(const char* sql) {
     }
 }
 
-void CheckpointStore::insert(const std::vector<std::pair<std::string, std::string>>& objects) {
-    if (objects.empty()) return;
+CheckpointStore::Archived CheckpointStore::archive(const std::function<std::string(CheckpointEncoder&)>& encode) {
+    std::vector<std::string> added;
     execute("BEGIN");
     try {
         Statement insert(db_, "INSERT INTO objects VALUES (?, ?)");
-        for (const auto& [key, data] : objects) {
+        const auto store = [&](const std::string& key, const std::string& data) {
+            if (!known_.insert(key).second) return;
+            added.push_back(key);
             const std::string compressed = deflate(data, 1, MAX_WBITS);
             sqlite3_bind_text(insert.stmt, 1, key.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_bind_blob(insert.stmt, 2, compressed.data(), static_cast<int>(compressed.size()), SQLITE_TRANSIENT);
             if (sqlite3_step(insert.stmt) != SQLITE_DONE) sqlite_fail(db_, "insert object");
             sqlite3_reset(insert.stmt);
-        }
+        };
+        CheckpointEncoder encoder(store, cache_.get());
+        const std::string root = encoder.remember(encode(encoder));
         execute("COMMIT");
+        return {root, static_cast<std::int64_t>(added.size())};
     } catch (...) {
         sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
-        throw;
-    }
-    for (const auto& [key, _] : objects) known_.insert(key);
-}
-
-CheckpointStore::Archived CheckpointStore::archive(const std::function<std::string(CheckpointEncoder&)>& encode) {
-    try {
-        CheckpointEncoder encoder([this](const std::string& key) { return known(key); }, cache_.get());
-        Archived out;
-        out.root = encoder.remember(encode(encoder));
-        insert(encoder.pending);
-        out.new_objects = static_cast<std::int64_t>(encoder.pending.size());
-        for (const auto& [_, data] : encoder.pending) out.new_bytes += static_cast<std::int64_t>(data.size());
-        return out;
-    } catch (...) {
+        for (const std::string& key : added) known_.erase(key);
         cache_->clear();  // its new encodings may name objects that were never stored
         throw;
     }
@@ -246,8 +237,7 @@ void CheckpointStore::publish(const std::string& root) {
 
 std::string CheckpointStore::publish_patch(const std::string& base, const std::string& changes) {
     const std::string data = dumps(array({text("p"), array({text(base), text(changes)})}), false, true);
-    const std::string key = sha256_hex(data);
-    if (!known(key)) insert({{key, data}});
+    const std::string key = archive([&](CheckpointEncoder&) { return data; }).root;
     publish(key);
     return key;
 }

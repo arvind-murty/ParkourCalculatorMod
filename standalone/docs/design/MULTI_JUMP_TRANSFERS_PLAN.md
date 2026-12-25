@@ -44,8 +44,8 @@ the whole subtree from the chain start is exhausted with no validated arrival be
 - Hops that fit are generated normally, so momentum chains on a long enough runway stay first-class.
 - Expected on seed 4: frame 1 keeps t54 and stops building the slower chain.
 
-Code: `Frontier::hold_same_face` (`native/cpp/src/search/frontier.cpp`) sets the watch; `restore_alternatives`
-(same file) releases. The chain start walks the decision parents while each node landed on the same launch face (the
+Code: `Frontier::hold_same_face` (`native/cpp/src/search/frontier.cpp`) sets the watch; `Reserves::restore`
+(`native/cpp/src/search/reserves.cpp`) releases. The chain start walks the decision parents while each node landed on the same launch face (the
 launch-face test O11 uses, `native/cpp/src/search/node.cpp`). Also check that every move landing back on the face
 is tested, including a jump after run ticks.
 

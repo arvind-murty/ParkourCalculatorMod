@@ -47,7 +47,6 @@ void describe(R& e, V& v, Envelopes*) {
     v.req("radii", e.radii);
     v.req("origin", e.origin);
     v.opt("model", e.model);
-    v.opt("modelKey", e.model_key);
 }
 
 template <class R, class V>

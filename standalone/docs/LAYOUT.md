@@ -18,8 +18,8 @@ scene checks, ladder columns), `movement` (contact events, units, ladders, gener
 (the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
 `reachability` (the interaction gate, screens), `heuristics` (the search's pure
 heading judges: backward moves, the launch-face fit, the forward side; where a stepping case puts the player; and
-the natural-fit test), `numerics` (request checks, the disk relaxation over
-Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
+the natural-fit test), `numerics` (request checks, the disk relaxation and
+its solvers, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
 solves, repair loop, comparison, goals, bounds and anchor policy, and the solve entry `search/application.hpp`),
 `validation` (numerical and vertical replays), `io` (the checkpoint store, its object encoding and the search saver),
 `frame` (for the learned search: the guide points a solved witness binds, how moves are named and which face a program stands on, and the held strats a frame tries before a hard jump) and `observability`. Root files hold the shared pieces: the JSON value and canonical form, typed programs

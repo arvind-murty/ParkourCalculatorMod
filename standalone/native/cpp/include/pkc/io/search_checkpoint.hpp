@@ -58,16 +58,20 @@ public:
 
     void save(const DfsSnapshot& snapshot);      // a full save
     void progress(const DfsSnapshot& snapshot);  // a repair's progress: a patch when it can
-    // The final report (metadata, windows, the result with its windows and search state, validation), saved, then the
-    // store compacted.
-    void finish(const Value& result, const Value& validation);
+    // The final report (metadata, windows, the result with its windows, validation), saved, with `state` (null when the
+    // search kept none) in the result's searchState entry. The state is written a piece at a time (io/state_pieces.hpp),
+    // so its JSON is never in memory at once. A store that held objects before it is then compacted; every object of a
+    // new one is in the report. Unless `resumable`, the state keeps only what reports read, and the report says
+    // `resumable: false`.
+    void finish(const Value& result, const EventSearchState* state, const Value& validation, bool resumable);
     const std::vector<std::string>& windows() const { return windows_; }
 
     double seconds = 0, max_seconds = 0;  // spent saving, in all and in the longest save or patch
     std::int64_t saves = 0, patches = 0;
 
 private:
-    void store_windows(const Value& dfs);  // each audit window once, in order
+    // Each audit window once, in order: the search has `count`, and `window(i)` is the JSON of one not stored yet.
+    void store_windows(std::size_t count, const std::function<Value(std::size_t)>& window);
     // The event state `outer` with `dfs` in its dfs entry, the dfs's windows replaced by the stored ones.
     std::string search_state(CheckpointEncoder& e, const Value& outer, const Value& dfs) const;
     // The metadata with `entries`: each entry in the metadata's place when it has one, else appended in order.

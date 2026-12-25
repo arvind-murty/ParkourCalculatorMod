@@ -30,7 +30,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
 | Checkpoints and resume | `io/store_test.cpp`, `io/search_checkpoint_test.cpp` |
-| Program and sibling keys: each field's part, siblings of every variant kind, keys against content and from tick 0 | `program_test.cpp` (`ProgramKeyTests`, `ParentExtensionTests`), `movement/cases_test.cpp` (`SiblingKeyTests`), `movement/generation_test.cpp` (`WalkOffSideTests`, `OpenCeilingTests`), `constraints/contacts_test.cpp` (`ExposedTopTests`), `search/dfs_test.cpp` (`DecisionCheckQueuesItsOtherTopPointAsASibling`); helpers `support/search.hpp` (`key_disagreements`) |
+| Program and sibling keys: each field's part, siblings of every variant kind, keys against content and from tick 0; the bytes they hash | `key_bytes_test.cpp`, `program_test.cpp` (`ProgramKeyTests`, `ParentExtensionTests`), `movement/cases_test.cpp` (`SiblingKeyTests`), `movement/generation_test.cpp` (`WalkOffSideTests`, `OpenCeilingTests`), `constraints/contacts_test.cpp` (`ExposedTopTests`), `search/dfs_test.cpp` (`DecisionCheckQueuesItsOtherTopPointAsASibling`); helpers `support/search.hpp` (`key_disagreements`) |
 | Search records | `search/node_test.cpp` (`SearchRecordsTests`), `program_test.cpp` (`MoveKeyTests`); on real runs, `tools.profiling.records` ([search records](design/SEARCH_RECORDS.md#checker)) |
 | Debug events | `tools/solve_test.cpp` (`DebugEventsOnlyAddRecords`), `search/repair_test.cpp` (`DebugEventsDescribeTheTreeAndChangeNothing`, `AConfirmationThatClipsAFaceOpensItsNode`), `constraints/encounters_test.cpp` (`TheEncounterDebugEventListsItsOptions`); the reader: `python -B -m unittest tools.tests.test_debug` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` |
@@ -67,7 +67,8 @@ compares with `test::identical` (int and float distinct, floats bit for bit, the
 
 - Reference outputs, checked by live tests: `canonical` (Python's JSON text, float text and SHA-256, which the identity
   encoder reproduces), `coefficients` and `movement-compiler` (the Java movement compiler's replies), `envelopes` and
-  `ipopt` (outputs of the retired Python solver, which the C++ port matched). They come from an independent
+  `ipopt` (outputs of the retired Python solver, which the C++ port matched; the `ipopt` test leaves out their problem
+  hashes, which Python took of the problem's JSON). They come from an independent
   implementation and are never regenerated from native output.
 - Stale parity snapshots: `gate`, `programs`, `solve` and `transfers` checked the C++ port against Python; regenerated,
   they would only record the solver's own output. Their tests are disabled (`DISABLED_`, commented "Stale") and the
@@ -136,6 +137,8 @@ local navigation/inventory validation, not solver reruns.
 ## Anchor DFS and finite terminal task
 
 `search/anchors/policy_test.cpp`, `search/frontier_test.cpp`, `search/node_test.cpp`, `search/repair_test.cpp`, `search/application_test.cpp`, `search/dfs_test.cpp` and `search/feasibility_test.cpp` (C++) cover backward finite guides, axis/diagonal binary boundaries, local requested-impulse counts, explicit caps, exact-node versus ancestor outcomes, physical repair exhaustion, current-owner hops, departure exclusions, selected-descent feasibility, source-owned suspension/resume, global hard latches across incoming histories, source-hop chains after backtracking and resume, run restoration, logging parity, cold physical landing, launch-face hop fit through the state its landing rows bind in the prepared plan, and the complete forward moves from one grounded program and after each allowed number of plain runs, checked against direct generation and the preparation limits, with their natural fits compared exactly against `natural_fit` on the regions and states the prepared plan's own rows bind, each within every row at its tick (a flight case's lower landing held by its own side rows, a corner's area along its Z edge's run, another case's rows on the same tick), sides still open on a ground case's band or a corner's area closed by the generating context's approach reach sampled independently through the choices seam (a corner jump cancel's jump tick measured as each landing on it, a corner after a ceiling hit closed by the flight's own approach with both sides' lower landing in one place, and a sweep over the inventory scenes), measured cold without any analysis, approach build, reach check, choice request or screen (gate counters before and after), alike on a fresh gate, and by the gate's own compiled coefficients (`reachability/service_test.cpp`, `ProposalAnalysisTests`: one compile per request, shared with `analyzed`, whose model the node and leg solves' own preparations reproduce). The finite landing clock is bound before an unused suffix; owned future rows are removed through the existing truncation path.
+
+`search/reserves_test.cpp` covers when held-back moves return: which reserves come back when a decision node dies, in what order, and seeded random searches compared at every restore with a reference that walks up from every live program, including each node's count of live work.
 
 ## Avoidance alternatives
 

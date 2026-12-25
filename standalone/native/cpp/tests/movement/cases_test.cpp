@@ -88,8 +88,8 @@ Program empty_program(const Value& initial) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
-        "terminalSupport": null, "trace": null})"));
+    Object program = fields(json(R"({"ladderEvents": [],
+        "terminalSupport": null, "lastTick": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -122,7 +122,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     root.terminal_support = scene.start_block;
     auto landed = [&](const Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support != goal) return false;
-        return !gate.check_program(std::make_shared<const Program>(p), std::nullopt);
+        return !gate.check_program(std::make_shared<const Program>(p));
     };
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);
@@ -347,23 +347,26 @@ TEST(SteppingCaseTests, GeneratedUnitsCarryAllCaseControlsConstraintsAndSceneCon
         EXPECT_TRUE(json_eq(key(profile, "jump"), key(plan, "jump")));
         EXPECT_TRUE(validate_vertical_schedule(route, route.profile.profile, typed_plan).feasible);
         Array typed;
-        for (const Value& u : items(key(plan, "movementUnits"))) {
-            const std::string type = as_text(key(u, "type"));
-            if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
-        }
+        for (const MovementUnit& u : profile_units(program.profile))
+            if (u.type == MovementType::stepping || u.type == MovementType::ceiling)
+                typed.push_back(codec::encode(u.movement_case));
         EXPECT_TRUE(json_eq(array({key(data, "case")}), array(typed)));
         // Every row reaches the solve, without its key part.
         for (ConstraintRow row : program.profile.position_constraints) {
             row.part.reset();
             EXPECT_TRUE(contains(items(key(plan, "walls")), to_value(row))) << canonical_json(to_value(row));
         }
-        Object broken = fields(to_value(route));
-        Object first = fields(at(broken, "profile"));
-        Array units = items(at(first, "generatedUnits"));
-        units.at(0) = object(with(fields(units.at(0)), "jumpInputs", json("[199]")));
-        put(first, "generatedUnits", array(units));
-        put(broken, "profile", object(first));
-        EXPECT_THROW(prepare_route(object(broken)), std::invalid_argument);
+        EXPECT_TRUE(program.profile.generated_units.empty());  // only a move keeps its units, or a ladder program
+        Profile move = program.profile;
+        move.generated_units = profile_units(move);
+        EXPECT_NO_THROW(validate_units(move));
+        Profile unlisted = move;
+        for (MovementUnit& u : unlisted.generated_units) u.jump_inputs.emplace();
+        if (std::find(move.jump.begin(), move.jump.end(), true) != move.jump.end()) {
+            EXPECT_THROW(validate_units(unlisted), std::invalid_argument);
+        }
+        move.generated_units.at(0).jump_inputs = std::vector<std::int64_t>{199};
+        EXPECT_THROW(validate_units(move), std::invalid_argument);
     }
 }
 
@@ -389,8 +392,7 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         EXPECT_FALSE(p.grounded.at(grounded + 1));
         EXPECT_TRUE(almost_equal(p.position.at(grounded + 1) - p.position.at(grounded),
                                  jumping ? f32(.42) : kRestCarry));
-        ASSERT_FALSE(program.movement_units.empty());
-        EXPECT_EQ(MovementType::normal, program.movement_units.back().type);
+        EXPECT_EQ(MovementType::normal, profile_units(p).back().type);
     }
 }
 
@@ -437,8 +439,8 @@ TEST(SteppingCaseTests, GrindAndCornerCancelShareYWithoutClaimingAWallHit) {
         for (const ContactEvent& e : p.profile.contact_events) horizontal = horizontal || e.axis != Axis::y;
         EXPECT_FALSE(horizontal);
     }
-    EXPECT_EQ(MovementType::ceiling, programs[0].movement_units.at(0).type);
-    EXPECT_EQ(MovementType::stepping, programs[1].movement_units.at(0).type);
+    EXPECT_EQ(MovementType::ceiling, profile_units(programs[0].profile).at(0).type);
+    EXPECT_EQ(MovementType::stepping, profile_units(programs[1].profile).at(0).type);
 }
 
 TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
@@ -502,13 +504,13 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    return to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
+    return to_value(solve_contact_branches(route, compiler, options, nullptr));
 }
 
-// The best's vertical with the candidate's y, vy and onGround.
+// The best plan's vertical with the candidate's y, vy and onGround.
 Object vertical_of(const Value& best) {
     const Value candidate = key(best, "candidate");
-    return Object{{"vertical", key(best, "vertical")},
+    return Object{{"vertical", key(key(best, "plan"), "vertical")},
                   {"y", key(candidate, "y")},
                   {"vy", key(candidate, "vy")},
                   {"onGround", key(candidate, "onGround")}};

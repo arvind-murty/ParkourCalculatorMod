@@ -108,14 +108,6 @@ struct RouteBest {
     std::optional<std::vector<BranchChoice>> alternative_branch_choices;
     std::optional<std::string> alternative_branch_key;
     std::optional<std::vector<TurnedSide>> turned;  // the faces its repair path's corners turn onto
-    std::optional<RouteProfile> profile;
-    std::optional<std::vector<Passage>> passages;
-    std::optional<std::vector<CeilingEvent>> ceiling_events;
-    std::optional<std::vector<GateEvent>> blockage_timeline;
-    std::optional<std::vector<BlockageUsage>> blockage_usage;
-    std::optional<VerticalSetup> vertical;
-    std::optional<std::vector<Passage>> selected_interactions;
-    std::optional<std::vector<std::vector<Passage>>> selected_interaction_alternatives;
     std::optional<FilterVerdict> corridor_check;
 };
 

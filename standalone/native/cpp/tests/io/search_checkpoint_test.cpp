@@ -19,12 +19,14 @@
 #include "pkc/search/application.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
+#include "support/generation.hpp"
 #include "support/process.hpp"
 #include "support/numerics.hpp"
 #include "support/repair.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
+#include "io/state_pieces.hpp"
 
 namespace pkc {
 namespace {
@@ -73,7 +75,7 @@ TEST_F(SearchCheckpointTests, NestedInternalNodeRepairPatchesProgramCacheAndCall
         EXPECT_TRUE(json_eq(nested_outer(dfs), key(read_report(path.string()), "searchState")));
     }
     const Value result = object({{"searchState", nested_outer(dfs)}, {"windows", json("[]")}, {"best", kNull}});
-    writer.finish(result, json("[]"));
+    writer.finish(result, nullptr, json("[]"), true);
     EXPECT_TRUE(json_eq(result, key(read_report(path.string()), "result")));
 }
 
@@ -112,11 +114,26 @@ TEST_F(SearchCheckpointTests, RepairPatchIsFullStateEquivalentIncludingAliases) 
     }
     const Value result = object({{"searchState", state}, {"windows", key(state, "windows")}, {"finalAttempts", json("[]")},
                                  {"best", kNull}});
-    writer.finish(result, json(R"([{"passed": true}])"));
+    writer.finish(result, nullptr, json(R"([{"passed": true}])"), true);
     const Value restored = read_report(path.string());
     EXPECT_TRUE(json_eq(result, key(restored, "result")));
     EXPECT_TRUE(json_eq(key(state, "windows"), key(restored, "windows")));
     EXPECT_TRUE(json_eq(json(R"([{"passed": true}])"), key(restored, "validation")));
+}
+
+TEST_F(SearchCheckpointTests, TheFinalSaveLeavesNoUnusedObjects) {
+    const auto result = [](char fill) {
+        return object({{"searchState", kNull}, {"windows", json("[]")}, {"best", object({{"log", array({text(std::string(4000, fill))})}})}});
+    };
+    // A new store, then the same path again: the first report's objects are superseded.
+    for (const char fill : {'a', 'b'}) {
+        auto store = std::make_shared<CheckpointStore>(path.string());
+        SearchSaver(store, json("{}"), EventSearchSnapshot{}, {}).finish(result(fill), nullptr, json("[]"), true);
+        EXPECT_TRUE(json_eq(result(fill), key(read_report(path.string()), "result")));
+        const std::size_t kept = store->size();
+        store->compact();
+        EXPECT_EQ(kept, store->size()) << fill;
+    }
 }
 
 // ---- tests/support/repair_resume: RepairHarness and its builders (support/repair.hpp).
@@ -233,13 +250,158 @@ TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchL
         EXPECT_TRUE(json_eq(live, key(read_report(path.string()), "searchState"))) << hook << " " << hooks.size();
         if (hook == "repair_progress") ++checked;
     };
-    const Value run = solve_case(fixture, options);
+    const Value run = to_value(solve_case(fixture, options));
     EXPECT_TRUE(json_eq(key(metadata, "fixture"), key(read_report(path.string()), "fixture")));
     EXPECT_TRUE(json_eq(key(metadata, "bridge"), key(read_report(path.string()), "bridge")));
     EXPECT_TRUE(json_eq(key(run, "result"), key(read_report(path.string()), "result")));
     EXPECT_GT(checked, 0);
     EXPECT_NE(owners.end(), std::find(owners.begin(), owners.end(), true)) << "No internal-node checkpoint was exercised";
     EXPECT_NE(hooks.end(), std::find(hooks.begin(), hooks.end(), "repair_progress"));
+}
+
+// The state encoded from its whole JSON tree, as a progress save encodes it.
+std::string whole(CheckpointEncoder& e, const EventSearchState& state, const std::vector<std::string>& windows) {
+    std::vector<std::pair<std::string, std::string>> entries;
+    const Value json = codec::encode(state);
+    for (const auto& [name, value] : fields(json))
+        entries.emplace_back(name, name == "dfs" ? e.encode_replacing(value, "windows", windows) : e.encode(value));
+    return e.entries(entries);
+}
+
+TEST_F(SolveCheckpointTests, TheStateInPiecesIsStoredAsItsWholeTreeIs) {
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the persistence checks";
+    SolveCaseOptions options;
+    options.worker = worker();
+    options.max_solver_calls = 60;
+    const SolvedCase solved = solve_case(test::standalone_json("cases/real11/physical-anchors.json"), options);
+    SearchSaver(std::make_shared<CheckpointStore>(path.string()), json("{}"), EventSearchSnapshot{}, {})
+        .finish(solved.result, &solved.state.value(), solved.validation, true);
+    EXPECT_TRUE(json_eq(key(to_value(solved), "result"), key(read_report(path.string()), "result")));
+    EventSearchState state = solved.state.value();
+    ASSERT_FALSE(state.dfs->windows.empty());
+    int stores = 0;
+    const auto expect_same = [&](const char* what) {
+        SCOPED_TRACE(what);
+        CheckpointStore pieces((directory.path() / ("pieces" + std::to_string(++stores))).string());
+        CheckpointStore tree((directory.path() / ("tree" + std::to_string(stores))).string());
+        for (const std::vector<std::string>& windows : {std::vector<std::string>{}, {std::string(64, 'a')}}) {
+            const std::string root =
+                pieces.archive([&](CheckpointEncoder& e) { return StatePieces(e, windows, true).encode(state); }).root;
+            EXPECT_EQ(tree.archive([&](CheckpointEncoder& e) { return whole(e, state, windows); }).root, root);
+            EXPECT_EQ(tree.size(), pieces.size());
+        }
+    };
+    expect_same("as the search left it");
+    // A list of records is one JSON text while every record is flat, whatever its length.
+    const RouteAllocation allocation = state.allocations.at(0);
+    for (const std::size_t count : {0u, 1u, 16u, 17u}) {
+        state.allocations.assign(count, allocation);
+        expect_same(("allocations " + std::to_string(count)).c_str());
+    }
+    // Stopped in a node solve, with nothing else waiting.
+    Frame* running = nullptr;
+    for (const auto* group : {&state.dfs->stack, &state.dfs->frames})
+        for (const std::shared_ptr<Frame>& frame : *group)
+            if (frame->generation.report) running = frame.get();
+    ASSERT_NE(nullptr, running);
+    Continuation& continuation = *running->generation.continuation();
+    continuation.pending = test::queue_of({running->parents.at(0), running->parents.at(0)});
+    expect_same("programs waiting");
+    continuation.node_in_flight = running->parents.at(0);
+    continuation.pending.clear();
+    continuation.nodes->items.clear();
+    expect_same("a node solve in flight");
+    running->generation.report.reset();
+    expect_same("a generation not started");
+}
+
+// A saved continuation as a report that cannot be resumed keeps it.
+Value reported(const Value& continuation) {
+    Value out = continuation;
+    const auto put_field = [&](const char* name, Value value) { out = object(with(fields(out), name, std::move(value))); };
+    for (const char* queue : {"pending", "ready"}) {
+        Array waiting;
+        for (const Value& entry : items(key(continuation, queue))) {
+            Object nodes;
+            for (const char* name : {"decisionParent", "decisionNode", "needsNodeSolve"})
+                if (const Value* node = get(fields(items(entry)[1]), name)) nodes.emplace_back(name, *node);
+            waiting.push_back(array({kNull, object(std::move(nodes))}));
+        }
+        put_field(queue, array(std::move(waiting)));
+    }
+    put_field("seen", array({}));
+    if (get(fields(continuation), "sideReserves")) put_field("sideReserves", array({}));
+    if (const Value* alternatives = get(fields(continuation), "alternatives")) {
+        Object kept;
+        for (const auto& [name, held] : fields(*alternatives)) {
+            const Value* backward = get(fields(held), "backward");
+            kept.emplace_back(name, backward && is_truthy(*backward) ? held
+                                                                     : object(with(fields(held), "programs", array({}))));
+        }
+        put_field("alternatives", object(std::move(kept)));
+    }
+    return out;
+}
+
+TEST_F(SolveCheckpointTests, AReportThatCannotBeResumedKeepsOnlyTheNodesOfWaitingPrograms) {
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the persistence checks";
+    SolveCaseOptions options;
+    options.worker = worker();
+    options.max_solver_calls = 60;
+    SolvedCase solved = solve_case(test::standalone_json("cases/real11/physical-anchors.json"), options);
+    DfsState& dfs = *solved.state.value().dfs;
+    Frame* running = nullptr;
+    for (const auto* group : {&dfs.stack, &dfs.frames})
+        for (const std::shared_ptr<Frame>& frame : *group)
+            if (frame->generation.report) running = frame.get();
+    ASSERT_NE(nullptr, running);
+    Continuation& continuation = *running->generation.continuation();
+    Program solving = running->parents.at(0), waiting = solving;
+    solving.notes.decision_parent = "parent";
+    solving.notes.needs_node_solve = true;
+    waiting.notes.decision_node = "node";
+    continuation.pending = test::queue_of({solving, waiting});
+    continuation.seen = {"program"};
+    HeldAlternative held;
+    held.programs = {waiting};
+    held.restored = {"restored"};
+    held.next = 1;
+    held.watch = {{"watched"}};
+    held.side = {{"side"}};
+    held.depth = 2;
+    held.backward = false;
+    HeldAlternative backward = held;
+    backward.backward = true;
+    continuation.alternatives.emplace();
+    continuation.alternatives->items.emplace_back("held", held);
+    continuation.alternatives->items.emplace_back("backward", backward);
+    continuation.side_reserves = {SideReserve{{waiting}, {}, {}}};
+
+    SearchSaver(std::make_shared<CheckpointStore>(path.string()), json("{}"), EventSearchSnapshot{}, {})
+        .finish(solved.result, &*solved.state, solved.validation, false);
+
+    const Value whole_result = key(to_value(solved), "result");
+    Object expected = fields(key(key(whole_result, "searchState"), "dfs"));
+    int continuations = 0;
+    for (auto& [name, group] : expected) {
+        if (!is_list(group) || name == "windows") continue;  // the audit windows are stored whole
+        Array frames = items(group);
+        for (Value& frame : frames) {
+            const Value* generation = is_object(frame) ? get(fields(frame), "generation") : nullptr;
+            const Value* saved = generation && is_object(*generation) ? get(fields(*generation), "continuation") : nullptr;
+            if (!saved) continue;
+            ++continuations;
+            frame = object(with(fields(frame), "generation",
+                                object(with(fields(*generation), "continuation", reported(*saved)))));
+        }
+        group = array(std::move(frames));
+    }
+    EXPECT_GT(continuations, 0);
+    const Value report = read_report(path.string());
+    EXPECT_TRUE(json_eq(object(with(fields(whole_result), "searchState",
+                                    object(with(fields(key(whole_result, "searchState")), "dfs", object(expected))))),
+                        key(report, "result")));
+    EXPECT_TRUE(json_eq(boolean(false), key(report, "resumable")));
 }
 
 }  // namespace

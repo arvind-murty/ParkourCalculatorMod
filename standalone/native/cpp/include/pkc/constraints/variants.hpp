@@ -26,7 +26,7 @@ struct VariantCursor;
 struct VariantNode;
 
 inline constexpr std::int64_t kGenerationPolicy = 43;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 23;  // the variant state format version
+inline constexpr std::int64_t kVariantStateVersion = 24;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -121,7 +121,8 @@ public:
     struct State;
 
     // `obstacles`: the hit faces to avoid, one item each (a repair node avoids the one face its branch hit).
-    // `saved` resumes a saved frontier (its obstacles replace `obstacles`) and must match this context.
+    // `saved` resumes a saved frontier (its obstacles replace `obstacles`). It must come from the same inputs, which
+    // only its caller can tell.
     ConstraintVariants(VariantInputs inputs, Obstacles obstacles, std::unique_ptr<State> saved);
     ~ConstraintVariants();
 
@@ -170,7 +171,6 @@ private:
     VariantInputs inputs_;
     Obstacles obstacles_;
     std::int64_t through_ = 0;
-    std::string context_;
     std::unique_ptr<State> state_;
     std::vector<std::pair<std::string, std::shared_ptr<const ConditionedEnvelopes>>> analysis_cache_;  // FIFO, 128
     // FIFO, 256; key: effective key + index

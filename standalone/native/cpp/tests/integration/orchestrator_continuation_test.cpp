@@ -203,11 +203,11 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = [] {};
-    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
+    hooks.priority = [](const Program& p) {
+        return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [](Program&) { return std::optional<ExclusionProof>{}; };
-    hooks.live_programs = [] { return std::vector<Program>{}; };
+    hooks.frame_work = [] { return std::vector<NodeId>{}; };
     hooks.evaluate_node = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");

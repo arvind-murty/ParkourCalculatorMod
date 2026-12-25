@@ -161,7 +161,7 @@ public:
                                                      const std::array<std::array<double, 2>, 4>& intervals) {
         const CoefficientRequest request = coefficient_request(prepared.route, prepared.plan);
         const Coefficients coefficients =
-            *cached<Coefficients>("coefficients\x1f" + digest(codec::encode(request)), "coefficient", [&] {
+            *cached<Coefficients>("coefficients\x1f" + coefficients_key(request),"coefficient", [&] {
                 return std::make_shared<const Coefficients>(compiler_.compile(request, seconds_));
             });
         Model model = analysis_model(prepared, coefficients);
@@ -171,7 +171,6 @@ public:
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
             envelopes.model = model;  // the analysis result carries its model in the envelopes
-            envelopes.model_key = digest(codec::encode(coefficients));
             return std::make_shared<const GateAnalysis>(
                 GateAnalysis{key, std::move(envelopes), coefficients, y});
         });
@@ -297,7 +296,7 @@ struct InterruptedSearchResult {
 };
 
 using CaseSearchResult = std::variant<EventSearchResult, InterruptedSearchResult>;
-Value to_value(const CaseSearchResult& result, const Settings& settings);
+Value to_value(const CaseSearchResult& result, const Settings& settings);  // its searchState entry null
 
 // The empty program at a scene's vector initial state.
 Program empty_program(const SceneInitial& initial, double threshold);

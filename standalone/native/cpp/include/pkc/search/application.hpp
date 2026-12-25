@@ -62,12 +62,13 @@ struct SolveCaseOptions {
     std::function<bool()> cancelled;                // the cancel event; empty never cancels
     // The I/O boundary owns report metadata and creates savers for each frozen session. Empty writes no report.
     SearchSaverFactory make_saver;
-    bool save_progress = false;
+    bool save_progress = false;  // save during the run too, and keep the whole state in the report so a run can resume it
     // Decodes a fresh owning state on each call: copying mutable DFS graphs would share them between runs.
     // Empty starts fresh; the input boundary owns the checkpoint bytes and decoding.
     std::function<EventSearchState()> load_resume_state;
     std::shared_ptr<SearchRecords> records;  // the run's search records (io/search_records.hpp); null writes none
-    bool debug = false;  // also write the debug events (pkc/debug.hpp) into the records
+    // Also write the debug events (pkc/debug.hpp) into the records, and keep feasible nodes' accepted results.
+    bool debug = false;
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
     std::function<void(const std::string& mode, const Problem& problem, double seconds, bool stop_on_feasible,
@@ -87,8 +88,17 @@ struct SolveCaseOptions {
     SearchPublicationObserver observe_publication;
 };
 
-// Solves the task `fixture` describes: {result, validation}. An invalid task throws std::invalid_argument.
-Value solve_case(const Value& fixture, const SolveCaseOptions& options);
+struct SolvedCase {
+    Value result;  // the report's result, its searchState entry null
+    std::optional<EventSearchState> state;  // what that entry stands for; empty when the search stopped before keeping one
+    Value validation;
+};
+// {result, validation} with the state's JSON in place, which is several times the state's size (io/state_pieces.hpp
+// saves it without building it).
+Value to_value(const SolvedCase& solved);
+
+// Solves the task `fixture` describes. An invalid task throws std::invalid_argument.
+SolvedCase solve_case(const Value& fixture, const SolveCaseOptions& options);
 
 // An incumbent's independent replay on its scene: it passes when the scalar replay is feasible, reproduces the
 // incumbent's horizontal motion exactly, keeps its support checks and passes the scene geometry check. A replay whose

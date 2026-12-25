@@ -32,8 +32,8 @@
   toward the anchor after it, and aims there. The aim runs from the end point to the target's point nearest it, a
   nearest pair of the two sets: across lined-up edges, their normal. When the end point is on the target the
   objective aims onward from the target (`onward_objective`). The final leg uses the task's objective. All live in
-  `search/anchors/policy.cpp`; the child screen and the node solve build the same objective from the gate's cached
-  preparation and analysis, so the node solve reuses the screen's decided relaxation.
+  `search/anchors/policy.cpp`; the node solve builds its objective from the gate's cached preparation and analysis. A
+  child's creation screen has no objective: it only asks whether any controls meet the program's rows.
 - The task's objective is `{"axis": "X"|"Z", "sense": "MAX"|"MIN"}`, default MAX X (`scene/objectives.cpp`), at the
   route's actual final tick.
 - The search proves neither minimum ticks nor objective optimality: `minimumTicksProven` and

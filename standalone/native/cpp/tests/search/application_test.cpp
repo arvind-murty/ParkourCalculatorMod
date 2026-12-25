@@ -78,7 +78,7 @@ Value run_case(const Value& fixture, const Value& resume_state = kNull, const Va
         return codec::from_value<EventSearchState>(resume_state, "state");
     };
     options.observe_variants = observe_variants;
-    return solve_case(fixture, options);
+    return to_value(solve_case(fixture, options));
 }
 
 // The report's incumbent witness.
@@ -144,12 +144,12 @@ TEST(RelaxedAutomaticSearchTests, AlarmsAreTheOnlyInterimIpoptAndThePublishedRou
     EXPECT_TRUE(replays(result));
 }
 
-TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel) {
+TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithTheTickSolver) {
     REQUIRE_WORKER();
     const Value result = search();
     const Value work = key(result, "work");
     EXPECT_GT(number(key(work, "confirmations")), 0);
-    EXPECT_GT(number(key(work, "confirmationClarabelSolves")), 0);
+    EXPECT_GT(number(key(work, "confirmationTickSolves")), 0);
     EXPECT_TRUE(json_eq(json("[0, 0]"), array({key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")})));
     EXPECT_EQ(nullptr, get(fields(key(key(result, "best"), "candidate")), "model"));
     EXPECT_TRUE(replays(result));
@@ -174,11 +174,11 @@ TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringS
         SolveCaseOptions options;
         options.worker = worker();
         options.max_solver_calls = 1;
-        const Value partial = solve_case(object(fixture), options);
+        const Value partial = to_value(solve_case(object(fixture), options));
         const Value saved = key(key(partial, "result"), "searchState");
         options.load_resume_state = [saved] { return codec::from_value<EventSearchState>(saved, "state"); };
         options.max_solver_calls = 1024;
-        const Value resumed = solve_case(object(fixture), options);
+        const Value resumed = to_value(solve_case(object(fixture), options));
         const SearchTask task = codec::from_value<SearchTask>(key(key(resumed, "result"), "task"), "task");
         EXPECT_EQ(4, task.scene.max_jumps);
         EXPECT_EQ(explicit_cap, task.caps.max_jumps.has_value());
@@ -186,6 +186,40 @@ TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringS
         EXPECT_TRUE(identical(codec::encode(task), codec::encode(codec::from_value<SearchTask>(
                                                      codec::encode(task), "task"))));
     }
+}
+
+// `value` with every solve identity in it replaced.
+Value with_solve_identity(const Value& value, const std::string& identity) {
+    if (is_object(value)) {
+        Object out;
+        for (const auto& [name, v] : fields(value))
+            out.emplace_back(name, name == "solveIdentity" && !is_null(v) ? text(identity)
+                                                                          : with_solve_identity(v, identity));
+        return object(std::move(out));
+    }
+    if (is_list(value)) {
+        Array out;
+        for (const Value& v : items(value)) out.push_back(with_solve_identity(v, identity));
+        return array(std::move(out));
+    }
+    return value;
+}
+
+// The interrupted solve goes on with the variants its generator had left; another solve's generator starts over.
+TEST(RelaxedAutomaticSearchTests, OnlyTheSolveThatSavedAGeneratorResumesIt) {
+    REQUIRE_WORKER();
+    const Value partial = search({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(1)}});
+    const Value saved = key(partial, "searchState");
+    const auto first_emitted = [&](const Value& state) {
+        std::optional<std::int64_t> emitted;
+        run_case(search_fixture({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(2)}}), state,
+                 [&](const ConstraintVariants& variants) {
+                     if (!emitted) emitted = variants.state().emitted;
+                 });
+        return emitted;
+    };
+    EXPECT_EQ(std::optional<std::int64_t>(1), first_emitted(saved));
+    EXPECT_EQ(std::optional<std::int64_t>(0), first_emitted(with_solve_identity(saved, "another solve")));
 }
 
 TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
@@ -205,8 +239,8 @@ TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
         loaded_frames.push_back(state.dfs->stack.front());
         return state;
     };
-    const Value first = solve_case(fixture, options);
-    const Value second = solve_case(fixture, options);
+    const Value first = to_value(solve_case(fixture, options));
+    const Value second = to_value(solve_case(fixture, options));
     ASSERT_EQ(2, loads);
     ASSERT_EQ(2u, loaded_frames.size());
     EXPECT_NE(loaded_frames[0], loaded_frames[1]);
@@ -296,7 +330,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     };
     // Without the alarm every witness stays relaxed until its frame-end re-solve.
     options.alarm_fraction = 1.0;
-    const Value result = key(solve_case(search_fixture(), options), "result");
+    const Value result = key(to_value(solve_case(search_fixture(), options)), "result");
     std::vector<const Repair*> frame_ends;
     std::vector<Value> finishes;
     for (const Repair& r : repairs) {
@@ -392,7 +426,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteSlabBoostsOntoAStepAndJumpsOn) {
                                                {"id": "slab", "boxes": [[1, 1, -2, 4, 1.5, 2]]},
                                                {"id": "goal", "boxes": [[6, 0, -1, 7, 1.5, 1]]}])"));
     ASSERT_FALSE(is_null(best));
-    const Value contacts = key(key(best, "vertical"), "contacts");
+    const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
     EXPECT_TRUE(json_eq(text("slab_boost"), key(items(contacts)[0], "case")));
     std::int64_t jumps = 0;
@@ -411,7 +445,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
                                          {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}])"));
     ASSERT_FALSE(is_null(best));
     Array directions;
-    for (const Value& c : items(key(key(best, "vertical"), "contacts"))) directions.push_back(key(c, "direction"));
+    for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts"))) directions.push_back(key(c, "direction"));
     EXPECT_TRUE(contains(directions, integer_value(1)));
     Object grind = fields(key(test::fixture("movement/stepping/grind.json"), "request"));
     put(grind, "movementSearch", json(R"({"types": ["normal", "ceiling"], "maxInputs": 20})"));
@@ -426,7 +460,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     put(grind, "blocks", array(blocks));
     best = solve_relaxed(object(grind));
     ASSERT_FALSE(is_null(best));
-    const Value contacts = key(key(best, "vertical"), "contacts");
+    const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
     EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
 }
@@ -517,7 +551,7 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
         };
         options.cancelled = [cancel] { return *cancel; };
         options.request_observer = observed;
-        return solve_case(fixture, options);
+        return to_value(solve_case(fixture, options));
     };
     const Value interrupted = key(session(kNull, true), "result");
     const Value rerun_run = session(key(interrupted, "searchState"));

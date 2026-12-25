@@ -58,7 +58,7 @@ constexpr std::int64_t kMinimumRunPolicy = 3;  // the minimum-run deferral polic
 
 // The numerical counters the event search reports.
 const char* const kNumericalCounts[] = {"workerLaunches", "feasibleSeedReturns", "conicCandidates", "relaxedFallbacks",
-                                        "confirmations", "confirmationIpoptCalls", "confirmationClarabelSolves",
+                                        "confirmations", "confirmationIpoptCalls", "confirmationTickSolves",
                                         "materialGaps", "frameEnds", "frameEndRejections", "frameEndIpoptCalls"};
 // Settings no longer used, dropped from a task's settings.
 const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_slots", "objective_gap", "score_seconds",
@@ -244,13 +244,14 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
             // The underside is out of reach only when every cover rectangle is.
             for (std::size_t k = 0; k < c.face->cover.size(); ++k) {
                 if (check) check();
-                const InteractionProof proof =
-                    query_interaction({std::nullopt, c.face->name, c.face->cover[k], contact_region(*c.face, k),
-                                       InteractionRole::approach_prerequisite, false, std::nullopt,
-                                       {{c.tick, MovementPhase::y}}},
-                                      analysis->envelopes, interaction_context_key(analysis->envelopes));
-                record.ceilings.push_back({c.face->name, c.tick, proof.status, proof.id});
-                record.proof_ids.push_back(proof.id);
+                const InteractionQuery query{std::nullopt, c.face->name, c.face->cover[k], contact_region(*c.face, k),
+                                             InteractionRole::approach_prerequisite, false, std::nullopt,
+                                             {{c.tick, MovementPhase::y}}};
+                const std::string context_key = interaction_context_key(analysis->envelopes);
+                const InteractionProof proof = query_interaction(query, analysis->envelopes, context_key);
+                const std::string proof_id = interaction_proof_id(query, context_key);
+                record.ceilings.push_back({c.face->name, c.tick, proof.status, proof_id});
+                record.proof_ids.push_back(proof_id);
                 if (proof.status != InteractionStatus::absent)
                     return with_reason(TransferBoundReason::shortening_ceiling_not_excluded);
             }
@@ -607,14 +608,10 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                                           {"anchorPolicy", codec::encode(state.anchor_policy.value())},
                                           {"guidePlan", codec::encode(state.guide_plan.value())},
                                           {"visitScope", text("acyclic_owners_with_current_owner_hops")}});
-    std::vector<Generation> generations;
-    for (const auto* group : {&dfs.frames, &dfs.stack, &dfs.goal_queue})
-        for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
     return Object{{"windows", codec::encode(dfs.windows)},
                   {"finalAttempts", codec::encode(dfs.final_attempts)},
                   {"corridor", codec::encode(search_corridor(faces_id))},
                   {"adapter", adapter_summary},
-                  {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
                   {"threshold", real(kVerticalThreshold)},
                   {"order", text("goal_arrival_depth_first")},
@@ -679,7 +676,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     put(report, "termination", codec::encode(totals.ending.termination));
     if (totals.ending.message) put(report, "message", text(*totals.ending.message));
     put(report, "best", codec::encode(state.best));
-    put(report, "searchState", codec::encode(state));
+    put(report, "searchState", kNull);  // the caller has the state (SolvedCase)
     put(report, "task", codec::encode(state.task));
     put(report, "faces", codec::encode(scene_geometry(state.task.scene).all_faces()));  // reports name faces from it
     WorkCounts work;
@@ -966,7 +963,6 @@ Value to_value(const CaseSearchResult& result, const Settings& settings) {
                   {"finalAttempts", array({})},
                   {"routeGeneration", kNull},
                   {"expandedPrefixes", integer_value(0)},
-                  {"movementGeneration", array({})},
                   {"work", codec::encode(stopped.work)},
                   {"compiler", codec::encode(stopped.compiler)},
                   {"elapsedSeconds", real(stopped.elapsed_seconds)},
@@ -1012,7 +1008,7 @@ bool same_points(const std::vector<std::array<double, 2>>& a, const std::vector<
     });
 }
 
-// The numerical problem the witness was solved on, rebuilt from its route and profile, with its vertical check.
+// The numerical problem the witness was solved on, rebuilt from its route, with its vertical check.
 std::pair<WitnessProblem, VerticalCheck> rebuild_witness_problem(const Scene& scene, const RouteBest& best,
                                                                  Compiler& compiler, double seconds) {
     WitnessProblem out{best.route.value(), std::nullopt, std::nullopt};
@@ -1020,7 +1016,7 @@ std::pair<WitnessProblem, VerticalCheck> rebuild_witness_problem(const Scene& sc
     if (!same_initial(route.initial, scene.initial))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route);
-    VerticalCheck check = validate_vertical_schedule(route, best.profile.value().profile, scheduled);
+    VerticalCheck check = validate_vertical_schedule(route, route.profile.profile, scheduled);
     if (!check.feasible) return {std::move(out), std::move(check)};
     scheduled.vertical = check.vertical;
     Problem problem =
@@ -1132,7 +1128,13 @@ ProgramSolve solve_program(const Scene& scene, const Program& program, const Sol
     return out;
 }
 
-Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
+Value to_value(const SolvedCase& solved) {
+    Value result = solved.result;
+    if (solved.state) result = object(with(fields(result), "searchState", codec::encode(*solved.state)));
+    return object({{"result", std::move(result)}, {"validation", solved.validation}});
+}
+
+SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Object& fixture = fields(fixture_value);
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not event discovery; use discoverySettings version1");
@@ -1147,9 +1149,9 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
                                              {"workOnly", boolean(settings.work_only)}})
                                    : object({{"event", text("resume")}}));
     Run run{options};
-    const CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
+    CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
     std::vector<WitnessReplay> validation;
-    const auto* search = std::get_if<EventSearchResult>(&result);
+    auto* search = std::get_if<EventSearchResult>(&result);
     if (search && search->state.best) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
         const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best->witness);
@@ -1157,13 +1159,13 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
         if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
-    const Value result_value = to_value(result, settings);
-    const Value validation_value = codec::encode(validation);
+    SolvedCase solved{to_value(result, settings), std::nullopt, codec::encode(validation)};
+    if (search) solved.state = std::move(search->state);
     if (options.make_saver) {
         const auto saver = options.make_saver(EventSearchSnapshot{}, run.windows);
-        saver->finish(result_value, validation_value);
+        saver->finish(solved.result, solved.state ? &*solved.state : nullptr, solved.validation, options.save_progress);
     }
-    return object({{"result", result_value}, {"validation", validation_value}});
+    return solved;
 }
 
 }  // namespace pkc

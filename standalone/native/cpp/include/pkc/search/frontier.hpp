@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -16,6 +17,7 @@
 #include "pkc/program.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/search/reserves.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -102,7 +104,8 @@ struct SideVariantRecord {
 struct NodeEntry {
     NodeStatus status = NodeStatus::suspended;
     std::optional<std::string> parent;
-    std::shared_ptr<const RepairState> repair_state;  // null before the check saves one
+    // Null before the check saves one; a feasible node's holds only the log outside a debug run.
+    std::shared_ptr<const RepairState> repair_state;
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;
@@ -110,10 +113,14 @@ struct NodeEntry {
     std::optional<std::vector<Program>> siblings;
 };
 
+// Programs waiting to be taken, the smallest key first and equal keys in the order they were added. A key is set once
+// (PriorityHook): it reads only the program and its frame's span start, which stay the same while the program waits.
+using ProgramQueue = std::multimap<PriorityKey, Program>;
+
 struct Continuation {  // persistent_programs' state
     std::int64_t version = 0;
     std::string context;
-    std::vector<Program> pending, ready;
+    ProgramQueue pending, ready;
     std::optional<ExpansionState> expansion;
     std::vector<std::string> seen;
     std::int64_t generated = 0, expanded = 0, emitted = 0, screened = 0, policy_rejections = 0;
@@ -152,24 +159,14 @@ struct Generation {  // a frame's generation: {} until its frontier first report
     const Continuation* continuation() const { return report ? &report->continuation : nullptr; }
 };
 
-// The node a frame's initial program decides at: every node of the frame descends from it.
-inline constexpr const char* kFrameStart = "frameStart";
-
-// A program's queue key; `identity` names it when the caller already keyed it, else empty.
-using PriorityHook = std::function<PriorityKey(const Program& program, const std::string& identity)>;
-
-// Queues each held decision-node alternative whose branch died;
-// whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves
-// included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
-bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
-                          const PriorityHook& priority);
-
 struct FrontierHooks {
     std::function<void()> budget;  // throws Timeout when cancelled, out of work or past the deadline
     PriorityHook priority;
     // program_filter: the proof a program fails it with, else none.
     std::function<std::optional<ExclusionProof>(Program& program)> ineligibility;
-    std::function<std::vector<Program>()> live_programs;
+    // The decision nodes of the frame's own live work added since the last call (Reserves::restore). While a generation
+    // runs, none of that work ends.
+    std::function<std::vector<NodeId>()> frame_work;
     // The decision check of the program in flight against the node table, which its hooks update in place.
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate_node;
     // The node search: the screen and eligibility on the frame's current state, with the
@@ -199,11 +196,12 @@ public:
 
     std::optional<Program> next();
     void close();
-    Program take(std::vector<Program>& items) const;  // take_first(items, priority); public for the C++ tests
 
 private:
     bool complete(const Program& program) const;
     bool restore();
+    void enqueue(const Program& program);  // the one way onto a queue
+    Program take(ProgramQueue& queue);     // its first program, whose node stays alive until the next restore
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
     void faster_takeoffs(ExpansionState& e);
@@ -224,6 +222,7 @@ private:
     Continuation* state_;
     FrontierOptions options_;
     FrontierHooks hooks_;
+    std::optional<Reserves> reserves_;  // built from the state by the first next()
     std::set<std::string> seen_;
     std::int64_t expanded_ = 0;
     std::array<double, 4> initial_bounds_{};

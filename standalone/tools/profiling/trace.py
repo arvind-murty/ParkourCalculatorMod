@@ -333,9 +333,9 @@ def node_trace(state, scene=None):
                 program = alternative['programs'][0]
                 held_backward.setdefault(solved(alternative['watch'][0]),[]).append(dict(
                     held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
-        for program in source.get('pending',[]):
+        for _, program in source.get('pending',[]):  # [queue key, program]
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
-        ends = {key:node['program']['movementUnits'][-1]['end'] for key,node in source['nodes'].items()}
+        ends = {key:node['program']['profile']['duration'] for key,node in source['nodes'].items()}
         nodes = []
         for key, node in source['nodes'].items():
             program = node['program']
@@ -454,11 +454,11 @@ def ticks_text(ticks):
 
 
 def solver(request):
-    return 'Clarabel' if request.get('backend') == 'clarabel' else 'IPOPT'
+    return 'tick solver' if request.get('backend') == 'tick_solver' else 'IPOPT'
 
 
 def counted_as(request):
-    if request.get('backend') == 'clarabel' and request.get('status') == 'unknown':
+    if request.get('backend') == 'tick_solver' and request.get('status') == 'unknown':
         return 'infeasible (disk relaxation)'
     return 'infeasible (IPOPT local)' if request.get('workerStatus') == 'Infeasible_Problem_Detected' else None
 
@@ -482,7 +482,7 @@ def alternative_outcome(alternative, request_index):
     if alternative['oracleRejected']:
         rows = [request_index[s['problemHash']] for s in alternative['solves']
                 if request_index.get(s['problemHash'], {}).get('workerStatus')]
-        if rows and all(r.get('backend') == 'clarabel' for r in rows):
+        if rows and all(r.get('backend') == 'tick_solver' for r in rows):
             return 'infeasible (disk relaxation)'
         statuses = sorted({r['workerStatus'] for r in rows})
         return 'infeasible (IPOPT local)' if statuses == ['Infeasible_Problem_Detected'] else 'rejected (IPOPT '+', '.join(statuses)+')'
@@ -847,8 +847,8 @@ def render(report, requests, routes, stop, trees):
     relaxation = (result.get('interactionGate') or {}).get('relaxation')
     if relaxation is not None:
         screens = relaxation.get('screen', {})
-        lines += [f'Disk-relaxation pre-checks: {screens.get("solved", 0)} solved ({screens.get("cacheHits", 0)} more from cache), '
-                  f'{screens.get("infeasible", 0)} proved infeasible.','']
+        lines += [f'Disk-relaxation pre-checks: {screens.get("solved", 0)} solved, '
+                  f'{screens.get("infeasible", 0)} infeasible.','']
     names = block_names((result.get('task') or {}).get('scene'))
     if names:
         lines += ['## Blocks','','Collision boxes in world coordinates, exact.','']

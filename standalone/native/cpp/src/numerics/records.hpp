@@ -34,7 +34,7 @@ struct EnumNames<ProofReason> {
 template <>
 struct EnumNames<DiagnosticBackend> {
     inline static constexpr std::array<std::pair<DiagnosticBackend, std::string_view>, 2> values{{
-        {DiagnosticBackend::clarabel, "clarabel"}, {DiagnosticBackend::ipopt, "ipopt"}}};
+        {DiagnosticBackend::tick_solver, "tick_solver"}, {DiagnosticBackend::ipopt, "ipopt"}}};
 };
 
 template <>
@@ -234,7 +234,6 @@ void describe(R& d, V& v, DiskDecision*) {
     v.opt("setupSeconds", d.setup_seconds);
     v.opt("message", d.message);
     v.opt("retried", d.retried);
-    v.opt("cached", d.cached);
 }
 
 template <class R, class V>
@@ -242,7 +241,6 @@ void describe(R& d, V& v, DiskRecord*) {
     v.req("status", d.status);
     v.req("outcome", d.outcome);
     v.req("iterations", d.iterations);
-    v.req("cached", d.cached);
     v.opt("peakRelativeDeficit", d.peak_relative_deficit);
     v.opt("peakTick", d.peak_tick);
     v.opt("alarmTicks", d.alarm_ticks);
@@ -265,7 +263,7 @@ void describe(R& c, V& v, Confirmation*) {
     v.opt("raced", c.raced);
     v.opt("quadrant", c.quadrant);
     v.opt("ipoptCalls", c.ipopt_calls);
-    v.opt("clarabelSolves", c.clarabel_solves);
+    v.opt("tickSolves", c.tick_solves);
 }
 
 template <class R, class V>
@@ -274,7 +272,7 @@ void describe(R& f, V& v, FrameEndRecord*) {
     v.req("pushObjective", f.push_objective);
     v.req("ipoptObjective", f.ipopt_objective);
     v.req("ipoptCalls", f.ipopt_calls);
-    v.req("clarabelSolves", f.clarabel_solves);
+    v.req("tickSolves", f.tick_solves);
     v.req("cached", f.cached);
 }
 

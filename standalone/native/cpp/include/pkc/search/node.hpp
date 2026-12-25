@@ -295,6 +295,7 @@ struct ProposalRecord {
     std::int64_t ordinal = 0;
     ProposalOutcome outcome = ProposalOutcome::queued;  // screened | rejected | seen | queued | held | held_backward
     std::optional<Program> child;   // the linked child, when queued or held
+    std::string identity;           // its program key
     bool meaningful = false;
     std::vector<FrontierExclusion> exclusions;  // the frontier exclusions this proposal adds (node set by the caller)
     std::int64_t screened = 0, policy_rejections = 0;
@@ -327,7 +328,7 @@ struct Expansion {
 Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,
                       const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
-                      std::set<std::string> seen, const std::function<void()>& budget);
+                      const std::set<std::string>& seen, const std::function<void()>& budget);
 
 // The take's screen of a restored backward variant, which expand_type held unscreened: the creation screen it skipped
 // (its proof and exclusion when it fails). Clears the program's held_backward note.

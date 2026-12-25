@@ -54,11 +54,10 @@ struct EvaluateOptions {
     OrderedMap<double> timings;  // seconds by phase: the marks taken before the call; this call adds its own
 };
 
-// The node solve's result for a preparation's route (with any guide objective applied), profile and vertical
-// schedule.
+// The node solve's result for a preparation's route (with any guide objective applied) and vertical schedule.
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
-                              const RouteProfile& profile, const VerticalCheck& vertical,
-                              const EvaluateHooks& hooks, const EvaluateOptions& options);
+                              const VerticalCheck& vertical, const EvaluateHooks& hooks,
+                              const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.
 WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts);  // over every attempt's diagnostics

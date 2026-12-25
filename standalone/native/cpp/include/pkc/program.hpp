@@ -117,7 +117,7 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
 
-struct ContactEvent {  // profile and route contactEvents
+struct ContactEvent {  // profile contactEvents
     Axis axis = Axis::x;
     std::int64_t direction = 0, offset = 0;
     std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts
@@ -148,7 +148,7 @@ struct CaseEvent {  // profile.caseEvents
     std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };
 
-// movementUnits / generatedUnits entries. Ladder units add region and state
+// generatedUnits entries (movementUnits on a ladder schedule). Ladder units add region and state
 // windows; a unit's effects are the case units it overlaps, shaped like units
 // plus their contact geometry.
 struct MovementUnit {
@@ -176,6 +176,8 @@ struct Profile {
     std::vector<CaseEvent> case_events;
     std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
+    // A move's units, checked against its inputs when it is appended. A program stores them only when it has ladders:
+    // the ladder rebuild reads them, and nothing reads another program's (profile_units derives them).
     std::vector<MovementUnit> generated_units;
     LandingPhase landing_phase = LandingPhase::pre;
     std::optional<double> threshold;
@@ -449,13 +451,19 @@ struct ChainAnchor {
 // at this value. Horizontal movement has none for now.
 inline constexpr double kVerticalThreshold = .005;
 
+// What a program's profile does not hold of its last tick's simulation (Trace::movement and Trace::hit), which
+// boundary_state continues from.
+struct LastTick {
+    double movement{};
+    bool hit = false;
+};
+
 struct Program {
     ScalarState initial;
     Profile profile;
-    std::vector<MovementUnit> movement_units;
     std::vector<LadderEvent> ladder_events;
     std::optional<std::string> terminal_support;
-    std::optional<Trace> trace;
+    std::optional<LastTick> last_tick;  // null for the empty program
     // Keys append_choice carries into a child.
     std::optional<double> threshold;
     std::optional<std::vector<double>> guide_seed_yaw;

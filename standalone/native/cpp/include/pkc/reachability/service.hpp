@@ -94,12 +94,10 @@ public:
     bool rows_together(const GenerationContext& context, const MovementChoice& choice, bool jumping,
                        const GateLabel& label);
 
-    // The program's rejection proof, if any. A null objective is the scene's.
-    std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program,
-                                              const std::optional<Objective>& objective);
+    // The program's rejection proof, if any.
+    std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program);
     // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
-    std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                         const Objective& objective);
+    std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.

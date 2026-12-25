@@ -81,7 +81,7 @@ TEST(ProgramModelTests, DISABLED_LadderProgramsWithCeilingEffectsRoundTrip) {
         last = key(step, "program");
     }
     bool effects = false;
-    for (const Value& unit : items(key(last, "movementUnits")))
+    for (const Value& unit : items(key(key(last, "profile"), "generatedUnits")))
         if (const Value* e = get(fields(unit), "effects")) effects = effects || is_truthy(*e);
     EXPECT_TRUE(effects);
 }
@@ -251,7 +251,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
                 const std::optional<Program> child = append_choice(parent, choice);
                 // A child resumes its parent's chains; every key is the same folded from scratch (key_disagreements).
                 if (child) all.push_back(*child);
-                if (parent.trace) {
+                if (parent.last_tick) {
                     // The rebuild path traces and copies the whole program from scratch.
                     EXPECT_TRUE(json_eq(program_or_null(child), program_or_null(append_choice_rebuilt(parent, choice))));
                     ++compared;
@@ -392,6 +392,14 @@ TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
     check("committed through", Changes::both, [](Program& p) { p.committed_through = 5; });
     // Variant and repair: rows with their owners, and the corner turns.
     check("variant row", Changes::program, [variant](Program& p) { p.profile.position_constraints[variant].rhs += .1; });
+    // Their chains hash only the ticks with such rows, so the tick itself must count.
+    check("variant row tick", Changes::program, [variant, n](Program& p) {
+        ConstraintRow& row = p.profile.position_constraints[variant];
+        row.t1 = row.t1 == n ? n - 1 : n;
+        row.t2.reset();
+    });
+    check("repair row tick", Changes::program,
+          [kept, n](Program& p) { p.profile.position_constraints[kept].t1 = n - 1; });
     check("variant owner", Changes::program, [variant](Program& p) { (*p.profile.constraint_owners)[variant] += 1; });
     check("repair row", Changes::program, [kept](Program& p) { p.profile.position_constraints[kept].rhs += .1; });
     check("repair owner", Changes::program, [kept](Program& p) { (*p.profile.constraint_owners)[kept] = 1; });
@@ -404,8 +412,7 @@ TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
         std::swap((*p.profile.constraint_owners)[kept], (*p.profile.constraint_owners)[shared]);
     });
     check("row name", Changes::neither, [variant](Program& p) { p.profile.position_constraints[variant].name = "x"; });
-    check("trace", Changes::neither, [](Program& p) { p.trace.reset(); });
-    check("movement units", Changes::neither, [](Program& p) { p.movement_units.clear(); });
+    check("last tick", Changes::neither, [](Program& p) { p.last_tick.reset(); });
     check("generated units", Changes::neither, [](Program& p) { p.profile.generated_units.clear(); });
     check("warm yaw", Changes::neither, [](Program& p) { p.guide_seed_yaw = std::vector<double>{1.}; });
     check("repair state", Changes::neither, [](Program& p) { p.repair_state = std::make_shared<RepairState>(); });

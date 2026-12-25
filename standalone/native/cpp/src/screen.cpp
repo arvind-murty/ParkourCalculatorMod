@@ -36,8 +36,13 @@ GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& c
     Model model = analysis_model(prepared, coefficients);
     analysis.envelopes = reachable_envelopes(model, analysis.y, parent_ticks);
     analysis.envelopes.model = std::move(model);
-    analysis.envelopes.model_key = digest(codec::encode(coefficients));
     return analysis;
+}
+
+std::string interaction_proof_id(const InteractionQuery& query, const std::string& context) {
+    return digest(object({{"policy", integer_value(kProofPolicy)},
+                          {"context", text(context)},
+                          {"request", codec::encode(query)}}));
 }
 
 InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
@@ -48,9 +53,6 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
     InteractionProof proof;
     proof.policy = kProofPolicy;
     proof.context = context;
-    proof.id = digest(object({{"policy", integer_value(kProofPolicy)},
-                              {"context", text(proof.context)},
-                              {"request", codec::encode(query)}}));
     proof.role = query.role;
     proof.interior = query.interior.value_or(query.role == InteractionRole::unwanted_contact);
     proof.owner = {query.owner};

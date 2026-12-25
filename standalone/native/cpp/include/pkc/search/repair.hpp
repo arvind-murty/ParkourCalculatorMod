@@ -106,8 +106,8 @@ struct RepairOptions {
 // audited. `initial_variants` is the caller's root generator; each hit point the loop expands runs a child of it, and
 // without one a hit ends its branch unrepaired. With `options.fixed_branch` the loop starts at the route itself and
 // never draws the generator's variants.
-SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile, const SolveHooks& hooks,
-                                   const RepairOptions& options, ConstraintVariants* initial_variants);
+SolveResult solve_contact_branches(const Route& route, const SolveHooks& hooks, const RepairOptions& options,
+                                   ConstraintVariants* initial_variants);
 
 // One hit on a repair path: the hit face's stretch start, name and tick, and its cover rectangle.
 struct HitPathEntry {
@@ -251,11 +251,9 @@ struct CompletedBranch {
     std::optional<std::vector<AttemptCertificate>> certificates;
 };
 
-// The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
-// resumes. `expansion_due`: a decision point would still expand a hit point.
-struct RepairState {
+// What the repair loop did: its queue, tree and logs. `expansion_due`: a decision point would still expand a hit point.
+struct RepairLog {
     std::int64_t version = 8;
-    std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;
     std::vector<RepeatedHit> repeated_hits;
@@ -264,17 +262,22 @@ struct RepairState {
     std::vector<RepairBranch> pending, unresolved;
     std::vector<std::string> seen;
     std::optional<RepairBranch> incumbent;
-    std::vector<AcceptedVariant> accepted_variants;
     OrderedMap<RepairFamily> families;
-    std::optional<SolveResult> accepted_result;
     std::optional<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
     std::optional<std::vector<double>> reference_warm_yaw;  // the first accepted yaw
     OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
-    OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the root generator's saved state
     std::vector<RouteAttempt> attempt_log;
     std::vector<ContactAttempt> contact_log;
+};
+
+// The repair loop's saved state, which a later solve of the same context resumes: its log, that context, and its
+// accepted results with their whole routes and plans.
+struct RepairState : RepairLog {
+    std::optional<RepairContext> context;
+    std::vector<AcceptedVariant> accepted_variants;
+    std::optional<SolveResult> accepted_result;
 };
 
 Value to_value(const RepairState& state);

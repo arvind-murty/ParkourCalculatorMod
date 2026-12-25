@@ -61,6 +61,8 @@ Program real11_onto_b3(const Scene& scene);
 ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective = {});
 // The continuation saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);
+std::vector<Program> waiting(const ProgramQueue& queue);        // its programs, in the order they are taken
+ProgramQueue queue_of(const std::vector<Program>& programs);  // all under one key, so taken in this order
 
 struct Counts {  // a program's local T, J, R and A counts
     std::int64_t T = 0, J = 0, R = 0, A = 0;
@@ -88,7 +90,7 @@ struct FrontierRun {
     std::function<bool(Program& program)> eligible;
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate;
     std::function<bool(const Program& program)> ordinary;
-    std::function<std::vector<Program>()> live;
+    std::function<std::vector<Program>()> live;  // the frame's own live work, which only grows
     SearchCaps caps;       // NodeFrame::caps
     bool latched = false;  // a hard latch on the start→goal span
     std::vector<GuidePoint> guide_points;

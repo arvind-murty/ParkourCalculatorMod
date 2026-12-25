@@ -99,7 +99,7 @@ TEST(InteractionGateTests, DISABLED_ScreensAsRecorded) {
                 ASSERT_TRUE(analysis);
                 EXPECT_TRUE(identical(key(node, "analysis"), analysis_value(*analysis)));
             }
-            const std::optional<ProgramProof> proof = gate.check_program(program, std::nullopt);
+            const std::optional<ProgramProof> proof = gate.check_program(program);
             EXPECT_TRUE(identical(key(node, "check"), proof_value(proof)));
             EXPECT_TRUE(identical(key(node, "checkedProgram"), key(node, "program")));
             ++checked;
@@ -183,63 +183,12 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     put(p, "profile", object(profile));
     InteractionGate gate(scene);
     const auto program = std::make_shared<const Program>(program_from_value(object(p)));
-    const Value first = proof_value(gate.check_program(program, std::nullopt));
-    const Value second = proof_value(gate.check_program(program, std::nullopt));
+    const Value first = proof_value(gate.check_program(program));
+    const Value second = proof_value(gate.check_program(program));
     EXPECT_TRUE(json_eq(first, second));
     EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
     EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
     EXPECT_EQ(1, metric(gate.metrics().counts, "coefficientMisses"));
-}
-
-// The disk solves: every kind's solved runs and cache hits, and its solved runs alone (one per new content).
-std::pair<std::int64_t, std::int64_t> disk_calls() {
-    std::int64_t calls = 0, solved = 0;
-    for (const auto& [kind, counters] : disk_stats()) {
-        const std::int64_t s = metric(counters, "solved");
-        calls += s + metric(counters, "cacheHits");
-        solved += s;
-    }
-    return {calls, solved};
-}
-
-// The decided cache is keyed by content across kinds, so two calls of which one is solved are two calls with one
-// content.
-TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
-    const Scene scene = test::flat_scene();
-    Value p = test::flight(scene, 2);
-    const Objective objective{Axis::x, ObjectiveSense::maximize, 30.};
-    const auto [calls_before, solved_before] = disk_calls();
-    auto core = std::make_shared<InteractionGate>(scene);
-    EXPECT_FALSE(core->check_program(std::make_shared<const Program>(program_from_value(p)), objective));
-    // A decision check's bare branch: the prepared route optimizing the decision objective.
-    Compiler compiler(false);
-    GateCache cache;
-    Gate gate(core, cache, compiler, 1);
-    Object route = fields(to_value(gate.prepare(program_from_value(p), scene, false)->route));
-    put(route, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
-    put(route, "guideObjective", to_value(objective));
-    const SolveHooks hooks = test::route_compiler();
-    RelaxedServices relaxed;
-    relaxed.full = hooks.solve;
-    relaxed.answer = [core](const std::string& kind, const std::string& fingerprint) { return core->answer(kind, fingerprint); };
-    relaxed.remember = [core](const std::string& kind, const std::string& fingerprint, const NumericalResult& result) {
-        core->remember_answer(kind, fingerprint, result);
-    };
-    RouteSearch search;
-    search.seconds = 5;
-    search.candidate_seconds = 1;
-    search.retries = 0;
-    search.stop_on_feasible = false;
-    search.numerical = [relaxed](const Problem& problem, double seconds, bool stop_on_feasible,
-                                 const std::function<void(const Candidate&)>& on_incumbent) {
-        return relaxed_dispatch(problem, seconds, stop_on_feasible, DispatchMode::solve, on_incumbent, relaxed);
-    };
-    const Value result = to_value(find_route(prepare_route(object(route)), hooks, search));
-    EXPECT_TRUE(json_eq(json(R"("feasible")"), key(result, "status")));
-    // The creation screen and the candidate solve share one content.
-    const auto [calls_after, solved_after] = disk_calls();
-    EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{2, 1}),
-              (std::pair<std::int64_t, std::int64_t>{calls_after - calls_before, solved_after - solved_before}));
 }
 
 // expand_type from cursor 3: choices 0-2 consume a different boundary state, so composing any of them throws.

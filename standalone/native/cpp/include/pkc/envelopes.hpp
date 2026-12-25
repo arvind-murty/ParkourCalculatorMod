@@ -70,8 +70,7 @@ struct Envelopes {
     std::optional<ReachContradiction> contradiction;
     std::vector<double> radii;  // the travel radius after each tick
     std::optional<std::array<double, 2>> origin;
-    std::optional<Model> model;            // conditioning on rows rebuilds the envelopes over it
-    std::optional<std::string> model_key;  // the digest of the model's coefficients
+    std::optional<Model> model;  // conditioning on rows rebuilds the envelopes over it
 };
 
 // A box an interaction reaches at `tick`: in the state itself, or in the Y, X or Z phase of that tick's movement.
@@ -96,8 +95,8 @@ Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::
 Value to_value(const Envelopes& envelopes);
 Envelopes envelopes_from_value(const Value& value);  // strict, as program_from_value
 
-// The envelopes of `model`, without its model or model key (callers that need them attach them); `y` is each state's
-// height when known.
+// The envelopes of `model`, without the model itself (callers that need it attach it); `y` is each state's height
+// when known.
 Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<double>>& y,
                               std::optional<std::int64_t> parent_ticks);
 

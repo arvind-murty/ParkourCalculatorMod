@@ -51,7 +51,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract: Stepping terminology and cases |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract: Comparing candidates: ticks, inputs and progress |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
-| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solver: the relaxed Clarabel pipeline and the IPOPT final solve |
+| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solver: the relaxed pipeline and the IPOPT final solve |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | Detailed reusable contract / implementation reference: Local Minecraft movement replay |
 | [research/README.md](../research/README.md) | Research evidence / prototype; see research guide: Research and preserved evidence |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | Frozen source-era evidence; use research guide for reproduction: Real11 candidate inventory |

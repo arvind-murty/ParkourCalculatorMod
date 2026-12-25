@@ -252,23 +252,14 @@ std::optional<ExclusionProof> NodeSearch::refusal(const Program& program) const 
 
 std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (screen_fn) return screen_fn(program, effects);
-    const NodeFrame& f = frame;
     std::optional<ExclusionProof> bound = time_bound(program);
     if (!bound) bound = hard_bound(program);
     if (!bound) bound = reserve_slower(program, effects);
     if (!bound) bound = run_bound(program, effects);
     if (bound) return *bound;
-    auto shared = std::make_shared<const Program>(program);
-    // The node solve builds the same objective from the same cached preparation and analysis, so it can reuse this
-    // screen's decided relaxation, and the hop hold's natural fit reads this analysis (never building one), so nothing
-    // passes this screen without it.
-    const auto [prepared, analysis] = gate->analyzed(shared);
-    // A program whose envelopes contradict aims nowhere: they stop at the contradiction, and check_program proves it.
-    Objective objective = f.scene.objective;
-    if (!analysis->envelopes.contradiction)
-        objective = anchors->program_objective(program, f.guide_plan, f.anchors, prepared->result.route,
-                                               &analysis->envelopes);
-    if (std::optional<ProgramProof> proof = gate->check_program(shared, objective)) return *proof;
+    // check_program builds this program's analysis, which the hop hold's natural fit reads (never building one), so
+    // nothing passes this screen without it.
+    if (std::optional<ProgramProof> proof = gate->check_program(std::make_shared<const Program>(program))) return *proof;
     return std::nullopt;
 }
 
@@ -421,7 +412,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         }
         out.push_back(std::move(after));
     }
-    for (const ContactEvent& e : route.contact_events) {
+    for (const ContactEvent& e : route.profile.profile.contact_events) {
         if (e.axis != Axis::y || !e.face || e.offset < begin) continue;
         const std::int64_t state = contact_region_offset(e);
         if (e.direction == 1) {  // a ceiling hit: its rectangle at its hit
@@ -637,6 +628,9 @@ struct Checked {  // check_child: both screens and acceptance, without frontier 
     // of a program the check reserved.
     std::optional<ScreenProof> proof;
     std::optional<std::string> reserve;
+    // The program's key, once it passes the screens (accepted or seen). Linking the child changes only its search notes,
+    // which the key leaves out, so whoever queues, holds or records it reads the key here.
+    std::optional<std::string> identity;
 };
 
 // `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later, and policy
@@ -674,9 +668,9 @@ Checked check(const NodeSearch& search, std::optional<Program>& proposal, const 
         out.outcome = CheckedOutcome::rejected;
         out.proof = std::move(*refused);
     } else {
-        const std::string key = program_key(*proposal);
-        out.outcome = seen.count(key) || (queued && queued->count(key)) ? CheckedOutcome::seen
-                                                                        : CheckedOutcome::accepted;
+        out.identity = program_key(*proposal);
+        out.outcome = seen.count(*out.identity) || (queued && queued->count(*out.identity)) ? CheckedOutcome::seen
+                                                                                            : CheckedOutcome::accepted;
     }
     note_reserve();
     return out;
@@ -720,7 +714,7 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
             event.movement.sides.push_back(crossing.side);
     if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
-        event.candidate = program_key(*program);
+        event.candidate = checked.identity ? *checked.identity : program_key(*program);
         event.sibling = sibling_key(*program);
         event.node = node(*program);
         event.movement.target = program->terminal_support;
@@ -777,8 +771,9 @@ std::vector<Landing> landings_of(const NodeSearch& search, const Program& child,
     return landings;
 }
 
-// Links the child to its decision: its decision fields (set only when absent).
-void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, bool complete) {
+// Links the child, whose program key is `identity`, to its decision: its decision fields (set only when absent).
+void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, const std::string& identity,
+          bool complete) {
     const SearchNotes& from = parent.notes;
     SearchNotes& notes = child.notes;
     // A parent note not yet set counts as none.
@@ -786,8 +781,9 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
     if (!notes.last_solved_depth) notes.last_solved_depth = from.last_solved_depth.value_or(0);
     if (!notes.decision_parent) notes.decision_parent = present(meaningful ? from.decision_node : from.decision_parent);
     if (!notes.decision_node)
-        notes.decision_node = meaningful ? std::optional<std::string>{node_identity(child, search.frame.policy_context)}
-                                         : present(from.decision_node);
+        notes.decision_node = meaningful
+                                  ? std::optional<std::string>{node_identity(identity, search.frame.policy_context)}
+                                  : present(from.decision_node);
     if (meaningful && !complete) notes.needs_node_solve = true;
 }
 
@@ -796,8 +792,10 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
 Expansion expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind, std::int64_t cursor,
                       const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
-                      std::set<std::string> seen, const std::function<void()>& budget) {
+                      const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
+    // This batch's own children, checked beside `seen`: that set grows with the whole search, so it is never copied.
+    std::set<std::string> added;
     auto parent = std::make_shared<const Program>(parent_program);
     const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
     const std::vector<MovementChoice> choices = choices_of(search, kind, context);
@@ -821,7 +819,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         record.ordinal = static_cast<std::int64_t>(ordinal);
         std::optional<Program> proposal = compose(search, *parent, choices[ordinal], settings_max_inputs);
         const std::optional<BackwardVerdict>& backward = choices[ordinal].backward_verdict;
-        Checked checked = check(search, proposal, initial_bounds, seen, nullptr, record.effects, backward.has_value());
+        Checked checked = check(search, proposal, initial_bounds, seen, &added, record.effects, backward.has_value());
         record.exclusions = checked.exclusions;
         record.screened = checked.screened;
         record.policy_rejections = checked.policy_rejections;
@@ -831,9 +829,10 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             // screened when taken (search/frontier.cpp): it has no landings, sets no N and makes nothing ready.
             Program child = std::move(*proposal);
             record.meaningful = forms_node(*parent, choices[ordinal], child);
-            link(search, *parent, record.meaningful, child, complete(child));
+            record.identity = checked.identity.value();
+            link(search, *parent, record.meaningful, child, record.identity, complete(child));
             child.notes.held_backward = backward;
-            seen.insert(program_key(child));
+            added.insert(record.identity);
             record.outcome = ProposalOutcome::held_backward;
             record.child = std::move(child);
         } else if (checked.outcome == CheckedOutcome::accepted) {
@@ -852,7 +851,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             if (ordinary && lands) {
                 const std::int64_t start = parent->profile.duration;
                 std::vector<Landing> landings = landings_of(search, child, *parent, settings_max_inputs, initial_bounds,
-                                                            seen, nullptr, record.effects, budget);
+                                                            seen, &added, record.effects, budget);
                 for (const Landing& l : landings) landed.emplace_back(l.face, l.program.profile.duration - start);
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
                 const bool back =
@@ -904,8 +903,9 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             } else {
                 record.meaningful = forms_node(*parent, choices[ordinal], child);
                 record.side_variant = choices[ordinal].side_variant;
-                link(search, *parent, record.meaningful, child, complete(child));
-                seen.insert(program_key(child));
+                record.identity = checked.identity.value();
+                link(search, *parent, record.meaningful, child, record.identity, complete(child));
+                added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
                 record.outcome = proposal_outcome(checked.outcome, held);
                 if (!held) ready = ready || complete(child);
@@ -1221,6 +1221,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         std::optional<Program> proposal;
         bool checked = false, has_child = false;
         CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
+        std::string identity;  // the proposal's program key, once it has a child
         std::optional<std::set<EntryKey>> keys;
         std::optional<std::size_t> candidate;  // its event in out.candidates
     };
@@ -1236,8 +1237,9 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
             if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
+                item.identity = c.identity.value();
                 link(search, *item.base, forms_node(*item.base, item.choice, *item.proposal), *item.proposal,
-                     complete(*item.proposal));
+                     item.identity, complete(*item.proposal));
             }
             item.outcome = c.outcome;
             item.checked = true;
@@ -1270,10 +1272,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     const Program* child = item.proposal ? &*item.proposal : nullptr;
                     if (forms_node(*item.base, item.choice, *item.proposal) || lands(*child) == upcoming) continue;
                     check_item(item, TakeoffRole::base, levels.size() - 1);
-                    if (item.has_child) {
-                        const std::string key = program_key(*item.proposal);
-                        if (ids.insert(key).second) found.push_back(std::make_shared<const Program>(*item.proposal));
-                    }
+                    if (item.has_child && ids.insert(item.identity).second)
+                        found.push_back(std::make_shared<const Program>(*item.proposal));
                 }
                 bases.push_back(std::move(found));
             }
@@ -1293,15 +1293,15 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         return *levels[k];
     };
     std::map<std::string, std::vector<std::pair<std::optional<std::string>, std::int64_t>>> peeked;
-    auto landing = [&](const Program& child) -> const std::vector<std::pair<std::optional<std::string>, std::int64_t>>& {
-        const std::string key = program_key(child);
-        auto found = peeked.find(key);
+    // A checked item's child's landings.
+    auto landing = [&](const Item& item) -> const std::vector<std::pair<std::optional<std::string>, std::int64_t>>& {
+        auto found = peeked.find(item.identity);
         if (found == peeked.end()) {
             std::vector<std::pair<std::optional<std::string>, std::int64_t>> times;
-            for (const Landing& l : landings_of(search, child, program, settings_max_inputs, initial_bounds, seen,
-                                                nullptr, out.effects, budget))
+            for (const Landing& l : landings_of(search, *item.proposal, program, settings_max_inputs, initial_bounds,
+                                                seen, nullptr, out.effects, budget))
                 times.emplace_back(l.face, l.program.profile.duration - program.profile.duration);
-            found = peeked.emplace(key, std::move(times)).first;
+            found = peeked.emplace(item.identity, std::move(times)).first;
         }
         return found->second;
     };
@@ -1313,7 +1313,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                                                                                     std::optional<std::int64_t>> {
         std::optional<std::int64_t> best;
         for (const auto& f2 : found)
-            for (const auto& [_, t] : landing(*f2.item->proposal))
+            for (const auto& [_, t] : landing(*f2.item))
                 if (!best || t < *best) best = t;
         if (!best) return {};
         return {{*best}, {*best - k}};
@@ -1323,18 +1323,16 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     using Kept = std::shared_ptr<std::vector<KeptRun>>;
     auto enqueue = [&](Item& item, const Landed& landed) {
         const Program& child = *item.proposal;
-        const std::string key = program_key(child);
         const bool accepted = item.outcome == CheckedOutcome::accepted;
-        if (accepted && !queued_ids.count(key)) {
-            out.queued.push_back({child, forms_node(*item.base, item.choice, *item.proposal), key, item.base,
+        if (accepted && queued_ids.insert(item.identity).second) {
+            out.queued.push_back({child, forms_node(*item.base, item.choice, *item.proposal), item.identity, item.base,
                                   item.choice.side_variant});
-            queued_ids.insert(key);
             settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
         } else if (accepted) {
             settle(item, SearchEventKind::duplicate);
         }
         if (child.profile.grounded.back() || lands_later(*item.base, child))
-            for (const auto& [owner, _] : landing(child))
+            for (const auto& [owner, _] : landing(item))
                 if (owner) landed->push_back({*owner, decision_node(item)});
     };
     auto realize = [&](const TakeoffEntry& entry, std::int64_t k) {
@@ -1566,7 +1564,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     if (jump && lands_later(*item.base, child) &&
                         check_item(item, TakeoffRole::scan, static_cast<std::size_t>(k)).has_child) {
                         std::optional<std::pair<std::int64_t, std::string>> best;
-                        for (const auto& [owner, t] : landing(*item.proposal))
+                        for (const auto& [owner, t] : landing(item))
                             if (owner && wanted(*owner) && (!best || std::make_pair(t, *owner) < *best)) best = std::make_pair(t, *owner);
                         if (best) found.push_back({&item, best->second, best->first});
                     }

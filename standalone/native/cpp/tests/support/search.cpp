@@ -56,6 +56,18 @@ Continuation saved_and_resumed(const Continuation& continuation) {
     return resumed.frames.at(0)->generation.report.value().continuation;
 }
 
+std::vector<Program> waiting(const ProgramQueue& queue) {
+    std::vector<Program> out;
+    for (const auto& [_, program] : queue) out.push_back(program);
+    return out;
+}
+
+ProgramQueue queue_of(const std::vector<Program>& programs) {
+    ProgramQueue out;
+    for (const Program& program : programs) out.emplace(PriorityKey{}, program);
+    return out;
+}
+
 Counts local_counts(const Program& program) {
     const ComparisonLabel c = comparison_label(program, 0, std::nullopt, "", ComparisonMode::ordinary);
     return {c.T, c.J.value(), c.R.value(), c.A.value()};
@@ -118,8 +130,8 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.budget = [deadline] {
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout(Termination::deadline);
     };
-    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
+    hooks.priority = [](const Program& p) {
+        return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [this](Program& p) {
         if (!eligible || eligible(p)) return std::optional<ExclusionProof>{};
@@ -127,7 +139,13 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
         proof.reason = ExclusionReason::stage_policy;
         return std::optional<ExclusionProof>{proof};
     };
-    hooks.live_programs = [this] { return live ? live() : std::vector<Program>{}; };
+    hooks.frame_work = [this, reported = std::size_t{0}]() mutable {
+        std::vector<NodeId> added;
+        const std::vector<Program> all = live ? live() : std::vector<Program>{};
+        for (; reported < all.size(); ++reported)
+            added.push_back(all[reported].notes.decision_node.value_or(NodeId{}));
+        return added;
+    };
     hooks.evaluate_node = evaluate;
     hooks.node_search = [this](std::string&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
@@ -245,8 +263,7 @@ MotionBound motion(const Value& stub) { return codec::from_value<MotionBound>(st
 
 Value key_content(const Program& program, bool sibling) {
     Program p = program;
-    p.trace.reset();
-    p.movement_units.clear();
+    p.last_tick.reset();
     p.profile.generated_units.clear();
     p.guide_seed_yaw.reset();
     p.repair_state.reset();

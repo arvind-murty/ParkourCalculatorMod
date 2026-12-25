@@ -91,8 +91,8 @@ solve's trajectory, clips, climbs, walks, decisions and encounter options; p3a1/
 instead of 4.0 MB), and read
 them with `python -B -m tools.profiling.debug RUN/records.jsonl --node <prefix> --kind solve confirmation`.
 
-`pkc_solve` itself reads a case file and writes a checkpoint report; `--resume` continues a saved report.
-`--seconds` and `--max-solver-calls` override the case's settings (a `work_only` case ignores `--seconds` as it
+`pkc_solve` itself reads a case file and writes a checkpoint report; `--resume` continues one saved with
+`--save-progress`. `--seconds` and `--max-solver-calls` override the case's settings (a `work_only` case ignores `--seconds` as it
 ignores its own `seconds`). `pkc_report` prints a saved report as JSON.
 
 ```sh
@@ -116,7 +116,7 @@ without a first-jump whitelist; its origins and domain change are in
 
 ```sh
 build/native/cpp/pkc_solve \
-  --input cases/real11/physical-anchors.json --output runs/real11-new.json.gz
+  --input cases/real11/physical-anchors.json --output runs/real11-new.json.gz --save-progress
 build/native/cpp/pkc_solve \
   --input cases/real11/physical-anchors.json --resume runs/real11-new.json.gz \
   --output runs/real11-resumed-new.json.gz
@@ -124,8 +124,8 @@ python -B -m tools.profiling.run \
   --input cases/real11/physical-anchors.json --output runs/real11-profile-new --seconds 300
 ```
 
-`pkc_solve` saves the final report, which `--resume` continues; add `--save-progress` to also save resumable
-progress during the run, at the cost of about half of a long solve's time. No archived facings or trajectories are
+`pkc_solve` always saves the final report. Only a run with `--save-progress`, which also saves during the run, can be
+resumed; it makes a long solve many times slower ([performance](PERFORMANCE.md#current-measurements)). No archived facings or trajectories are
 seeded into a cold run.
 
 Physical anchor mode uses `seconds` and `max_solver_calls` for the whole session,
@@ -136,13 +136,13 @@ it is part of the run identity.
 
 The case setting `work_only` (default `false`) makes a run's outcome independent of machine load: with
 `true`, `seconds` and `candidate_seconds` are still checked but set no deadline, and every time limit under them
-is lifted: the disk relaxation's 0.1 s and 0.5 s Clarabel caps, the IPOPT wall limit (the request then carries
+is lifted: the IPOPT wall limit (the request then carries
 `"seconds": null`), the post-alarm pipeline's deadline, the frame-end re-solve's 600 s and the witness replay's 5 s
 compile and scene-check budgets. The work limits stay:
-`max_solver_calls`, `maxPrefixes`, `max_candidates`, the disk's 200 and 500 iterations and IPOPT's
+`max_solver_calls`, `maxPrefixes`, `max_candidates`, the tick solver's 60 rounds and IPOPT's
 `maxIterations`, so a run takes as long as they allow; cancel it to stop it sooner. Timing fields still report
-wall time, so compare outcomes without them. The mode is process-wide while a run executes, because the disk
-screens and their decided cache are (a change of mode empties that cache); it is not part of the run identity, so
+wall time, so compare outcomes without them. The mode is process-wide while a run executes, because the frame-end
+re-solve and the witness replay read it where they set their limits; it is not part of the run identity, so
 a checkpoint resumes in either mode. Retired settings (`kRetiredSettings` in
 `native/cpp/src/search/application.cpp`, such as `score_call_limit`) are dropped from a task's settings. Changing
 budgets does not change physical model identities or invalidate compatible checkpoints; it can change work reached
