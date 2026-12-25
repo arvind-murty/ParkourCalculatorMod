@@ -21,61 +21,62 @@ deadline-bound runs.
 
 ## Current measurements
 
-The C++ solver, measured when PR #12's behavior was ported to it
-([evidence](../research/native-core/README.md#mains-pr-12-in-the-native-core-2026-11-23)):
+On an Apple M1 Pro, one save at the end included:
 
-| Control | Result |
+| Run | Result |
 | --- | --- |
-| `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
-| Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
-| Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, stopped after 2,048 expansions | 3,261 solver calls, no finish, 21 s with the save at the end, of which the search is 16 s; peak memory footprint 1.1 GB, nearly all of it the search's own |
+| `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783547, 208 solver calls, 61 of them frame-end solves; 4.3 s, 2.5 s of it CPU |
+| `cases/real11/extended-anchors.json`, `--max-solver-calls 300` | 3.4 s CPU, peak memory footprint 0.24 GB |
+| `cases/real11/extended-anchors.json`, `--max-solver-calls 3261` | No finish; 45 s CPU, of which the search is 38 s and the save 6 s; peak memory footprint 3.4 GB |
 
-Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (2.2 s;
-shares overlap):
+Where the CPU time goes in the 300-call run (shares overlap):
 
 | Part | Share |
 | --- | --- |
-| Everything but the save | 81% |
-| - screening candidate programs (`NodeSearch::screen`) | 31% |
-| - the tick solver, all callers | 27% |
-| The one save at the end (`SearchSaver::finish`) | 19% |
+| Everything but the save | 82% |
+| - faster take-offs (`faster_takeoffs`), their screens included | 49% |
+| - screening candidate programs (`NodeSearch::screen`), all callers | 19% |
+| - the tick solver, all callers | 16% |
+| The one save at the end (`SearchSaver::finish`) | 18% |
 | Writing JSON text, for saves and identities (`dumps`) | 6% |
-| SHA-256 | 5% |
+| SHA-256 | 2% |
 
-The save is 24% of the 2,048-expansion run above. With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
+The save is 13% of the 3,261-call run. `--save-progress` costs far more, because every full save converts the whole
+search state again: 100 solver calls take 5.3 s of CPU with it and 0.4 s without.
 
-A short run hides costs that grow with the queue, so profile a long one too. In the search of the 2,048-expansion run
-above (shares overlap):
+A short run hides costs that grow with the queue, so profile a long one too. In the search of the 3,261-call run
+(shares overlap):
 
 | Part | Share |
 | --- | --- |
-| Screening candidate programs (`NodeSearch::screen`) | 35% |
-| Decision checks (`evaluate_node`) | 36% |
-| The tick solver, all callers | 41% |
-| Problem hashes (`fingerprint`) | 3% |
-| Keys still built as JSON (`digest`) | 2% |
-| Program keys (`program_key`, `program_physics_key`) | 5% |
+| Faster take-offs (`faster_takeoffs`), their screens included | 49% |
+| Screening candidate programs (`NodeSearch::screen`), all callers | 32% |
+| The tick solver, all callers | 27% |
+| Decision checks (`evaluate_node`) | 16% |
+| Program keys (`program_key`, `program_physics_key`) | 6% |
+| Problem hashes (`fingerprint`) | 1% |
+| Keys still built as JSON (`digest`) | 1% |
 | Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |
 | Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
+
+Faster take-offs cost that much because each run count's moves are generated whole, onto every face and with every
+airtime, and only the ones with the total being tried are checked. The 990 first searches build 294,152 programs, check
+16,832 and queue 2,600. The 89 restored searches take 0.6 s together.
 
 What each check on the way to a queued program costs and rules out, in the same run (timers around each check; a check
 is asked only about what the ones above it let through):
 
 | Check | Asked | Ruled out | Mean time |
 | --- | --- | --- | --- |
-| Face table, tops (`candidate_faces`) | 361,584 faces | 68% | 0.05 µs |
-| Face table, ceilings (`candidate_option`) | 139,536 faces | 87% | 0.1 µs |
-| A move's rows in reach (`rows_reachable`), its flight envelopes included | 238,459 | 42% | 5.1 µs |
-| A move's rows together (`rows_together`) | 53,334 | 27% | 3.7 µs |
-| A walk-off's side in reach (`walk_off`) | 4,602 | 17% | 3.4 µs |
-| A corner's crossing in reach (`corner_crossing_reachable`) | 15,441 | 0 | 1.3 µs |
-| Time bound, latch, frame best and slower-run bounds | 29,142 | 0 | 0.3 µs |
-| Dead prefix (`prefix_viability`) | 29,142 | 0 | 2.3 µs |
-| Vertical schedule (`prepared`, which the relaxed solve reads) | 29,142 | 0 | 42 µs |
-| Relaxed solve (`relaxation`) | 29,050 | 29% | 147 µs |
-| Anchor order and first-jump cap (`refusal`) | 20,798 | 4% | 9 µs |
-| Already generated (`program_key`) | 22,566 | 0 | 9 µs |
+| A move's rows in reach (`rows_reachable`), its flight envelopes included | 1,397,902 | 7% | 3.7 µs |
+| A move's rows together (`rows_together`) | 559,185 | 30% | 3.4 µs |
+| A corner's crossing in reach (`corner_crossing_reachable`) | 129,515 | 0 | 1.1 µs |
+| Time bound, latch, frame best and slower-run bounds | 64,790 | 0 | 0.3 µs |
+| Vertical schedule (`prepared`, which the relaxed solve reads) | 64,790 | 0 | 36 µs |
+| Relaxed solve (`relaxation`) | 64,790 | 41% | 157 µs |
+| Anchor order and first-jump cap (`refusal`) | 38,151 | 14% | 9 µs |
+| Already generated (`program_key`) | 39,258 | 0 | 12 µs |
+| A hop's natural fit (`measure_jump`) | 2,261 | 82% held | 25 µs |
 
 The run finds no route, so the bounds that need a finish never rule anything out there.
 
@@ -91,8 +92,7 @@ The run finds no route, so the bounds that need a finish never rule anything out
 - Content-addressed manifest plus SQLite checkpoints ([checkpoint storage](CHECKPOINT_STORAGE.md)); progress is saved
   during a run only with `--save-progress`. The final save writes the search state a piece at a time, so its cost in
   memory does not grow with the search. Without `--save-progress` it leaves out the programs still to be tried
-  ([what a report keeps](CHECKPOINT_STORAGE.md#what-is-stored)): on the 2,048-expansion run, 4 s less and a 67 MB
-  store instead of 152 MB.
+  ([what a report keeps](CHECKPOINT_STORAGE.md#what-is-stored)); the 3,261-call run's store is 102 MB.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
   ([obstacle relevance](design/OBSTACLE_RELEVANCE.md)), and accumulated passage rows screened before each extension
   ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). A program's creation screen builds no reach
