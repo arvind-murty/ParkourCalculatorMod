@@ -133,19 +133,12 @@ struct CaseFit {
 // A jump's measurements, each once: its stepping case positions in state order, and its destination's, the final
 // landing contact's (`landing`) or, when that is a case's position after (an ending blip, blip-up or corner case, or a
 // slab boost's landing), the index of that entry in `cases`. A ceiling hit's move is also measured to its ceiling
-// rectangle at its hit (`ceiling`), and every position after the hit through it (natural_fit's `via`). `unreachable`
-// is the first position whose region the move's own reach leaves empty, by its absolute state and face: the move
-// cannot be there, so it is pruned and nothing else is measured.
+// rectangle at its hit (`ceiling`), and every position after the hit through it (natural_fit's `via`).
 struct TransferFit {
-    struct Position {
-        std::int64_t state = 0;
-        std::optional<std::string> face;
-    };
     std::vector<CaseFit> cases;
     std::optional<FitMeasure> landing;
     std::optional<std::size_t> destination_case;
     std::optional<FitMeasure> ceiling;
-    std::optional<Position> unreachable;
 };
 
 // The case at `input`'s verdict: both its positions fit (a neutral one counts as fitting); none when there is no case
@@ -200,14 +193,13 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
 // moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, programs and choices,
 // with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
 // base's preparation on L, at the state its last plain run's support rows bind (neutral after one run), and each
-// jump's stepping positions and destination, at the states their own rows bind, each within that program's own
-// envelopes there (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). A position that leaves nothing within reach prunes its
-// move, and a run position its whole group; a group left with no moves is dropped. Each jump's measurement is the one
-// expand_type's hop hold (O11) takes of a hop. Every estimate starts at the decision's annotated point and velocity,
-// so a decision without them, or with no anchor left, returns the groups unmeasured. A move that does not jump first,
-// or whose visits after its base reach the next anchor, has no fit. Travel and reach are read from each measured
-// program's analysis (InteractionGate::analyzed), and nothing is ordered, screened, generated or solved. `budget` is
-// called before each program's measurement and may throw, leaving no result.
+// jump's stepping positions and destination, at the states their own rows bind, by the rows alone
+// (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). Each jump's measurement is the one expand_type's hop hold (O11) takes of
+// a hop. Every estimate starts at the decision's annotated point and velocity, so a decision without them, or with no
+// anchor left, returns the groups unmeasured. A move that does not jump first, or whose visits after its base reach the
+// next anchor, has no fit. Travel is read from each measured program's compiled coefficients
+// (InteractionGate::coefficients): no envelopes are built, and nothing is ordered, screened, generated or solved.
+// `budget` is called before each program's measurement and may throw, leaving no result.
 std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
                                          std::vector<PreparedMoves> groups, const std::function<void()>& budget);
 
@@ -322,7 +314,7 @@ inline constexpr std::int64_t kMostHeldHops = 3;
 
 // The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
 // face (each face's N for its faster take-offs) and a hop's natural fit (holding one that does not fit, refused after
-// kMostHeldHops, screening one with a position out of reach, fit_position_unreachable). `seen` holds the queued program keys; `budget` is called per
+// kMostHeldHops). `seen` holds the queued program keys; `budget` is called per
 // proposal and may throw (nothing is returned then). A turnaround, whose run ticks come one per expansion, proposes
 // none past max_takeoff_run_ticks() since its decision.
 std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent, MovementType kind,

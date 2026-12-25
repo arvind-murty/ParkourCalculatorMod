@@ -48,8 +48,6 @@ void describe(R& q, V& v, InteractionQuery*) {
 template <class R, class V>
 void describe(R& p, V& v, ProgramProof*) {
     v.req("reason", p.reason);
-    v.opt("input", p.input);
-    v.opt("face", p.face);
     v.opt("relaxation", p.relaxation);
     v.opt("status", p.status);
 }

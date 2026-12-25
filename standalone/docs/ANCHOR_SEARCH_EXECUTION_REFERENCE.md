@@ -169,10 +169,9 @@ with no anchor left, gets its groups back unmeasured.
 Each measurement (`FitMeasure`) is taken at the state s that the move's own
 constructed rows bind, read from the event and its rows, over the model's inputs
 [duration(D), s). Travel uses that whole program's compiled per-tick magnitude and
-friction (its analysis's coefficients, the values its model copies), shared by every
+friction (`InteractionGate::coefficients`, the values its relaxed solve uses), shared by every
 position of the program, whichever choice owns the position. Measurement builds no
-analysis: regions come from the move's own rows, held within the program's own
-envelopes (below). That state can coincide with the program's duration or the one before it, but it is
+envelopes: regions come from the move's own rows. That state can coincide with the program's duration or the one before it, but it is
 never derived from the duration: elapsed costs and caps keep every input, and several
 checks in one move add nothing to its edge. A check at D itself has no travel and is
 neutral (left unmeasured). Every other position is measured: one with no region or no
@@ -191,26 +190,15 @@ infeasibility proof.
 
 Every region is then taken within every row the move binds at its state (`tick_rows`),
 another case's or a landing's included: overlapping moves are not restricted, their
-rows only narrow (user). It is also taken within the program's own envelopes at that
-state, on every side (user: reach bounds every side), clipped as the anchor objective
-clips (`within_reach`): the program's analysis, which its screen does not need, so
-the fit builds it (`InteractionGate::analyzed`) for the hops it measures. Those envelopes hold every
-row of the move at every state and its own vertical schedule, so a position after a
-ceiling hit lies where the player can be having passed under the ceiling. A jump's
+rows only narrow (user). Whether the player can get to all of a region is not asked: the
+relaxed solve has already shown the program reaches it, and the fit judges only the room
+the move leaves. So a grind or corner jump cancel whose entry edge lies behind D's point
+is measured as if from D's point, with the room its landing face has ahead. A jump's
 cases, landing and ceiling hit belong to its one choice (each case matched to the
 composed case by its shifted input and type), and the run position to the plain run. A
-ground case's band and the area past a corner come from that choice's rows; the
-envelopes close the sides those rows leave open (the far Z side past a corner). The
-launch support is checked a state earlier (the last run's contact, or D's), so its face
-never cuts the band: a supported player can start the jump input past its edge.
-
-A rectangle cut away is dropped, and a position with none left cannot be where the move
-puts it, so it prunes the move (user: an empty position prunes), as does a position at or
-past the envelopes' contradiction (no path reaches it); a position past envelopes without
-a contradiction is an error. `measure_moves` drops the move, a run position's whole group
-(every move starts after that run) and any group left with no moves; the hop hold
-screens the hop (below). Only a measured move is clipped or pruned, and its measurement
-stops at its first pruned position.
+ground case's band and the area past a corner come from that choice's rows; a side those
+rows leave open (the far Z side past a corner) stays open. The launch support is checked
+a state earlier (the last run's contact, or D's), so its face never cuts the band: a supported player can start the jump input past its edge.
 
 A ceiling hit's move (user: two parts) is also measured on its ceiling rectangle at its
 hit, the same test over the inputs from D to the hit (`TransferFit::ceiling`; neutral when
@@ -236,19 +224,12 @@ its jump tick): that position is the landing's rectangles within the corner's ro
 fitting, and none without a case at that input. No crossing-phase (X) fit is taken.
 
 Measurement only reads: no screen, generation, analysis, solve or
-ordering change. Its gate work is reading each measured program's cached analysis (its
-preparation, envelopes and coefficients), which never builds, counts or refreshes; a
-program the caller's screen left no analysis for is an error. `measure_moves`' callers
-(its tests) screen first, each move right before its measurement, as the live search does:
-the gate keeps 512 entries, so screening a large expansion whole would evict earlier
-analyses before they are read. `budget` runs before each program's measurement and may
+ordering change. Its gate work is each measured program's preparation and coefficients,
+which its screen has cached. `budget` runs before each program's measurement and may
 throw, leaving no result. Each candidate's screen and later solves stay separate: a fit
-proves nothing, though a position out of reach prunes. The live hop fit (O11) is the
-same measurement (`measure_jump`) of the hop, on the analysis the screen built for it in
-the same proposal, its choice read from the expansion's decision: its fit is the
-destination's and, for a ceiling hit, its ceiling's. A hop with a position out of reach is
-screened (`fit_position_unreachable` at that state and face, scope `owned_proposal`):
-neither queued nor held.
+proves and prunes nothing. The live hop fit (O11) is the same measurement
+(`measure_jump`) of the hop, its choice read from the expansion's decision: its fit is
+the destination's and, for a ceiling hit, its ceiling's.
 
 ## The dispatch pipeline: what “pruned” actually means
 
@@ -256,7 +237,7 @@ neither queued nor held.
 | --- | --- | --- | --- |
 | Domain / ownership | Enabled movement types, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. | No. |
 | Early producer prerequisite | Shared `InteractionGate` approach checks. Required contact absent means reject that proposal; unwanted contact absent means omit its avoidance alternatives. Top and underside contacts are checked per rectangle, so an unreachable rectangle is never a walk decision. A built move whose own states cannot be reached together is dropped in generation too (`choice_reachable`). | Retain unknowns; budget/timeout does not become absence. | No; coefficient compilation and interval/disk-relaxation work are analytical preparation. |
-| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. Persist the cursor across JSON resume. | No. |
+| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. An interrupted movement type is redone on resume. | No. |
 | Fixed-model screen | The program's vertical schedule read from its own trace (`scheduled_vertical`: each move simulated once by the transfer table, never replayed here; the final route's check replays it) and disk-relaxation exclusion; no envelopes, which reject nothing the relaxation passes. Accumulated obstacle rows are screened before downstream generation and again when more rows are added. | Reject only the checked proposal/model. Changed rows/projections need their own analysis; separate passes do not establish joint feasibility. | No. The disk relaxation is not the full-strength problem. |
 | Global finish bound | Compare current `T + max(H,V)` with the one best validated full finish. | Exclude only if strictly greater; equality remains eligible. No queue-wide bound refresh. This overrides local count protection. | No. |
 | Final-frame best finish | In the final frame, the earliest arrival among its scored finishes that are not excluded and did not fail their frame-end re-solve (`best_arrival`). | A node whose elapsed ticks are at least that arrival is a restorable reserve (`frame_best_reached`), not solved; no count protection, ticks are the objective. Anchor frames keep the guarded peer deferral. | No. |

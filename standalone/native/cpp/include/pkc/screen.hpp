@@ -73,13 +73,10 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 // The id a record cites the query's proof by: a digest, so built only for a proof that is cited.
 std::string interaction_proof_id(const InteractionQuery& query, const std::string& context);
 
-// Why a program cannot go on: the disk relaxation is infeasible (disk_control_relaxation_infeasible, with the relaxation and the solve status), a hop back onto its launch face has
-// an empty position (fit_position_unreachable at an input, with the face), or its proposal was invalid or refused
-// (no_program, entry_impossible, search_policy).
+// Why a program cannot go on: the disk relaxation is infeasible (disk_control_relaxation_infeasible, with the relaxation
+// and the solve status), or its proposal was invalid or refused (no_program, entry_impossible, search_policy).
 struct ProgramProof {
     ProofReason reason = ProofReason::disk_control_relaxation_infeasible;
-    std::optional<std::int64_t> input;
-    std::optional<std::string> face;
     std::optional<std::string> relaxation, status;
 };
 

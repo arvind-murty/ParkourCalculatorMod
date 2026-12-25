@@ -542,11 +542,9 @@ is one whole move to its landing, a ceiling hit, grind, slab boost or corner jum
 included. Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
-final landing contact's region rows, or the stepping case position it ends at, within every row at that state and
-within the hop's own envelopes there: the analysis the screen built for it moments before, read from the gate's
-cache and never built for the test (user: only existing envelopes; a hop whose analysis is not cached is an error).
-A hop with a position of its move that its envelopes leave empty, or that lies at or past their contradiction, is
-screened (`fit_position_unreachable`), neither queued nor held:
+final landing contact's region rows, or the stepping case position it ends at, within every row at that state.
+The rows alone bound it, not the player's reach (user, 2026-12-25: whether a landing is reachable is no question of
+fit; the relaxed solve has answered it):
 
 - **Q and G:** Q is the region's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there

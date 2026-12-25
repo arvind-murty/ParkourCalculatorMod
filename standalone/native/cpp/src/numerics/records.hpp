@@ -12,12 +12,11 @@ namespace pkc::codec {
 // pkc/envelopes.hpp's; here because the disk relaxation's proof is the lowest record that carries one.
 template <>
 struct EnumNames<ProofReason> {
-    inline static constexpr std::array<std::pair<ProofReason, std::string_view>, 16> values{{
+    inline static constexpr std::array<std::pair<ProofReason, std::string_view>, 14> values{{
         {ProofReason::all_interaction_alternatives_excluded, "all_interaction_alternatives_excluded"},
         {ProofReason::contact_reach_contradiction, "contact_reach_contradiction"},
         {ProofReason::disk_control_relaxation_infeasible, "disk_control_relaxation_infeasible"},
         {ProofReason::entry_impossible, "entry_impossible"},
-        {ProofReason::fit_position_unreachable, "fit_position_unreachable"},
         {ProofReason::interaction_distance_unreachable, "interaction_distance_unreachable"},
         {ProofReason::interaction_region_unreachable, "interaction_region_unreachable"},
         {ProofReason::interaction_row_unreachable, "interaction_row_unreachable"},

@@ -55,8 +55,7 @@ final fate is its last event.
 | `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`, and `via`, where the room's path meets a ceiling it runs through), and `ceilingFit` a ceiling hit's held hop's fit to its ceiling (the same fields, none when its hit binds at the decision). |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
-`screened` (by the screen, among them a jump back onto its launch face with a position out of reach, O11: `proof.reason` `fit_position_unreachable`, its `input`
-that position's state and `face` its face), `policy_rejected`, `queued`,
+`screened` (by the screen), `policy_rejected`, `queued`,
 `held_same_face` (a jump back onto its launch face that does not naturally fit, O11),
 `held_backward` (a backward variant, O10: held unscreened; when it comes back it is `released`, and the take
 screens it, a failure recorded as `screened`), `held_side` (a non-forward side variant) and `run_base`.
