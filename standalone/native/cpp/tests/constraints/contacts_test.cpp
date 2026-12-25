@@ -1027,13 +1027,17 @@ TEST(WalkOffFaceTests, ARunOffLeavesAnLByItsNotch) {
     }
 }
 
-TEST(WalkOffFaceTests, AWalkOffLeavesTheRectangleItsLastRunTickHeld) {
+std::vector<std::pair<Region, MovementChoice>> run_ticks(const Scene& scene, const Program& program,
+                                                         const std::string& face);
+
+TEST(WalkOffFaceTests, AWalkOffLeavesItsRectangleOrOneItsTickCanCrossInto) {
     // The L above (the wide rectangle x -2.3..1.3 by z -2.3..0.3, the tall one x -2.3..-.7 by z -2.3..2.3), the player
-    // starting in the wide one only (x .8, z 0), so every run tick holds it there. `deep` lies below, past x -.7 but
-    // behind the whole face on z: from the wide rectangle the notch is crossed on z = .3, behind, so once the +x way it
-    // borders (to the side) is in reach the walk-off leaves by it and not the notch, which the tall rectangle would
-    // cross forward on x = -.7 (taken with +x). Every walk-off generated (with the gate) is one of the table's variants
-    // of the wide rectangle.
+    // starting in the wide one only (x .8, z 0). `deep` lies below, past x -.7 but behind the whole face on z. The
+    // walk-off is the last run tick's move off the face, so after a run tick in the wide rectangle it leaves by the
+    // ways of the wide one or of the tall one (overlapping it, not yet held): the notch once, forward as the tall one
+    // crosses it (x = -.7), not behind as the wide one would (z = .3); +x (the wide one's), -x and -z. After a later
+    // run tick in the tall one, the wide one is held: its +x way is gone. No gate: every way of the first group is
+    // taken.
     Object request = fields(boxes_request(json("[0.8, 1, 0]"), json("[0, -0.0784000015258789, 0.25]"), 0,
                                           {{"start", json("[-2, 0, -2, 1, 1, 0]")},
                                            {"arm", json("[-2, 0, 0, -1, 1, 2]")},
@@ -1043,62 +1047,39 @@ TEST(WalkOffFaceTests, AWalkOffLeavesTheRectangleItsLastRunTickHeld) {
     const Scene scene = prepare_scene(object(request));
     const SceneGeometry& geometry = scene_geometry(scene);
     const std::string launch = geometry.block_top("start").name;
-    ASSERT_EQ(2u, geometry.face(launch).regions.size());
-    InteractionGate gate(scene);
-    using Forms = std::set<std::tuple<ConstraintMode, Comparison, double>>;  // a way's rows, at any state
-    auto forms = [&](const std::vector<ConstraintRow>& rows) {
-        Forms out;
-        for (const ConstraintRow& r : rows)
-            if (r.name == "walk_off:" + launch) out.insert({r.mode, r.cmp, r.rhs});
+    const Face& face = geometry.face(launch);
+    ASSERT_EQ(2u, face.regions.size());
+    const Region wide = face.regions[0][3] < 1. ? face.regions[0] : face.regions[1];
+    const Region tall = face.regions[0][3] < 1. ? face.regions[1] : face.regions[0];
+    // The run tick from `from` holding `rectangle`, appended.
+    const auto run_in = [&](const Program& from, const Region& rectangle) {
+        for (const auto& [r, c] : run_ticks(scene, from, launch))
+            if (r == rectangle) return append_choice(from, c);
+        return std::optional<Program>{};
+    };
+    // The ways of the walk-offs onto deep generated from `from`, each as its rows' text ("X GE & Z GE").
+    const auto ways_onto_deep = [&](const Program& from) {
+        Ways out;
+        for (const MovementChoice& c :
+             generate_choices(MovementType::normal, program_context(from, nullptr, scene, 60))) {
+            if (c.terminal_support != std::string("deep")) continue;
+            std::vector<std::string> forms;
+            for (const ConstraintRow& r : c.profile.position_constraints)
+                if (r.name == "walk_off:" + launch)
+                    forms.push_back(as_text(codec::encode(r.mode)) + " " + as_text(codec::encode(r.cmp)));
+            std::sort(forms.begin(), forms.end());
+            std::string text;
+            for (const std::string& f : forms) text += (text.empty() ? "" : " & ") + f;
+            if (!text.empty()) out.insert(text);
+        }
         return out;
     };
-    const TransferTable& table = gate.transfers(geometry.launch_on(launch));
-    // The walk-offs onto deep generated after each count of run ticks, by the rectangle the run ticks held.
-    std::map<Region, std::map<int, std::set<Forms>>> taken;
-    const Program empty = empty_program(to_value(scene.initial));
-    for (const MovementChoice& first :
-         generate_choices(MovementType::normal, program_context(empty, nullptr, scene, 60))) {
-        if (first.profile.duration != 1 || first.terminal_support != launch) continue;
-        std::optional<Program> program = append_choice(empty, first);
-        if (!program) continue;
-        const Region rectangle = contact_rectangle(program->profile.position_constraints, program->profile.case_events,
-                                                   program->profile.contact_events.back())
-                                     .value();
-        std::set<Forms> variants;
-        for (const AirborneStart& start : table.starts)
-            if (start.kind == StartKind::walk_off)
-                for (const TransferVariant& v : start.variants)
-                    if (v.launch == rectangle) variants.insert(forms(v.rows));
-        for (int runs = 1; runs <= 4 && program; ++runs) {
-            std::optional<Program> next;
-            for (const MovementChoice& c :
-                 generate_choices(MovementType::normal, program_context(*program, &gate, scene, 60))) {
-                const Forms f = forms(c.profile.position_constraints);
-                if (!f.empty()) {
-                    EXPECT_TRUE(variants.count(f)) << runs;
-                    if (c.terminal_support == std::string("deep")) taken[rectangle][runs].insert(f);
-                } else if (!next && c.profile.duration == 1 && c.terminal_support == launch) {
-                    next = append_choice(*program, c);  // one more run tick, held in the same rectangle
-                }
-            }
-            program = std::move(next);
-        }
-    }
-    // Every run tick held the wide rectangle. Onto deep, after a count where the +x way (its one row) is taken, the
-    // notch (its two rows) is not, and some count takes +x.
-    ASSERT_EQ(1u, taken.size());
-    EXPECT_LT(taken.begin()->first[3], 1.);  // the wide rectangle, ending at z .3
-    std::size_t sideways = 0;
-    for (const auto& [runs, ways] : taken.begin()->second) {
-        const bool plus_x = std::any_of(ways.begin(), ways.end(), [](const Forms& f) {
-            return f.size() == 1 && std::get<0>(*f.begin()) == ConstraintMode::x &&
-                   std::get<1>(*f.begin()) == Comparison::greater_equal;
-        });
-        if (!plus_x) continue;
-        ++sideways;
-        for (const Forms& f : ways) EXPECT_EQ(1u, f.size()) << runs;
-    }
-    EXPECT_GT(sideways, 0u);
+    const std::optional<Program> in_wide = run_in(empty_program(to_value(scene.initial)), wide);
+    ASSERT_TRUE(in_wide);
+    EXPECT_EQ((Ways{"X GE", "X LE", "Z LE", "X GE & Z GE"}), ways_onto_deep(*in_wide));
+    const std::optional<Program> in_tall = run_in(*in_wide, tall);
+    ASSERT_TRUE(in_tall);
+    EXPECT_EQ((Ways{"X LE", "Z LE", "X GE & Z GE"}), ways_onto_deep(*in_tall));
 }
 
 // The names of the faces of the given blocks in one direction, or in all six without `axis`.
@@ -1750,6 +1731,26 @@ TEST(RunTickChoiceTests, ARunEntersEachRectangleOfItsFaceOnceAndNeverGoesBack) {
         EXPECT_TRUE(ways.count(f)) << f.size();
     }
     EXPECT_GT(walk_offs, 0u);
+}
+
+TEST(RunTickChoiceTests, ARunCrossesAGapWithinOneRunTicksReach) {
+    // A U top: base (x, z -.3..2.3) with arms up +z to z 4.3, start on the left (x -.3..1.3), right. Standing on the
+    // left arm only (x .5, z 3.5), a run tick can carry the player over the gap between the arms into the right arm
+    // when the gap is within one run tick's reach (0.5): 0.4 wide, yes; 0.6 wide, no. The base, overlapping the arm,
+    // is offered.
+    for (const auto& [right, crosses] : {std::pair{"[2, 0, 1, 3, 1, 4]", true}, {"[2.2, 0, 1, 3.2, 1, 4]", false}}) {
+        const Scene scene = prepare_scene(boxes_request(
+            json("[0.5, 1, 3.5]"), json("[0, -0.0784000015258789, 0]"), 0,
+            {{"start", json("[0, 0, 2, 1, 1, 4]")}, {"base", json("[0, 0, 0, 2, 1, 2]")}, {"right", json(right)},
+             {"goal", json("[8, -1, 8, 9, 0, 9]")}}));
+        const std::string launch = scene_geometry(scene).block_top("start").name;
+        const std::set<Region> offered =
+            rectangles_of(run_ticks(scene, empty_program(to_value(scene.initial)), launch));
+        const auto right_arm = [](const Region& r) { return r[0] > 1.5; };
+        const auto base = [](const Region& r) { return r[0] < 0. && r[2] > 3. && r[3] < 3.; };
+        EXPECT_EQ(crosses, std::any_of(offered.begin(), offered.end(), right_arm)) << right;
+        EXPECT_TRUE(std::any_of(offered.begin(), offered.end(), base)) << right;
+    }
 }
 
 TEST(RunTickChoiceTests, ARunOnAFaceOfOneRectangleKeepsIt) {

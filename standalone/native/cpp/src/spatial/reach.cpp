@@ -27,16 +27,6 @@ std::vector<Region> horizontal(const Face& face, const std::vector<Rect>& rects)
     return out;
 }
 
-// The least horizontal distance between two sets of rectangles (infinite when either is empty).
-double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
-    double least = std::numeric_limits<double>::infinity();
-    for (const auto& p : a)
-        for (const auto& q : b)
-            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
-                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
-    return least;
-}
-
 // A face's lowest player-space point: a top or underside's plane, a side face's lowest cover height.
 double bottom(const Face& f) {
     if (f.axis == 1) return f.plane;
@@ -46,6 +36,15 @@ double bottom(const Face& f) {
 }
 
 }  // namespace
+
+double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
+    double least = std::numeric_limits<double>::infinity();
+    for (const auto& p : a)
+        for (const auto& q : b)
+            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
+                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
+    return least;
+}
 
 std::optional<Launch> retained_launch(MovementCase movement_case, const std::optional<std::string>& face,
                                       const std::optional<std::string>& lower_face, double plane) {

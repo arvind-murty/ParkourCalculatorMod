@@ -104,6 +104,9 @@ enum class Takeoff { jump, walk_off };
 // air tick it stands for is the landing that ended the prefix. Airtime counts every input from the jump input or the
 // walk-off input (grounded, so it moves as a run tick, but already falling) through the landing input.
 double reach_radius(Takeoff takeoff, std::int64_t airtime);
+// The least horizontal distance between two sets of horizontal rectangles [x0, z0, x1, z1] (infinite when either is
+// empty): the face table's measure of reach between faces.
+double gap(const std::vector<Region>& a, const std::vector<Region>& b);
 // Whether `face`'s cover lies within reach_radius(takeoff, airtime) of the `launch` top's regions (never for a launch
 // too narrow to stand in): the face table's test, which the transfer table applies to each of its landings.
 bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::int64_t airtime);

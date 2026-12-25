@@ -267,6 +267,23 @@ std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, 
     return out;
 }
 
+// The rectangles of `face` the player's next tick may hold them in or leave from, when they stand on it: the ones the
+// program last held them in (held_rectangles), and each rectangle of the face one run tick can carry them into from
+// there (its gap to them within reach_radius of a run tick: an overlapping or touching one, or one across a gap
+// narrower than that) that no state since they arrived on the face held, so a run enters each rectangle once and never
+// goes back (owner, 2026-12-24: "we can cross from one rectangle to the next on any tick, but we cant go back").
+std::optional<std::vector<Region>> next_rectangles(const GenerationContext& context, const Face& face) {
+    const std::optional<HeldRectangles> held = held_rectangles(context, face);
+    if (!held) return std::nullopt;
+    const double run_tick = reach_radius(Takeoff::walk_off, 1);
+    std::vector<Region> out = held->last;
+    for (const Region& r : face.regions)
+        if (std::find(held->stay.begin(), held->stay.end(), r) == held->stay.end() &&
+            std::find(out.begin(), out.end(), r) == out.end() && gap(held->last, {r}) <= run_tick)
+            out.push_back(r);
+    return out;
+}
+
 // The start variants (indices into `start.variants`) a transfer through `ending` takes (kind 1, by the landing): the
 // drop rule over its landing groups, forward with side, then backward (landing_sets); every variant of the first group
 // that reaches. A walk-off's or jump's reach is its rows' under `gate_label`; any other start's is its judgement's. A
@@ -288,29 +305,37 @@ std::vector<std::size_t> taken_starts(const GenerationContext& context, const Ai
         std::vector<Rect> regions;
         for (const TransferVariant& v : start.variants) regions.push_back(v.way ? v.way->region : Rect{});
         std::optional<std::array<double, 2>> midpoint;
-        // A walk-off leaves from the rectangle the last run tick (or the arrival) held the player in, by the ways
-        // that rectangle borders, judged by the edges it crosses from there (the table's variants per rectangle).
+        // A walk-off is the last run tick's move off the face: it leaves from the rectangle the player stands in or
+        // one that tick can cross into (next_rectangles), by the ways that rectangle borders, judged by the edges it
+        // crosses from there (the table's variants per rectangle). A way two of them border is taken once, in its
+        // best class (forward, then side, then backward): the player leaves from whichever gives it.
         std::vector<Region> launch_rectangles;
         if (walk_off) {
             if (const std::optional<SpaceBox> reach = approach_state(context, 0, jumping))
                 midpoint = {{(0. + reach->x[0] + reach->x[1]) / 2, (0. + reach->z[0] + reach->z[1]) / 2}};
-            const std::optional<HeldRectangles> held =
-                held_rectangles(context, context_geometry(context).face(context.launch->face));
-            if (!held || held->last.empty())
-                fail("A walk-off from " + context.launch->face + " has no launch rectangle");
-            launch_rectangles = held->last;
+            const std::optional<std::vector<Region>> next =
+                next_rectangles(context, context_geometry(context).face(context.launch->face));
+            if (!next || next->empty()) fail("A walk-off from " + context.launch->face + " has no launch rectangle");
+            launch_rectangles = *next;
         }
+        std::vector<const Rows*> listed;  // the rows of the ways kept so far, best class first
         const auto from_launch = [&](const std::vector<std::size_t>& group) {
             if (!walk_off) return group;
             std::vector<std::size_t> kept;
-            for (std::size_t i : group)
-                if (std::find(launch_rectangles.begin(), launch_rectangles.end(), start.variants[i].launch.value()) !=
-                    launch_rectangles.end())
-                    kept.push_back(i);
+            for (std::size_t i : group) {
+                const TransferVariant& v = start.variants[i];
+                if (std::find(launch_rectangles.begin(), launch_rectangles.end(), v.launch.value()) ==
+                        launch_rectangles.end() ||
+                    std::any_of(listed.begin(), listed.end(), [&](const Rows* rows) { return *rows == v.rows; }))
+                    continue;
+                listed.push_back(&v.rows);
+                kept.push_back(i);
+            }
             return kept;
         };
-        out = open_ways(landing_sets(from_launch(ending.forward), from_launch(ending.side),
-                                     from_launch(ending.backward), regions, midpoint),
+        const std::vector<std::size_t> forward = from_launch(ending.forward), side = from_launch(ending.side),
+                                       backward = from_launch(ending.backward);
+        out = open_ways(landing_sets(forward, side, backward, regions, midpoint),
                         [&](std::size_t i) {
                             if (!own_reach) return judge_start(context, start, parts, i, checks).reached;
                             const auto [it, asked] =
@@ -334,31 +359,11 @@ std::vector<std::size_t> taken_starts(const GenerationContext& context, const Ai
     return out;
 }
 
-// Whether two rectangles of one face meet along more than a point: they overlap, or touch along an edge segment (two
-// largest rectangles can share an edge without overlapping).
-bool meet(const Region& a, const Region& b) {
-    const double x = std::min(a[2], b[2]) - std::max(a[0], b[0]), z = std::min(a[3], b[3]) - std::max(a[1], b[1]);
-    return x > -kEdgeTolerance && z > -kEdgeTolerance && (x > kEdgeTolerance || z > kEdgeTolerance);
-}
-
-// A run tick's rectangles: a no-jump landing on the top the player stands on keeps the rectangles it last held the
-// player in there, or crosses into one of the face's rectangles meeting them that the current stay has not held yet
-// (held_rectangles), so a run enters each rectangle once and never goes back (owner, 2026-12-24: "we can cross from
-// one rectangle to the next on any tick, but we cant go back"). None for every other landing, which offers each
-// reachable rectangle.
+// A run tick's rectangles: a no-jump landing on the top the player stands on (next_rectangles). None for every other
+// landing, which offers each reachable rectangle.
 std::optional<std::vector<Region>> run_rectangles(const GenerationContext& context, bool jumping, const Face& face) {
     if (jumping) return std::nullopt;
-    const std::optional<HeldRectangles> held = held_rectangles(context, face);
-    if (!held) return std::nullopt;
-    std::vector<Region> out = held->last;
-    for (const Region& r : face.regions) {
-        if (std::find(held->stay.begin(), held->stay.end(), r) != held->stay.end() ||
-            std::find(out.begin(), out.end(), r) != out.end())
-            continue;
-        if (std::any_of(held->last.begin(), held->last.end(), [&](const Region& l) { return meet(l, r); }))
-            out.push_back(r);
-    }
-    return out;
+    return next_rectangles(context, face);
 }
 
 // A landing's parts: on `face` at tick `t` (its vertical contact on the next state is in the trace), with `rows`.
