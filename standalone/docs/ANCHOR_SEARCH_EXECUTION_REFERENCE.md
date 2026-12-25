@@ -78,7 +78,8 @@ decision node in `link`, and only plain runs seed the take-off search's run-tick
 levels. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in a
 rectangle its parent did not last hold them in (`last_held_rectangles`, `movement/generation`): only then can its own
 screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
-seeds nothing; one that stayed in its rectangle is linked unchecked.
+seeds nothing; one that stayed in its rectangle is linked unchecked. A base is checked at most once per decision: a
+restored take-off reserve keeps the results of the searches before it.
 `meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
 run tick, so the rule also compares the base's and the child's supports. A choice that ends airborne (a ceiling hit,
 grind or corner jump cancel) is a shared prefix, never a move of its own. Its continuations
@@ -486,9 +487,13 @@ projection, the frame's screen and eligibility (incumbent, hard-latch and run bo
 anchor audit), acceptance and linking run in one call, with an ordinary decision's landing faces and launch-face
 hops' natural fit (O11), and the frontier applies its queued and held children, exclusions, take-off records and DFS
 state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
-exclusions, queues its children and holds each face's reserved next total as an alternative. A batch stops where a
-ready program would be emitted and commits nothing when the budget stops it, so a resumed expansion redoes it from the
-saved cursor.
+exclusions, queues its children and holds each face's reserved next total as an alternative. A decision's reserves
+share what its take-off searches made (`SearchNotes::takeoff_programs`: the run-tick bases, the moves built after
+them and their checks), so a restored one makes only the run counts no earlier search made and checks only moves never
+checked. Those programs are never saved: a reserve loaded from a checkpoint makes them again from its decision. Only
+the restored copy keeps them (`Reserves::restore`), and they go when the decision's last reserve does.
+A batch stops where a ready program would be emitted and commits nothing when the budget stops it, so a resumed
+expansion redoes it from the saved cursor.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
 hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis

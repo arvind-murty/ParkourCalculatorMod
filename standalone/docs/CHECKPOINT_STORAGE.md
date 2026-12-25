@@ -34,6 +34,9 @@ continuation:
 
 A tool that reads these, such as `research/anchor-candidate-audit/audit.py`, needs a report saved with `--save-progress`.
 
+Neither form stores what a decision's take-off searches made (`SearchNotes::takeoff_programs`): a take-off reserve
+loaded from a checkpoint makes it again from its decision.
+
 Repair contexts are typed records of the stable route, geometry, scope, objective, policy and probe constraints.
 Supported added constraints and extensions of the same vertical profile can reuse repair work; exact resume
 requires an unchanged context. Checkpoints encode the same fields the compatibility check reads.

@@ -615,7 +615,12 @@ std::optional<Program> compose(const NodeSearch& search, const Program& parent, 
     return out;
 }
 
+}  // namespace
+
+// Outside the unnamed namespace: TakeoffPrograms keeps one per made move.
 enum class CheckedOutcome { screened, rejected, seen, accepted };
+
+namespace {
 
 ProposalOutcome proposal_outcome(CheckedOutcome outcome, bool held = false) {
     switch (outcome) {
@@ -1163,6 +1168,27 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     return out;
 }
 
+// One move the take-off search made after a run-tick base, with its check once checked.
+struct TakeoffItem {
+    std::shared_ptr<const Program> base;
+    MovementChoice choice;
+    std::optional<Program> proposal;
+    bool checked = false, has_child = false;
+    CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
+    std::string identity;  // the proposal's program key, once it has a child
+};
+
+// What a decision's take-off searches made, shared by its reserves (SearchNotes::takeoff_programs): the run-tick bases
+// per run count (`bases[0]` the decision as first searched), every move made after each run count's bases (`levels`,
+// a vector never changed once pushed), the rectangles each base last held the player in, and the faces a jump-now
+// lands on.
+struct TakeoffPrograms {
+    std::vector<std::vector<std::shared_ptr<const Program>>> bases;
+    std::vector<std::shared_ptr<std::vector<TakeoffItem>>> levels;
+    std::map<const Program*, std::vector<Region>> parents_held;  // by base
+    std::optional<std::set<EntryKey>> jumped;
+};
+
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                                const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
                                const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
@@ -1189,17 +1215,20 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     std::set<std::string> queued_ids;
 
-    struct Item {
-        std::shared_ptr<const Program> base;
-        MovementChoice choice;
-        std::optional<Program> proposal;
-        bool checked = false, has_child = false;
-        CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
-        std::string identity;  // the proposal's program key, once it has a child
-        std::optional<std::size_t> candidate;  // its event in out.candidates
-    };
-    std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};
-    std::vector<std::shared_ptr<std::vector<Item>>> levels;
+    using Item = TakeoffItem;
+    // A restore continues from what the decision's earlier take-off searches made; a first search, or a reserve loaded
+    // from a checkpoint, starts from the decision alone.
+    std::shared_ptr<TakeoffPrograms> made = program.notes.takeoff_programs;
+    if (!made) {
+        made = std::make_shared<TakeoffPrograms>();
+        made->bases.push_back({std::make_shared<const Program>(program)});
+    }
+    auto& bases = made->bases;
+    auto& levels = made->levels;
+    std::map<const Item*, std::size_t> candidate_of;  // a move checked in this call: its event in out.candidates
+    // A reused base still carries the notes of the decision as first searched (P, not a restored reserve's copy), so
+    // links and events read this call's decision: every base's link fields equal its decision's.
+    const std::optional<std::string> decision = program.notes.decision_node.value_or(std::optional<std::string>{});
 
     // `role` and `k` (the run ticks before the item's choice) describe the check for the search records: `base` for a
     // run-tick base, `move` for a transfer (`entry` its landing face).
@@ -1210,7 +1239,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
                 item.identity = c.identity.value();
-                link(search, *item.base, forms_node(*item.base, item.choice, *item.proposal), *item.proposal,
+                link(search, program, forms_node(*item.base, item.choice, *item.proposal), *item.proposal,
                      item.identity, complete(*item.proposal));
             }
             item.outcome = c.outcome;
@@ -1221,18 +1250,20 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     : role == TakeoffRole::base ? SearchEventKind::run_base : SearchEventKind::accepted;
                 TakeoffRule rule{role, static_cast<std::int64_t>(k), std::nullopt};
                 if (entry) rule.entry = *entry;
-                item.candidate = out.candidates.size();
+                candidate_of[&item] = out.candidates.size();
                 out.candidates.push_back(candidate_event(search, *item.base, item.choice,
                                                          item.proposal ? &*item.proposal : nullptr, c,
                                                          std::move(rule), fate));
+                out.candidates.back().parent_node = decision.value_or(kFrameStart);
             }
         }
         return item;
     };
     // A queued move's final fate at generation in its candidate event.
     auto settle = [&](const Item& item, SearchEventKind fate) {
-        if (!item.candidate) return;
-        CandidateEvent& event = out.candidates[*item.candidate];
+        const auto found = candidate_of.find(&item);
+        if (found == candidate_of.end()) return;
+        CandidateEvent& event = out.candidates[found->second];
         if (event.fate == SearchEventKind::accepted) event.fate = fate;
     };
     // The rectangles of the launch face `p` last held the player in (movement/generation); a base always stands there.
@@ -1243,7 +1274,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         if (!held) fail("A run-tick base holds the player in no rectangle of its face: " + program_key(*p));
         return *held;
     };
-    std::map<const Program*, std::vector<Region>> parents_held;  // by base
+    auto& parents_held = made->parents_held;
     // Whether a plain run's tick holds the player in a rectangle its base did not last hold them in: only then can the
     // screen tell something a later transfer's own screen would not (owner, 2026-12-25: "screening run ticks on the
     // same rectangle is pretty retarded. it only really matters for switching rectangles").
@@ -1270,7 +1301,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     } else {
                         // Unchecked: each transfer built after it is checked whole, its run ticks included.
                         item.identity = program_key(*item.proposal);
-                        link(search, *item.base, false, *item.proposal, item.identity, complete(*item.proposal));
+                        link(search, program, false, *item.proposal, item.identity, complete(*item.proposal));
                         item.has_child = true;
                     }
                     if (item.has_child && ids.insert(item.identity).second)
@@ -1319,7 +1350,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     // Walk-offs are built only onto faces a jump-now proposal lands on, before its screens (owner, 2026-12-24:
     // "walk-offs onto faces no jump-now reaches should not be built simply due to reachability").
-    std::optional<std::set<EntryKey>> jumped;
+    auto& jumped = made->jumped;
     auto jumped_onto = [&]() -> const std::set<EntryKey>& {
         if (!jumped) {
             jumped.emplace();
@@ -1412,7 +1443,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         next.start = start;
         next.landing_limit = r.N;
         next.round = r.round + 1;
-        out.reserves.push_back({std::move(next), std::move(watch)});
+        out.reserves.push_back({std::move(next), std::move(watch), made});
     };
     for (const auto& [key, r] : faces) {
         auto first_from = [&, &key = key](std::int64_t total) -> std::optional<std::int64_t> {

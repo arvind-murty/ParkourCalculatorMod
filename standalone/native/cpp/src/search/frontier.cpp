@@ -132,6 +132,7 @@ void Frontier::hold_takeoffs(ExpansionState& e, const std::optional<std::string>
         Program held = e.program;
         held.notes.needs_node_solve.reset();
         held.notes.takeoff_search = reserve.search;
+        held.notes.takeoff_programs = reserve.programs;
         held.notes.decision_node = std::optional<std::string>{key};
         held.notes.decision_parent = node;
         HeldAlternative alternative;

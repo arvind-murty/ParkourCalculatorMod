@@ -239,6 +239,7 @@ struct TakeoffLog {
 struct HeldTakeoff {
     TakeoffSearch search;
     std::vector<std::optional<std::string>> watch;
+    std::shared_ptr<TakeoffPrograms> programs;  // what the decision's take-off searches made so far
 };
 
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per

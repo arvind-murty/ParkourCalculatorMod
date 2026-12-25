@@ -1580,13 +1580,8 @@ std::optional<EntryKey> landing_key(FrontierRun& run, const Program& p) {
     return l ? std::optional<EntryKey>{face_key(*l)} : std::nullopt;
 }
 
-TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwnN) {
-    // From each scene's start, against a reference rebuilt from the generators: the bases are the start and its plain
-    // run ticks (run_tick) up to the cap, each history once; a transfer is any other move from a base onto another
-    // face (a pretend face its own) with run ticks its start allows (a jump 1 to the cap, a walk-off 0 to one less, a
-    // walking step-up 0 or 1), a walk-off only onto a face a jump-now proposal lands on. Each face's N is its fastest
-    // queued jump-now landing (the expansion's). The take-off search queues, per face, exactly the transfers at that
-    // face's fewest total below its N (any total without one), ties included, and nothing onto the start face.
+// The take-off search's scenes: the stepping fixtures and four scenes of several landing faces.
+std::vector<std::pair<std::string, Scene>> takeoff_scenes() {
     std::vector<std::pair<std::string, Scene>> scenes{
         {"step35", step35()}, {"ceil35", ceil35()}, {"ceil35 lid", ceil35(4.3)},
         {"widening", prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
@@ -1598,23 +1593,55 @@ TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwn
     for (const char* name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
                              "normal_step", "slab_boost"})
         scenes.emplace_back(name, stepping_scene(name));
-    const std::int64_t cap = max_takeoff_run_ticks();
-    const std::function<void()> no_budget = [] {};
-    std::size_t faces_with_transfers = 0, without_N = 0, tied_counts = 0;
-    // Every screen passing; the goal's arrivals before three run ticks screened out (so its N goes); and its jump-now
-    // arrivals and walk-offs before two run ticks screened out, which ties corner_jump_cancel's 2-run walk-off onto the
-    // goal (1 tick) with its 1-run cancel (2 ticks).
+    return scenes;
+}
+
+// The screens the take-off search runs under in those scenes: every screen passing; the goal's arrivals before three
+// run ticks screened out (so its N goes); its jump-now arrivals and walk-offs before two run ticks screened out, which
+// ties corner_jump_cancel's 2-run walk-off onto the goal (1 tick) with its 1-run cancel (2 ticks); and the jump-now
+// arrivals on pretend faces screened out, so a pretend face's run-up blip is bounded by the cap.
+std::vector<std::pair<const char*, Screen>> takeoff_screens() {
     const Screen tie = [](const Program& p) {
         const test::Counts c = local_counts(p);
         return support(p) == "goal" && (c.J ? c.R == 0 : c.R < 3) ? json(R"({"reason": "no_program"})")
                                                                   : Value{nullptr};
     };
-    // And the jump-now arrivals on pretend faces screened out, so a pretend face's run-up blip is bounded by the cap.
     const Screen pretend_later = [](const Program& p) {
         const test::Counts c = local_counts(p);
         return grounded_end(p) && !p.terminal_support && c.J && !c.R ? json(R"({"reason": "no_program"})")
                                                                      : Value{nullptr};
     };
+    return {{"every screen passing", Screen{}}, {"late", late(3)}, {"tie", tie}, {"pretend later", pretend_later}};
+}
+
+// The expansion's queued jump-now landings from `root`, each with its child's node, as the frontier passes them to
+// the take-off search.
+std::vector<ExpansionLanding> jump_now_landings(const NodeSearch& search, const Program& root) {
+    const double x = search.frame.scene.initial.position[0], z = search.frame.scene.initial.position[2];
+    std::vector<ExpansionLanding> landings;
+    for (const MovementType kind : search.frame.types)
+        for (const ProposalRecord& r : expand_type(search, root, kind, 0, {x, x, z, z}, search.frame.max_inputs, 1000,
+                                                   false, true, {}, [] {})
+                                           .records)
+            if (r.outcome == ProposalOutcome::queued)
+                for (ExpansionLanding l : r.ordinary.value().landings) {
+                    l.node = r.child->notes.decision_node.value_or(std::optional<std::string>{});
+                    landings.push_back(l);
+                }
+    return landings;
+}
+
+TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwnN) {
+    // From each scene's start, against a reference rebuilt from the generators: the bases are the start and its plain
+    // run ticks (run_tick) up to the cap, each history once; a transfer is any other move from a base onto another
+    // face (a pretend face its own) with run ticks its start allows (a jump 1 to the cap, a walk-off 0 to one less, a
+    // walking step-up 0 or 1), a walk-off only onto a face a jump-now proposal lands on. Each face's N is its fastest
+    // queued jump-now landing (the expansion's). The take-off search queues, per face, exactly the transfers at that
+    // face's fewest total below its N (any total without one), ties included, and nothing onto the start face.
+    const std::vector<std::pair<std::string, Scene>> scenes = takeoff_scenes();
+    const std::int64_t cap = max_takeoff_run_ticks();
+    const std::function<void()> no_budget = [] {};
+    std::size_t faces_with_transfers = 0, without_N = 0, tied_counts = 0;
     std::size_t onto_pretend = 0;
     const auto check = [&](const Scene& scene, const Screen& screen) {
         FrontierRun run(scene);
@@ -1625,17 +1652,9 @@ TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwn
         const std::int64_t limit = search.frame.max_inputs;
         const double x = scene.initial.position[0], z = scene.initial.position[2];
         // Each face's N: the expansion's queued jump-now landings.
-        std::vector<ExpansionLanding> landings;
+        const std::vector<ExpansionLanding> landings = jump_now_landings(search, root);
         std::map<EntryKey, std::int64_t> N;
-        for (const MovementType kind : search.frame.types)
-            for (const ProposalRecord& r :
-                 expand_type(search, root, kind, 0, {x, x, z, z}, limit, 1000, false, true, {}, no_budget).records)
-                if (r.outcome == ProposalOutcome::queued)
-                    for (ExpansionLanding l : r.ordinary.value().landings) {
-                        l.node = r.child->notes.decision_node.value_or(std::optional<std::string>{});
-                        landings.push_back(l);
-                        N[l.face] = N.count(l.face) ? std::min(N[l.face], l.ticks) : l.ticks;
-                    }
+        for (const ExpansionLanding& l : landings) N[l.face] = N.count(l.face) ? std::min(N[l.face], l.ticks) : l.ticks;
         // The reference's transfers, by face: (total, key).
         std::set<EntryKey> jumped;
         for (const auto& [choice, child] : appended(run, search, root, root, limit))
@@ -1698,10 +1717,8 @@ TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwn
             EXPECT_EQ(keys, queued[face]);
         }
     };
-    const std::vector<std::pair<const char*, Screen>> screens{
-        {"every screen passing", Screen{}}, {"late", late(3)}, {"tie", tie}, {"pretend later", pretend_later}};
     for (const auto& [name, scene] : scenes)
-        for (const auto& [screen_name, screen] : screens) {
+        for (const auto& [screen_name, screen] : takeoff_screens()) {
             SCOPED_TRACE(name + ", " + screen_name);
             check(scene, screen);
         }
@@ -1709,6 +1726,166 @@ TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwn
     EXPECT_GT(without_N, 0u);
     EXPECT_GT(tied_counts, 0u);
     EXPECT_GT(onto_pretend, 0u);
+}
+
+// A take-off reserve as hold_takeoffs holds it: a copy of the program `expanded` whose take-off search reserved it,
+// named by `key`, with the reserve's made programs unless `rebuild` (a reserve loaded from a checkpoint).
+Program held_takeoff(const Program& expanded, const HeldTakeoff& reserve, const std::string& key, bool rebuild) {
+    Program held = expanded;
+    held.notes.needs_node_solve.reset();
+    held.notes.takeoff_search = reserve.search;
+    held.notes.takeoff_programs = rebuild ? nullptr : reserve.programs;
+    held.notes.decision_node = std::optional<std::string>{key};
+    held.notes.decision_parent = reserve.search.node;
+    return held;
+}
+
+// A take-off search's output as text, in order: what it queued (with the decision notes link gives), its log, its
+// reserves, and each check of a move and of a run-tick base with its exclusions.
+struct TakeoffText {
+    std::vector<std::string> queued, log, reserves, moves, bases;
+};
+
+TakeoffText takeoff_text(const FasterTakeoffs& out) {
+    const auto name = [](const std::optional<std::string>& s) { return s ? *s : std::string("none"); };
+    const auto set = [&](const std::optional<std::optional<std::string>>& s) {
+        return s ? "(" + name(*s) + ")" : std::string("unset");
+    };
+    const auto count = [](const std::optional<std::int64_t>& n) { return n ? std::to_string(*n) : "unset"; };
+    TakeoffText t;
+    for (const FasterTakeoffs::Queued& q : out.queued) {
+        const SearchNotes& n = q.child.notes;
+        t.queued.push_back(q.identity + " " + std::to_string(q.meaningful) + " " + program_key(*q.parent) + " " +
+                           set(n.decision_node) + " " + set(n.decision_parent) + " " + count(n.decision_depth) + " " +
+                           count(n.last_solved_depth) + " " + std::to_string(n.needs_node_solve.value_or(false)));
+    }
+    for (const TakeoffLog& l : out.log) t.log.push_back(canonical_json(codec::encode(l)));
+    for (const HeldTakeoff& r : out.reserves) {
+        std::string watch;
+        for (const std::optional<std::string>& w : r.watch) watch += " " + name(w);
+        t.reserves.push_back(canonical_json(codec::encode(r.search)) + watch);
+    }
+    // With records, each check pushes one event and one screen batch.
+    EXPECT_EQ(out.candidates.size(), out.exclusions.size());
+    for (std::size_t i = 0; i < out.candidates.size() && i < out.exclusions.size(); ++i) {
+        const CandidateEvent& e = out.candidates[i];
+        const TakeoffRule& rule = std::get<TakeoffRule>(e.rule);
+        const ScreenBatch& b = out.exclusions[i];
+        std::string text = name(e.candidate) + " " + name(e.node) + " " + e.parent_node + " " +
+                           std::to_string(static_cast<int>(e.fate)) + " " + std::to_string(rule.k) + " " +
+                           (rule.entry ? canonical_json(codec::encode(*rule.entry)) : "none") + " " +
+                           std::to_string(b.screened) + " " + std::to_string(b.policy_rejections);
+        for (const FrontierExclusion& x : b.exclusions) text += " " + canonical_json(codec::encode(x));
+        (rule.role == TakeoffRole::move ? t.moves : t.bases).push_back(text);
+    }
+    return t;
+}
+
+TEST(FasterTakeoffTests, ARestoredReserveQueuesWhatRebuildingWouldQueue) {
+    // Each reserve, restored round by round as hold_takeoffs holds it, queues, logs, reserves and checks moves the same
+    // with its decision's made programs as when it makes them again from the decision (a reserve loaded from a
+    // checkpoint); it checks no run-tick base the decision's earlier take-off searches checked.
+    const std::function<void()> no_budget = [] {};
+    std::size_t restores = 0, reused = 0;
+    for (const auto& [name, scene] : takeoff_scenes())
+        for (const auto& [screen_name, screen] : takeoff_screens()) {
+            SCOPED_TRACE(name + ", " + screen_name);
+            FrontierRun run(scene);
+            if (screen) run.screen = [&screen = screen](Program& p) { return screen(p); };
+            NodeSearch search = run.node_search();
+            search.records = true;
+            const Program root = start_on(run);
+            const std::int64_t limit = search.frame.max_inputs;
+            const double x = scene.initial.position[0], z = scene.initial.position[2];
+            const FasterTakeoffs first =
+                faster_takeoffs(search, root, jump_now_landings(search, root), {x, x, z, z}, limit, {}, no_budget);
+            std::vector<std::pair<Program, HeldTakeoff>> held;  // each reserve with the program that reserved it
+            for (const HeldTakeoff& r : first.reserves) held.emplace_back(root, r);
+            while (!held.empty()) {
+                const auto [expanded, reserve] = held.back();
+                held.pop_back();
+                ASSERT_TRUE(reserve.programs);
+                const std::string key = "reserve " + std::to_string(restores++);
+                const Program kept = held_takeoff(expanded, reserve, key, false);
+                const FasterTakeoffs reused_out =
+                    faster_takeoffs(search, kept, std::nullopt, {x, x, z, z}, limit, {}, no_budget);
+                const FasterTakeoffs rebuilt_out = faster_takeoffs(search, held_takeoff(expanded, reserve, key, true),
+                                                                   std::nullopt, {x, x, z, z}, limit, {}, no_budget);
+                const TakeoffText a = takeoff_text(reused_out), b = takeoff_text(rebuilt_out);
+                EXPECT_EQ(b.queued, a.queued);
+                EXPECT_EQ(b.log, a.log);
+                EXPECT_EQ(b.reserves, a.reserves);
+                EXPECT_EQ(b.moves, a.moves);
+                // The rebuilt search checks every switched base again; the reused one only those no search made.
+                for (const std::string& base : a.bases)
+                    EXPECT_NE(b.bases.end(), std::find(b.bases.begin(), b.bases.end(), base)) << base;
+                if (a.bases.size() < b.bases.size()) ++reused;
+                for (const HeldTakeoff& r : reused_out.reserves) held.emplace_back(kept, r);
+            }
+        }
+    EXPECT_GT(restores, 0u);
+    EXPECT_GT(reused, 0u);
+}
+
+TEST(FasterTakeoffTests, ARestoredReserveMakesNoProgramTwice) {
+    // Across a decision's take-off search and every restore of every face's reserve, the moves after each run-tick base
+    // are generated once per movement type.
+    const std::function<void()> no_budget = [] {};
+    std::size_t restores = 0;
+    for (const auto& [name, scene] : takeoff_scenes())
+        for (const auto& [screen_name, screen] : takeoff_screens()) {
+            SCOPED_TRACE(name + ", " + screen_name);
+            FrontierRun run(scene);
+            if (screen) run.screen = [&screen = screen](Program& p) { return screen(p); };
+            NodeSearch search = run.node_search();
+            const Program root = start_on(run);
+            const std::vector<ExpansionLanding> landings = jump_now_landings(search, root);
+            std::map<std::pair<std::string, MovementType>, int> made;
+            search.choices_fn = [&made](MovementType kind, const GenerationContext& context) {
+                ++made[{program_key(*context.program), kind}];
+                return generate_choices(kind, context);
+            };
+            const std::int64_t limit = search.frame.max_inputs;
+            const double x = scene.initial.position[0], z = scene.initial.position[2];
+            const FasterTakeoffs first = faster_takeoffs(search, root, landings, {x, x, z, z}, limit, {}, no_budget);
+            std::vector<std::pair<Program, HeldTakeoff>> held;
+            for (const HeldTakeoff& r : first.reserves) held.emplace_back(root, r);
+            while (!held.empty()) {
+                const auto [expanded, reserve] = held.back();
+                held.pop_back();
+                const Program kept = held_takeoff(expanded, reserve, "reserve " + std::to_string(restores++), false);
+                for (const HeldTakeoff& r :
+                     faster_takeoffs(search, kept, std::nullopt, {x, x, z, z}, limit, {}, no_budget).reserves)
+                    held.emplace_back(kept, r);
+            }
+            for (const auto& [base, count] : made) EXPECT_EQ(1, count) << base.first;
+        }
+    EXPECT_GT(restores, 0u);
+}
+
+TEST(FasterTakeoffTests, ARestoredTakeoffReservePassesItsMadeProgramsToTheRestoredCopy) {
+    // The held copy stays only for its node and saves, so once restored only the pending copy keeps them.
+    FrontierRun run(step35());
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+    const FasterTakeoffs first = faster_takeoffs(search, root, jump_now_landings(search, root), {x, x, z, z},
+                                                 search.frame.max_inputs, {}, [] {});
+    ASSERT_FALSE(first.reserves.empty());
+    Continuation state;
+    state.decision_parents.emplace();
+    state.alternatives.emplace();
+    state.succeeded_nodes.emplace();
+    state.side_reserves.emplace();
+    Reserves reserves(state);
+    HeldAlternative alternative;
+    alternative.programs.push_back(held_takeoff(root, first.reserves.front(), "held", false));
+    alternative.watch.emplace();
+    reserves.hold("held", std::move(alternative));
+    const std::vector<const Program*> restored = reserves.restore({}, [](const Program&) { return PriorityKey{}; });
+    ASSERT_EQ(1u, restored.size());
+    EXPECT_EQ(first.reserves.front().programs, restored.front()->notes.takeoff_programs);
+    EXPECT_EQ(nullptr, state.alternatives->find("held")->programs.at(0).notes.takeoff_programs);
 }
 
 // `base` after `runs` more plain run ticks, each the first in generation order.

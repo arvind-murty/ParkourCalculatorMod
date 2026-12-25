@@ -154,9 +154,12 @@ std::vector<const Program*> Reserves::restore(const std::vector<NodeId>& frame_w
             node->waiting.push_back(i);
             continue;
         }
-        const Program& program = reserve.programs.at(static_cast<std::size_t>(reserve.next));
+        Program& program = reserve.programs.at(static_cast<std::size_t>(reserve.next));
         const NodeId id = node_id(program);
         restored.push_back(&state_->pending.emplace(std::get<PriorityKey>(entry), program)->second);
+        // The restored copy carries its decision's made take-off programs now; the held one, kept only for its node
+        // and saves, lets go of them.
+        program.notes.takeoff_programs.reset();
         add(id);
         if (held_side(reserve)) finish(id);
         ++reserve.next;
