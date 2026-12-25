@@ -73,11 +73,22 @@ std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::ve
     }
     std::vector<Rect> regions;
     for (const FaceSide& way : ways) regions.push_back(way.region);
-    std::vector<std::size_t> first = nearest_first(regions, forward, midpoint);
-    for (std::size_t i : nearest_first(regions, side, midpoint)) first.push_back(i);
+    return landing_sets(forward, side, backward, regions, midpoint);
+}
+
+std::vector<std::vector<std::size_t>> landing_sets(const std::vector<std::size_t>& forward,
+                                                   const std::vector<std::size_t>& side,
+                                                   const std::vector<std::size_t>& backward,
+                                                   const std::vector<Rect>& regions,
+                                                   const std::optional<std::array<double, 2>>& midpoint) {
+    auto ordered = [&](const std::vector<std::size_t>& set) {
+        return midpoint ? nearest_first(regions, set, *midpoint) : set;
+    };
+    std::vector<std::size_t> first = ordered(forward);
+    for (std::size_t i : ordered(side)) first.push_back(i);
     std::vector<std::vector<std::size_t>> out;
     if (!first.empty()) out.push_back(first);
-    if (!backward.empty()) out.push_back(nearest_first(regions, backward, midpoint));
+    if (!backward.empty()) out.push_back(ordered(backward));
     return out;
 }
 

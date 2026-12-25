@@ -37,6 +37,14 @@ LeaveClass way_class(const Face& face, const FaceSide& way, const Region& next);
 std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
                                                  const std::optional<Region>& next,
                                                  const std::array<double, 2>& midpoint);
+// The sets tried in turn from classes already found (indices into `regions`, each crossing's rectangle): forward then
+// side, then backward, an empty set left out; with a `midpoint`, each class nearest it first (nearest_first), else in
+// the given order. leave_sets' assembly, and that of a transfer's start variants by their landing groups.
+std::vector<std::vector<std::size_t>> landing_sets(const std::vector<std::size_t>& forward,
+                                                   const std::vector<std::size_t>& side,
+                                                   const std::vector<std::size_t>& backward,
+                                                   const std::vector<Rect>& regions,
+                                                   const std::optional<std::array<double, 2>>& midpoint);
 // The drop rule: every way of the first of `sets` with a way `open` accepts, in set order (none: no set has one).
 // `open` is asked of every way of a set before the next set.
 std::vector<std::size_t> open_ways(const std::vector<std::vector<std::size_t>>& sets,

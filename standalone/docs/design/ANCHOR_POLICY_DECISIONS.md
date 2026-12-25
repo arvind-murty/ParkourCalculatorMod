@@ -504,10 +504,13 @@ A landing back on the launch face is never judged; O11's fit decides whether it 
 
 ### Landing rules (`anchorSearch.backwardRules`)
 
-Two rules judge the region a move ends in against the decision's target, the guide
-set its heading aims at (T): a landing's regions, a ceiling hit's underside regions and a
-stepping case's position after (a top's or underside's rectangles, a corner's region as
-above; never a flight case's lower landing). They are settings, each `off`, `count` or `on`,
+Two rules judge the region a case holds the player in at a move's start and at its end
+against the decision's target, the guide set its heading aims at (T): at the start a
+ceiling hit's underside rectangle, a grind's position under its underside and a corner jump
+cancel's past its corner; at the end a landing's regions and a stepping case's position
+after (a top's rectangles, a corner's region as above); never a flight case's lower landing,
+which is neither. A whole move shows the start's verdict when it is backward, else the
+end's, and lists the start's measures, then the end's. They are settings, each `off`, `count` or `on`,
 with its own margin in blocks, required when the rule is not `off`:
 `{"closer": MODE, "closerMargin": M, "arrivesAway": MODE, "awayMargin": M}`. The default is
 closer `on` at 0.01 and arrives away `off` ([decisions](../DECISIONS_AND_PLANS.md)).
@@ -524,10 +527,13 @@ part nearest T (`nearest_set`) is the landing set S. Distances are horizontal.
   past. A landing past by more than the margin goes.
 
 A rule fires only where it fires at every point of S. The rules run in `reachable_option`
-(with its `rules`) and `corner_after` (`judge_region`, `heuristics/backward`), and skip a landing
-or stepping top back on the launch face (O11) and one on the target's face: that move reaches
-the anchor even where its reachable part lies past a guide edge that faces the approach (a
-goal whose objective points back, or a turn). Undersides and corner regions are never either. They need a heading,
+(with its `rules`) and `corner_after` (`judge_region`, `heuristics/backward`), and skip a region
+over the launch face (O11) or the target's face (`judged_face`, `movement/cases`): a landing's
+face, a blip's or step's higher top, a blip-up's higher face, a corner blip's or corner
+blip-up's lower face (the face its pretend face lies over). That move reaches the anchor even
+where its reachable part lies past a guide edge that faces the approach (a goal whose objective
+points back, or a turn). Undersides are never either, and a corner jump cancel's region past
+its corner lies over no face, so starts are always judged. They need a heading,
 so turnarounds skip them as above. A rule that is `on` makes the regions it fires on part
 of the move's backward variant, held as above, with reason `closer` or `arrives_away` (the
 measure as `need`). `count` holds nothing and records each region's measures on the move's

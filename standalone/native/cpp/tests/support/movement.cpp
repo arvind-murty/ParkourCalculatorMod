@@ -140,11 +140,13 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
     context.launch = AnchorScene(scene).launch_of(program);
     if (gate) context.gate = &*gate;
     for (const MovementChoice& c :
-         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
-        if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
-                        [&](const CaseEvent& e) { return e.movement_case == kind; }))
-            if (std::optional<Program> appended = append_choice(program, c); appended && in_reach(scene, *appended))
-                return *appended;
+         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context)) {
+        if (std::none_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                         [&](const CaseEvent& e) { return e.movement_case == kind; }))
+            continue;
+        if (std::optional<Program> appended = append_choice(program, c); appended && in_reach(scene, *appended))
+            return *appended;
+    }
     throw std::out_of_range("no " + name + " choice");
 }
 

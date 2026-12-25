@@ -986,7 +986,8 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItEndsOver) {
     // it ends on or over it, once as the case and, when the program ends grounded on it, once as the terminal support
     // (a blip-up keeps its landing height over the top). A slab boost visits its top as the case, then a tick later as
     // its landing and its terminal support. A corner case ends past the corner and a grind under a ceiling, so neither
-    // visits its face.
+    // visits its face; a grind's or corner jump cancel's whole move then visits the face it lands on, as its landing
+    // and its terminal support.
     const std::map<std::string, std::pair<bool, std::size_t>> visited{  // its lower face, its top's visits
         {"normal_step", {false, 2}},         {"slab_boost", {false, 1}},  {"blip", {true, 2}},
         {"blip_up", {true, 1}},              {"corner_blip", {true, 0}},  {"corner_blip_up", {true, 0}},
@@ -1000,6 +1001,8 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItEndsOver) {
         if (faces.first) expected.emplace_back(event.input + 1, event.lower_face.value());
         expected.insert(expected.end(), faces.second, Visit{event.input + 1, event.face.value()});
         if (name == "slab_boost") expected.insert(expected.end(), 2, Visit{event.input + 2, event.face.value()});
+        if (name == "grind" || name == "corner_jump_cancel")
+            expected.insert(expected.end(), 2, Visit{program.profile.duration, program.terminal_support.value()});
         const std::vector<Visit> visits = AnchorScene(scene).visits(program);
         ASSERT_FALSE(visits.empty());
         EXPECT_EQ(0, visits.front().first);  // the start
@@ -1007,12 +1010,13 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItEndsOver) {
     }
 }
 
-// The face a stepping program last visited after its case: its top, its lower face, or still the start.
-enum class LastVisit { top, lower, start };
+// The face a stepping program last visited after its case: its top, its lower face, or (a grind's or corner jump
+// cancel's whole move) the face it landed on.
+enum class LastVisit { top, lower, landed };
 const std::map<std::string, LastVisit> kLastVisit{
-    {"normal_step", LastVisit::top},         {"slab_boost", LastVisit::top},    {"blip", LastVisit::top},
-    {"blip_up", LastVisit::top},             {"corner_blip", LastVisit::lower}, {"corner_blip_up", LastVisit::lower},
-    {"corner_jump_cancel", LastVisit::start}, {"grind", LastVisit::start}};
+    {"normal_step", LastVisit::top},          {"slab_boost", LastVisit::top},    {"blip", LastVisit::top},
+    {"blip_up", LastVisit::top},              {"corner_blip", LastVisit::lower}, {"corner_blip_up", LastVisit::lower},
+    {"corner_jump_cancel", LastVisit::landed}, {"grind", LastVisit::landed}};
 
 TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
     // The next move launches from the last face visited, and the case's face is a reached anchor only once visited.
@@ -1022,10 +1026,9 @@ TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
         const Program program = test::stepping_program(name, scene);
         const CaseEvent& event = program.profile.case_events.back();
         const AnchorScene a(scene);
-        const std::string start = a.visits(program).front().second;
         const std::string expected = last == LastVisit::top     ? event.face.value()
                                      : last == LastVisit::lower ? event.lower_face.value()
-                                                                : start;
+                                                                : program.terminal_support.value();
         const std::optional<Visit> launch = a.launch(program);
         ASSERT_TRUE(launch);
         EXPECT_EQ(expected, launch->second);
@@ -1098,23 +1101,27 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
     // The objective's end set is on the face the program's rows hold it over, by a landing's rule: the box every
     // horizontal row of that state bounds (the face's rows and, at a corner blip's landing, its own outside and tangent
     // rows) clipped to the reach there, then its part nearest the target. The higher top at input + 1, a corner blip's
-    // lower face at its landing input, a grind's underside at input + 1; a corner jump cancel stands on no face, so the
-    // start's guide set stays. The route and reach are the gate's, as the node objective reads them; each program is
-    // generated with the gate, so the player can make it and the clip is never skipped.
+    // lower face at its landing input; a grind's or corner jump cancel's whole move ends on the face it lands on, at
+    // its landing tick (in these fixtures its jump tick). The route and reach are the gate's, as the node
+    // objective reads them; each program is generated with the gate, so the player can make it and the clip is never
+    // skipped.
     struct EndRows {
         std::int64_t after;  // the rows' state past the case's input
         bool lower;          // on the lower face
+        bool landed = false; // on the face the whole move lands on
     };
-    const EndRows top{1, false}, lower{0, true};
+    const EndRows top{1, false}, lower{0, true}, landed{1, false, true};
     const std::map<std::string, std::optional<EndRows>> ends{
-        {"normal_step", top},          {"slab_boost", top},       {"blip", top},
-        {"blip_up", top},              {"corner_blip", lower},    {"corner_blip_up", lower},
-        {"corner_jump_cancel", std::nullopt}, {"grind", EndRows{1, false}}};
+        {"normal_step", top},       {"slab_boost", top},    {"blip", top},
+        {"blip_up", top},           {"corner_blip", lower}, {"corner_blip_up", lower},
+        {"corner_jump_cancel", landed}, {"grind", landed}};
     for (const auto& [name, rows] : ends) {
         SCOPED_TRACE(name);
         Scene scene;
         const Program program = test::stepping_program(name, scene, true);
         const CaseEvent& event = program.profile.case_events.back();
+        const std::string face =
+            rows && rows->landed ? *program.terminal_support : rows && rows->lower ? *event.lower_face : *event.face;
         const GuideView view = guide_view(goal_spec(scene, kNull), scene, {});
         const std::vector<NumBox>& target = view.guide_plan.sets.back();
         InteractionGate gate(scene);
@@ -1127,7 +1134,11 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
             EXPECT_EQ(view.guide_plan.sets.at(0), set.boxes);
             continue;
         }
-        const std::int64_t state = event.input + rows->after;
+        // A whole move's landing tick: its landing contact's (a Y contact's region tick is its offset).
+        std::int64_t state = event.input + rows->after;
+        if (rows->landed)
+            for (const ContactEvent& e : program.profile.contact_events)
+                if (e.role == ContactRole::landing) state = e.offset;
         NumBox box{-INFINITY, -INFINITY, -INFINITY, INFINITY, INFINITY, INFINITY};
         for (const ConstraintRow& r : program.profile.position_constraints) {
             if (r.t1 != state || (r.t2 && r.t2 != r.t1) ||
@@ -1137,11 +1148,10 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
             if (r.cmp == Comparison::greater_equal) box[a] = std::max(box[a], r.rhs);
             else box[a + 3] = std::min(box[a + 3], r.rhs);
         }
-        const Region bounds =
-            bounding_region(scene_geometry(scene).face(rows->lower ? *event.lower_face : *event.face).regions);
+        const Region bounds = bounding_region(scene_geometry(scene).face(face).regions);
         EXPECT_TRUE(bounds[0] <= box[0] && box[3] <= bounds[2] && bounds[1] <= box[2] && box[5] <= bounds[3]);
         EXPECT_EQ(state, set.state);
-        EXPECT_EQ(rows->lower ? *event.lower_face : *event.face, set.face);
+        EXPECT_EQ(face, set.face);
         const SpaceBox& at = reach.states.at(static_cast<std::size_t>(state));
         box[0] = std::max(box[0], at.x[0]);
         box[3] = std::min(box[3], at.x[1]);
@@ -1423,11 +1433,18 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         if (!best) throw std::invalid_argument("no values");
         return *best - base.profile.duration;
     };
+    // The fastest plain jump (jump) or no-jump move (not) onto `owner`: a ceiling hit's or grind's whole move, which
+    // also starts with a jump, is no plain jump.
     auto fastest = [&](const std::string& owner, bool jump) {
         std::optional<std::int64_t> best;
-        for (const auto& [c, child] : children(root, types))
-            if (c.profile.jump.at(0) == jump && landed(child) && child.terminal_support == owner)
+        for (const auto& [c, child] : children(root, types)) {
+            const Profile& p = c.profile;
+            const bool plain = p.case_events.empty() &&
+                               std::none_of(p.contact_events.begin(), p.contact_events.end(),
+                                            [](const ContactEvent& e) { return e.role == ContactRole::ceiling; });
+            if (p.jump.at(0) == jump && (!jump || plain) && landed(child) && child.terminal_support == owner)
                 best = best ? std::min(*best, child.profile.duration) : child.profile.duration;
+        }
         if (!best) throw std::invalid_argument("no values");
         return *best;
     };
@@ -1482,21 +1499,18 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     std::optional<std::int64_t> on_ledge;
     {
         const AnchorScene a(s);
-        for (const auto& [c, m] : children(root, types)) {
-            if (!(c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(cancel)))
-                continue;
-            for (const auto& [c2, e] : children(m, types))
-                if (landed(e) && e.terminal_support == std::string("ledge"))
-                    on_ledge = on_ledge ? std::min(*on_ledge, e.profile.duration) : e.profile.duration;
-        }
+        for (const auto& [c, m] : children(root, types))  // the cancel's whole moves onto the ledge
+            if (c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(cancel) && landed(m) &&
+                m.terminal_support == std::string("ledge"))
+                on_ledge = on_ledge ? std::min(*on_ledge, m.profile.duration) : m.profile.duration;
     }
     ASSERT_TRUE(on_ledge.has_value());
     // With no landing on start, the cancel's fastest entry is its landing on the ledge.
     EXPECT_TRUE(json_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
     EXPECT_EQ(on_ledge, table_onto("ledge"));
     EXPECT_GT(*on_ledge, 2);
-    // With no ledge the cancel still ends in the air past the corner, and the table lists its fall onto low, as it
-    // lists a grind's. Generation builds it too, ending in the air after its jump tick.
+    // With no ledge the cancel still passes the corner, and the table lists its fall onto low, as it lists a grind's.
+    // Generation builds it whole, landing there.
     s = course(kNull);
     ASSERT_EQ(1u, entries_of(types).count(cancel));
     EXPECT_TRUE(table_onto("low").has_value());
@@ -1508,7 +1522,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
                 break;
             }
     ASSERT_FALSE(cancels.empty());
-    for (const MovementChoice& c : cancels) EXPECT_FALSE(c.profile.grounded.back());
+    for (const MovementChoice& c : cancels) EXPECT_TRUE(c.profile.grounded.back());
     std::set<EntryKind> kinds;
     for (const auto& [k, e] : entries_of({MovementType::normal})) kinds.insert(k.kind);
     EXPECT_EQ((std::set<EntryKind>{EntryKind::anchor, EntryKind::landing}), kinds);

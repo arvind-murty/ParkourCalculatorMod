@@ -131,22 +131,17 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
     return out;
 }
 
-namespace {
-
-// Whether the landing rules judge a position after on `face`: never on the launch face or the decision's target face.
-bool after_rules(const GenerationContext& context, const std::string& face) {
+bool judged_face(const GenerationContext& context, const std::string& face) {
     return !(context.launch && context.launch->face == face) &&
            !(context.forward && context.forward->target_face == face);
 }
-
-}  // namespace
 
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping) {
     const Stepping s = stepping(event);
     if (s.after == After::corner) return {TopChoice{}};
     const std::string& face = *s.face;
     return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping,
-                       after_rules(context, face));
+                       judged_face(context, face));
 }
 
 std::optional<ReachedOption> after_rectangle(const GenerationContext& context, const CaseEvent& event,
@@ -154,13 +149,14 @@ std::optional<ReachedOption> after_rectangle(const GenerationContext& context, c
     const Stepping s = stepping(event);
     const std::string& face = *s.face;
     return reachable_rectangle(context, rectangle, s.state, jumping,
-                               {face, s.after == After::underside ? "grind" : "top"}, after_rules(context, face));
+                               {face, s.after == After::underside ? "grind" : "top"}, judged_face(context, face));
 }
 
 TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                        bool jumping) {
     TopChoice out;
-    if (!context.forward) return out;
+    // A corner blip or corner blip-up ends over its lower face (retained_launch); a corner jump cancel over none.
+    if (!context.forward || (event.lower_face && !judged_face(context, *event.lower_face))) return out;
     const Stepping s = stepping(event);
     const std::optional<SpaceBox> reach = approach_state(context, s.state, jumping);
     if (!reach) return out;

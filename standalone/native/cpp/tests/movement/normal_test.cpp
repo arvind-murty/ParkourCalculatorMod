@@ -264,15 +264,19 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
         const Value profile = to_value(choice->profile);
         const Value events = key(profile, "caseEvents");
         const Value event = items(events).at(0);
-        EXPECT_EQ(as_int(key(event, "input")) + (name == "slab_boost" ? 2 : 1), choice->profile.duration);
+        // A grind or corner jump cancel is built whole: it ends at its landing after the case (here, on its jump
+        // tick over a face at the take-off height: two inputs).
+        const bool whole = name == "grind" || name == "corner_jump_cancel";
+        if (!whole) EXPECT_EQ(as_int(key(event, "input")) + (name == "slab_boost" ? 2 : 1), choice->profile.duration);
         EXPECT_TRUE(append_choice(program, *choice).has_value());
         if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
             EXPECT_TRUE(choice->profile.grounded.back());
             EXPECT_FALSE(choice->terminal_support.has_value());
         }
-        if (name == "grind" || name == "corner_jump_cancel") {
-            EXPECT_EQ(1, choice->profile.duration);
-            EXPECT_FALSE(choice->profile.grounded.back());
+        if (whole) {
+            EXPECT_LE(as_int(key(event, "input")) + 1, choice->profile.duration);  // its case, then its landing
+            EXPECT_TRUE(choice->profile.grounded.back());
+            EXPECT_TRUE(choice->terminal_support.has_value());
         }
         if (name == "slab_boost") {
             EXPECT_TRUE(choice->profile.grounded.back());
@@ -282,7 +286,7 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
 }
 
 TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
-    // At its input limit a program has no next move, on the ground or in the air after a grind.
+    // At its input limit a program has no next move: on the ground, and on the ground after a grind's whole move.
     const Scene scene = prepare_scene(key(stepping_fixture("grind"), "request"));
     const Program grounded = default_program(scene);
     GenerationContext context;  // no gate: the context's own scene
@@ -294,11 +298,12 @@ TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
         context.launch = AnchorScene(scene).launch_of(program);
         return context;
     };
-    std::optional<Program> airborne;
+    std::optional<Program> ground;
     for (const MovementChoice& c : generate_choices(MovementType::ceiling, at(grounded, 40)))
-        if (!airborne && !c.profile.grounded.back()) airborne = append_choice(grounded, c);
-    ASSERT_TRUE(airborne.has_value());
-    for (const Program& program : {grounded, *airborne})
+        if (!ground && !c.profile.case_events.empty()) ground = append_choice(grounded, c);
+    ASSERT_TRUE(ground.has_value());
+    EXPECT_TRUE(ground->profile.grounded.back());
+    for (const Program& program : {grounded, *ground})
         for (const std::int64_t left : {0, -1})
             for (const MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
                 SCOPED_TRACE(std::to_string(program.profile.duration) + " ticks, " + std::to_string(left) + " left, " +
@@ -556,14 +561,12 @@ Value case_events(const Value& choice) { return key(key(choice, "profile"), "cas
 TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
-    Program program = select(default_program(scene), scene, MovementType::ceiling, [](const Value& c) {
-        for (const Value& e : items(case_events(c)))
-            if (json_equal(key(e, "case"), text("grind"))) return true;
-        return false;
-    });
-    program = select(program, scene, MovementType::stepping, [&](const Value& c) {
-        return json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block)) &&
-               json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+    // The grind and its blip onto the goal are one whole move.
+    const Program program = select(default_program(scene), scene, MovementType::ceiling, [&](const Value& c) {
+        const Array& cases = items(case_events(c));
+        return cases.size() == 2 && json_equal(key(cases.at(0), "case"), text("grind")) &&
+               json_equal(key(cases.at(1), "case"), text("blip")) &&
+               json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block));
     });
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
@@ -605,14 +608,13 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
+    // The grind under the ceiling and its blip onto the raised floor are one whole move.
     program = select(program, scene, MovementType::ceiling, [](const Value& c) {
-        for (const Value& e : items(case_events(c)))
-            if (json_equal(key(e, "case"), text("grind")) && json_equal(key(e, "face"), text("ceiling under"))) return true;
-        return false;
-    });
-    program = select(program, scene, MovementType::stepping, [](const Value& c) {
-        return json_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
-               json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+        const Array& cases = items(case_events(c));
+        return cases.size() == 2 && json_equal(key(cases.at(0), "case"), text("grind")) &&
+               json_equal(key(cases.at(0), "face"), text("ceiling under")) &&
+               json_equal(key(cases.at(1), "case"), text("blip")) &&
+               json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
     });
     for (int i = 0; i < 3; ++i)
         program = select(program, scene, MovementType::normal, [](const Value& c) {
@@ -620,14 +622,12 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
             return json_equal(key(profile, "duration"), integer_value(1)) && !is_truthy(items(key(profile, "jump")).at(0)) &&
                    json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
+    // The ceiling hit and its landing on the goal are one whole move.
     program = select(program, scene, MovementType::ceiling, [](const Value& c) {
+        bool hit = false;
         for (const Value& e : items(key(key(c, "profile"), "contactEvents")))
-            if (json_equal(key(e, "face"), text("second_ceiling under"))) return true;
-        return false;
-    });
-    program = select(program, scene, MovementType::normal, [&](const Value& c) {
-        return !is_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
-               json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
+            hit = hit || json_equal(key(e, "face"), text("second_ceiling under"));
+        return hit && json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
     });
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");

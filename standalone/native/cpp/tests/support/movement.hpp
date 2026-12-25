@@ -23,9 +23,11 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
-// The fixture's stepping case appended to an empty program, as the stepping generators make it; `scene` is set to the
-// fixture's scene. Generation runs without a gate; `reachable` generates with the start face's gate and launch, as the
-// search does, keeping only variants each of whose states is in reach. Either way the first variant in_reach is kept.
+// The fixture's stepping case appended to an empty program, as the stepping generators make it (a grind or corner jump
+// cancel as its whole move: in the fixtures, a two-input landing on its jump tick, where its position after is);
+// `scene` is set to the fixture's scene. Generation runs
+// without a gate; `reachable` generates with the start face's gate and launch, as the search does, keeping only
+// variants each of whose states is in reach. Either way the first variant in_reach is kept.
 Program stepping_program(const std::string& name, Scene& scene, bool reachable = false);
 // Whether the screen's reach checks leave `program` (no reach contradiction, its required contacts reachable). Each
 // rectangle of a face is its own program and generation checks each state's rows alone, so some generated programs

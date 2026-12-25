@@ -14,6 +14,8 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/contacts.hpp"
+#include "pkc/heuristics/backward.hpp"
+#include "pkc/heuristics/sides.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
@@ -731,23 +733,38 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
     // (choice_approaches): a ceiling start's hit input is its first rise through the underside; an ending's landing
     // tick (airtime - 1) is its first descent through the face it lands on (a blip family's lower face), and its
     // height the feet's there.
+    // A ceiling hit's, grind's and corner jump cancel's ending against its start's own trace: the approach replay with
+    // the start's vertical contact (its whole move's schedule).
+    std::map<StartKind, std::size_t> endings;
     std::size_t hits = 0, flights = 0, landings = 0;
-    for (const Scene& s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, "")}) {
+    for (const Scene& s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, ""), cancel_course(0.7, 2)}) {
         InteractionGate gate(s);
         const GenerationContext c = test::context(on_start(s), gate);
         std::map<bool, Trace> approach;
         for (const Approach& a : approaches(c)) approach.emplace(a.jumping, a.trace);
         for (const AirborneStart& start : gate.transfers(c.launch).starts) {
-            const Trace& trace = approach.at(start.kind != StartKind::walk_off);
+            std::optional<Trace> own;  // the start's own trace, for a start with a contact of its own
+            const double feet = c.state.position;
             if (start.kind == StartKind::ceiling) {
-                EXPECT_EQ(first_rise(trace, gate.geometry().face(start.via.value()).plane), start.hit);
+                EXPECT_EQ(first_rise(approach.at(true), gate.geometry().face(start.via.value()).plane), start.hit);
                 ++hits;
+                const double plane = gate.geometry().face(*start.via).plane;
+                own = replay(c.state, 200, true, {VerticalContact{*start.hit + 1, 1, plane}}, {}, c.threshold);
+            } else if (start.kind == StartKind::grind || start.kind == StartKind::corner_jump_cancel) {
+                const Face& via = gate.geometry().face(start.via.value());
+                CaseEvent event;
+                event.movement_case =
+                    start.kind == StartKind::grind ? MovementCase::grind : MovementCase::corner_jump_cancel;
+                event.input = 0;
+                event.plane = feet;
+                if (start.kind == StartKind::grind) event.clearance = via.plane - feet;
+                else event.higher_height = via.plane;
+                own = replay(c.state, 200, true, {case_contact(event)}, {}, c.threshold);
             }
+            const Trace& trace = own ? *own : approach.at(start.kind != StartKind::walk_off);
             for (const FlightEnding& ending : start.endings) {
                 if (ending.airtime > c.max_inputs) continue;  // past the approach's horizon
-                if (start.kind == StartKind::ceiling || start.kind == StartKind::grind ||
-                    start.kind == StartKind::corner_jump_cancel)
-                    continue;  // their flights continue from the mid-air state (the approach has no contact)
+                if (own) ++endings[start.kind];
                 const Face& face = gate.geometry().face(ending.kind == EndingKind::land ? ending.target.face
                                                                                         : ending.via.value());
                 const std::optional<std::int64_t> landing = first_descent(trace, face.plane);
@@ -761,52 +778,73 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
     EXPECT_GT(hits, 0u);
     EXPECT_GT(flights, 0u);
     EXPECT_GT(landings, 0u);
+    EXPECT_GT(endings[StartKind::ceiling], 0u);
+    EXPECT_GT(endings[StartKind::corner_jump_cancel], 0u);
 }
 
+Scene scene_of(const std::string& position, const std::string& goal, const std::string& blocks);  // below
+
 TEST(TransferTableTests, AChoiceEndsWithinTheInputLimit) {
-    // A landing is built only when its landing state (its airtime) is within the inputs left, as the approach replay's
-    // horizon held it: with its airtime left it is, with one input fewer it is not; a ceiling hit likewise by its
-    // contact state (its hit input + 1). Checked on the ones built with every input left.
-    const Scene s = course();
-    InteractionGate gate(s);
-    const GenerationContext c = test::context(on_start(s), gate);
-    auto built = [&](MovementType type, std::int64_t inputs, const std::function<bool(const MovementChoice&)>& is) {
-        GenerationContext limited = c;
-        limited.max_inputs = inputs;
-        const std::vector<MovementChoice> all = generate_choices(type, limited);
-        return std::any_of(all.begin(), all.end(), is);
-    };
-    std::size_t landings = 0, hits = 0;
-    for (const AirborneStart& start : gate.transfers(c.launch).starts) {
-        if (start.kind == StartKind::jump)
+    // A whole move is built only when its landing state (its airtime) is within the inputs left, as the approach
+    // replay's horizon held it: with its airtime left it is, with one input fewer it is not. Checked on every start's
+    // land endings built with every input left: a jump's, and a ceiling hit's, grind's and corner jump cancel's, whose
+    // start comes first in the same move (each from its start's generator, start_generator).
+    std::map<StartKind, std::size_t> landings;
+    // A grind into lid (underside 2.3 in player space over x -0.3..1.3) from beside it on start (x up to 2.3), its
+    // +x side, landing back on start.
+    const Scene grind = scene_of("[1.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 2, 2, 1]]},
+        {"id": "east", "boxes": [[3, 0, -1, 4, 1.5, 2]]}, {"id": "lid", "boxes": [[0, 4.1, 0, 1, 5, 1]]})");
+    for (const Scene& s : {course(), cancel_course(0.7, 2), grind}) {
+        InteractionGate gate(s);
+        const GenerationContext c = test::context(on_start(s), gate);
+        auto built = [&](MovementType type, std::int64_t inputs, const std::function<bool(const MovementChoice&)>& is) {
+            GenerationContext limited = c;
+            limited.max_inputs = inputs;
+            const std::vector<MovementChoice> all = generate_choices(type, limited);
+            return std::any_of(all.begin(), all.end(), is);
+        };
+        for (const AirborneStart& start : gate.transfers(c.launch).starts) {
+            if (start.kind == StartKind::walk_off) continue;
+            const MovementType type = start.kind == StartKind::jump                 ? MovementType::normal
+                                      : start.kind == StartKind::corner_jump_cancel ? MovementType::stepping
+                                                                                     : MovementType::ceiling;
+            // Whether `choice` starts as `start` does: its first case (a grind or cancel) or its ceiling contact on
+            // `via`, or a plain jump.
+            auto starts_so = [&](const MovementChoice& choice) {
+                const Profile& p = choice.profile;
+                const bool ceiling = std::any_of(p.contact_events.begin(), p.contact_events.end(), [&](const auto& e) {
+                    return e.role == ContactRole::ceiling && e.face == start.via;
+                });
+                switch (start.kind) {
+                case StartKind::jump: return p.jump.at(0) && p.case_events.empty() && p.contact_events.size() == 1;
+                case StartKind::ceiling: return ceiling;
+                case StartKind::grind:
+                case StartKind::corner_jump_cancel:
+                    return !p.case_events.empty() && p.case_events.front().face == start.via &&
+                           p.case_events.front().movement_case == (start.kind == StartKind::grind
+                                                                       ? MovementCase::grind
+                                                                       : MovementCase::corner_jump_cancel);
+                case StartKind::walk_off: return false;
+                }
+                return false;
+            };
             for (const FlightEnding& ending : start.endings) {
                 if (ending.kind != EndingKind::land) continue;
                 auto lands = [&](const MovementChoice& choice) {
-                    return choice.profile.jump.at(0) && choice.terminal_support == ending.target.face &&
-                           choice.profile.duration == ending.airtime && choice.profile.case_events.empty();
+                    return starts_so(choice) && choice.terminal_support == ending.target.face &&
+                           choice.profile.duration == ending.airtime && choice.profile.grounded.back();
                 };
-                if (!built(MovementType::normal, c.max_inputs, lands)) continue;
-                EXPECT_TRUE(built(MovementType::normal, ending.airtime, lands)) << ending.target.face;
-                EXPECT_FALSE(built(MovementType::normal, ending.airtime - 1, lands)) << ending.target.face;
-                ++landings;
+                if (!built(type, c.max_inputs, lands)) continue;
+                SCOPED_TRACE(start_name(start.kind) + " onto " + ending.target.face);
+                EXPECT_TRUE(built(type, ending.airtime, lands));
+                EXPECT_FALSE(built(type, ending.airtime - 1, lands));
+                ++landings[start.kind];
             }
-        if (start.kind == StartKind::ceiling) {
-            const std::int64_t state = start.hit.value() + 1;
-            auto meets = [&](const MovementChoice& choice) {
-                const std::vector<ContactEvent>& events = choice.profile.contact_events;
-                const bool hit = std::any_of(events.begin(), events.end(), [&](const ContactEvent& e) {
-                    return e.role == ContactRole::ceiling && e.face == start.via;
-                });
-                return choice.profile.duration == state && hit;
-            };
-            if (!built(MovementType::ceiling, c.max_inputs, meets)) continue;
-            EXPECT_TRUE(built(MovementType::ceiling, state, meets)) << *start.via;
-            EXPECT_FALSE(built(MovementType::ceiling, state - 1, meets)) << *start.via;
-            ++hits;
         }
     }
-    EXPECT_GT(landings, 0u);
-    EXPECT_GT(hits, 0u);
+    for (const StartKind kind :
+         {StartKind::jump, StartKind::ceiling, StartKind::grind, StartKind::corner_jump_cancel})
+        EXPECT_GT(landings[kind], 0u) << start_name(kind);
 }
 
 TEST(TransferTableTests, APretendFacesBlipFamilyEndingsAreTheGeneratorsToo) {
@@ -1272,7 +1310,8 @@ TEST(TransferTableTests, AContradictoryCombinationIsNoEntry) {
     }
     {
         // A grind under lid (underside 2.3 in player space, x -0.3..1.3) holds the player under it on its second state,
-        // where a landing on seam (x 1.35 on) cannot: the grind lands on start only.
+        // where a landing on seam (x 1.35 on) cannot: the grind lands on start only. Its whole move is built from the
+        // table even without a gate, so the combination is never built.
         SCOPED_TRACE("grind");
         const Scene s = scene_of("[0.5, 2, 0.5]", "seam", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
             {"id": "seam", "boxes": [[1.65, 1, 0, 2.65, 2, 1]]}, {"id": "lid", "boxes": [[0, 4.1, 0, 1, 5, 1]]})");
@@ -1285,7 +1324,7 @@ TEST(TransferTableTests, AContradictoryCombinationIsNoEntry) {
                 EXPECT_FALSE(lands(start, "seam"));
             }
         EXPECT_TRUE(grinds);
-        EXPECT_GT(no_gate_built(s, "grind", "seam"), 0u);
+        EXPECT_EQ(0u, no_gate_built(s, "grind", "seam"));
         expect_generated_in_table(s, on_start(s), 8);
     }
 }
@@ -1479,11 +1518,11 @@ TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
 
 TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
     // With no gate generation checks no reach, so it builds every variant of every move it lists: on every path both
-    // list, its moves' rows are exactly the table's combinations. A walk-off takes only its landing group's first group
-    // of ways, so a walk-off path's moves are each one of the table's combinations and are compared on their ending
-    // variants; the gated tests compare the ways. From the supported launches of the scenes above, the stepping
-    // fixtures, and the pretend faces gated generation ends on (entries and corners there are at the pretend feet, not
-    // the face's plane).
+    // list, its moves' rows are exactly the table's combinations. A walk-off, grind or corner jump cancel takes only
+    // its landing groups' first group of start variants (the drop rule), so its path's moves are each one of the
+    // table's combinations and are compared on their ending variants; the gated tests compare the start variants. From
+    // the supported launches of the scenes above, the stepping fixtures, and the pretend faces gated generation ends
+    // on (entries and corners there are at the pretend feet, not the face's plane).
     struct Case {
         Scene scene;
         Program root;
@@ -1517,17 +1556,22 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
         const std::map<Path, std::set<Rows>> whole = table_rows(table), endings = table_rows(table, true);
         std::map<Path, std::set<Rows>> generated;
         std::map<Path, std::int64_t> airtime;  // the generator's fastest on each path
-        const AirborneStart* walk_offs = nullptr;
-        for (const AirborneStart& start : table.starts)
-            if (start.kind == StartKind::walk_off) walk_offs = &start;
+        // The table's start of a path whose start variants the drop rule picks (a walk-off's ways, a grind's entries,
+        // a corner jump cancel's corners), if listed.
+        auto grouped = [&](const Path& path) -> const AirborneStart* {
+            if (path.start != "walk_off" && path.start != "grind" && path.start != "corner_jump_cancel") return nullptr;
+            for (const AirborneStart& start : table.starts)
+                if (start_name(start.kind) == path.start && start.via == path.via) return &start;
+            return nullptr;
+        };
         for (const Generated& g : generated_ends(c.scene, c.root, 0, false)) {
-            // A walk-off's rows are a table way's, then its ending's: one of the table's combinations, compared on
-            // its ending's rows below.
+            // Its rows are a table start variant's, then its ending's: one of the table's combinations, compared on its
+            // ending's rows below (the drop rule takes only the first landing group with a variant).
             Rows rows = g.rows;
-            if (g.path.start == "walk_off" && walk_offs) {
+            if (const AirborneStart* start = grouped(g.path)) {
                 const auto listed = whole.find(g.path);
                 EXPECT_TRUE(listed != whole.end() && listed->second.count(g.rows)) << trace_of(g.path);
-                for (const TransferVariant& way : walk_offs->variants)
+                for (const TransferVariant& way : start->variants)
                     if (!way.rows.empty() && way.rows.size() <= rows.size() &&
                         std::equal(way.rows.begin(), way.rows.end(), rows.begin())) {
                         rows.erase(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(way.rows.size()));
@@ -1570,20 +1614,18 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
                 ++formula;
                 continue;
             }
-            const std::set<Rows>& expected = path.start == "walk_off" ? endings.at(path) : listed->second;
+            const AirborneStart* start = grouped(path);
+            const std::set<Rows>& expected = start ? endings.at(path) : listed->second;
             // With no gate generation also builds combinations whose rows contradict, which the table leaves out; a
-            // walk-off's generated rows are its ending's alone, which hold when one of the table's ways holds with
-            // them.
+            // grouped start's generated rows are its ending's alone, which hold when one of the table's start variants
+            // holds with them.
             std::set<Rows> holding;
             for (const Rows& r : rows) {
                 bool holds = rows_bound_regions(r);
-                if (path.start == "walk_off")
-                    for (const AirborneStart& start : table.starts)
-                        if (start.kind == StartKind::walk_off)
-                            holds = std::any_of(start.variants.begin(), start.variants.end(),
-                                                [&](const TransferVariant& way) {
-                                                    return rows_bound_regions(joined(way.rows, r));
-                                                });
+                if (start)
+                    holds = std::any_of(start->variants.begin(), start->variants.end(), [&](const TransferVariant& v) {
+                        return rows_bound_regions(joined(v.rows, r));
+                    });
                 if (holds) holding.insert(r);
             }
             std::size_t missing = 0, extra = 0;  // table combinations not generated, generated moves not listed
@@ -1601,10 +1643,131 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
     for (const char* kind : {"jump", "ceiling", "grind", "corner_jump_cancel", "walk_off", "step", "slab_boost", "land",
                              "blip", "blip_up", "corner_blip", "corner_blip_up"})
         EXPECT_TRUE(compared.count(kind)) << kind;
-    EXPECT_GT(contradicting, 0u);  // course()'s corner jump cancel back onto start among them
+    // Every move, a grind's and corner jump cancel's whole moves included, is built from the table, which lists no
+    // combination whose rows contradict: none is generated (course()'s corner jump cancel back onto start among them).
+    EXPECT_EQ(0u, contradicting);
     EXPECT_TRUE(from_pretend.count("walk_off"));
     EXPECT_TRUE(from_pretend.count("step") || from_pretend.count("slab_boost") ||
                 from_pretend.count("corner_jump_cancel"));
+}
+
+TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
+    // Every move generated from a grounded start at sampled decision points and headings, against the helpers alone.
+    // Kind 1 (by the landing): a start variant from the backward group is built only when no forward or side variant
+    // of its ending variant reaches (the reach: rows_reachable, after_rectangle for a grind, the corner crossing for a
+    // cancel). Kind 2 (by the arrival): each judged crossing (a grind's entry or cancel's corner, then a blip family's
+    // entry or corner; never a walk-off way) gets side_role against its own face's edges; move_role combines them; a
+    // backward move holds a backward verdict, and a tagged move's tag lists exactly those crossings, forward when every
+    // one is. Counts each cell, so a scene that stops reaching one fails.
+    std::map<std::string, int> cells;
+    const std::string corner_blocks = R"({"id": "slab", "boxes": [[1, 0, -2, 2, 1.5, 2]]},
+        {"id": "back", "boxes": [[-5, -1, -2, -3, 0.5, 2]]}, {"id": "far", "boxes": [[2.5, -1, -2, 5, 0.5, 2]]})";
+    std::vector<Scene> scenes{
+        scene_of("[1.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 2, 2, 1]]},
+            {"id": "east", "boxes": [[3, 0, -1, 4, 1.5, 2]]}, {"id": "lid", "boxes": [[0, 4.1, 0, 1, 5, 1]]})"),
+        scene_of("[-0.5, 1, 0.5]", "back", R"({"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]}, )" + corner_blocks),
+        cancel_course(0.7, 2), cancel_course(0.85, 2), blip_course(1.7, 2, kLowLid)};
+    for (const std::string name : {"corner_jump_cancel", "grind"})
+        scenes.push_back(prepare_scene(test::key(test::stepping_fixture(name), "request")));
+    const std::vector<std::array<double, 2>> headings{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}};
+    for (std::size_t n = 0; n < scenes.size(); ++n) {
+        SCOPED_TRACE(n);
+        const Scene& s = scenes[n];
+        InteractionGate gate(s);
+        const SceneGeometry& geometry = gate.geometry();
+        const Program root = on_start_face(s);
+        const Region bounds = bounding_region(geometry.face(*root.terminal_support).regions);
+        for (const double fx : {0., .5, 1.})
+            for (const double fz : {0., .5, 1.})
+                for (const auto& heading : headings) {
+                    const std::array<double, 2> point{bounds[0] + fx * (bounds[2] - bounds[0]),
+                                                      bounds[1] + fz * (bounds[3] - bounds[1])};
+                    GenerationContext c = test::context(root, gate);
+                    c.decision_point = std::vector<double>{point[0], point[1]};
+                    c.forward = Forward{point, leg_class(heading[0], heading[1]).allowed};
+                    const TransferTable& table = gate.transfers(c.launch);
+                    for (const MovementType type :
+                         {MovementType::normal, MovementType::stepping, MovementType::ceiling})
+                        for (const MovementChoice& choice : generate_choices(type, c))
+                            for (const AirborneStart& start : table.starts)
+                                for (const FlightEnding& ending : start.endings)
+                                    for (const EndingVariant& v : ending.variants)
+                                        for (std::size_t i = 0; i < start.variants.size(); ++i) {
+                                            const TransferVariant& from = start.variants[i];
+                                            if (joined(from.rows, v.rows) != choice.profile.position_constraints)
+                                                continue;
+                                            const bool grouped =
+                                                start.kind == StartKind::grind ||
+                                                start.kind == StartKind::corner_jump_cancel ||
+                                                (start.kind == StartKind::walk_off && c.launch->supported);
+                                            // Kind 1.
+                                            auto open = [&](std::size_t j) {
+                                                const TransferVariant& w = start.variants[j];
+                                                const bool jumping = start.kind != StartKind::walk_off;
+                                                const GateLabel l{"test", "kind1"};
+                                                if (!rows_reachable(c, w.rows, jumping, l)) return false;
+                                                if (start.kind == StartKind::corner_jump_cancel)
+                                                    return corner_crossing_reachable(c, w.rows, 0, true, l);
+                                                return true;
+                                            };
+                                            if (grouped) {
+                                                const bool backward =
+                                                    std::count(v.backward.begin(), v.backward.end(), i) > 0;
+                                                ++cells["kind1 " + start_name(start.kind) +
+                                                        (backward ? " backward" : " forward or side")];
+                                                if (backward) {
+                                                    for (const auto* g : {&v.forward, &v.side})
+                                                        for (std::size_t j : *g)
+                                                            EXPECT_FALSE(open(j)) << "backward built with " << j;
+                                                }
+                                            }
+                                            // Kind 2: the judged crossings, in the move's order.
+                                            std::vector<std::pair<ConstraintRow, const Face*>> crossings;
+                                            if (start.kind == StartKind::grind ||
+                                                start.kind == StartKind::corner_jump_cancel)
+                                                crossings.push_back({from.rows.at(from.crossing_begin),
+                                                                     &geometry.face(*start.via)});
+                                            if (ending.kind != EndingKind::land)
+                                                crossings.push_back({v.rows.at(v.crossing_begin),
+                                                                     &geometry.face(*ending.higher)});
+                                            if (crossings.empty()) continue;
+                                            std::vector<SideRole> roles;
+                                            for (const auto& [row, face] : crossings) {
+                                                std::vector<ConstraintRow> edges;
+                                                for (const Edge& e : face->edges)
+                                                    if (e.axis != 1) edges.push_back(outside_row(e, 0));
+                                                roles.push_back(
+                                                    side_role(row, edges, *c.decision_point, &c.forward->allowed));
+                                            }
+                                            const MoveRole role = move_role(roles);
+                                            ++cells["kind2 crossings " + std::to_string(crossings.size()) + " " +
+                                                    std::to_string(static_cast<int>(role.role))];
+                                            if (role.role == SideRole::behind || role.role == SideRole::against_guide) {
+                                                EXPECT_TRUE(choice.backward_verdict);
+                                                EXPECT_FALSE(choice.side_variant);
+                                                continue;
+                                            }
+                                            if (!choice.side_variant) continue;
+                                            ++cells["kind2 tagged " + std::to_string(crossings.size())];
+                                            const SideVariant& tag = *choice.side_variant;
+                                            ASSERT_EQ(crossings.size(), tag.crossings.size());
+                                            for (std::size_t k = 0; k < crossings.size(); ++k) {
+                                                EXPECT_TRUE(crossings[k].first == tag.crossings[k].row);
+                                                EXPECT_EQ(crossings[k].second->name, tag.crossings[k].face);
+                                            }
+                                            EXPECT_EQ(role.role == SideRole::forward, tag.forward);
+                                        }
+                }
+    }
+    // No scene here builds a backward cancel or grind (its forward and side variants unreachable): that branch is the
+    // drop rule walk-offs share (TheWalkOffsGroupsAreTheLeaveSets, and 4b's walk-off tests).
+    for (const char* cell : {"kind1 grind forward or side", "kind1 corner_jump_cancel forward or side",
+                             "kind2 tagged 1"})
+        EXPECT_GT(cells[cell], 0) << cell;
+    int two = 0;  // two judged crossings (a cancel then a blip family), any role
+    for (const auto& [cell, count] : cells)
+        if (cell.rfind("kind2 crossings 2", 0) == 0) two += count;
+    EXPECT_GT(two, 0);
 }
 
 }  // namespace

@@ -832,14 +832,22 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         EXPECT_EQ(std::set<MovementCase>{}, touched) << name << " " << block;
         EXPECT_EQ(owners.end(), std::find(owners.begin(), owners.end(), block)) << name << " " << block;
     }
+    // A grind is under its underside, never on it: its whole move needs the feet only where it lands. With every top
+    // allowed it is built; with none, its landing has nowhere to be.
     const Scene scene = prepare_scene(key(fixture("grind"), "request"));
-    GenerationContext grind = ungated_context(empty_program(to_value(scene.initial)), scene);
-    grind.max_inputs = 20;
-    grind.feet_allowed_fn = [](const std::string&) { return false; };
-    std::set<MovementCase> grinds;
-    for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
-        for (const CaseEvent& e : c.profile.case_events) grinds.insert(e.movement_case);
-    EXPECT_EQ(std::set<MovementCase>{MovementCase::grind}, grinds);
+    std::set<std::string> tops;
+    for (const Face& f : scene_geometry(scene).faces(1, 1)) tops.insert(f.name);
+    auto grinds = [&](const std::function<bool(const std::string&)>& feet) {
+        GenerationContext grind = ungated_context(empty_program(to_value(scene.initial)), scene);
+        grind.max_inputs = 20;
+        grind.feet_allowed_fn = feet;
+        std::set<MovementCase> out;
+        for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
+            for (const CaseEvent& e : c.profile.case_events) out.insert(e.movement_case);
+        return out;
+    };
+    EXPECT_EQ(std::set<MovementCase>{MovementCase::grind}, grinds([&](const std::string& n) { return tops.count(n); }));
+    EXPECT_EQ(std::set<MovementCase>{}, grinds([](const std::string&) { return false; }));
 }
 
 TEST(ExposureTests, FeetKeptToAFaceSetKeepEveryChoiceOnTheSet) {
@@ -1118,15 +1126,19 @@ TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
     // when the choice ends airborne) with their counts, sorted. Each lower landing rectangle and position-after
     // rectangle is its own choice (the fixtures' lower faces are rings of overlapping rectangles). A blip or corner
     // blip side whose entry rows never meet its lower landing's rectangle is not one (rows_reachable), nor one whose
-    // states cannot all be reached together (rows_together).
+    // states cannot all be reached together (rows_together). A grind or corner jump cancel is built whole, so every
+    // choice ends grounded: in these fixtures each lands on its jump tick on a face at the take-off height (start,
+    // goal), and the cancel also blips onto obstacle from there.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["blip|12|goal x4", "corner_blip|12|- x2"])"},
         {"blip_up", R"(["blip_up|15|- x16", "corner_blip_up|15|- x6"])"},
         {"corner_blip", R"(["blip|14|higher x12", "corner_blip|14|- x4"])"},
         {"corner_blip_up", R"(["blip_up|14|- x12", "corner_blip_up|14|- x4"])"},
-        {"corner_jump_cancel", R"(["blip|12|obstacle x11", "corner_blip|12|- x3", "corner_jump_cancel|1|air x1",
-                                   "normal_step|1|obstacle x1", "slab_boost|2|obstacle x1"])"},
-        {"grind", R"(["grind|1|air x1"])"},
+        {"corner_jump_cancel", R"(["blip|12|obstacle x11", "corner_blip|12|- x3",
+                                   "corner_jump_cancel+blip|2|obstacle x2", "corner_jump_cancel|2|goal x1",
+                                   "corner_jump_cancel|2|start x1", "normal_step|1|obstacle x1",
+                                   "slab_boost|2|obstacle x1"])"},
+        {"grind", R"(["grind|2|goal x1", "grind|2|start x1"])"},
         {"normal_step", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"},
         {"slab_boost", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"}};
     for (const auto& [name, choices] : expected) {
@@ -1613,24 +1625,18 @@ std::vector<std::pair<MovementChoice, bool>> gated_cancels(const Scene& scene, I
 }
 
 TEST(GenerationReachTests, ACornerJumpCancelNeedsNothingBelowItsJumpTick) {
-    // Nothing lies below past slab's corners (Real11's corner take-offs): from z -2.1 the cancel past the Z- edge is
-    // generated, ending in the air on its jump tick, and no landing from that jump tick returns to start in two inputs:
-    // its rows put the jump tick past the corner, off start's rectangle. From z 1.9 that jump tick is beyond reach, so
-    // only the corner's own reach check drops it.
+    // Nothing lies below past slab's corners but the pit far below (Real11's corner take-offs): from z -2.1 the cancel
+    // past the Z- edge is built whole, landing later, and none returns to start in two inputs: its rows put the jump
+    // tick past the corner, off start's rectangle. From z 1.9 that jump tick is beyond reach, so only the corner's own
+    // reach check drops it.
     const Scene near = corner_scene(-2.1);
     InteractionGate gate(near);
-    const Program root = empty_program(to_value(near.initial));
     std::size_t past = 0;
     for (const auto& [choice, z_minus] : gated_cancels(near, gate)) {
-        EXPECT_EQ(1, choice.profile.duration);
-        EXPECT_FALSE(choice.profile.grounded.back());
-        past += z_minus;
-        const std::optional<Program> cancel = append_choice(root, choice);
-        ASSERT_TRUE(cancel.has_value());
-        for (const MovementChoice& landing : generate_choices(MovementType::normal, context(*cancel, gate))) {
-            const std::optional<Program> end = append_choice(*cancel, landing);
-            EXPECT_FALSE(end && end->profile.grounded.back() && end->profile.duration == 2);
-        }
+        EXPECT_TRUE(choice.profile.grounded.back());
+        if (!z_minus) continue;
+        ++past;
+        EXPECT_LT(2, choice.profile.duration);
     }
     EXPECT_GT(past, 0u);
     const Scene far = corner_scene(1.9);
@@ -1640,22 +1646,14 @@ TEST(GenerationReachTests, ACornerJumpCancelNeedsNothingBelowItsJumpTick) {
 
 TEST(GenerationReachTests, ACornerJumpCancelLandsPastTheCornerOnItsJumpTick) {
     // `ledge` continues start's face past slab's Z- edge (one merged face): the gated cancel's jump tick is over it, so
-    // the landing generated from that mid-air program lands with the jump tick as its landing tick, two inputs in all.
+    // its whole move lands with the jump tick as its landing tick, two inputs in all.
     const Scene scene = corner_scene(-2.1, R"(, {"id": "ledge", "boxes": [[0, 0, -4, 2, 1, -2]]})");
     InteractionGate gate(scene);
-    const Program root = empty_program(to_value(scene.initial));
     std::size_t landed = 0;
-    for (const auto& [choice, z_minus] : gated_cancels(scene, gate)) {
-        if (!z_minus) continue;
-        const std::optional<Program> cancel = append_choice(root, choice);
-        ASSERT_TRUE(cancel.has_value());
-        for (const MovementChoice& landing : generate_choices(MovementType::normal, context(*cancel, gate))) {
-            const std::optional<Program> end = append_choice(*cancel, landing);
-            if (end && end->profile.grounded.back() && end->terminal_support &&
-                end->terminal_support->find("ledge") != std::string::npos && end->profile.duration == 2)
-                ++landed;
-        }
-    }
+    for (const auto& [choice, z_minus] : gated_cancels(scene, gate))
+        if (z_minus && choice.profile.grounded.back() && choice.terminal_support &&
+            choice.terminal_support->find("ledge") != std::string::npos && choice.profile.duration == 2)
+            ++landed;
     EXPECT_GT(landed, 0u);
 }
 
@@ -2115,6 +2113,9 @@ struct SideProbe {
     std::size_t queued = 0;                                  // choices not held as backward
     GenerationContext context;                               // the decision's
     std::vector<MovementChoice> tagged;                      // the case's choices with a side tag
+    // A grind or corner jump cancel is built whole: its sides are siblings per ending variant, so `queued`, over every
+    // ending, does not say whether a faced side has a sibling (EveryMovesJudgementsAreItsHelpersCombined does).
+    bool whole = false;
 };
 
 SideProbe side_probe(const std::string& name, double inside, bool deferred = false) {
@@ -2130,6 +2131,7 @@ SideProbe side_probe(const std::string& name, double inside, bool deferred = fal
     });
     if (first == all.end()) throw std::invalid_argument("no choice");
     SideProbe out;
+    out.whole = kind == MovementCase::grind || kind == MovementCase::corner_jump_cancel;
     out.side = entry_side(*first);
     const std::string face_name = first->profile.case_events.back().face.value();
     const Face& face = context_geometry(c).face(face_name);
@@ -2177,6 +2179,11 @@ void expect_faced(const SideProbe& probe) {
         if (side != probe.side && side != probe.opposite) {
             EXPECT_TRUE(outcomes.count("held")) << side;
             for (const std::string& outcome : outcomes) EXPECT_TRUE(outcome == "held" || outcome == "untagged") << side;
+            continue;
+        }
+        if (side == probe.side && probe.whole) {
+            for (const std::string& outcome : outcomes)
+                EXPECT_TRUE(outcome == "forward" || outcome == "untagged") << side << " " << outcome;
             continue;
         }
         const std::string wanted = side == probe.side ? (probe.queued > 1 ? "forward" : "untagged") : "side_behind";
@@ -2375,7 +2382,13 @@ TEST(SideVariantTests, EachSideTagIsItsWayInsFirstRowAndItsMovesOtherRows) {
             roles.insert(tag.forward);
         }
         // Every case is covered with its faced side, and an entry case with a held side too (a corner case enters by
-        // its X edge only: the corners off the faced side are behind, not held).
+        // its X edge only: the corners off the faced side are behind, not held). A corner jump cancel's whole move here
+        // lands on its jump tick, each landing rectangle with one corner: no move of it has a sibling, so none is
+        // tagged.
+        if (name == std::string("corner_jump_cancel")) {
+            EXPECT_TRUE(roles.empty());
+            continue;
+        }
         EXPECT_TRUE(roles.count(true));
         const bool corner_case = name == std::string("corner_blip") || name == std::string("corner_blip_up") ||
                                  name == std::string("corner_jump_cancel");

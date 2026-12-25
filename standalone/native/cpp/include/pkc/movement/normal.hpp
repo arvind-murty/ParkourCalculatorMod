@@ -42,6 +42,9 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, Mov
                                            const ScalarState& initial, std::int64_t duration, bool jumping,
                                            ChoiceParts parts);
 
+// The vertical contact a case event makes: its case and heights, met at its input + 1.
+VerticalContact case_contact(const CaseEvent& event);
+
 // named_choice: `event` becomes the choice's one case event (its type set to `kind`), contacted at input + 1. With
 // `landing`, the choice runs on to that landing's state and lands there (a slab boost's air tick onto its top).
 std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,

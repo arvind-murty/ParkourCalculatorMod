@@ -175,10 +175,11 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`;
 the transfer table (`movement/transfer_table`) writes every case's rows from a grounded state, once per launch, with
 the same helpers; `movement/generation` proposes support and corner cases (from a grounded state the table's, from
-mid-air its own); `movement/generation` proposes ceiling and grind cases (at an ordinary decision, those whose position
-after the landing rules flag, or
-entered across a backward side, are held as backward
-variants: [O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve));
+mid-air its own) and ceiling and grind cases. A grind, a corner jump cancel and a ceiling hit are each built whole
+from the ground, the case or contact then its landing or blip-family ending in one choice (the table's ending), so
+their J is never a move's end: a grind's or cancel's start variant is taken by its ending's landing group (the drop
+rule), its crossing then judged by the side rule with the ending's, and the move held as a backward variant when its
+start or its end is ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve));
 `movement/contact_profiles` holds shared underside and
 sequence helpers. `maxSteppingProfiles` defaults to 128 (`scene/normalize`).
 
@@ -217,11 +218,12 @@ Exposure never rejects a step trigger. A stepping tick's envelope phases move at
 the move ([obstacle relevance](OBSTACLE_RELEVANCE.md#procedure)), and the avoidance tree reads that tick like any other
 ([stay back or go past](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)).
 
-Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
-are judged by the side rule, on the row of the edge each entry crosses: a side whose entry row the decision point already satisfies
-(within 0.001) is forward, the sides adjacent to it wait for it in the frontier, and the side opposite it is a
-backward variant; a side the decision's witness hit and deferred is the one faced; with no
-side faced (a grind under its ceiling), the heading decides
+Every stepping case's sides of one move (same faces and shared rows; a corner case's corners)
+are judged by the side rule, on the row of the edge each entry crosses (a grind's or corner jump cancel's whole move
+with a blip-family ending crosses two, each judged against its own face, the move forward only when both are): a side
+whose entry row the decision point already satisfies (within 0.001) is forward, the sides adjacent to it wait for it
+in the frontier, and the side opposite it is a backward variant; a side the decision's witness hit and deferred is
+the one faced; with no side faced (a grind under its ceiling), the heading decides
 ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)).
 
 On L a blip's higher block is an ordinary finite obstacle: one outside-face alternative per

@@ -1187,8 +1187,8 @@ using Rows = std::vector<ConstraintRow>;
 // helpers over every face (no face table, every top a step's or blip's higher face): its key (the transfer's start and
 // ending, its faces) and its rows, each through `check`. Landings (a walk-off once per way off a supported launch;
 // none onto the launch face, the run tick, nor from the start position on its first tick), the blip family from each
-// lower rectangle, steps and slab boosts, corner jump cancels, ceiling hits and grinds; rows that bound no region are
-// no move.
+// lower rectangle, steps and slab boosts, and corner jump cancels, ceiling hits and grinds each built whole with every
+// ending of its own flight (the replay with its own contact); rows that bound no region are no move.
 using Key = std::tuple<std::string, std::string, std::string, Rows>;
 void each_ground_move(const GenerationContext& c, const Program& node, const InteractionGate& gate,
                       const std::function<void(const Key&, std::optional<MovementChoice>)>& check) {
@@ -1227,19 +1227,26 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
         return out;
     };
     const double y0 = c.state.position;
-    for (const Approach& a : choice_approaches(c)) {
-        const std::string start = a.jumping ? "jump" : "walk_off";
-        const std::vector<Rows> starts = a.jumping ? std::vector<Rows>{{}} : ways;
-        if (!a.jumping && launch.supported && first_tick) continue;
+    // Every ending of a start whose flight is `trace`: a landing on every top, and the blip family from each lower
+    // rectangle, each joined after each of `starts` (its rows) and after its own parts (`own`: a ceiling contact, a
+    // grind's or cancel's case), as one whole move of `land` or `blip` type.
+    const auto endings = [&](const std::string& start, const std::vector<Rows>& starts, const Trace& trace,
+                             bool jumping, const ChoiceParts& own, MovementType land, MovementType blip) {
+        auto whole = [&](ChoiceParts parts, std::int64_t duration, MovementType type) {
+            parts.vertical.insert(parts.vertical.begin(), own.vertical.begin(), own.vertical.end());
+            parts.finite.insert(parts.finite.begin(), own.finite.begin(), own.finite.end());
+            parts.cases.insert(parts.cases.begin(), own.cases.begin(), own.cases.end());
+            return event_choice(c, type, c.state, duration, jumping, std::move(parts));
+        };
         for (const Face& lower : geometry.faces(1, 1)) {
-            const std::optional<std::int64_t> t = first_descent(a.trace, lower.plane);
+            const std::optional<std::int64_t> t = first_descent(trace, lower.plane);
             if (!t) continue;
             const std::int64_t L = *t;
-            const double y = a.trace.position.at(static_cast<std::size_t>(L));
+            const double y = trace.position.at(static_cast<std::size_t>(L));
             const ContactEvent landing = contact_event(lower, Axis::y, -1, L, ContactRole::landing);
             for (const Region& r : lower.regions)
                 for (const Rows& way : starts) {
-                    if (!a.jumping && lower.name == launch.face) break;  // the run tick
+                    if (start == "walk_off" && lower.name == launch.face) break;  // the run tick
                     const Rows rows = joined(way, with_part(finite_rows(1, r, contact_region_offset(landing)),
                                                             RowPart::variant));
                     if (!rows_bound_regions(rows)) continue;
@@ -1249,8 +1256,7 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
                     parts.constraints = rows;
                     parts.support = lower.name;
                     parts.landing_phase = LandingPhase::pre;
-                    check({start + "/land", lower.name, "", rows},
-                          event_choice(c, MovementType::normal, c.state, L + 1, a.jumping, std::move(parts)));
+                    check({start + "/land", lower.name, "", rows}, whole(std::move(parts), L + 1, land));
                 }
             // The blip family: on the lower landing's tick onto (or past a corner of) a higher top.
             for (const Face& higher : geometry.faces(1, 1)) {
@@ -1265,6 +1271,7 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
                     event.lower_height = lower.plane;
                     event.higher_height = higher.plane;
                     event.lower_face = lower.name;
+                    event.type = MovementType::stepping;
                     const std::optional<std::string> support =
                         kind == MovementCase::blip ? std::optional<std::string>(higher.name) : std::nullopt;
                     std::vector<Rows> options;
@@ -1282,14 +1289,23 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
                                 const Rows ending = joined(rectangle(r, L, kLandingRows), option);
                                 const Rows rows = joined(way, ending);
                                 if (!rows_bound_regions(rows)) continue;
+                                ChoiceParts parts;  // as named_choice writes the case
+                                parts.vertical = {case_contact(event)};
+                                parts.cases = {event};
+                                parts.constraints = rows;
+                                parts.support = support;
                                 check({start + "/" + std::string(codec::enum_name(kind)), lower.name, higher.name,
                                        rows},
-                                      named_choice(c, MovementType::stepping, c.state, event, a.jumping, rows, {},
-                                                   support));
+                                      whole(std::move(parts), L + 1, blip));
                             }
                 }
             }
         }
+    };
+    for (const Approach& a : choice_approaches(c)) {
+        if (!a.jumping && launch.supported && first_tick) continue;
+        endings(a.jumping ? "jump" : "walk_off", a.jumping ? std::vector<Rows>{{}} : ways, a.trace, a.jumping, {},
+                MovementType::normal, MovementType::stepping);
     }
     // Ground moves and corner jump cancels onto (or past a corner of) a top a step above, grinds under an underside.
     for (const Face& face : geometry.faces(1, 1)) {
@@ -1316,48 +1332,57 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
                 }
         }
         if (!(f32(.42) < rise)) continue;
+        // A corner jump cancel's whole moves: its case, then every ending of its own flight.
         CaseEvent event =
             event_of(MovementCase::corner_jump_cancel, 0, y0, face.name, {{"beforeJump", 0}, {"jump", 1}});
         event.higher_height = face.plane;
-        for (const Rows& rows : corners(face, y0, 0))
-            check({"corner_jump_cancel", face.name, "", rows},
-                  named_choice(c, MovementType::stepping, c.state, event, true, rows, {}, std::nullopt));
+        event.type = MovementType::stepping;
+        ChoiceParts own;
+        own.vertical = {case_contact(event)};
+        own.cases = {event};
+        endings("corner_jump_cancel", corners(face, y0, 0), replay(c.state, 200, true, own.vertical, {}, c.threshold),
+                true, own, MovementType::stepping, MovementType::stepping);
     }
     if (!gate.scene().ceiling_hits.value_or(true)) return;
+    // A ceiling hit's whole moves: each rectangle of each underside the jump rises into, then every ending of the
+    // bounced flight.
     for (const Approach& a : choice_approaches(c)) {
         if (!a.jumping) continue;
         for (const Face* underside : geometry.contact_faces(1, -1)) {
             const std::optional<std::int64_t> hit = first_rise(a.trace, underside->plane);
             if (!hit) continue;
             const ContactEvent event = contact_event(*underside, Axis::y, 1, *hit, ContactRole::ceiling);
-            for (const Region& r : underside->regions) {
-                const Rows rows = with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant);
-                ChoiceParts parts;
-                parts.vertical = {VerticalContact{*hit + 1, 1, underside->plane}};
-                parts.finite = {event};
-                parts.constraints = rows;
-                check({"ceiling", underside->name, "", rows},
-                      event_choice(c, MovementType::ceiling, c.state, *hit + 1, true, std::move(parts)));
-            }
+            std::vector<Rows> rectangles;
+            for (const Region& r : underside->regions)
+                rectangles.push_back(with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant));
+            ChoiceParts own;
+            own.vertical = {VerticalContact{*hit + 1, 1, underside->plane}};
+            own.finite = {event};
+            endings("ceiling", rectangles, replay(c.state, 200, true, own.vertical, {}, c.threshold), true, own,
+                    MovementType::ceiling, MovementType::ceiling);
         }
     }
+    // A grind's whole moves: each way into each underside rectangle, then every ending of its own flight.
     for (const Face* underside : geometry.contact_faces(1, -1)) {
         const double clearance = underside->plane - y0;
         if (!(0 <= clearance && clearance < f32(.42))) continue;
         CaseEvent event = event_of(MovementCase::grind, 0, y0, underside->name, {{"beforeJump", 0}, {"jump", 1}});
         event.clearance = clearance;
+        event.type = MovementType::ceiling;
+        std::vector<Rows> ways_in;
         for (const Region& r : underside->regions)
-            for (const EdgeEntry& entry : entries(*underside, r, underside->plane, 0, "grind:outside")) {
-                const Rows rows = joined(entry.rows, rectangle(r, 1, region_rows(After::underside)));
-                check({"grind", underside->name, "", rows},
-                      named_choice(c, MovementType::ceiling, c.state, event, true, rows, {}, std::nullopt));
-            }
+            for (const EdgeEntry& entry : entries(*underside, r, underside->plane, 0, "grind:outside"))
+                ways_in.push_back(joined(entry.rows, rectangle(r, 1, region_rows(After::underside))));
+        ChoiceParts own;
+        own.vertical = {case_contact(event)};
+        own.cases = {event};
+        endings("grind", ways_in, replay(c.state, 200, true, own.vertical, {}, c.threshold), true, own,
+                MovementType::ceiling, MovementType::ceiling);
     }
 }
 
-// Each move of a launch's transfer table by each_ground_move's key: ground moves and starts that end in the air alone
-// (their endings come from the mid-air state), a jump's or walk-off's start variant with each ending variant it pairs
-// with.
+// Each move of a launch's transfer table by each_ground_move's key: ground moves, and every start's variant with each
+// ending variant it pairs with (a whole move: a ceiling hit's, grind's and corner jump cancel's too).
 std::set<Key> table_keys(const TransferTable& table) {
     std::set<Key> out;
     for (const GroundMove& move : table.ground)
@@ -1369,10 +1394,6 @@ std::set<Key> table_keys(const TransferTable& table) {
                                  : start.kind == StartKind::corner_jump_cancel ? "corner_jump_cancel"
                                  : start.kind == StartKind::jump               ? "jump"
                                                                                : "walk_off";
-        if (start.kind != StartKind::jump && start.kind != StartKind::walk_off) {
-            for (const TransferVariant& v : start.variants) out.insert({name, start.via.value(), "", v.rows});
-            continue;
-        }
         for (const FlightEnding& ending : start.endings) {
             const std::string kind = ending.kind == EndingKind::land ? "land" : [&] {
                 return std::string(codec::enum_name(ending.kind == EndingKind::blip      ? MovementCase::blip
@@ -1395,9 +1416,8 @@ std::set<Key> table_keys(const TransferTable& table) {
 }
 
 // From a grounded node, whose choices are its launch's transfer table's: every move each_ground_move builds that the
-// table does not list is one the screen rejects. A move that ends grounded fails the screen's required-contact check;
-// a start that ends in the air (a ceiling hit, grind or corner jump cancel) fails it itself, or every move the mid-air
-// generators build after it does. Returns how many it checked.
+// table does not list (each a whole move, ending grounded) fails the screen's required-contact check. Returns how many
+// it checked.
 std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate, const Launch& launch) {
     GenerationContext c = context(node, gate);
     c.launch = launch;
@@ -1412,16 +1432,8 @@ std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate
         const std::string& kind = std::get<0>(key);
         SCOPED_TRACE(kind + " " + std::get<1>(key) + " " + std::get<2>(key) + " from " + launch.face + " after " +
                      std::to_string(node.profile.duration));
-        if (kind != "ceiling" && kind != "grind" && kind != "corner_jump_cancel") {
-            EXPECT_TRUE(rejected(*child));
-            return;
-        }
-        if (rejected(*child)) return;
-        const GenerationContext mid_air = context(*child, gate);
-        for (const MovementType type : {MovementType::normal, MovementType::stepping})
-            for (const MovementChoice& next : generate_choices(type, mid_air))
-                if (const std::optional<Program> end = append_choice(*child, next); end && end->profile.grounded.back())
-                    EXPECT_TRUE(rejected(*end)) << "a completion after a start the table leaves out passes";
+        EXPECT_TRUE(child->profile.grounded.back());
+        EXPECT_TRUE(rejected(*child));
     });
     return checked;
 }
@@ -1528,7 +1540,7 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
                 std::vector<const MovementChoice*> dropped;
                 for (const MovementChoice& c : every) every_values.push_back(array({to_value(c.profile), support_value(c)}));
                 for (std::size_t i = 0; i < every.size(); ++i)
-                    if (!grounded || every[i].profile.jump.at(0)) kept.push_back(every_values[i]);
+                    if (every[i].profile.jump.at(0)) kept.push_back(every_values[i]);
                 for (std::size_t i = 0; i < every.size(); ++i)
                     if (!contains(kept, every_values[i])) dropped.push_back(&every[i]);
                 Array withheld_choices;
@@ -1542,7 +1554,7 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
             }
         }
     }
-    EXPECT_GT(airborne, 0);
+    EXPECT_EQ(0, airborne);  // every choice from the ground ends grounded: grinds and cancels are built whole
     const std::set<std::pair<MovementType, std::optional<MovementCase>>> wanted{
         {MovementType::normal, std::nullopt}, {MovementType::stepping, MovementCase::normal_step}};
     EXPECT_TRUE(std::includes(withheld.begin(), withheld.end(), wanted.begin(), wanted.end()));

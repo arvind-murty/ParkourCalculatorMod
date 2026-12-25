@@ -3,8 +3,9 @@
 // airtimes; moves that rise from the launch without an airborne start are listed apart. It holds geometry only: it
 // takes the face reachability table's faces (SceneGeometry::reachable) and keeps each landing only where the face
 // table's reach formula (within_reach) reaches the face at the landing's own airtime; reach from an actual arrival is
-// generation's. Generation builds every choice from a grounded state from it (movement/generation), and the faster
-// take-off search reads it, through InteractionGate::transfers, which keeps one table per launch.
+// generation's. Generation builds every choice from a grounded state from it (movement/generation), each start with its
+// ending as one whole move, and the faster take-off search reads it, through InteractionGate::transfers, which keeps
+// one table per launch.
 //
 // Every node lists its variants (a rectangle, a way off or into a face, a corner, or a combination of them), each as
 // that choice's rows, which generation copies (every row's part variant), with ticks counted from the transfer's state

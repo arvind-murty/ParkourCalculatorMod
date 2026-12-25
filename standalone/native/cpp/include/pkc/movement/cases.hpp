@@ -57,9 +57,14 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
 // anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged by
 // corner_after.
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
+// Whether the landing rules judge a region over `face`, the face a move's landing or position after lies over: never
+// the launch face (hops back onto it are the hop hold's, O11) nor the decision's target face (any reachable part of it
+// reaches the anchor).
+bool judged_face(const GenerationContext& context, const std::string& face);
 // A corner case's position after, judged at an ordinary decision: the region its `rows` bound at the case's state
 // (after_rows: past the corner, beside the Z edge along its run), its far Z side closed by the approach reach there.
-// Only the verdict and measures are set; nothing is judged without a known reach (the region is unbounded).
+// Only the verdict and measures are set; nothing is judged without a known reach (the region is unbounded), nor for a
+// corner blip or corner blip-up ending over a face judged_face skips (its lower face, retained_launch).
 TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                        bool jumping);
 
