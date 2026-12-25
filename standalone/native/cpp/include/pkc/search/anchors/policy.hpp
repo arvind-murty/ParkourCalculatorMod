@@ -203,9 +203,6 @@ public:
     Objective program_objective(const Program& program, const GuidePlan& guides,
                                  const std::vector<std::string>& anchors, const Route& route,
                                  const Envelopes* reach) const;
-    // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
-    std::set<EntryKey> advantageous_targets(
-        const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:
     // Where a visit came from: a landing contact event (its index in the profile's contact events), or a case event

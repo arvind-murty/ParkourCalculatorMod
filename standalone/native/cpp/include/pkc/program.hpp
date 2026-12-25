@@ -43,7 +43,7 @@ enum class ClimbWallMode { fall_only };
 enum class LadderEntryFamily { front, side };
 enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
-enum class TakeoffSearchKind { dominated, next, scan, widen };
+enum class TakeoffSearchKind { next };
 
 
 using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
@@ -307,73 +307,39 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// The kind of a faster take-off's target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
-// cancel), a run-off landing or step-up, a same-face jump, or a scan.
-enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
+// The kind of a take-off search's landing face: a face that supports the player, a pretend face (a stepping case's
+// higher top at its retained height, with nothing under the feet), or a same-face hop (O11's held one).
+enum class EntryKind { face, pretend_face, same_face };
 
-// A faster take-off's target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
-// on no face). Saved as the JSON list text ["kind", "name"] (null name when absent).
+// A take-off search's landing face: its kind, the face's name and, for a pretend face, its height, so two pretend
+// faces of one top at different heights are distinct. Saved as the JSON list text ["kind", "name"] or, with a height,
+// ["kind", "name", feet].
 struct EntryKey {
-    EntryKind kind = EntryKind::anchor;
+    EntryKind kind = EntryKind::face;
     std::optional<std::string> name;
+    std::optional<double> feet;
 };
 bool operator==(const EntryKey& a, const EntryKey& b);
 bool operator!=(const EntryKey& a, const EntryKey& b);
 bool operator<(const EntryKey& a, const EntryKey& b);
 
-// A faster take-off from a launch toward the next owner (search/node.hpp faster_takeoff_entries): its key, its
-// fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.
-struct TakeoffEntry {
-    EntryKey key;
-    std::int64_t airtime = 0;  // key "A"
-    std::optional<std::string> via;
-    std::optional<std::int64_t> limit;
-};
-
-// A run that reached an advantageous target: its key, its total ticks and airtime, and the decision nodes reaching it.
-struct KeptRun {
-    EntryKey key;
-    std::int64_t total = 0, airtime = 0;
-    std::vector<std::optional<std::string>> nodes;
-};
-
-// A face a queued child lands on later, by the child's decision node.
-struct LandedOwner {
-    std::string owner;
-    std::optional<std::string> node;
-};
-
-// An ordinary decision's landing on another face: its ticks after the decision and its owner, with the child's
-// decision node once it is queued.
+// An ordinary decision's jump-now landing on another face: its ticks after the decision and its face, with the
+// child's decision node once it is queued.
 struct ExpansionLanding {
     std::int64_t ticks = 0;
-    std::string owner;
+    EntryKey face;
     std::optional<std::string> node;
 };
 
-// A dominated take-off entry held for later, and the run count it resumes from.
-struct HeldEntry {
-    TakeoffEntry entry;
-    std::int64_t start = 0;
-};
-
-// A held take-off search at a decision node, and the state its kind resumes from: the next run count of an entry
-// (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
-// the blocking owner (widen).
-// What a scan looks for: the next owner, or any other block past the dead owners.
-enum class ScanTarget { block, next };
-
+// A held take-off search at a decision node: a landing face's next-fewest total transfer (`key`), the total it
+// resumes from (`start`), the face's N (its fastest jump-now landing, absent without one) and those jump-now
+// landings, which a reserve at or past N watches.
 struct TakeoffSearch {
     std::optional<std::string> node;
     TakeoffSearchKind kind = TakeoffSearchKind::next;
-    std::optional<TakeoffEntry> entry;
-    std::optional<std::vector<HeldEntry>> entries;
-    std::optional<ScanTarget> target;
-    std::optional<std::vector<std::string>> dead;
+    std::optional<EntryKey> key;
     std::optional<std::vector<ExpansionLanding>> landings;
-    std::optional<std::int64_t> start, landing_limit, lower;  // landing_limit: key "N"
-    std::optional<std::vector<KeptRun>> kept;
-    std::optional<std::vector<LandedOwner>> landed;
+    std::optional<std::int64_t> start, landing_limit;  // landing_limit: key "N"
     std::int64_t round = 0;
 };
 

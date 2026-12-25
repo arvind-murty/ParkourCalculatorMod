@@ -65,7 +65,7 @@ struct NodeEffects {
 };
 
 enum class ExclusionScope { owned_proposal };
-enum class TakeoffOutcome { kept, dominated, unreached, held };
+enum class TakeoffOutcome { kept, unreached, held };
 enum class ProposalOutcome { screened, rejected, seen, queued, held, held_backward };
 
 // A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal; none for a
@@ -221,15 +221,15 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
 std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
                                          std::vector<PreparedMoves> groups, const std::function<void()>& budget);
 
-// One take-off search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
-// landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a hop
-// back onto the launch face that does not naturally fit, which adds its room and travel) and the decision nodes it
-// queued.
+// One take-off search step at a decision node: a landing face's key with its transfer's run count k, total ticks,
+// airtime A and the face's N (its fastest jump-now landing; absent without one), the round (the face's restores, 0 at
+// the decision's own expansion), its outcome (kept, unreached, or held for a hop back onto the launch face that does
+// not naturally fit, which adds its room and travel) and the decision nodes it queued.
 struct TakeoffLog {
     std::optional<std::string> node;
     EntryKey key;
     std::optional<std::int64_t> k, total, airtime, landing_limit;
-    std::int64_t lower = 0, round = 0;
+    std::int64_t round = 0;
     TakeoffOutcome outcome = TakeoffOutcome::kept;
     std::vector<std::optional<std::string>> nodes;
     std::optional<double> room, travel;
@@ -241,13 +241,10 @@ struct HeldTakeoff {
     std::vector<std::optional<std::string>> watch;
 };
 
-// A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
-using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
-
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (program keys and whether each choice was meaningful), appends
 // `log` to takeoffCandidates and holds each reserve; `effects` are the DFS state changes.
-// The expansion's `reached` and `landings` are absent for a held take-off search.
+// The expansion's `landings` are absent for a held take-off search.
 struct FasterTakeoffs {
     std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
@@ -264,17 +261,39 @@ struct FasterTakeoffs {
     std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
 };
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
-                         const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,
-                         const std::optional<std::vector<ExpansionLanding>>& landings,
-                         const std::array<double, 4>& initial_bounds,
-                         std::int64_t settings_max_inputs, const std::set<std::string>& seen,
-                         const std::function<void()>& budget);
+                               const std::optional<std::vector<ExpansionLanding>>& landings,
+                               const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
+                               const std::set<std::string>& seen, const std::function<void()>& budget);
 
-// The faster take-off entries from `launch` toward `next_owner`, sorted by key: the jumps, run-offs and slab boosts
-// from the gate's transfer table, plus step-ups. A null launch is a program on no face (AnchorScene::takeoff_launch).
+// A landing face's key: a supported face by name, a pretend face by name and height.
+EntryKey face_key(const Launch& launch);
+
+// How a transfer leaves its launch face after its run ticks: a jump (any jumping start, a slab boost included), a
+// walk-off (a fall, a one-input crossing or step-up included) or a walking step-up.
+enum class StartClass { jumping, walk_off, step };
+
+// The run counts a transfer of `start` may have before it (first > last: none). An ordinary decision's own expansion
+// builds the jumps at 0 run ticks, so a jumping transfer has 1 to max_takeoff_run_ticks(); a walk-off's walk-off
+// input is a grounded input, so 0 to one less; a step-up 0 or 1. A pretend face holds no runs: only a walk-off or
+// step-up at 0 (owner, 2026-12-24: "we need to jump or walk-off immediately").
+std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool pretend);
+
+// A transfer from a launch onto one landing face (faster_takeoff_entries): the face's key, how it leaves, the
+// table's airtime onto that face and the run counts it may have before it.
+struct TakeoffEntry {
+    EntryKey key;
+    StartClass start = StartClass::jumping;
+    std::int64_t airtime = 0;  // "A": from the departure's first input through the landing input
+    std::int64_t first = 0, last = 0;
+};
+
+// Every transfer from `launch` onto another face, sorted by key, start class and airtime: each table start's
+// endings of every kind (land and the blip family) and the ground moves, whose generator the frame enables (a land
+// ending's is its start's, start_generator; a blip family ending's is stepping after a jump, corner jump cancel or
+// walk-off and ceiling after a ceiling hit or grind; a ground move's stepping). One entry per (face, start class,
+// airtime); none onto the launch face itself. A null launch is a program on no face (AnchorScene::takeoff_launch).
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<Launch>& launch,
-                                                       const std::string& next_owner,
-                                                       const std::vector<MovementType>& types);
+                                                 const std::vector<MovementType>& types);
 
 // A jump back onto its launch face measured by the natural-fit test with that face alone held, through the state its
 // landing's region rows bind (O11): the face and all the ticks to its first landing. A ceiling hit's hop is also
@@ -301,12 +320,10 @@ struct ProposalRecord {
     std::int64_t screened = 0, policy_rejections = 0;
     NodeEffects effects;
     std::optional<SideVariant> side_variant;  // the queued child's choice's side-variant tag
-    // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
-    // decision (null without one), its landings on other faces, and a hop's fit (null for other moves or without the
-    // next anchor's guide set, a preparation or a measured destination).
+    // An ordinary decision's accepted child: its landing on another face than the decision's (none on the decision's
+    // own face), and a hop's fit (null for other moves or without the next anchor's guide set, a preparation or a
+    // measured destination).
     struct Ordinary {
-        std::vector<EntryKey> targets;
-        std::optional<std::int64_t> landed;
         std::vector<ExpansionLanding> landings;
         std::optional<HopFit> fit;
     };
@@ -315,12 +332,11 @@ struct ProposalRecord {
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
-// also finds each accepted child's landings, a hop's natural fit (holding one that does not fit, screening one with a
-// position out of reach, fit_position_unreachable) and advantageous
-// targets for its faster take-offs. `seen` holds the queued program keys; `budget` is called per
-// proposal and may throw (nothing is returned then). It stops after a proposal that brings
-// the cursor to a multiple of `choices_per_type` while a complete program is ready, so the frontier can emit it;
-// `finished` says whether the type's proposals ran out instead.
+// also finds each accepted child's landing face (each face's N for its faster take-offs) and a hop's natural fit
+// (holding one that does not fit, screening one with a position out of reach, fit_position_unreachable). `seen` holds
+// the queued program keys; `budget` is called per proposal and may throw (nothing is returned then). It stops after a
+// proposal that brings the cursor to a multiple of `choices_per_type` while a complete program is ready, so the
+// frontier can emit it; `finished` says whether the type's proposals ran out instead.
 struct Expansion {
     std::vector<ProposalRecord> records;
     bool finished = false;

@@ -76,41 +76,38 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
         return out;
     };
     auto landed = [](const Program& p) { return p.profile.grounded.back() && p.terminal_support.has_value(); };
-    const AnchorScene anchors(s);
-    // Each first move's landings (its own, or its children's when it ends in the air), by the key it reaches.
-    std::map<std::pair<EntryKey, std::string>, std::int64_t> fastest;
-    auto note = [&](const EntryKey& key, const Program& end) {
-        const auto [it, inserted] = fastest.emplace(std::make_pair(key, *end.terminal_support), end.profile.duration);
+    // Each first move's landings by how it starts (a slab boost as -1), the face it starts by (a ceiling hit's ceiling,
+    // a grind's or corner jump cancel's case face) and the face it lands on.
+    using Kind = std::tuple<int, std::optional<std::string>, std::string>;
+    std::map<Kind, std::int64_t> fastest;
+    auto note = [&](int start, const std::optional<std::string>& via, const Program& end) {
+        const auto [it, inserted] = fastest.emplace(Kind{start, via, *end.terminal_support}, end.profile.duration);
         if (!inserted) it->second = std::min(it->second, end.profile.duration);
     };
     for (const auto& [choice, move] : children(root)) {
+        if (!landed(move)) continue;  // every move from the ground lands whole
         if (!choice.profile.jump.at(0)) {  // a run-off: its walk-off input, then its fall
-            if (landed(move) && move.terminal_support != "start")
-                note(EntryKey{EntryKind::landing, move.terminal_support}, move);
+            if (move.terminal_support != "start") note(static_cast<int>(StartKind::walk_off), std::nullopt, move);
             continue;
         }
-        std::vector<Program> ends;
-        if (landed(move)) ends.push_back(move);
-        else
-            for (const auto& [_, end] : children(move))
-                if (landed(end)) ends.push_back(end);
-        const bool plain = choice.profile.case_events.empty() &&
-                           std::none_of(choice.profile.contact_events.begin(), choice.profile.contact_events.end(),
-                                        [](const ContactEvent& e) { return e.role == ContactRole::ceiling; });
-        for (const Program& end : ends) {
-            if (plain) note(EntryKey{EntryKind::anchor, std::nullopt}, end);
-            for (const EntryKey& key : anchors.advantageous_targets(root, move, "goal")) note(key, end);
+        bool plain = true;
+        for (const ContactEvent& e : choice.profile.contact_events)
+            if (e.role == ContactRole::ceiling) {
+                note(static_cast<int>(StartKind::ceiling), e.face, move);
+                plain = false;
+            }
+        for (const CaseEvent& e : choice.profile.case_events) {
+            plain = false;
+            if (e.movement_case == MovementCase::grind) note(static_cast<int>(StartKind::grind), e.face, move);
+            if (e.movement_case == MovementCase::slab_boost) note(-1, e.face, move);
+            if (e.movement_case == MovementCase::corner_jump_cancel)
+                note(static_cast<int>(StartKind::corner_jump_cancel), e.face, move);
         }
+        if (plain) note(static_cast<int>(StartKind::jump), std::nullopt, move);
     }
     auto key_of = [](const AirborneStart& start, const FlightEnding& ending) {
-        switch (start.kind) {
-        case StartKind::jump: return EntryKey{EntryKind::anchor, std::nullopt};
-        case StartKind::ceiling: return EntryKey{EntryKind::ceiling, start.via};
-        case StartKind::grind: return EntryKey{EntryKind::grind, start.via};
-        case StartKind::corner_jump_cancel: return EntryKey{EntryKind::corner_jump_cancel, start.via};
-        case StartKind::walk_off: return EntryKey{EntryKind::landing, ending.target.face};
-        }
-        return EntryKey{};
+        const bool named = start.kind != StartKind::jump && start.kind != StartKind::walk_off;
+        return Kind{static_cast<int>(start.kind), named ? start.via : std::nullopt, ending.target.face};
     };
     InteractionGate gate(s);
     const TransferTable& table = gate.transfers(Launch{"start", 2., true});
@@ -122,7 +119,7 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
             if (ending.kind != EndingKind::land) continue;
             SCOPED_TRACE(std::to_string(static_cast<int>(start.kind)) + " via " + start.via.value_or("-") + " onto " +
                          ending.target.face);
-            const auto built = fastest.find({key_of(start, ending), ending.target.face});
+            const auto built = fastest.find(key_of(start, ending));
             if (built == fastest.end()) continue;  // no generated move of this kind lands there
             EXPECT_EQ(built->second - root.profile.duration, ending.airtime);
             compared.insert(start.kind);
@@ -134,7 +131,7 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
     for (const GroundMove& move : table.ground) {
         if (move.kind != GroundKind::slab_boost) continue;
         SCOPED_TRACE("slab boost onto " + move.target.face);
-        const auto built = fastest.find({EntryKey{EntryKind::slab_boost, move.target.face}, move.target.face});
+        const auto built = fastest.find(Kind{-1, move.target.face, move.target.face});
         if (built == fastest.end()) continue;
         EXPECT_EQ(built->second - root.profile.duration, move.airtime);
         boosted.insert(move.target.face);
@@ -944,13 +941,13 @@ TEST(TransferTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
     EXPECT_EQ(std::optional<std::int64_t>(1), at(StartKind::walk_off, "flush"));
     EXPECT_EQ(std::optional<std::int64_t>(2), at(StartKind::walk_off, "low"));
     for (const char* face : {"start", "flush_far", "low_far"}) EXPECT_EQ(std::nullopt, at(StartKind::walk_off, face));
-    // The take-off search's run-offs are those walk-offs: low; not low_far, a jump's landing beyond a walk-off's reach,
-    // nor flush, at the take-off height and not the next owner.
+    // The take-off search's walk-off entries are those walk-offs, at the take-off height too, each at its airtime: not
+    // low_far, a jump's landing beyond a walk-off's reach.
     InteractionGate gate(s);
-    std::set<std::string> run_offs;
-    for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{"start", 2., true}, "low_far", {MovementType::normal}))
-        if (e.key.kind == EntryKind::landing) run_offs.insert(e.key.name.value());
-    EXPECT_EQ(std::set<std::string>{"low"}, run_offs);
+    std::map<std::string, std::int64_t> walk_offs;
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{"start", 2., true}, {MovementType::normal}))
+        if (e.start == StartClass::walk_off) walk_offs[e.key.name.value()] = e.airtime;
+    EXPECT_EQ((std::map<std::string, std::int64_t>{{"flush", 1}, {"low", 2}}), walk_offs);
 }
 
 TEST(TransferTableTests, ACornerJumpCancelLandsBelowAsAGrindDoes) {

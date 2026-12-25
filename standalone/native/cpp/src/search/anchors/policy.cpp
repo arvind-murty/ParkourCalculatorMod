@@ -222,26 +222,6 @@ std::string AnchorScene::next_anchor(const Program& program, const std::vector<s
     return reached < anchors.size() ? anchors[reached] : task;
 }
 
-std::set<EntryKey> AnchorScene::advantageous_targets(const Program& base, const Program& child,
-                                                     const std::string& next_owner) const {
-    const Profile& p = child.profile;
-    const std::int64_t start = base.profile.duration;
-    std::set<EntryKey> keys;
-    if (p.grounded.back() && child.terminal_support == next_owner)
-        keys.insert(EntryKey{EntryKind::anchor, next_owner});
-    if (!p.jump.at(start)) return keys;
-    for (const auto& e : p.contact_events)
-        if (e.role == ContactRole::ceiling && e.offset >= start) keys.insert(EntryKey{EntryKind::ceiling, e.face});
-    for (const auto& e : p.case_events)
-        if (e.input >= start) {
-            if (e.movement_case == MovementCase::grind) keys.insert(EntryKey{EntryKind::grind, e.face});
-            if (e.movement_case == MovementCase::slab_boost) keys.insert(EntryKey{EntryKind::slab_boost, e.face});
-            if (e.movement_case == MovementCase::corner_jump_cancel)
-                keys.insert(EntryKey{EntryKind::corner_jump_cancel, e.face});
-        }
-    return keys;
-}
-
 TransferStructure AnchorScene::transfer_structure(const Program& program, std::int64_t start,
                                                   const std::string& source, const std::string& target,
                                                   bool complete, bool until_arrival) const {

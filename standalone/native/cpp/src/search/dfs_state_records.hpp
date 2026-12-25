@@ -104,7 +104,6 @@ void describe(R& e, V& v, ExpansionState*) {
     v.req("program", e.program);
     v.req("kind", e.kind);
     v.req("cursor", e.cursor);
-    v.opt("reached", e.reached);
     v.opt("landings", e.landings);
     v.opt("held", e.held);
     v.opt("sides", e.sides);

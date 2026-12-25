@@ -759,10 +759,14 @@ std::vector<ConstraintRow> with_part(std::vector<ConstraintRow> rows, RowPart pa
     return rows;
 }
 
-bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
+bool operator==(const EntryKey& a, const EntryKey& b) {
+    return a.kind == b.kind && a.name == b.name && a.feet == b.feet;
+}
 bool operator!=(const EntryKey& a, const EntryKey& b) { return !(a == b); }
 
-bool operator<(const EntryKey& a, const EntryKey& b) { return std::tie(a.kind, a.name) < std::tie(b.kind, b.name); }
+bool operator<(const EntryKey& a, const EntryKey& b) {
+    return std::tie(a.kind, a.name, a.feet) < std::tie(b.kind, b.name, b.feet);
+}
 
 std::string move_key(const Program& parent, const Program& child) {
     std::string out;

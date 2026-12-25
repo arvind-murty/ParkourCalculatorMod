@@ -1293,27 +1293,22 @@ TEST(AnchorPolicyTests, TheFaceTableNamesMergedTopsAndCutPieces) {
     EXPECT_EQ("start", geometry.block_top("start").name);
 }
 
-TEST(AnchorPolicyTests, AMergedPairGivesOneTakeoffEntryAndOneTargetKey) {
-    // P+Q is a raised merged pair beside start (a step-up or slab boost), C+D a lower one (a run-off).
+TEST(AnchorPolicyTests, AMergedPairIsOneTakeoffFace) {
+    // P+Q is a raised merged pair beside start (a step-up or slab boost), C+D a lower one (a run-off): the take-off
+    // entries name each pair as one face, never its blocks.
     const Scene s = flush_scene(block_json("P", "[0, 0, 1, 1, 1.5, 2]") + block_json("Q", "[0, 0, 2, 1, 1.5, 3]") +
                                 block_json("C", "[0, 0, -2, 1, 0.5, -1]") + block_json("D", "[0, 0, -3, 1, 0.5, -2]"));
     InteractionGate gate(s);
-    const AnchorScene a(s);
-    Array keys;
+    std::set<std::string> faces;
+    std::set<StartClass> onto_pq;
     for (const TakeoffEntry& e :
-         faster_takeoff_entries(gate, Launch{"start", 1., true}, "goal",
-                                  {MovementType::normal, MovementType::stepping})) {
-        if (e.key.name != "A+B" && e.key.name != "goal") keys.push_back(json(as_text(codec::encode(e.key))));
+         faster_takeoff_entries(gate, Launch{"start", 1., true}, {MovementType::normal, MovementType::stepping})) {
+        faces.insert(e.key.name.value());
+        if (e.key.name == "P+Q") onto_pq.insert(e.start);
     }
-    EXPECT_TRUE(json_eq(json(R"([["corner_jump_cancel", "P+Q"], ["landing", "C+D"], ["slab_boost", "P+Q"], ["step", "P+Q"]])"),
-                      array(keys)));
-    const Program base = history(s, {"start"});
-    Program child = history(s, {"start", "start"});
-    child.profile.contact_events.pop_back();
-    child.profile.grounded.back() = false;
-    child.terminal_support.reset();
-    child.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::slab_boost, top_face(s, "Q"))};
-    EXPECT_EQ((std::set<EntryKey>{{EntryKind::slab_boost, "P+Q"}}), a.advantageous_targets(base, child, "goal"));
+    for (const char* block : {"P", "Q", "C", "D"}) EXPECT_EQ(0u, faces.count(block)) << block;
+    EXPECT_EQ(1u, faces.count("C+D"));
+    EXPECT_EQ((std::set<StartClass>{StartClass::jumping, StartClass::step}), onto_pq);
 }
 
 TEST(AnchorPolicyTests, NextAnchorFollowsTheRequiredOrderThenTheTaskBlock) {
@@ -1326,56 +1321,42 @@ TEST(AnchorPolicyTests, NextAnchorFollowsTheRequiredOrderThenTheTaskBlock) {
     EXPECT_EQ("goal", a.next_anchor(history(s, {"start", "mid", "optional"}), anchors, "goal"));
 }
 
-TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpCases) {
-    const Scene s = scene();
+// A transfer: its landing face, how it leaves the launch face and its ticks (its airtime when it has no run ticks).
+using Transfer = std::tuple<EntryKey, StartClass, std::int64_t>;
+
+// The transfers the open generators build from `root` with no gate onto another face than root's: how each leaves
+// read as the take-off search reads it (a jump at the first input, else a walking step-up's normal_step case there,
+// else a walk-off).
+std::set<Transfer> generated_transfers(const Scene& s, const Program& root, const std::vector<MovementType>& types) {
     const AnchorScene a(s);
-    const Program base = history(s, {"start"});
-    auto child = [&](std::optional<std::string> landing = std::nullopt, bool jump = true,
-                     std::vector<ContactEvent> contacts = {}, std::vector<CaseEvent> cases = {}) {
-        Program c = history(s, {"start", landing.value_or("start")});
-        c.profile.jump[1] = jump;
-        if (!landing) {
-            c.profile.contact_events.pop_back();
-            c.profile.grounded.back() = false;
-            c.terminal_support.reset();
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(root);
+    c.state = boundary_state(root);
+    c.max_inputs = 40;
+    c.scene = std::make_shared<const GenerationScene>(s);
+    c.launch = a.launch_of(root);
+    const EntryKey own = face_key(a.takeoff_launch(root).value());
+    std::set<Transfer> out;
+    for (const MovementType kind : types)
+        for (const MovementChoice& choice : generate_choices(kind, c)) {
+            const std::optional<Program> child = append_choice(root, choice);
+            const std::optional<Launch> lands = child ? a.takeoff_launch(*child) : std::nullopt;
+            if (!lands || face_key(*lands) == own) continue;
+            StartClass leaves = choice.profile.jump.at(0) ? StartClass::jumping : StartClass::walk_off;
+            for (const CaseEvent& e : choice.profile.case_events)
+                if (leaves == StartClass::walk_off && e.input == 0 && e.movement_case == MovementCase::normal_step)
+                    leaves = StartClass::step;
+            out.insert({face_key(*lands), leaves, child->profile.duration - root.profile.duration});
         }
-        c.profile.contact_events.insert(c.profile.contact_events.end(), contacts.begin(), contacts.end());
-        c.profile.case_events.insert(c.profile.case_events.end(), cases.begin(), cases.end());
-        return c;
-    };
-    using Targets = std::set<EntryKey>;
-    auto targets = [&](const Program& c) { return a.advantageous_targets(base, c, "mid"); };
-    EXPECT_EQ((Targets{{EntryKind::anchor, "mid"}}), targets(child("mid")));
-    EXPECT_EQ((Targets{{EntryKind::anchor, "mid"}}), targets(child("mid", false)));
-    EXPECT_EQ(Targets{}, targets(child("optional")));
-    EXPECT_EQ(Targets{}, targets(child("start")));
-    auto ceiling = [&](const std::string& face, std::int64_t offset = 1) {  // a ceiling hit on an underside face
-        ContactEvent e;
-        e.offset = offset;
-        e.axis = Axis::y;
-        e.direction = 1;
-        e.role = ContactRole::ceiling;
-        e.face = face;
-        return std::vector<ContactEvent>{e};
-    };
-    EXPECT_EQ((Targets{{EntryKind::ceiling, "optional under"}}),
-              targets(child(std::nullopt, true, ceiling("optional under"))));
-    EXPECT_EQ((Targets{{EntryKind::ceiling, "goal+optional under"}}),
-              targets(child(std::nullopt, true, ceiling("goal+optional under"))));
-    EXPECT_EQ(Targets{}, targets(child(std::nullopt, false, ceiling("optional under"))));
-    EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling("optional under", 0))));
-    for (const auto& [c, kind] : {std::pair{MovementCase::grind, EntryKind::grind},
-                                  std::pair{MovementCase::slab_boost, EntryKind::slab_boost},
-                                  std::pair{MovementCase::corner_jump_cancel, EntryKind::corner_jump_cancel}})
-        EXPECT_EQ((Targets{{kind, "optional"}}),
-                  targets(child(std::nullopt, true, {},
-                                {case_event(1, c == MovementCase::grind ? MovementType::ceiling
-                                                                        : MovementType::stepping,
-                                            c, top_face(s, "optional"))})));
-    for (const MovementCase c : {MovementCase::normal_step, MovementCase::blip, MovementCase::blip_up,
-                                 MovementCase::corner_blip, MovementCase::corner_blip_up})
-        EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {},
-                                           {case_event(1, MovementType::stepping, c, top_face(s, "optional"))})));
+    return out;
+}
+
+// The take-off search's entries from `launch` as transfers at their airtimes.
+std::set<Transfer> entry_transfers(InteractionGate& gate, const Launch& launch,
+                                   const std::vector<MovementType>& types) {
+    std::set<Transfer> out;
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, launch, types)) out.insert({e.key, e.start, e.airtime});
+    return out;
 }
 
 TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
@@ -1397,7 +1378,6 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};
     const Program root = program_from_value(
         object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
-    using Child = std::pair<MovementChoice, Program>;
     // The open generators' choices of `kinds` from `p` over the current scene `s` (no gate).
     auto generated = [&](const Program& p, const std::vector<MovementType>& kinds) {
         GenerationContext c;
@@ -1411,77 +1391,42 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
             for (MovementChoice& choice : generate_choices(kind, c)) out.push_back(std::move(choice));
         return out;
     };
-    auto children = [&](const Program& p, const std::vector<MovementType>& kinds) {
-        std::vector<Child> out;
-        for (const MovementChoice& choice : generated(p, kinds))
-            if (std::optional<Program> child = append_choice(p, choice)) out.emplace_back(choice, *child);
-        return out;
-    };
-    auto landed = [](const Program& child) { return child.profile.grounded.back() && child.terminal_support; };
-    // Airtime from base of the generators' fastest jump with this key (ceilings/grinds through their landing).
-    auto built = [&](const Program& base, const EntryKey& target) {
-        const AnchorScene a(s);
-        std::optional<std::int64_t> best;
-        for (const auto& [c, m] : children(base, types)) {
-            if (!(c.profile.jump.at(0) && a.advantageous_targets(base, m, "goal").count(target))) continue;
-            std::vector<Program> ends;
-            if (landed(m)) ends.push_back(m);
-            else
-                for (const auto& [c2, e] : children(m, types))
-                    if (landed(e)) ends.push_back(e);
-            for (const Program& e : ends) best = best ? std::min(*best, e.profile.duration) : e.profile.duration;
-        }
-        if (!best) throw std::invalid_argument("no values");
-        return *best - base.profile.duration;
-    };
-    // The fastest plain jump (jump) or no-jump move (not) onto `owner`: a ceiling hit's or grind's whole move, which
-    // also starts with a jump, is no plain jump.
-    auto fastest = [&](const std::string& owner, bool jump) {
-        std::optional<std::int64_t> best;
-        for (const auto& [c, child] : children(root, types)) {
-            const Profile& p = c.profile;
-            const bool plain = p.case_events.empty() &&
-                               std::none_of(p.contact_events.begin(), p.contact_events.end(),
-                                            [](const ContactEvent& e) { return e.role == ContactRole::ceiling; });
-            if (p.jump.at(0) == jump && (!jump || plain) && landed(child) && child.terminal_support == owner)
-                best = best ? std::min(*best, child.profile.duration) : child.profile.duration;
-        }
-        if (!best) throw std::invalid_argument("no values");
-        return *best;
-    };
     auto entries_of = [&](const std::vector<MovementType>& kinds) {
         InteractionGate gate(s);
-        std::map<EntryKey, Value> out;
-        for (const TakeoffEntry& e :
-             faster_takeoff_entries(gate, Launch{"start", 2., true}, "goal", kinds))
-            out[e.key] = codec::encode(e);  // the last entry of a key wins
-        return out;
+        return entry_transfers(gate, Launch{"start", 2., true}, kinds);
     };
-    std::map<EntryKey, Value> entries = entries_of(types);
-    for (const auto& [k, e] : entries) {
-        SCOPED_TRACE(as_text(codec::encode(k)));
-        const std::string target = k.name.value();
-        // A run-off's walk-off input and a step-up's step input are the first input of their airtimes.
-        if (k.kind == EntryKind::landing) {
-            // A run-off competes with the jump-now landing on the same block, whatever follows either.
-            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false)), integer_value(fastest(target, true)), text(target)}),
-                              array({key(e, "A"), key(e, "limit"), key(e, "via")})));
-        } else if (k.kind == EntryKind::step) {
-            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false)), boolean(false), text(target)}),
-                              array({key(e, "A"), boolean(get(fields(e), "limit") != nullptr), key(e, "via")})));
-        } else {
-            EXPECT_TRUE(is_null(key(e, "via")));
-            EXPECT_TRUE(json_eq(integer_value(k.kind == EntryKind::slab_boost ? 2 : built(root, k)), key(e, "A")));
-        }
+    // Every move the generators build from rest onto another face is an entry onto that face, of its start class, at
+    // its own airtime (a walk-off's walk-off input and a step-up's step input are the first input of theirs).
+    std::set<Transfer> entries = entries_of(types);
+    const std::set<Transfer> built = generated_transfers(s, root, types);
+    std::set<std::pair<std::string, StartClass>> reached;
+    for (const auto& [face, leaves, ticks] : built) {
+        EXPECT_TRUE(entries.count({face, leaves, ticks})) << face.name.value() << " " << static_cast<int>(leaves) << " "
+                                                          << ticks;
+        reached.insert({face.name.value(), leaves});
     }
-    std::set<EntryKey> keys;
-    for (const auto& [k, e] : entries) keys.insert(k);
-    EXPECT_EQ((std::set<EntryKey>{{EntryKind::anchor, "goal"}, {EntryKind::ceiling, "lid under"}, {EntryKind::grind, "lid under"},
-                                  {EntryKind::slab_boost, "slab"}, {EntryKind::corner_jump_cancel, "slab"},
-                                  {EntryKind::landing, "low"}, {EntryKind::step, "slab"}}),
-              keys);
-    const EntryKey cancel{EntryKind::corner_jump_cancel, "slab"};
-    EXPECT_TRUE(json_eq(json("2"), key(entries.at(cancel), "A")));
+    // Low is a run-off and a jump (a plain one, a grind under lid), slab a step-up and a slab boost, goal a jump.
+    for (const auto& [face, leaves] : std::vector<std::pair<std::string, StartClass>>{
+             {"low", StartClass::walk_off}, {"low", StartClass::jumping}, {"slab", StartClass::step},
+             {"slab", StartClass::jumping}, {"goal", StartClass::jumping}})
+        EXPECT_TRUE(reached.count({face, leaves})) << face << " " << static_cast<int>(leaves);
+    // None onto the launch face itself; a pretend face of its top (a blip-up's) is a face of its own.
+    for (const auto& [face, leaves, ticks] : entries)
+        EXPECT_NE((EntryKey{EntryKind::face, "start", std::nullopt}), face) << ticks;
+    // A corner jump cancel's whole moves (its case at the first input) onto `face`: their fastest ticks.
+    auto cancel_onto = [&](const std::string& face) {
+        std::optional<std::int64_t> best;
+        for (const MovementChoice& c : generated(root, types)) {
+            const bool cancel = std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                                            [](const CaseEvent& e) {
+                                                return e.movement_case == MovementCase::corner_jump_cancel;
+                                            });
+            const std::optional<Program> m = append_choice(root, c);
+            if (cancel && m && m->profile.grounded.back() && m->terminal_support == face)
+                best = best ? std::min(*best, m->profile.duration) : m->profile.duration;
+        }
+        return best;
+    };
     // Start, at the take-off height, does not continue past slab's corners, so the table lists no cancel landing on it:
     // on the cancel's second state its rows hold the player past slab's corner, off every rectangle of start.
     auto table_onto = [&](const std::string& face) {
@@ -1497,24 +1442,18 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
     s = course(real(1.5));
     entries = entries_of(types);
-    std::optional<std::int64_t> on_ledge;
-    {
-        const AnchorScene a(s);
-        for (const auto& [c, m] : children(root, types))  // the cancel's whole moves onto the ledge
-            if (c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(cancel) && landed(m) &&
-                m.terminal_support == std::string("ledge"))
-                on_ledge = on_ledge ? std::min(*on_ledge, m.profile.duration) : m.profile.duration;
-    }
+    const std::optional<std::int64_t> on_ledge = cancel_onto("ledge");
     ASSERT_TRUE(on_ledge.has_value());
-    // With no landing on start, the cancel's fastest entry is its landing on the ledge.
-    EXPECT_TRUE(json_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
+    // The cancel's landing on the ledge is an entry at its airtime.
+    EXPECT_TRUE(entries.count({EntryKey{EntryKind::face, "ledge", std::nullopt}, StartClass::jumping, *on_ledge}));
     EXPECT_EQ(on_ledge, table_onto("ledge"));
     EXPECT_GT(*on_ledge, 2);
     // With no ledge the cancel still passes the corner, and the table lists its fall onto low, as it lists a grind's.
     // Generation builds it whole, landing there.
     s = course(kNull);
-    ASSERT_EQ(1u, entries_of(types).count(cancel));
     EXPECT_TRUE(table_onto("low").has_value());
+    EXPECT_TRUE(entries_of(types).count({EntryKey{EntryKind::face, "low", std::nullopt}, StartClass::jumping,
+                                         *table_onto("low")}));
     std::vector<MovementChoice> cancels;
     for (const MovementChoice& c : generated(root, types))
         for (const CaseEvent& event : c.profile.case_events)
@@ -1524,56 +1463,31 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
             }
     ASSERT_FALSE(cancels.empty());
     for (const MovementChoice& c : cancels) EXPECT_TRUE(c.profile.grounded.back());
-    std::set<EntryKind> kinds;
-    for (const auto& [k, e] : entries_of({MovementType::normal})) kinds.insert(k.kind);
-    EXPECT_EQ((std::set<EntryKind>{EntryKind::anchor, EntryKind::landing}), kinds);
+    // The normal generator alone builds jumps and walk-offs only.
+    std::set<StartClass> classes;
+    for (const auto& [face, leaves, ticks] : entries_of({MovementType::normal})) classes.insert(leaves);
+    EXPECT_EQ((std::set<StartClass>{StartClass::jumping, StartClass::walk_off}), classes);
 }
 
-TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
-    // Each stepping fixture's faster take-off entries from its start face toward its goal, as the entries are today.
+TEST(AnchorPolicyTests, EachSteppingFixturesGeneratedTransfersAreTakeoffEntries) {
+    // Each stepping fixture's moves from its start, a pretend face's blip and its fall included, are entries of the
+    // take-off search from its start face at their own airtimes, and every case of the fixture gives one.
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};
-    const std::map<std::string, std::string> expected{
-        {"blip", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
-                     {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
-                     {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
-                     {"key": "[\"step\", \"goal\"]", "A": 1, "via": "goal"}])"},
-        {"blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 15, "via": null},
-                        {"key": "[\"landing\", \"goal\"]", "A": 7, "via": "goal", "limit": 15},
-                        {"key": "[\"landing\", \"higher\"]", "A": 7, "via": "higher", "limit": 15}])"},
-        {"corner_blip", R"([{"key": "[\"anchor\", \"goal\"]", "A": 14, "via": null},
-                            {"key": "[\"landing\", \"goal\"]", "A": 5, "via": "goal", "limit": 14},
-                            {"key": "[\"landing\", \"higher\"]", "A": 4, "via": "higher", "limit": 13}])"},
-        {"corner_blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 14, "via": null},
-                               {"key": "[\"landing\", \"goal\"]", "A": 5, "via": "goal", "limit": 14},
-                               {"key": "[\"landing\", \"higher\"]", "A": 5, "via": "higher", "limit": 14}])"},
-        {"corner_jump_cancel", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
-                                   {"key": "[\"corner_jump_cancel\", \"obstacle\"]", "A": 2, "via": null},
-                                   {"key": "[\"landing\", \"goal\"]", "A": 1, "via": "goal", "limit": 12},
-                                   {"key": "[\"slab_boost\", \"obstacle\"]", "A": 2, "via": null},
-                                   {"key": "[\"step\", \"obstacle\"]", "A": 1, "via": "obstacle"}])"},
-        {"grind", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
-                      {"key": "[\"ceiling\", \"ceiling under\"]", "A": 3, "via": null},
-                      {"key": "[\"grind\", \"ceiling under\"]", "A": 2, "via": null},
-                      {"key": "[\"landing\", \"goal\"]", "A": 1, "via": "goal", "limit": 12}])"},
-        // normal_step and slab_boost: start (x -2.3 to 0.7 in player space) reaches past none of goal's corners, and
-        // nothing lies below it, so every landing of a cancel past goal contradicts its rows: no cancel entry.
-        {"normal_step", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
-                            {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
-                            {"key": "[\"step\", \"goal\"]", "A": 1, "via": "goal"}])"},
-        {"slab_boost", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
-                           {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
-                           {"key": "[\"step\", \"goal\"]", "A": 1, "via": "goal"}])"}};
-    for (const auto& [name, entries] : expected) {
+    for (const char* name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                             "normal_step", "slab_boost"}) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
         InteractionGate gate(scene);
         const std::string start = gate.geometry().block_top(scene.start_block).name;
-        const std::string goal = gate.geometry().block_top(scene.goal_block).name;
-        const double top = empty_program(scene.initial, kVerticalThreshold).profile.position.back();
-        Array found;
-        for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{start, top, true}, goal, types))
-            found.push_back(codec::encode(e));
-        EXPECT_TRUE(json_eq(json(entries), array(found))) << dumps(array(found), false, true);
+        const Program root = program_from_value(object(with(
+            fields(to_value(empty_program(scene.initial, kVerticalThreshold))), "terminalSupport", text(start))));
+        const std::set<Transfer> entries =
+            entry_transfers(gate, Launch{start, root.profile.position.back(), true}, types);
+        const std::set<Transfer> built = generated_transfers(scene, root, types);
+        EXPECT_FALSE(built.empty());
+        for (const auto& [face, leaves, ticks] : built)
+            EXPECT_TRUE(entries.count({face, leaves, ticks}))
+                << as_text(codec::encode(face)) << " " << static_cast<int>(leaves) << " " << ticks;
     }
 }
 

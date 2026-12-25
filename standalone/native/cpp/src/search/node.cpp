@@ -571,6 +571,13 @@ bool forms_node(const Program& base, const MovementChoice& choice, const Program
     return !plain_run(base, choice, child);
 }
 
+// The face `program` stands on at its end, as the take-off search names landing faces (face_key of
+// AnchorScene::takeoff_launch): none on no face.
+std::optional<EntryKey> landing_face(const NodeSearch& search, const Program& program) {
+    const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
+    return launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
+}
+
 // The movement type whose generator builds a transfer table start.
 MovementType start_generator(StartKind kind) {
     switch (kind) {
@@ -803,12 +810,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
-    const std::string next_owner = ordinary ? search.anchors->next_anchor(*parent, f.anchors, f.task_face) : std::string();
-    auto target_keys = [&](const Program& child) {
-        const std::set<EntryKey> keys = search.anchors->advantageous_targets(*parent, child, next_owner);
-        return std::vector<EntryKey>(keys.begin(), keys.end());
-    };
-    const std::optional<std::string> own_face = parent->terminal_support;
+    const std::optional<EntryKey> own_face = landing_face(search, *parent);
     Expansion expansion;
     std::vector<ProposalRecord>& records = expansion.records;
     auto emits = [&](std::int64_t ordinal) { return ready && (ordinal + 1) % choices_per_type == 0; };
@@ -826,7 +828,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         record.outcome = proposal_outcome(checked.outcome);
         if (checked.outcome == CheckedOutcome::accepted && backward) {
             // A backward variant is held unscreened, restored after the decision's other moves and reserves and
-            // screened when taken (search/frontier.cpp): it has no landings, sets no N and makes nothing ready.
+            // screened when taken (search/frontier.cpp): it has no landings, sets no face's N and makes nothing ready.
             Program child = std::move(*proposal);
             record.meaningful = forms_node(*parent, choices[ordinal], child);
             record.identity = checked.identity.value();
@@ -838,21 +840,13 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         } else if (checked.outcome == CheckedOutcome::accepted) {
             Program child = std::move(*proposal);
             // Found before any frontier state changes (landings_of and a hop's natural fit).
-            std::vector<std::pair<std::optional<std::string>, std::int64_t>> landed;  // face, ticks after the decision
             std::optional<HopFit> fit;
             std::optional<TransferFit::Position> unreachable;  // a hop's position out of reach
-            const bool grounded = child.profile.grounded.back();
-            std::vector<EntryKey> targets;
-            bool lands = false;
-            if (ordinary) {
-                targets = target_keys(child);
-                lands = grounded || !targets.empty();  // grounded or lands_later
-            }
-            if (ordinary && lands) {
+            const bool lands = ordinary && child.profile.grounded.back();
+            if (lands) {
                 const std::int64_t start = parent->profile.duration;
                 std::vector<Landing> landings = landings_of(search, child, *parent, settings_max_inputs, initial_bounds,
                                                             seen, &added, record.effects, budget);
-                for (const Landing& l : landings) landed.emplace_back(l.face, l.program.profile.duration - start);
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
                 const bool back =
                     !landings.empty() && std::all_of(landings.begin(), landings.end(), [&](const Landing& l) {
@@ -910,13 +904,13 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                 record.outcome = proposal_outcome(checked.outcome, held);
                 if (!held) ready = ready || complete(child);
                 if (ordinary) {
-                    ProposalRecord::Ordinary found{std::move(targets), {}, {}, std::move(fit)};
-                    if (lands)  // the expansion's landings on other faces than the decision's
-                        for (const auto& [owner, ticks] : landed)
-                            if (owner && !(own_face && *owner == *own_face))
-                                found.landings.push_back({ticks, *owner, std::nullopt});
-                    for (const auto& l : landed)
-                        if (!found.landed || l.second < *found.landed) found.landed = l.second;
+                    ProposalRecord::Ordinary found{{}, std::move(fit)};
+                    // The expansion's landings on other faces than the decision's, by landing face (a pretend face
+                    // its own), each face's N for the take-off search.
+                    if (const std::optional<EntryKey> face = lands ? landing_face(search, child) : std::nullopt;
+                        face && face != own_face)
+                        found.landings.push_back(
+                            {child.profile.duration - parent->profile.duration, *face, std::nullopt});
                     record.ordinary = std::move(found);
                 }
                 record.child = std::move(child);
@@ -1117,83 +1111,71 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
     return out;
 }
 
-std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<Launch>& launch,
-                                                       const std::string& next_owner,
-                                                       const std::vector<MovementType>& types) {
-    const double top = launch ? launch->feet : 0.;  // read only with a launch
-    auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
-    std::map<EntryKey, TakeoffEntry> entries;  // sorted by key
-    auto add = [&](const EntryKey& key, std::int64_t airtime, std::optional<std::string> via,
-                   std::optional<std::int64_t> limit) {
-        auto it = entries.find(key);
-        if (it != entries.end() && airtime >= it->second.airtime) return;
-        entries[key] = TakeoffEntry{key, airtime, std::move(via), limit};
-    };
-    // From the transfer table: a normal jump onto the next owner, per underside or step neighbour its fastest ceiling
-    // jump, grind or corner jump cancel onto any face, the walk-offs, and the ground moves. Only landings are read: the
-    // take-off search offers no blip.
-    const TransferTable& table = gate.transfers(launch);
-    std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face, enabled or not
-    const AirborneStart* walk_offs = nullptr;
-    for (const AirborneStart& start : table.starts) {
-        if (start.kind == StartKind::jump)
-            for (const FlightEnding& ending : start.endings)
-                if (ending.kind == EndingKind::land) jumps_onto.emplace(ending.target.face, ending.airtime);
-        if (!enabled(start_generator(start.kind))) continue;
-        if (start.kind == StartKind::walk_off) {
-            walk_offs = &start;
-            continue;
-        }
-        for (const FlightEnding& ending : start.endings) {
-            if (ending.kind != EndingKind::land) continue;
-            switch (start.kind) {
-            case StartKind::jump:
-                if (ending.target.face == next_owner)
-                    add(EntryKey{EntryKind::anchor, next_owner}, ending.airtime, std::nullopt, std::nullopt);
-                break;
-            case StartKind::ceiling: add(EntryKey{EntryKind::ceiling, start.via}, ending.airtime, {}, {}); break;
-            case StartKind::grind: add(EntryKey{EntryKind::grind, start.via}, ending.airtime, {}, {}); break;
-            case StartKind::corner_jump_cancel:
-                add(EntryKey{EntryKind::corner_jump_cancel, start.via}, ending.airtime, {}, {});
-                break;
-            case StartKind::walk_off: break;
-            }
-        }
+EntryKey face_key(const Launch& launch) {
+    if (launch.supported) return EntryKey{EntryKind::face, launch.face, std::nullopt};
+    return EntryKey{EntryKind::pretend_face, launch.face, launch.feet};
+}
+
+std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool pretend) {
+    using Runs = std::pair<std::int64_t, std::int64_t>;
+    const std::int64_t cap = max_takeoff_run_ticks();
+    if (pretend) return start == StartClass::jumping ? Runs{1, 0} : Runs{0, 0};
+    switch (start) {
+    case StartClass::jumping: return {1, cap};
+    case StartClass::walk_off: return {0, cap - 1};
+    case StartClass::step: return {0, 1};
     }
-    // Slab boosts, and step-ups (a walking step onto a step neighbour: its step input is its airtime 1).
+    return {1, 0};
+}
+
+std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<Launch>& launch,
+                                                 const std::vector<MovementType>& types) {
+    const bool pretend = launch && !launch->supported;
+    const std::optional<EntryKey> own = launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
+    auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
+    std::set<std::tuple<EntryKey, StartClass, std::int64_t>> found;  // sorted by face, start class and airtime
+    auto add = [&](const Launch& target, StartClass start, std::int64_t airtime) {
+        const EntryKey key = face_key(target);
+        const auto [first, last] = takeoff_runs(start, pretend);
+        if (key != own && first <= last) found.insert({key, start, airtime});
+    };
+    const TransferTable& table = gate.transfers(launch);
+    for (const AirborneStart& start : table.starts) {
+        const StartClass leaves = start.kind == StartKind::walk_off ? StartClass::walk_off : StartClass::jumping;
+        // A blip family ending is stepping's after a jump, corner jump cancel or walk-off, ceiling's after a ceiling
+        // hit or grind (as generation calls ground_flight_cases).
+        const bool under = start.kind == StartKind::ceiling || start.kind == StartKind::grind;
+        const MovementType blips = under ? MovementType::ceiling : MovementType::stepping;
+        for (const FlightEnding& ending : start.endings)
+            if (enabled(ending.kind == EndingKind::land ? start_generator(start.kind) : blips))
+                add(ending.target, leaves, ending.airtime);
+    }
+    // Slab boosts jump; step-ups walk (a walking step onto a step neighbour: its step input is its airtime 1).
     if (enabled(MovementType::stepping))
-        for (const GroundMove& move : table.ground) {
-            const std::string& face = move.target.face;
-            if (move.kind == GroundKind::slab_boost) add(EntryKey{EntryKind::slab_boost, face}, move.airtime, {}, {});
-            else add(EntryKey{EntryKind::step, face}, move.airtime, {face}, std::nullopt);
-        }
-    // Run-offs walk off onto lower landings, or the next owner at the take-off height. A run-off competes with the
-    // jump-now landing on the same face, whose airtime limits it.
-    if (walk_offs)
-        for (const FlightEnding& walk_off : walk_offs->endings) {
-            const std::string& face = walk_off.target.face;
-            const double u = walk_off.target.feet;
-            const auto limit = jumps_onto.find(face);
-            if (walk_off.kind != EndingKind::land || !(u < top || (u == top && face == next_owner)) ||
-                limit == jumps_onto.end())
-                continue;
-            add(EntryKey{EntryKind::landing, face}, walk_off.airtime, {face}, limit->second);
-        }
+        for (const GroundMove& move : table.ground)
+            add(move.target, move.kind == GroundKind::slab_boost ? StartClass::jumping : StartClass::step,
+                move.airtime);
     std::vector<TakeoffEntry> out;
-    for (auto& [_, entry] : entries) out.push_back(std::move(entry));
+    for (const auto& [key, start, airtime] : found) {
+        const auto [first, last] = takeoff_runs(start, pretend);
+        out.push_back({key, start, airtime, first, last});
+    }
     return out;
 }
 
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
-                         const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached_runs,
-                         const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
-                         const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                         const std::set<std::string>& seen, const std::function<void()>& budget) {
+                               const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
+                               const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
+                               const std::set<std::string>& seen, const std::function<void()>& budget) {
+    // The fewest-total transfer per landing face (owner, 2026-12-24: "per-landing face (with pretend faces treated
+    // similarly: as distinct) minimum total-tick transfer ... should be our overarching principle"): for every face M
+    // other than the decision's own L, the run ticks plus a departure with the fewest total ticks, below M's own N
+    // (its fastest queued jump-now landing; without one, within the run cap), every transfer tied at that total kept.
     const NodeFrame& f = search.frame;
     // A pretend face holds no runs: every take-off leaves on the next input (k = 0), a jump-now being the expansion's.
     const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
     const bool pretend = launch && !launch->supported;
-    const std::int64_t max_runs = pretend ? 0 : max_takeoff_run_ticks();
+    const std::optional<EntryKey> own = launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
     const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
@@ -1202,16 +1184,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     const std::optional<TakeoffSearch>& held = program.notes.takeoff_search;
     const std::optional<std::string> node = held ? held->node : present(program.notes.decision_node);
     const std::string upcoming = search.anchors->next_anchor(program, f.anchors, f.task_face);
-    const std::optional<std::string> here = program.terminal_support;
     auto lands = [&](const Program& child) {
         return child.profile.grounded.back() ? child.terminal_support : std::nullopt;
-    };
-    auto target_keys = [&](const Program& base, const Program& child) {
-        const std::string next = search.anchors->next_anchor(base, f.anchors, f.task_face);
-        return search.anchors->advantageous_targets(base, child, next);
-    };
-    auto lands_later = [&](const Program& base, const Program& child) {
-        return !child.profile.grounded.back() && !target_keys(base, child).empty();
     };
     std::set<std::string> queued_ids;
 
@@ -1222,16 +1196,14 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         bool checked = false, has_child = false;
         CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
         std::string identity;  // the proposal's program key, once it has a child
-        std::optional<std::set<EntryKey>> keys;
         std::optional<std::size_t> candidate;  // its event in out.candidates
     };
     std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};
     std::vector<std::shared_ptr<std::vector<Item>>> levels;
 
     // `role` and `k` (the run ticks before the item's choice) describe the check for the search records: `base` for a
-    // run-tick base, `move` for an entry's move, `scan` for a scanned landing.
-    auto check_item = [&](Item& item, TakeoffRole role, std::size_t k,
-                          const TakeoffEntry* entry = nullptr) -> Item& {
+    // run-tick base, `move` for a transfer (`entry` its landing face).
+    auto check_item = [&](Item& item, TakeoffRole role, std::size_t k, const EntryKey* entry = nullptr) -> Item& {
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
@@ -1248,7 +1220,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 const SearchEventKind fate = c.outcome != CheckedOutcome::accepted ? checked_fate(c)
                     : role == TakeoffRole::base ? SearchEventKind::run_base : SearchEventKind::accepted;
                 TakeoffRule rule{role, static_cast<std::int64_t>(k), std::nullopt};
-                if (entry) rule.entry = entry->key;
+                if (entry) rule.entry = *entry;
                 item.candidate = out.candidates.size();
                 out.candidates.push_back(candidate_event(search, *item.base, item.choice,
                                                          item.proposal ? &*item.proposal : nullptr, c,
@@ -1321,401 +1293,147 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         }
         return *levels[k];
     };
-    std::map<std::string, std::vector<std::pair<std::optional<std::string>, std::int64_t>>> peeked;
-    // A checked item's child's landings.
-    auto landing = [&](const Item& item) -> const std::vector<std::pair<std::optional<std::string>, std::int64_t>>& {
-        auto found = peeked.find(item.identity);
-        if (found == peeked.end()) {
-            std::vector<std::pair<std::optional<std::string>, std::int64_t>> times;
-            for (const Landing& l : landings_of(search, *item.proposal, program, settings_max_inputs, initial_bounds,
-                                                seen, nullptr, out.effects, budget))
-                times.emplace_back(l.face, l.program.profile.duration - program.profile.duration);
-            found = peeked.emplace(item.identity, std::move(times)).first;
-        }
-        return found->second;
-    };
-    struct Found {
-        Item* item;
-    };
-    // The found children's earliest landing (total ticks) and its airtime past the k runs; null without a landing.
-    auto built = [&](std::int64_t k, const std::vector<Found>& found) -> std::pair<std::optional<std::int64_t>,
-                                                                                    std::optional<std::int64_t>> {
-        std::optional<std::int64_t> best;
-        for (const auto& f2 : found)
-            for (const auto& [_, t] : landing(*f2.item))
-                if (!best || t < *best) best = t;
-        if (!best) return {};
-        return {{*best}, {*best - k}};
-    };
     auto decision_node = [](const Item& item) { return present(item.proposal->notes.decision_node); };
-    using Landed = std::shared_ptr<std::vector<LandedOwner>>;
-    using Kept = std::shared_ptr<std::vector<KeptRun>>;
-    auto enqueue = [&](Item& item, const Landed& landed) {
-        const Program& child = *item.proposal;
-        const bool accepted = item.outcome == CheckedOutcome::accepted;
-        if (accepted && queued_ids.insert(item.identity).second) {
-            out.queued.push_back({child, forms_node(*item.base, item.choice, *item.proposal), item.identity, item.base,
-                                  item.choice.side_variant});
+    // How a choice leaves the face it starts on: a jump at its first input, a walking step-up's normal_step case
+    // there, anything else a walk-off.
+    auto start_class = [](const MovementChoice& choice) {
+        if (choice.profile.jump.at(0)) return StartClass::jumping;
+        for (const CaseEvent& e : choice.profile.case_events)
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step) return StartClass::step;
+        return StartClass::walk_off;
+    };
+    auto enqueue = [&](Item& item) {
+        if (item.outcome != CheckedOutcome::accepted) return;
+        if (queued_ids.insert(item.identity).second) {
+            out.queued.push_back({*item.proposal, forms_node(*item.base, item.choice, *item.proposal), item.identity,
+                                  item.base, item.choice.side_variant});
             settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
-        } else if (accepted) {
+        } else {
             settle(item, SearchEventKind::duplicate);
         }
-        if (child.profile.grounded.back() || lands_later(*item.base, child))
-            for (const auto& [owner, _] : landing(item))
-                if (owner) landed->push_back({*owner, decision_node(item)});
-    };
-    auto realize = [&](const TakeoffEntry& entry, std::int64_t k) {
-        std::vector<Found> found;
-        for (auto& item : level(k)) {
-            const Program& child = *item.proposal;
-            const bool jump = item.choice.profile.jump.at(0);
-            bool wanted;
-            if (!entry.via) {
-                if (jump && !item.keys) item.keys = target_keys(*item.base, child);
-                wanted = jump && item.keys->count(entry.key);
-            } else {
-                const auto target = lands(child);
-                const std::string& via = *entry.via;
-                wanted = !jump && target == via &&
-                         (via == upcoming || forms_node(*item.base, item.choice, *item.proposal));
-            }
-            if (wanted && check_item(item, TakeoffRole::move, static_cast<std::size_t>(k), &entry).has_child)
-                found.push_back({&item});
-        }
-        return found;
-    };
-    auto nodes_of = [&](const std::vector<Found>& found) {
-        std::vector<std::optional<std::string>> nodes;
-        for (const auto& f2 : found) nodes.push_back(decision_node(*f2.item));
-        return nodes;
     };
     auto record = [&](const EntryKey& key, std::optional<std::int64_t> airtime, std::optional<std::int64_t> k,
-                      std::optional<std::int64_t> total, std::optional<std::int64_t> limit, std::int64_t lower,
-                      std::int64_t number, TakeoffOutcome outcome,
-                      std::vector<std::optional<std::string>> nodes = {}) {
-        out.log.push_back({node, key, k, total, airtime, limit, lower, number, outcome, std::move(nodes), {}, {}});
+                      std::optional<std::int64_t> total, std::optional<std::int64_t> limit, std::int64_t round,
+                      TakeoffOutcome outcome, std::vector<std::optional<std::string>> nodes = {}) {
+        out.log.push_back({node, key, k, total, airtime, limit, round, outcome, std::move(nodes), {}, {}});
     };
-    struct Reserve {
-        TakeoffSearch search;
-        std::vector<std::optional<std::string>> watch;
-        Kept kept;
-        Landed landed;
-    };
-    std::vector<Reserve> reserves;
-    auto reserve = [&](std::vector<std::optional<std::string>> watch, TakeoffSearch search, Kept kept = nullptr,
-                       Landed landed = nullptr) {
-        search.node = node;
-        reserves.push_back({std::move(search), std::move(watch), std::move(kept), std::move(landed)});
-    };
-    using Landings = std::vector<ExpansionLanding>;
-    auto source = [&](const Landings& landings,
-                      const std::set<std::string>& dead) -> std::optional<std::pair<std::int64_t, std::string>> {
-        for (int pass = 0; pass < 2; ++pass) {
-            std::optional<std::pair<std::int64_t, std::string>> best;
-            for (const ExpansionLanding& l : landings) {
-                if (pass == 0 ? l.owner != upcoming : dead.count(l.owner)) continue;
-                const std::pair<std::int64_t, std::string> t{l.ticks, l.owner};
-                if (!best || t < *best) best = t;
-            }
-            if (best) return best;
+    // Walk-offs are built only onto faces a jump-now proposal lands on, before its screens (owner, 2026-12-24:
+    // "walk-offs onto faces no jump-now reaches should not be built simply due to reachability").
+    std::optional<std::set<EntryKey>> jumped;
+    auto jumped_onto = [&]() -> const std::set<EntryKey>& {
+        if (!jumped) {
+            jumped.emplace();
+            for (auto& item : level(0))
+                if (item.choice.profile.jump.at(0))
+                    if (const std::optional<EntryKey> face = landing_face(search, *item.proposal))
+                        jumped->insert(*face);
         }
-        return std::nullopt;
+        return *jumped;
     };
-    auto candidates = [&] {
-        return faster_takeoff_entries(*search.gate, launch, upcoming, f.types);
-    };
-    // A held search's next run count of `entry`, or its first count from `start`.
-    auto next_search = [](const TakeoffEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {
-        TakeoffSearch search;
-        search.kind = TakeoffSearchKind::next;
-        search.entry = entry;
-        search.start = start;
-        search.landing_limit = N;
-        search.round = number;
-        return search;
-    };
-    auto take_entry = [&](const TakeoffEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number,
-                          const Landed& landed) {
-        const std::int64_t A = entry.airtime;
-        for (std::int64_t k = start; k <= max_runs; ++k) {
-            if (k + A >= N) break;
-            const auto found = realize(entry, k);
-            if (found.empty()) continue;
-            const std::vector<std::optional<std::string>> nodes = nodes_of(found);
-            for (const auto& f2 : found) enqueue(*f2.item, landed);
-            const auto [total, built_A] = built(k, found);
-            record(entry.key, built_A, {k}, total, {N}, 0, number, TakeoffOutcome::kept, nodes);
-            if (k + 1 <= max_runs && k + 1 + A < N) reserve(nodes, next_search(entry, k + 1, N, number));
-            return;
-        }
-        record(entry.key, {A}, {}, {}, {N}, 0, number, TakeoffOutcome::unreached);
-    };
-    auto jumped = [&] {
-        std::set<std::optional<std::string>> faces;
-        for (auto& item : level(0))
-            if (item.choice.profile.jump.at(0)) faces.insert(lands(*item.proposal));
-        return faces;
-    };
-    std::function<void(const std::set<std::string>&, std::int64_t, std::int64_t, const Kept&, std::int64_t,
-                       const Landed&, const Landings&, bool)>
-        round_ = [&](const std::set<std::string>& dead, std::int64_t lower, std::int64_t N, const Kept& kept,
-                     std::int64_t number, const Landed& landed, const Landings& landings, bool widen) {
-            struct Pair {
-                std::int64_t total, A;
-                EntryKey key;
-                std::int64_t k;
-                TakeoffEntry entry;
-            };
-            std::vector<Pair> pairs;
-            std::optional<std::set<std::optional<std::string>>> reachable;
-            for (TakeoffEntry entry : candidates()) {
-                const bool is_step = entry.key.kind == EntryKind::step;
-                const std::int64_t A = entry.airtime;
-                std::vector<std::int64_t> counts;
-                if (!entry.via) {
-                    for (std::int64_t k = 1; k <= max_runs; ++k)
-                        if (lower <= k + A && k + A < N) counts.push_back(k);
-                } else if (lower) {
-                    continue;  // run-offs and step-ups are offered once per decision, in its first round
-                } else if (is_step) {
-                    counts = pretend ? std::vector<std::int64_t>{0} : std::vector<std::int64_t>{0, 1};
-                } else {
-                    std::int64_t limit = entry.limit.value();
-                    for (const ExpansionLanding& l : landings)
-                        if (l.owner == *entry.via) limit = std::min(limit, l.ticks);
-                    entry.limit = limit;
-                    if (!reachable) reachable = jumped();
-                    // A run-off's walk-off input counts in max_runs; from a pretend face it is the leaving input itself.
-                    if (reachable->count(entry.via))
-                        for (std::int64_t k = 0; k < (pretend ? 1 : max_runs); ++k)
-                            if (k + A < limit) counts.push_back(k);
-                }
-                // A step-up's step input and a run-off's walk-off input are the first input of their airtimes.
-                for (auto k : counts) pairs.push_back({k + A, A, entry.key, k, entry});
-            }
-            std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) {
-                return std::tie(a.total, a.A, a.key, a.k) < std::tie(b.total, b.A, b.key, b.k);
-            });
-            std::set<EntryKey> resolved;
-            std::vector<std::pair<std::vector<std::string>, std::vector<HeldEntry>>> beaten;
-            for (const auto& pair : pairs) {
-                if (resolved.count(pair.key)) continue;
-                const bool jump_entry = !pair.entry.via;
-                std::set<std::string> beater_nodes;
-                bool beaten_here = false;
-                for (const KeptRun& m : *kept) {
-                    if (jump_entry && m.total <= pair.total && m.airtime <= pair.A &&
-                        !(m.total == pair.total && m.airtime == pair.A)) {
-                        beaten_here = true;
-                        for (const std::optional<std::string>& n2 : m.nodes) beater_nodes.insert(n2.value());
-                    }
-                }
-                if (beaten_here) {
-                    resolved.insert(pair.key);
-                    record(pair.key, {pair.A}, {pair.k}, {pair.total}, {N}, lower, number,
-                           TakeoffOutcome::dominated);
-                    std::vector<std::string> watch(beater_nodes.begin(), beater_nodes.end());
-                    auto it = std::find_if(beaten.begin(), beaten.end(), [&](const auto& b) { return b.first == watch; });
-                    if (it == beaten.end()) {
-                        beaten.push_back({watch, {}});
-                        it = std::prev(beaten.end());
-                    }
-                    it->second.push_back({pair.entry, pair.k});
-                    continue;
-                }
-                const auto found = realize(pair.entry, pair.k);
-                if (found.empty()) continue;
-                resolved.insert(pair.key);
-                const std::vector<std::optional<std::string>> nodes = nodes_of(found);
-                for (const auto& f2 : found) enqueue(*f2.item, landed);
-                if (!jump_entry) {
-                    record(pair.key, {pair.A}, {pair.k}, {pair.total}, {pair.entry.limit}, lower,
-                           number, TakeoffOutcome::kept, nodes);
-                    continue;
-                }
-                const auto [landed_total, landed_A] = built(pair.k, found);
-                record(pair.key, landed_A, {pair.k}, landed_total, {N}, lower, number, TakeoffOutcome::kept, nodes);
-                if (landed_total)
-                    kept->push_back({pair.key, *landed_total, *landed_A, nodes});
-                if (pair.k + 1 <= max_runs && pair.k + 1 + pair.A < N)
-                    reserve(nodes, next_search(pair.entry, pair.k + 1, N, number));
-            }
-            for (const auto& pair : pairs)
-                if (resolved.insert(pair.key).second) {
-                    const std::optional<std::int64_t> limit =
-                        pair.entry.limit ? std::optional<std::int64_t>{pair.entry.limit}
-                        : !pair.entry.via ? std::optional<std::int64_t>{N}
-                                          : std::optional<std::int64_t>{};
-                    record(pair.key, {pair.A}, {}, {}, limit, lower, number, TakeoffOutcome::unreached);
-                }
-            for (auto& [watch, entries] : beaten) {
-                TakeoffSearch dominated;
-                dominated.kind = TakeoffSearchKind::dominated;
-                dominated.entries = std::move(entries);
-                dominated.landing_limit = N;
-                dominated.round = number;
-                std::vector<std::optional<std::string>> watched;
-                for (const std::string& n2 : watch) watched.push_back({n2});
-                reserve(std::move(watched), std::move(dominated));
-            }
-            if (widen) {
-                const std::string blocked = source(landings, dead)->second;
-                if (blocked != upcoming) {
-                    std::vector<std::optional<std::string>> watch;
-                    for (const ExpansionLanding& l : landings)
-                        if (l.owner == blocked) watch.push_back(l.node.value());
-                    for (const LandedOwner& l : *landed)
-                        if (l.owner == blocked) watch.push_back(l.node);
-                    TakeoffSearch widened;
-                    widened.kind = TakeoffSearchKind::widen;
-                    widened.dead = std::vector<std::string>(dead.begin(), dead.end());
-                    widened.landings = landings;
-                    widened.lower = N;
-                    widened.round = number + 1;
-                    reserve(std::move(watch), std::move(widened), kept, landed);
-                }
-            }
-        };
-    auto scan = [&](const std::set<std::string>& dead, std::int64_t start, std::int64_t lower, const Kept& kept,
-                    std::int64_t number, const Landed& landed, const Landings& landings) {
-        struct Lander {
-            Item* item;
-            std::string owner;
-            std::int64_t ticks;
-        };
-        auto landers = [&](std::int64_t k, const std::function<bool(const std::string&)>& wanted) {
-            std::vector<Lander> found;
-            for (auto& item : level(k)) {
-                const Program& child = *item.proposal;
-                const bool jump = item.choice.profile.jump.at(0);
-                if (jump && k == 0) continue;
-                if (!child.profile.grounded.back()) {
-                    if (jump && lands_later(*item.base, child) &&
-                        check_item(item, TakeoffRole::scan, static_cast<std::size_t>(k)).has_child) {
-                        std::optional<std::pair<std::int64_t, std::string>> best;
-                        for (const auto& [owner, t] : landing(item))
-                            if (owner && wanted(*owner) && (!best || std::make_pair(t, *owner) < *best)) best = std::make_pair(t, *owner);
-                        if (best) found.push_back({&item, best->second, best->first});
-                    }
-                    continue;
-                }
-                const auto target = lands(child);
-                // Bug S38 (DEFERRED_WORK.md): a pretend face's max_runs is 0, so this drops all its falls and steps.
-                if (!target || !wanted(*target) ||
-                    (!jump && (k == max_runs ||
-                               (*target != upcoming && !forms_node(*item.base, item.choice, *item.proposal)))))
-                    continue;
-                if (check_item(item, TakeoffRole::scan, static_cast<std::size_t>(k)).has_child)
-                    found.push_back({&item, *target, item.proposal->profile.duration - program.profile.duration});
-            }
-            return found;
-        };
-        std::vector<Lander> found;
-        ScanTarget target = ScanTarget::next;
-        std::int64_t k = 0;
-        bool hit = false;
-        const std::vector<std::pair<ScanTarget, std::function<bool(const std::string&)>>> targets{
-            {ScanTarget::next, [&](const std::string& o) { return o == upcoming; }},
-            {ScanTarget::block,
-             [&](const std::string& o) { return !dead.count(o) && (!here || o != *here) && o != upcoming; }}};
-        for (const auto& [candidate, wanted] : targets) {
-            for (k = start; k <= max_runs; ++k) {
-                found = landers(k, wanted);
-                if (!found.empty()) break;
-            }
-            if (!found.empty()) {
-                target = candidate;
-                hit = true;
-                break;
-            }
-        }
-        if (!hit) {
-            record(EntryKey{EntryKind::scan, std::nullopt}, {}, {}, {}, {}, lower, number,
-                   TakeoffOutcome::unreached);
-            return;
-        }
+    // A landing face's part of the round: the total it resumes from, its N and the jump-now landings that set it,
+    // its round, and once a transfer onto it is kept, that total and the nodes it queued.
+    struct FaceRun {
+        std::int64_t start = 0;
+        std::optional<std::int64_t> N;
+        std::vector<ExpansionLanding> landings;
+        std::int64_t round = 0;
+        std::optional<std::int64_t> kept;
         std::vector<std::optional<std::string>> nodes;
-        for (const auto& l : found) nodes.push_back(decision_node(*l.item));
-        for (const auto& l : found) enqueue(*l.item, landed);
-        // A jump's or a run-off's airtime starts after the k run ticks (a run-off's with its walk-off input).
-        const Lander* fastest = &found.front();
-        for (const auto& l : found)
-            if (l.ticks < fastest->ticks) fastest = &l;
-        const std::int64_t N = fastest->ticks, R = k;
-        for (const auto& l : found)
-            kept->push_back({EntryKey{EntryKind::scan, l.owner}, l.ticks, l.ticks - k, {decision_node(*l.item)}});
-        record(EntryKey{EntryKind::scan, std::string(codec::enum_name(target))}, {N - R}, {R}, {N}, {N}, lower,
-               number, TakeoffOutcome::kept, nodes);
-        if (k + 1 <= max_runs) {
-            std::set<std::string> next_dead = dead;
-            if (target != ScanTarget::next)
-                for (const auto& l : found) next_dead.insert(l.owner);
-            TakeoffSearch scanned;
-            scanned.kind = TakeoffSearchKind::scan;
-            scanned.target = target;
-            scanned.dead = std::vector<std::string>(next_dead.begin(), next_dead.end());
-            scanned.start = k + 1;
-            scanned.lower = N;
-            scanned.round = number + 1;
-            reserve(nodes, std::move(scanned), kept, landed);
-        }
-        round_(dead, lower, N, kept, number, landed, landings, false);
     };
-    if (held && held->kind == TakeoffSearchKind::next) {
-        take_entry(held->entry.value(), held->start.value(), held->landing_limit.value(), held->round,
-                   std::make_shared<std::vector<LandedOwner>>());
-    } else if (held && held->kind == TakeoffSearchKind::dominated) {
-        for (const HeldEntry& h2 : held->entries.value())
-            take_entry(h2.entry, h2.start, held->landing_limit.value(), held->round,
-                       std::make_shared<std::vector<LandedOwner>>());
-    } else if (held && held->kind == TakeoffSearchKind::scan) {
-        const std::vector<std::string>& dead = held->dead.value();
-        scan({dead.begin(), dead.end()}, held->start.value(), held->lower.value(),
-             std::make_shared<std::vector<KeptRun>>(held->kept.value()), held->round,
-             std::make_shared<std::vector<LandedOwner>>(held->landed.value()), {});
+    std::map<EntryKey, FaceRun> faces;
+    if (held) {  // a face's next-fewest total, restored once the nodes it watched died
+        FaceRun& r = faces[held->key.value()];
+        r.start = held->start.value();
+        r.N = held->landing_limit;
+        r.landings = held->landings.value();
+        r.round = held->round;
     } else {
-        Landings landings;
-        std::int64_t lower = 0, number = 0;
-        Kept kept;
-        Landed landed;
-        std::set<std::string> dead;
-        if (held && held->kind == TakeoffSearchKind::widen) {
-            landings = held->landings.value();
-            lower = held->lower.value();
-            kept = std::make_shared<std::vector<KeptRun>>(held->kept.value());
-            landed = std::make_shared<std::vector<LandedOwner>>(held->landed.value());
-            number = held->round;
-            dead = {held->dead.value().begin(), held->dead.value().end()};
-            dead.insert(source(landings, dead)->second);
-        } else {
-            landings = expansion_landings.value();
-            landed = std::make_shared<std::vector<LandedOwner>>();
-            kept = std::make_shared<std::vector<KeptRun>>();
-            std::set<EntryKey> entries;
-            for (const TakeoffEntry& entry : candidates())
-                if (!entry.via) entries.insert(entry.key);
-            for (const auto& [key, reached] : reached_runs.value().items) {
-                if (!entries.count(key)) continue;
-                std::optional<std::int64_t> A;
-                std::vector<std::optional<std::string>> nodes;
-                for (const auto& [reached_node, ticks] : reached) {
-                    nodes.push_back(reached_node);
-                    if (ticks && (!A || *ticks < *A)) A = *ticks;
-                }
-                if (A) kept->push_back({key, *A, *A, std::move(nodes)});
-            }
-        }
-        const auto found = source(landings, dead);
-        if (!found) {
-            scan(dead, 0, lower, kept, number, landed, landings);
-        } else {
-            round_(dead, lower, found->first, kept, number, landed, landings, true);
+        for (const ExpansionLanding& l : expansion_landings.value()) {
+            FaceRun& r = faces[l.face];
+            if (!r.N || l.ticks < *r.N) r.N = l.ticks;
+            r.landings.push_back(l);
         }
     }
-    for (auto& r : reserves) {
-        if (r.kept) r.search.kept = *r.kept;
-        if (r.landed) r.search.landed = *r.landed;
-        out.reserves.push_back({std::move(r.search), std::move(r.watch)});
+    // One transfer: its total ticks after the decision, its landing face and its run count.
+    struct Pair {
+        std::int64_t total = 0;
+        EntryKey key;
+        std::int64_t k = 0;
+        bool operator<(const Pair& o) const { return std::tie(total, key, k) < std::tie(o.total, o.key, o.k); }
+        bool operator==(const Pair& o) const { return total == o.total && key == o.key && k == o.k; }
+    };
+    std::vector<Pair> pairs;
+    for (const TakeoffEntry& entry : faster_takeoff_entries(*search.gate, launch, f.types)) {
+        if (held && entry.key != *held->key) continue;
+        if (entry.start == StartClass::walk_off && !jumped_onto().count(entry.key)) continue;
+        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, entry.key, k});
+    }
+    std::sort(pairs.begin(), pairs.end());
+    pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+    // A face is bounded by its N while it resumes from below it: a transfer onto it must be faster than jumping now.
+    auto bounded = [](const FaceRun& r, std::int64_t total) { return !r.N || r.start >= *r.N || total < *r.N; };
+    for (const Pair& pair : pairs) {
+        FaceRun& r = faces[pair.key];
+        if (pair.total < r.start || !bounded(r, pair.total) || (r.kept && pair.total != *r.kept)) continue;
+        // The transfers at this run count onto the face with this total, of any kind its run count allows.
+        std::vector<Item*> found;
+        for (Item& item : level(static_cast<std::size_t>(pair.k))) {
+            const Program& child = *item.proposal;
+            if (!forms_node(*item.base, item.choice, child) ||
+                child.profile.duration - program.profile.duration != pair.total ||
+                landing_face(search, child) != pair.key)
+                continue;
+            const StartClass leaves = start_class(item.choice);
+            const auto [first, last] = takeoff_runs(leaves, pretend);
+            if (pair.k < first || pair.k > last || (leaves == StartClass::walk_off && !jumped_onto().count(pair.key)))
+                continue;
+            if (check_item(item, TakeoffRole::move, static_cast<std::size_t>(pair.k), &pair.key).has_child)
+                found.push_back(&item);
+        }
+        if (found.empty()) continue;
+        r.kept = pair.total;  // every other transfer onto the face at this total is kept too
+        std::vector<std::optional<std::string>> nodes;
+        for (Item* item : found) {
+            nodes.push_back(decision_node(*item));
+            enqueue(*item);
+        }
+        record(pair.key, pair.total - pair.k, pair.k, pair.total, r.N, r.round, TakeoffOutcome::kept, nodes);
+        r.nodes.insert(r.nodes.end(), nodes.begin(), nodes.end());
+    }
+    // Each face's next-fewest total within the cap comes back once the kept transfer died, and a total at or past N
+    // only once the face's jump-now arrivals died too.
+    auto reserve = [&](const EntryKey& key, const FaceRun& r, std::int64_t start,
+                       std::vector<std::optional<std::string>> watch) {
+        TakeoffSearch next;
+        next.node = node;
+        next.kind = TakeoffSearchKind::next;
+        next.key = key;
+        next.landings = r.landings;
+        next.start = start;
+        next.landing_limit = r.N;
+        next.round = r.round + 1;
+        out.reserves.push_back({std::move(next), std::move(watch)});
+    };
+    for (const auto& [key, r] : faces) {
+        auto first_from = [&, &key = key](std::int64_t total) -> std::optional<std::int64_t> {
+            for (const Pair& p : pairs)
+                if (p.key == key && p.total >= total) return p.total;
+            return std::nullopt;
+        };
+        if (!first_from(r.start)) continue;  // no transfer onto it
+        std::vector<std::optional<std::string>> arrivals;
+        for (const ExpansionLanding& l : r.landings) arrivals.push_back(l.node);
+        if (r.kept) {
+            if (const std::optional<std::int64_t> next = first_from(*r.kept + 1)) {
+                std::vector<std::optional<std::string>> watch = r.nodes;
+                if (r.N && *next >= *r.N) watch.insert(watch.end(), arrivals.begin(), arrivals.end());
+                reserve(key, r, *next, std::move(watch));
+            }
+            continue;
+        }
+        record(key, std::nullopt, std::nullopt, std::nullopt, r.N, r.round, TakeoffOutcome::unreached);
+        if (r.N && r.start < *r.N)
+            if (const std::optional<std::int64_t> past = first_from(*r.N)) reserve(key, r, *past, arrivals);
     }
     return out;
 }

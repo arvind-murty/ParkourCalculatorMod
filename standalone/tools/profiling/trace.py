@@ -660,19 +660,16 @@ def repair_lines(repair, goal, request_index):
     return lines
 
 
-RUN_CANDIDATES = dict(anchor='jump onto anchor', ceiling='ceiling jump under', grind='grind under',
-                      slab_boost='slab boost onto', corner_jump_cancel='corner jump cancel past', landing='run-off onto',
-                      step='step-up onto', scan='run-tick scan', same_face='jump back onto')
-RUN_OUTCOMES = dict(dominated='beaten by a kept candidate', unreached='no run count below the bound passed the screens',
-                    held='held (does not fit its face)')
+RUN_CANDIDATES = dict(face='onto', pretend_face='onto the pretend face of', same_face='jump back onto')
+RUN_OUTCOMES = dict(unreached='no run count below the bound passed the screens', held='held (does not fit its face)')
 
 
 def takeoff_text(candidates, numbers):
-    """A decision's faster take-off candidates: each kept one with its run ticks and children, the others grouped."""
+    """A decision's faster take-off candidates, by landing face: each kept one with its run ticks and children, the
+    others grouped."""
     def label(c):
-        kind, *target = json.loads(c['key'])
-        target = [dict(next='to the next anchor',block='to another block').get(t) or face_text(t) for t in target
-                  if t is not None]
+        kind, name, *height = json.loads(c['key'])
+        target = ([face_text(name)] if name is not None else [])+[f'at height {h:g}' for h in height]
         fit = [f'(room {c["room"]:.2f} ≤ {NATURAL_FIT_FACTOR:g} × travel {c["travel"]:.2f})'] if 'room' in c else []
         return ' '.join([RUN_CANDIDATES.get(kind,kind)]+target+fit)
     kept = [f'{label(c)} after {plural(c["k"],"run tick")}, landing after {c["total"] if c["total"] is not None else "-"} '

@@ -60,9 +60,8 @@ struct HeldSameFace {
 struct ExpansionState {  // one decision's expansion, a movement type at a time
     Program program;
     std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
-    // An ordinary decision's jump-now children for faster_takeoffs: advantageous key -> [[node, landed ticks]], and the
-    // landings on other faces.
-    std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>> reached;
+    // An ordinary decision's queued jump-now children's landings on other faces, which set each face's N for
+    // faster_takeoffs.
     std::optional<std::vector<ExpansionLanding>> landings;
     std::optional<std::vector<HeldSameFace>> held;
     std::optional<std::vector<SideMove>> sides;  // hold_sides reserves them at the expansion's end

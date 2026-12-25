@@ -1116,8 +1116,8 @@ std::function<Value(std::int64_t)> best_at(const char* point) {
     };
 }
 
-// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the take-off log of a real-frontier run, and `targets`,
-// `next`, `face` and `candidates` are their public parts on the frame root.
+// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the take-off
+// log of a real-frontier run, and `next`, `face` and `candidates` are their public parts on the frame root.
 TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     Tree t;
     t.request = anchor_tree_request();
@@ -1127,7 +1127,8 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
     // The take-off search ran for the root's decision.
     const std::vector<Value> frame0 = takeoff_entries(a, 0);
-    EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
+    EXPECT_TRUE(
+        has_entry_for_node(entries_keyed(frame0, R"(["face", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
     // gets no take-off search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
@@ -1153,16 +1154,12 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     ASSERT_TRUE(rp.terminal_support.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
     const std::string face = *rp.terminal_support;
-    const EntryKey mid{EntryKind::anchor, "mid"};
-    EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
-                 std::set<EntryKey>{mid}));
-    EXPECT_TRUE(anchors.advantageous_targets(rp, program_from_value(extend(s, root, "goal", 10)), next).empty());
+    const EntryKey mid{EntryKind::face, "mid", std::nullopt};
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
-    for (const TakeoffEntry& e :
-         faster_takeoff_entries(gate, Launch{face, rp.profile.position.back(), true}, next, types))
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{face, rp.profile.position.back(), true}, types))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1214,7 +1211,9 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     Tree t;
     t.request = anchor_tree_request({json(R"({"id": "pad", "boxes": [[2, 0, 0, 3, 1, 1]]})"),
                                      json(R"({"id": "rest", "boxes": [[3, 0, 0, 4, 1, 1]]})")});
-    t.anchor_search = mid_anchor_search();
+    // pad is the first anchor, so the search stands on pad+rest: from start, mid (no jump-now reaches it) has its own
+    // run-up jump, which would reach it past pad+rest.
+    t.anchor_search = json(R"({"anchors": ["pad", "mid"], "observability": true, "solveEveryDecisionLevels": 1})");
     t.calls = 1000;
     t.node_best = best_at("[2.5, 0.5]");
     const TreeRun r = run_tree(t);

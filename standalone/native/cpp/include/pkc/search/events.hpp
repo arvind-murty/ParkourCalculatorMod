@@ -25,7 +25,7 @@ enum class SearchEventKind {
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
-enum class TakeoffRole { base, move, scan };
+enum class TakeoffRole { base, move };
 enum class RecordLimit { inputs };
 enum class SideSettlement { held, queued };
 

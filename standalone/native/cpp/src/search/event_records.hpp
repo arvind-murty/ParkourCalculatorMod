@@ -51,8 +51,8 @@ struct EnumNames<SearchEventKind> {
 
 template <>
 struct EnumNames<TakeoffRole> {
-    inline static constexpr std::array<std::pair<TakeoffRole, std::string_view>, 3> values{{
-        {TakeoffRole::base, "base"}, {TakeoffRole::move, "move"}, {TakeoffRole::scan, "scan"}}};
+    inline static constexpr std::array<std::pair<TakeoffRole, std::string_view>, 2> values{
+        {{TakeoffRole::base, "base"}, {TakeoffRole::move, "move"}}};
 };
 template <>
 struct EnumNames<RecordLimit> {

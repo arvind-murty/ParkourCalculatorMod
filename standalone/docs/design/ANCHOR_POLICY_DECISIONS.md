@@ -342,88 +342,68 @@ a one-pair group behaves like a single pair.
 
 ## O9 — Faster take-offs
 
-The **take-off search** decides how long the player stays on a face before the jump that leaves it. Its faster
-take-offs are the run-tick moves that reach somewhere sooner than jumping now. A run tick (a grounded tick without a
-jump) leaves the player on the same block, so outside turnarounds it is generated only as the
-minimum that lets the jump after it be **advantageous**: the jump lands on the
-next required anchor (anchors are visited in order; the task block after the
-last), or it hits a ceiling, or it is a `grind`, `slab_boost` or
-`corner_jump_cancel`. A run-off or walking step-up onto another block is itself
-a run tick, kept when it reaches that block sooner than jumping would (Real11's
-run-off from B7 onto B11 under B8's 2-block ceiling). This mirrors minimum run
+The **take-off search** decides how long the player stays on a face before the move that leaves it. Its rule is the
+user's principle: "per-landing face (with pretend faces treated similarly: as distinct) minimum total-tick transfer".
+From a decision on face L, every other landing face M gets its fewest-total transfer (run ticks on L, then a
+departure and its landing), with every transfer tied at that total. A run tick (a grounded tick without a jump)
+leaves the player on L, so outside turnarounds it is generated only inside such a transfer. This mirrors minimum run
 ticks for hard jumps (`run_bound`, O7).
 
 An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
 (`run_tick_choices` false in the generator context: no run tick, walk-off or
 `normal_step`); ladder walk-ins are not affected. `faster_takeoffs`
-(`search/frontier`) then adds run ticks, bounded by time:
+(`search/node`, from `search/frontier`) then adds the transfers with run ticks, bounded by time:
 
+- **Landing faces** (`face_key` of `AnchorScene::takeoff_launch`): a supported face by name; a pretend face (a
+  stepping case's higher top at its retained height, nothing under the feet) by name and height, so two pretend
+  faces of one top at different heights are two faces, and a pretend face of L's own top is not L.
 - **Airtime** counts the jump input and the air inputs after it through the
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
   the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face
   at the take-off height under its jump tick (under the underside, past the corner)
-  or the jump input plus the fall onto a lower one. A run-off's counts its
+  or the jump input plus the fall onto a lower one. A walk-off's counts its
   walk-off input and the air inputs after it through the landing input. (The comparison counts' A is different:
   air inputs only, with the jump input counted in J; a profile's `duration` counts
-  all of its inputs, run ticks included.)
-- **Built landings.** A ceiling hit's built choice stops at the hit, and a grind's
-  or corner jump cancel's at its jump tick, so each lands in its own child's choice;
-  a slab boost's goes on one air tick and lands on its higher top. Its landing on each block is the earliest of those choices that
-  passes the screens (`landings_of`; these screens are not recorded, and the
-  child's own expansion repeats them). These count as jump-now landings below:
-  a grind, slab boost or corner jump cancel is a 2-tick jump, whose input after the
-  jump tick is always airborne.
-- **N** is P's fastest jump-now landing: on the next anchor if any child lands
-  there, else on any face other than P's own (a flush neighbour of P's block is P's face). "N is a heuristic for how many run
-  ticks we tolerate": it bounds run ticks only, and a built move that lands past it
-  is kept.
-- **Candidates** come from `faster_takeoff_entries` (`search/node`)
-  without building anything: the launch tables (`face_table`, measured from P's face) give the top faces and
-  undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), and the gate's transfer
-  table (`movement/transfer_table`, built once per launch face from vertical replays) gives each move's airtime A onto each
-  face, of which a candidate takes the fastest (A = 2 for slab boosts; a ceiling,
-  grind or corner jump cancel A is its earliest descent through a landing top of
-  the launch table, a grind's or corner jump cancel's 2 onto a top at the take-off
-  height). The table keeps an entry only where the face table's formula reaches the
-  face, and a ceiling's or grind's underside, at the entry's own airtime
-  (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound,
-  since it ignores where the decision's player can be. Whether a two-input entry's
-  face lies under its jump tick is generation's to decide, so an entry can name a
-  landing no built move makes; the run search only tries it. The launch is P's
-  terminal support at P's height, or the pretend face P ends on after a blip-up,
-  corner blip or corner blip-up (`AnchorScene::takeoff_launch`), which holds no
-  runs: its candidates all take k = 0 (no jump entries, the jump-now being the
-  expansion's own; run-offs and steps on the next input). The scan (no jump-now
-  landing) drops them, so a pretend face with no jump-now landing has no departure:
-  a known bug deferred to the face-to-face overhaul ([S38](../DEFERRED_WORK.md)). There are
-  three kinds:
-  1. **Advantageous jump**: k same-face run ticks then the jump, built while
-     k + A < N, cheapest (total, A) first, at most
-     `max_takeoff_run_ticks()` = 11 run ticks (a flat jump
-     lasts 12 ticks), on top of the request caps and the time bound. One beaten on
-     both total and A by a kept one (advantageous jump-now children count) is not
-     built. A kept one beats with its built landing (total and A), not the table's.
-  2. **Run-off onto another face B**: k run ticks, the last carrying the player
-     past the edge, then the walk-off: its walk-off input (grounded, so it moves as
-     a run tick, but its Y phase already falls) and its air inputs through the
-     landing, W inputs in all, the transfer table's walk-off ending onto B (B in the
-     launch face's walk-off set, within its radius at W). The fewest k, from 0 to
-     10, with k + W < J_B,
-     the airtime of a jump from P onto B: the vertical replay of an unhit jump,
-     lowered to any jump-now landing on B (built landings included), so
-     it is how long reaching B takes (it may exceed N). Offered
-     only when a jump-now child lands on B, since a run-off reaches only blocks
-     close enough to jump onto. The run-off must leave its launch block: see
-     walk-off faces below.
-  3. **Walking step-up onto another block**: its step input is the first input of
-     its airtime of 1 (the transfer table's normal step), so the step on the first
-     tick, else after one run tick; more run-up than that is a slab boost.
+  all of its inputs, run ticks included.) Every move from the ground is built whole, so a child's landing is its end.
+- **N_M** is the fastest landing on M among P's queued jump-now children (`ExpansionLanding`): a jump, ceiling hit,
+  grind, corner jump cancel, slab boost or blip family move at P's next input. A held child (O10, O11) sets none, and
+  a landing on L bounds nothing. A face no jump-now reaches has no N and is bounded by the run cap alone. "N is a
+  heuristic for how many run ticks we tolerate": a transfer onto M is built only below N_M (a tie adds run ticks
+  for no time), and one face's N never bounds another face.
+- **Candidates** come from `faster_takeoff_entries` (`search/node`) without building anything: the gate's transfer
+  table (`movement/transfer_table`, built once per launch face from vertical replays) gives every start's endings of
+  every kind (land and the blip family) and the ground moves onto each face other than L, with their airtimes A, one
+  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is stepping after
+  a jump, corner jump cancel or walk-off and ceiling after a ceiling hit or grind; a ground move's stepping. The table
+  keeps an entry only where the face table's formula reaches the face, and a ceiling's or grind's underside, at the
+  entry's own airtime (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound, since it
+  ignores where the decision's player can be, so an entry can name a landing no built move makes; the round only
+  tries it. Run counts by start class (`takeoff_runs`):
+  1. **Jumping** (a jump, ceiling hit, grind, corner jump cancel or slab boost): k = 1 to `max_takeoff_run_ticks()` =
+     11 run ticks (a flat jump lasts 12 ticks), on top of the request caps and the time bound; k = 0 is the
+     expansion's own jump-now.
+  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face): k = 0 to 10, its walk-off input
+     (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.
+     Built only onto a face a jump-now proposal lands on, before its screens (user: "walk-offs onto faces no jump-now
+     reaches should not be built simply due to reachability"). It must leave its launch rectangle: see walk-off
+     ways below.
+  3. **Walking step-up**: its step input is the first input of its airtime of 1 (the transfer table's normal step),
+     so k = 0 or 1; more run-up than that is a slab boost.
 
-  Run-offs and step-ups take no part in beating and hold no reserve. The first run
-  count whose children pass the frontier's screens keeps a candidate; the landing
-  block's own expansion then finds the jumps after it.
-- **Walk-off ways.** A run-off's player centre must be off its launch face at the
+  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip or
+  corner blip-up, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
+  need to jump or walk-off immediately"), the jump-now being the expansion's own.
+- **The round.** Every pair (total = k + A, M, k) within the cap, in (total, M, k) order. For each M not yet kept,
+  while the total is below N_M, the pair's transfers are built (P's children after k plain run ticks that land on M
+  at that total, of a start class that allows k) and checked; the first total whose transfers pass the frontier's
+  screens keeps M, and every other pair of M at that total is built too, so transfers of different kinds tied at a
+  face's fewest total are all kept, as siblings. A face with no transfer below its bound is logged `unreached`. No
+  transfer onto L is built after run ticks (L's fewest-total transfer is its jump-now hop, O11). The landing face's
+  own expansion then finds the moves after it.
+- **Run-tick bases.** The plain runs a transfer is composed onto are checked only when a run tick switched rectangle
+  ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md)); each transfer is checked whole.
+- **Walk-off ways.** A walk-off's player centre must be off its launch face at the
   walk-off tick (the Y sweep of that input starts from the previous state's X/Z).
   The launch face's ways off (a walled part of an edge is no way) are tried by
   where the landing lies, the transfer table's landing groups: beyond one side,
@@ -433,21 +413,19 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   run-off that reaches no way and otherwise makes it once per reachable way of the
   first group that has one, with that way's rows
   ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
-- **Reserves** (advantageous jumps only) are held in the frontier's `alternatives`
-  with the options they wait on (`watch`), restored when every watched option's
-  branch died (its node check failed or everything below it died), and never once
-  a watched branch reached a validated group-end arrival. A kept candidate reserves
-  its next run count while the total stays below N; beaten candidates wait for
-  every candidate that beat them (one reserve per set of beaters); when every child
-  landing on N's block died, that block is a dead end for this decision and N
-  widens to the next landing (the next anchor is never a dead end).
-- **Without N** (no jump-now landing on another block), run counts are scanned
-  until a jump (by its built landing) or run-off lands on
-  the next anchor, else on another block; that sets N and its next count is
-  reserved.
+- **Reserves**, per face, are held in the frontier's `alternatives` with the
+  options they wait on (`watch`), restored when every watched option's branch died
+  (its node check failed or everything below it died), and never once a watched
+  branch reached a validated group-end arrival. A kept face reserves its
+  next-fewest total within the cap, watching its kept transfers; a total at or past
+  N_M also watches M's jump-now landings, so it comes back only once those died too.
+  A face unreached below N_M reserves its first total at or past N_M, watching its
+  jump-now landings. A restored reserve (`TakeoffSearch` `next`: the face, the total
+  it resumes from, N_M and those landings) runs its face's part of the round from
+  that total under the same rule; none past the cap.
 
-Every resolution is logged in the frontier's `takeoffCandidates`. This mirrors
-minimum run ticks for hard jumps (`run_bound`, O7).
+Every resolution is logged in the frontier's `takeoffCandidates`: the landing face's key, the run count k, the total,
+A, N (the face's N_M) and the round (the face's restores, 0 at the decision's own expansion).
 Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
 ## O10 — Backward moves at ordinary decisions are held in reserve
@@ -493,8 +471,8 @@ disallows, does not make it backward: only the landing rules judge position. The
 carries the verdict of the first part that is backward (position after, then entry; of
 several rectangles, the one needing least), and O12 never tags it as a side.
 The expansion holds it without the creation screen, a relaxed solve (only the entry and
-duplicate checks run): it sets no N, has no landings or targets, beats no faster take-off
-and makes nothing ready. The frontier keeps it as its own alternative watching the
+duplicate checks run): it has no landings, sets no face's N (O9) and makes nothing ready. The frontier keeps it as its
+own alternative watching the
 decision's node (`Frontier::hold_backward`) and restores it once the decision is exhausted,
 after the decision's other reserves (restore order under O11). The take screens it before
 anything else uses it; a failed screen is its death, so the decision's next reserve comes
@@ -584,7 +562,7 @@ screened (`fit_position_unreachable`), neither queued nor held:
   travel before it, so its ceiling part is neutral and fits.
 
 A hop that does not fit is held, not dropped: the move onto the anchor is not given up
-until it was tried. A held jump is not queued, sets no N and beats no faster take-off. It is reserved
+until it was tried. A held jump is not queued and sets no face's N (O9). It is reserved
 (the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
 unreleased reserves included, never after a validated
@@ -661,7 +639,7 @@ backward (O10).
 - **Faster take-offs**: a held side counts as live work (`Reserves`, `search/reserves`), so a faster
   take-off reserve, held jump or backward variant watching it, or its decision, waits until
   the side variants are exhausted. A held side otherwise counts as a queued child of its
-  decision: its landings set N and it can beat faster take-off candidates (O9).
+  decision: its landing sets its face's N (O9).
 
 Why a slack forward may wait: the forward and another side are the same program but for
 one row, so for the convex disk relaxation of one avoidance family, a forward whose row is
@@ -683,7 +661,7 @@ the search keeps what needs the guide plan or the frontier.
 | O5 turnaround or ordinary | an ordinary decision gets a heading, a turnaround none, so none of the rows below apply | `classify` (`search/anchors/policy`) | `search/dfs`, `search/dfs_search` |
 | Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward` |
 | Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`; the research-only held strats (`frame/held_strats`) |
-| O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
+| O9 faster take-offs | reserves each face's next total | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |

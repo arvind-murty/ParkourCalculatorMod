@@ -46,7 +46,7 @@ final fate is its last event.
 | `sibling` | The checked program's sibling key (`sibling_key`): equal for candidates that differ only in variant and repair rows, the variants of one move; null exactly when `candidate` is. |
 | `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
-| `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, k[, entry]}`: `role` `base` (a run-tick base whose newest run tick switched rectangle, the only bases checked), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `k` counts the run ticks before the checked choice. |
+| `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, k[, entry]}`: `role` `base` (a run-tick base whose newest run tick switched rectangle, the only bases checked), or `move` (a transfer, `entry` its landing face's key); `k` counts the run ticks before the checked choice. |
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, sides}` of the appended choice; `sides` its side variant's judged crossings' sides in the move's order (empty when untagged). |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |

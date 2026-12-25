@@ -155,7 +155,7 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const FasterTakeoffs result =
-        pkc::faster_takeoffs(native, e.program, e.reached, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
+        pkc::faster_takeoffs(native, e.program, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
@@ -191,9 +191,9 @@ void Frontier::hold_same_face(ExpansionState& e) {
         if (!state_->takeoff_candidates) state_->takeoff_candidates.emplace();
         // The part that does not fit, a ceiling hit's ceiling first.
         const NaturalFit& missed = fit.ceiling && !fit.ceiling->fits ? *fit.ceiling : fit.fit;
-        TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face},
-                          {0}, {fit.total}, {}, {}, 0, 0, TakeoffOutcome::held, {node_id(child)},
-                          missed.room, missed.travel};
+        TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face, std::nullopt},
+                       {0}, {fit.total}, {}, {}, 0, TakeoffOutcome::held, {node_id(child)},
+                       missed.room, missed.travel};
         state_->takeoff_candidates->push_back(std::move(log));
     }
 }
@@ -344,7 +344,8 @@ void Frontier::expand(ExpansionState& e) {
     const NodeSearch search = hooks_.node_search(context_id);
     const Expansion batch =
         expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor, initial_bounds_,
-                    max_inputs_, max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
+                    max_inputs_, max_choices_per_type_, !state_->ready.empty(), e.landings.has_value(), seen_,
+                    hooks_.budget);
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
     const std::optional<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : batch.records) {
@@ -362,17 +363,15 @@ void Frontier::expand(ExpansionState& e) {
             state_->seen.push_back(record.identity);
         }
         if (record.outcome == ProposalOutcome::held) {
-            // Held, not live: it sets no N and beats no faster take-off.
+            // Held, not live: it sets no face's N.
             if (!e.held) e.held.emplace();
             e.held->push_back({record.ordinary->fit.value(), child});
         } else if (record.outcome == ProposalOutcome::held_backward) {
             hold_backward(e, child);
         } else if (record.outcome == ProposalOutcome::queued) {
             queue_child(e, e.program, record.side_variant, child);
-            if (e.reached) {
+            if (e.landings) {
                 const ProposalRecord::Ordinary& found = record.ordinary.value();
-                for (const EntryKey& target : found.targets)
-                    (*e.reached)[target].push_back({node_id(child), found.landed});
                 for (ExpansionLanding landing : found.landings) {
                     landing.node = node_id(child);
                     e.landings->push_back(std::move(landing));
@@ -559,7 +558,6 @@ std::optional<Program> Frontier::run() {
                 e.kind = takeoff_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
                 if (!takeoff_search(program) && hooks_.ordinary(program)) {
                     // Ordinary decision: the types yield jump-now children; faster_takeoffs adds run ticks.
-                    e.reached.emplace();
                     e.landings.emplace();
                 }
                 record(taken, SearchEventKind::expanded);
@@ -569,7 +567,7 @@ std::optional<Program> Frontier::run() {
             }
             ExpansionState& e = *s.expansion;
             if (e.kind == static_cast<std::int64_t>(types_.size())) {
-                if (e.reached || takeoff_search(e.program)) faster_takeoffs(e);
+                if (e.landings || takeoff_search(e.program)) faster_takeoffs(e);
                 hold_same_face(e);
                 hold_sides(e);
                 s.expansion.reset();
