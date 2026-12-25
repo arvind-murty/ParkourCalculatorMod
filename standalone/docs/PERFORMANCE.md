@@ -124,8 +124,8 @@ above (shares overlap):
    context. A conditioned row set cannot poison the
    unconditioned analysis.
 5. Never cache a mutable object by identity across mutations or saves, unless it is behind
-   a freeze boundary: a built program's content (profile, trace, movement units, ladder events
-   and their elements) never changes, so children share it. A value cached on a program and
+   a freeze boundary: a built program's content (profile, last tick, ladder events and their
+   elements) never changes, so a child can copy or share it. A value cached on a program and
    derived from its content (`children_chain`) is cleared wherever a copy changes that content
    (`retain_prefix`). A timeout during construction commits no partial result and consumes no
    raw ordinal.

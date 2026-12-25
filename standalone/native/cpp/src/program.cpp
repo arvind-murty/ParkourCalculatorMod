@@ -78,10 +78,12 @@ namespace {
 
 const double kDefaultThreshold{kVerticalThreshold};
 
-const Trace& trace_of(const Program& program) {
-    if (!program.trace) pkc::fail("program trace is missing");
-    return *program.trace;
+const LastTick& last_tick_of(const Program& program) {
+    if (!program.last_tick) pkc::fail("program last tick is missing");
+    return *program.last_tick;
 }
+
+LastTick last_tick(const Trace& trace) { return {trace.movement.back(), trace.hit.back()}; }
 
 }  // namespace
 
@@ -90,9 +92,9 @@ ScalarState boundary_state(const Program& program, bool on_ladder) {
     const Profile& p = program.profile;
     double vy = p.velocity.back();
     if (p.duration && on_ladder != p.ladder_ticks.back())
-        vy = vertical_carry(trace_of(program).movement.back(), on_ladder, trace_of(program).hit.back());
+        vy = vertical_carry(last_tick_of(program).movement, on_ladder, last_tick_of(program).hit);
     return {p.grounded.back(), p.position.back(),
-            p.duration ? bool(trace_of(program).hit.back()) : program.initial.previous_horizontal_collision, vy};
+            p.duration ? last_tick_of(program).hit : program.initial.previous_horizontal_collision, vy};
 }
 
 namespace {
@@ -121,9 +123,9 @@ void append_all(std::vector<T>& into, const std::vector<T>& from, std::size_t sk
     into.insert(into.end(), from.begin() + static_cast<std::ptrdiff_t>(skip), from.end());
 }
 
-// Initial append has no prior trace to extend: trace the tail whole from the initial state (equal to an empty
+// Initial append has no prior ticks to extend: trace the tail whole from the initial state (equal to an empty
 // program's boundary state); ladder compilation runs only with ladder events.
-std::optional<std::pair<Profile, Trace>> first_append(const Program& program, const MovementChoice& choice) {
+std::optional<std::pair<Profile, LastTick>> first_append(const Program& program, const MovementChoice& choice) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t size = tail.duration;
     std::vector<ContactEvent> contacts = merge_events(tail.contact_events);
@@ -147,7 +149,7 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
     }
     Profile profile = assemble_profile(trace, std::move(contacts), tail.case_events, tail.position_constraints,
                                        std::move(units), tail.landing_phase);
-    return std::pair{std::move(profile), std::move(trace)};
+    return std::pair{std::move(profile), last_tick(trace)};
 }
 
 // The tail's case events and rows after the old ones, shifted by `cut` (a row's t1 only; t2 keeps the tail's value).
@@ -174,7 +176,7 @@ ShiftedProfileParts shifted_parts(const Profile& old, const Profile& tail, std::
 // shifted and re-checked (fit_events), units are rebuilt around them and ceilings are owned again.
 struct LadderBuilt {
     Profile profile;
-    Trace trace;
+    LastTick last_tick;
     std::vector<LadderEvent> events;
 };
 
@@ -336,7 +338,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     LadderBuilt built;
     built.profile = assemble_profile(trace, std::move(contacts), std::move(parts.cases), std::move(parts.constraints),
                                      std::move(units), tail.landing_phase);
-    built.trace = std::move(trace);
+    built.last_tick = last_tick(trace);
     const UnitMasks masks = compile_units(built.profile.duration, built.profile.generated_units);
     if (!events.empty() && masks.ladder_ticks != ladder)
         pkc::fail("Movement units disagree with composed ladder membership");
@@ -344,9 +346,8 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     return built;
 }
 
-std::optional<std::pair<Profile, Trace>> extend(const Program& program, const MovementChoice& choice) {
+std::optional<std::pair<Profile, LastTick>> extend(const Program& program, const MovementChoice& choice) {
     const Profile &old = program.profile, &tail = choice.profile;
-    const Trace& parent = trace_of(program);
     const std::int64_t cut = old.duration, size = tail.duration;
     std::vector<ContactEvent> shifted = tail.contact_events;
     for (auto& c : shifted) c.offset += cut;
@@ -361,38 +362,6 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     if (!same_numbers(piece.position, tail.position) || !same_numbers(piece.velocity, tail.velocity) ||
         piece.on_ground != tail.grounded)
         return std::nullopt;
-    bool landed = piece.status == TraceStatus::landed;
-    for (const auto& c : parent.vertical.contacts)
-        landed = landed || (c.direction < 0 && !c.movement_case && parent.on_ground.at(c.state));
-
-    Trace trace;
-    trace.status = landed ? TraceStatus::landed : TraceStatus::simulated;
-    trace.ticks = cut + size;
-    trace.position = parent.position;
-    append_all(trace.position, piece.position, 1);
-    trace.velocity.assign(parent.velocity.begin(), parent.velocity.begin() + cut);
-    append_all(trace.velocity, piece.velocity);
-    trace.on_ground = parent.on_ground;
-    append_all(trace.on_ground, piece.on_ground, 1);
-    trace.movement = parent.movement;
-    append_all(trace.movement, piece.movement);
-    trace.climb_refreshed = parent.climb_refreshed;
-    append_all(trace.climb_refreshed, piece.climb_refreshed);
-    trace.vertical = parent.vertical;
-    append_all(trace.vertical.jump_velocity, piece.vertical.jump_velocity);
-    append_all(trace.vertical.sneak, piece.vertical.sneak);
-    for (auto c : piece.vertical.contacts) {
-        c.state += cut;
-        trace.vertical.contacts.push_back(std::move(c));
-    }
-    trace.ladder_ticks = parent.ladder_ticks;
-    append_all(trace.ladder_ticks, piece.ladder_ticks, 1);
-    trace.sneak = parent.sneak;
-    append_all(trace.sneak, piece.sneak);
-    trace.hit = parent.hit;
-    append_all(trace.hit, piece.hit);
-    trace.resume = piece.resume;
-
     ShiftedProfileParts parts = shifted_parts(old, tail, cut);
     std::vector<MovementUnit> units;
     units.reserve(tail.generated_units.size());
@@ -403,13 +372,34 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
         return std::nullopt;
     }
     compile_units(size, tail.generated_units);
-    std::vector<MovementUnit> all_units = old.generated_units;
-    append_all(all_units, units);
-    std::vector<ContactEvent> all_contacts = old.contact_events;
-    append_all(all_contacts, contacts);
-    Profile profile = assemble_profile(trace, std::move(all_contacts), std::move(parts.cases),
-                                       std::move(parts.constraints), std::move(all_units), tail.landing_phase);
-    return std::pair{std::move(profile), std::move(trace)};
+    Profile profile;
+    profile.duration = cut + size;
+    profile.position = old.position;
+    append_all(profile.position, piece.position, 1);
+    profile.velocity.assign(old.velocity.begin(), old.velocity.begin() + cut);
+    append_all(profile.velocity, piece.velocity);
+    profile.grounded = old.grounded;
+    append_all(profile.grounded, piece.on_ground, 1);
+    profile.jump = old.jump;
+    append_all(profile.jump, tail.jump);
+    profile.sneak = old.sneak;
+    append_all(profile.sneak, piece.sneak);
+    profile.ladder_ticks = old.ladder_ticks;
+    append_all(profile.ladder_ticks, piece.ladder_ticks, 1);
+    profile.contacts = old.contacts;
+    for (VerticalContact c : piece.vertical.contacts) {
+        c.state += cut;
+        profile.contacts.push_back(std::move(c));
+    }
+    profile.contact_events = old.contact_events;
+    append_all(profile.contact_events, contacts);
+    profile.case_events = std::move(parts.cases);
+    profile.position_constraints = std::move(parts.constraints);
+    profile.generated_units = old.generated_units;
+    append_all(profile.generated_units, units);
+    profile.landing_phase = tail.landing_phase;
+    profile.threshold = old.threshold;
+    return std::pair{std::move(profile), last_tick(piece)};
 }
 
 // A repair state scoped to a solve identity is not inherited. The search scopes every one (engine.cpp), so no production
@@ -590,19 +580,19 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     auto any_true = [](const std::vector<bool>& flags) {
         return std::find(flags.begin(), flags.end(), true) != flags.end();
     };
-    std::optional<std::pair<Profile, Trace>> built;
+    std::optional<std::pair<Profile, LastTick>> built;
     std::vector<LadderEvent> ladder_events;
     if (rebuild || !program.ladder_events.empty() || !choice.ladder_events.empty() || any_true(old.ladder_ticks) ||
         any_true(tail.ladder_ticks)) {
         auto rebuilt = ladder_rebuild(program, choice);
         if (!rebuilt) return std::nullopt;
-        built = std::pair{std::move(rebuilt->profile), std::move(rebuilt->trace)};
+        built = std::pair{std::move(rebuilt->profile), rebuilt->last_tick};
         ladder_events = std::move(rebuilt->events);
     } else {
-        built = program.trace ? extend(program, choice) : first_append(program, choice);
+        built = program.last_tick ? extend(program, choice) : first_append(program, choice);
     }
     if (!built) return std::nullopt;
-    auto& [profile, trace] = *built;
+    auto& [profile, last] = *built;
     std::vector<std::int64_t> owners =
         old.constraint_owners.value_or(std::vector<std::int64_t>(old.position_constraints.size(), 0));
     for (auto owner : tail.constraint_owners.value_or(std::vector<std::int64_t>(tail.position_constraints.size(), 0)))
@@ -613,7 +603,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.initial = program.initial;
     result.profile = std::move(profile);
     result.terminal_support = choice.terminal_support;
-    result.trace = std::move(trace);
+    result.last_tick = last;
     result.parent_ticks = cut;
     result.threshold = program.threshold;
     result.guide_seed_yaw = program.guide_seed_yaw;
@@ -714,7 +704,7 @@ Chains whole_chain(const Program& program, ChainSet wanted) {
 std::string sibling_of(const Program& program, const Chains& chains) {
     KeyBytes key{
         "profile",  // walked below
-        "trace",  // the simulation of the keyed inputs
+        "lastTick",  // from the simulation of the keyed inputs
         "guideSeedYaw",  // the solve's warm start, never what the program is
         "turned",  // the repair part
         // No production child carries a repair state (skip_repair_state); if children ever do, key it.

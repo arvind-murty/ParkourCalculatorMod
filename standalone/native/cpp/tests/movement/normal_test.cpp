@@ -89,7 +89,7 @@ Program empty_program(const Value& initial_value) {
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
     Object program = fields(json(R"({"ladderEvents": [],
-        "terminalSupport": null, "trace": null})"));
+        "terminalSupport": null, "lastTick": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));

@@ -443,12 +443,19 @@ struct ChainAnchor {
 // at this value. Horizontal movement has none for now.
 inline constexpr double kVerticalThreshold = .005;
 
+// What a program's profile does not hold of its last tick's simulation (Trace::movement and Trace::hit), which
+// boundary_state continues from.
+struct LastTick {
+    double movement{};
+    bool hit = false;
+};
+
 struct Program {
     ScalarState initial;
     Profile profile;
     std::vector<LadderEvent> ladder_events;
     std::optional<std::string> terminal_support;
-    std::optional<Trace> trace;
+    std::optional<LastTick> last_tick;  // null for the empty program
     // Keys append_choice carries into a child.
     std::optional<double> threshold;
     std::optional<std::vector<double>> guide_seed_yaw;

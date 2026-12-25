@@ -215,6 +215,7 @@ PKC_RECORD(VerticalFailure);
 PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
+PKC_RECORD(LastTick);
 PKC_RECORD(TakeoffEntry);
 PKC_RECORD(KeptRun);
 PKC_RECORD(LandedOwner);
@@ -226,7 +227,6 @@ PKC_RECORD(MovementChoice);
 // The search's checkpoints encode the same programs again and again (search/dfs_state.cpp).
 PKC_MEMOIZED(MovementUnit);
 PKC_MEMOIZED(Profile);
-PKC_MEMOIZED(Trace);
 PKC_MEMOIZED(Program);
 
 template <class R, class V>
@@ -464,6 +464,12 @@ void describe(R& t, V& v, VerticalTrace*) {
 }
 
 template <class R, class V>
+void describe(R& t, V& v, LastTick*) {
+    v.req("movement", t.movement);
+    v.req("hit", t.hit);
+}
+
+template <class R, class V>
 void describe(R& t, V& v, Trace*) {
     v.req("status", t.status);
     v.req("ticks", t.ticks);
@@ -497,7 +503,7 @@ void describe_movement(R& p, V& v) {
     v.req("profile", p.profile);
     v.req("ladderEvents", p.ladder_events);
     v.req("terminalSupport", p.terminal_support);
-    v.req("trace", p.trace);
+    v.req("lastTick", p.last_tick);
     v.opt("threshold", p.threshold);
     v.opt("guideSeedYaw", p.guide_seed_yaw);
     v.opt("committedThrough", p.committed_through);

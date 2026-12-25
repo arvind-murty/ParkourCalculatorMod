@@ -259,7 +259,7 @@ MotionBound motion(const Value& stub) { return codec::from_value<MotionBound>(st
 
 Value key_content(const Program& program, bool sibling) {
     Program p = program;
-    p.trace.reset();
+    p.last_tick.reset();
     p.profile.generated_units.clear();
     p.guide_seed_yaw.reset();
     p.repair_state.reset();
