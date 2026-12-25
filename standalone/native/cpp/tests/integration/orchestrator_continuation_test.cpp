@@ -21,7 +21,6 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
-#include "pkc/reachability/viability.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/anchors/policy.hpp"
@@ -176,80 +175,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
     }
 }
 
-using test::flat_request;
 using test::flat_scene;
-
-// Up to `limit` distinct programs (no gate) of the scene's movement types that end exactly at `tick`, shortest first.
-std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t limit = 64) {
-    const MovementDomain domain = movement_settings(scene).domain;
-    const std::int64_t max_inputs = domain.max_inputs;
-    const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    Program root = empty_program(scene.initial, kVerticalThreshold);
-    root.terminal_support = scene.start_block;
-    std::vector<Program> found, pending{root};
-    std::set<std::string> seen;
-    while (!pending.empty() && found.size() < limit) {
-        const Program program = pending.front();
-        pending.erase(pending.begin());
-        const std::int64_t remaining = tick - program.profile.duration;
-        GenerationContext context;
-        context.program = std::make_shared<const Program>(program);
-        context.state = boundary_state(program);
-        context.max_inputs = max_inputs - program.profile.duration;
-        context.scene = generation_scene;
-        context.launch = AnchorScene(scene).launch_of(program);
-        std::vector<MovementChoice> choices;
-        for (MovementType kind : domain.types)
-            for (MovementChoice& c : generate_choices(kind, context)) choices.push_back(std::move(c));
-        for (const Approach& a : choice_approaches(context))
-            if (auto c = event_choice(context, MovementType::normal, context.state, remaining, a.jumping, {}))
-                choices.push_back(std::move(*c));
-        for (const MovementChoice& choice : choices) {
-            std::optional<Program> child = append_choice(program, choice, max_inputs);
-            if (!child || child->profile.duration > tick) continue;
-            if (!seen.insert(program_key(*child)).second) continue;
-            (child->profile.duration == tick ? found : pending).push_back(*child);
-        }
-        std::stable_sort(pending.begin(), pending.end(),
-                         [](const Program& a, const Program& b) { return a.profile.duration < b.profile.duration; });
-    }
-    if (found.size() > limit) found.resize(limit);
-    return found;
-}
-
-// The program ending in the air: last position -3., velocity -.5, not grounded.
-Program falling(Program p) {
-    p.profile.position.back() = -3.;
-    p.profile.velocity.back() = -.5;
-    p.profile.grounded.back() = false;
-    return p;
-}
-
-TEST(ViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
-    Scene scene = flat_scene();
-    const std::vector<Program> found = programs(scene, 2);
-    ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
-    const Program p = falling(found[0]);
-    const SceneGeometry& geometry = scene_geometry(scene);
-    EXPECT_TRUE(prefix_viability(geometry, scene, p, {"goal"}, 20, std::nullopt).dead);
-    EXPECT_FALSE(prefix_viability(geometry, scene, p, {}, 20, std::nullopt).dead);
-    Object request = flat_request();
-    Array blocks = items(at(request, "blocks"));
-    blocks.push_back(json(R"({"id": "lower", "boxes": [[-2, -5, -2, 2, -4, 2]]})"));
-    put(request, "blocks", array(blocks));
-    const Scene lower = prepare_scene(object(request));
-    EXPECT_FALSE(prefix_viability(scene_geometry(lower), lower, p, {"goal"}, 20, std::nullopt).dead);
-}
-
-TEST(ViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
-    const Scene scene = flat_scene();
-    const std::vector<Program> found = programs(scene, 2);
-    ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
-    const Program p = falling(found[0]);
-    EXPECT_FALSE(prefix_viability(scene_geometry(scene), scene, p, {"goal"}, 20,
-                                  std::vector<MovementType>{MovementType::ladder_climb})
-                     .dead);
-}
 
 using test::saved_and_resumed;
 

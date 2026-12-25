@@ -16,7 +16,6 @@
 
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
-#include "pkc/reachability/viability.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
@@ -61,7 +60,7 @@ struct NodeEffects {
     std::vector<TimeBoundExclusion> time_bound_exclusions;
     std::vector<MinimumRunExclusion> minimum_run_exclusions;
     std::vector<std::pair<std::string, ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
-    std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0, viability_checked = 0, viability_excluded = 0;
+    std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
 };
 

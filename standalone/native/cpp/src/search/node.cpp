@@ -20,7 +20,6 @@
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/transfer_table.hpp"
-#include "pkc/reachability/viability.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/search/comparison.hpp"
@@ -259,14 +258,6 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     if (!bound) bound = reserve_slower(program, effects);
     if (!bound) bound = run_bound(program, effects);
     if (bound) return *bound;
-    std::vector<std::string> required;
-    if (!supported_by(program, {f.goal_face})) required.push_back(f.goal_face);
-    Viability viability = prefix_viability(gate->geometry(), f.scene, program, required, f.max_inputs, f.types);
-    ++effects.viability_checked;
-    if (viability.dead) {
-        ++effects.viability_excluded;
-        return viability;
-    }
     auto shared = std::make_shared<const Program>(program);
     // The node solve builds the same objective from the same cached preparation and analysis, so it can reuse this
     // screen's decided relaxation, and the hop hold's natural fit reads this analysis (never building one), so nothing

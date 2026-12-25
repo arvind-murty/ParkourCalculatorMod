@@ -16,7 +16,7 @@
 Source directories follow responsibilities: `scene` (geometry, normalization, objectives, routes and schedules,
 scene checks, ladder columns), `movement` (contact events, units, ladders, generators, vertical traces and the transfer table), `spatial`
 (the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
-`reachability` (the interaction gate, screens, viability), `heuristics` (the search's pure
+`reachability` (the interaction gate, screens), `heuristics` (the search's pure
 heading judges: backward moves, the launch-face fit, the forward side; where a stepping case puts the player; and
 the natural-fit test), `numerics` (request checks, the disk relaxation over
 Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node

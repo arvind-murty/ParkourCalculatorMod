@@ -272,7 +272,6 @@ struct SessionSummary {
     Ending ending;
     std::int64_t expanded = 0;  // prefixes this session expanded
     GateSummary interaction_gate;
-    std::int64_t viability_checked = 0, viability_excluded = 0;
 };
 
 struct EventTotals {

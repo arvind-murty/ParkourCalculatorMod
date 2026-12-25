@@ -484,8 +484,6 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& c
         // A frame with a validated finish never reopens reserved work (commit_finish).
         if (f.validated_finish.value_or(false)) retire_reserve(f, state_.minimum_run_exclusions.back());
     }
-    viability_checked_ += effects.viability_checked;
-    viability_excluded_ += effects.viability_excluded;
 }
 
 // ---- bounds and eligibility

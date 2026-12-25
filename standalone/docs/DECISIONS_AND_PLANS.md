@@ -74,5 +74,5 @@ When a decision changes, rewrite its row and current state in the same change.
 | Mixed-integer and disk/SOCP models | [mixed-integer research](../research/literature/MIXED_INTEGER_RESEARCH.md), [guidance module](../research/route_guidance/README.md) | Restricted-family experiments; a local NLP success is not a certified bound. |
 | Pruning framework | [pruning research](../research/literature/PRUNING_RESEARCH.md) | Safe merging, bounds and earlier failures. |
 | Time and progress labels | [time progress](design/TIME_PROGRESS_FRONTIER.md) | Comparison semantics. |
-| Resume and dead prefixes | [architecture](ARCHITECTURE.md), [orchestrator fixes](../research/orchestrator-fixes/README.md) | The first-floor death proof is conservative and incomplete. |
+| Resume | [architecture](ARCHITECTURE.md), [orchestrator fixes](../research/orchestrator-fixes/README.md) | Why resume needs a matching model and context identity. |
 | Known future improvements | [pruning backlog](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md) | Revisit when a measured map exposes a need. |

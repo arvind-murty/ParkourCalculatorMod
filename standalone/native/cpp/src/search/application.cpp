@@ -636,8 +636,6 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     out.summary.ending = ending;
     out.summary.expanded = out.state.expanded - initial_expanded;
     out.summary.interaction_gate = gate.summary();
-    out.summary.viability_checked = search.viability_checked();
-    out.summary.viability_excluded = search.viability_excluded();
     return out;
 }
 
@@ -667,8 +665,6 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                   {"order", text("goal_arrival_depth_first")},
                   {"comparisonPolicy", text("goal_arrival_dfs")},
                   {"interactionGate", codec::encode(last.interaction_gate)},
-                  {"viability", object({{"checked", integer_value(last.viability_checked)},
-                                        {"excluded", integer_value(last.viability_excluded)}})},
                   {"minimumRunPruning",
                    object({{"enabled", boolean(settings.minimum_run_pruning)},
                            {"version", integer_value(kMinimumRunPolicy)},

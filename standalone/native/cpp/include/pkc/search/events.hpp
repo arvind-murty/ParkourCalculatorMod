@@ -9,7 +9,6 @@
 
 #include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/program.hpp"
-#include "pkc/reachability/viability.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/search/comparison.hpp"
@@ -30,8 +29,8 @@ enum class TakeoffRole { base, move, scan };
 enum class RecordLimit { inputs };
 enum class SideSettlement { held, queued };
 
-// The gate's program proof, a bound's exclusion proof, or a dead airborne prefix.
-using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
+// The gate's program proof or a bound's exclusion proof.
+using ScreenProof = std::variant<ProgramProof, ExclusionProof>;
 
 struct ExpansionRule {
     MovementType type = MovementType::normal;
