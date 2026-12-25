@@ -23,6 +23,7 @@
 #include "pkc/search/repair.hpp"
 #include "search/application_internal.hpp"
 #include "support/generation.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
@@ -30,6 +31,8 @@
 namespace pkc {
 namespace {
 
+using test::ChoiceParts;
+using test::event_choice;
 using test::expected;
 using test::identical;
 using test::json;

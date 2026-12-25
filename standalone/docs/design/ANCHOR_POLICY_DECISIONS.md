@@ -355,8 +355,8 @@ ticks for hard jumps (`run_bound`, O7).
 
 An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
-(`run_tick_choices` false in the generator context: `choice_approaches` and the
-stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_takeoffs`
+(`run_tick_choices` false in the generator context: no run tick, walk-off or
+`normal_step`); ladder walk-ins are not affected. `faster_takeoffs`
 (`search/frontier`) then adds run ticks, bounded by time:
 
 - **Airtime** counts the jump input and the air inputs after it through the

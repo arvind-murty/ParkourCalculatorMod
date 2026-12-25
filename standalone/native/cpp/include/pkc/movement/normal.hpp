@@ -35,8 +35,7 @@ const std::shared_ptr<const Trace>& free_trace(const GenerationContext& context,
 // the same state would give them.
 Trace trace_head(const Trace& trace, std::int64_t ticks);
 
-struct ChoiceParts {  // event_choice's keyword arguments
-    std::vector<VerticalContact> vertical;
+struct ChoiceParts {  // traced_choice's keyword arguments: everything but the vertical trace
     std::vector<ContactEvent> finite;
     std::vector<CaseEvent> cases;
     std::vector<ConstraintRow> constraints;
@@ -44,19 +43,9 @@ struct ChoiceParts {  // event_choice's keyword arguments
     LandingPhase landing_phase = LandingPhase::post;
 };
 
-std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
-                                           const ScalarState& initial, std::int64_t duration, bool jumping,
-                                           ChoiceParts parts);
-
-// The vertical contact a case event makes: its case and heights, met at its input + 1.
-VerticalContact case_contact(const CaseEvent& event);
-
-// named_choice: `event` becomes the choice's one case event (its type set to `kind`), contacted at input + 1. With
-// `landing`, the choice runs on to that landing's state and lands there (a slab boost's air tick onto its top).
-std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
-                                           const ScalarState& initial, CaseEvent event, bool jumping,
-                                           std::vector<ConstraintRow> constraints,
-                                           std::vector<ContactEvent> finite, std::optional<std::string> support,
-                                           std::optional<VerticalContact> landing = std::nullopt);
+// The choice of `kind` from `initial` along `trace` (the transfer table's or a free trace's head, shared by every
+// variant and never simulated again) with `parts`; nullopt for an invalid trace.
+std::optional<MovementChoice> traced_choice(MovementType kind, const ScalarState& initial,
+                                            std::shared_ptr<const Trace> trace, ChoiceParts parts);
 
 }  // namespace pkc

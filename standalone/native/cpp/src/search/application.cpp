@@ -274,8 +274,11 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
         context.max_inputs = duration;
-        const std::optional<MovementChoice> choice =
-            event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
+        // The ordinary jump from rest on the source top: its free trace's first `duration` inputs.
+        const std::optional<MovementChoice> choice = traced_choice(
+            MovementType::normal, context.state,
+            std::make_shared<const Trace>(trace_head(*geometry.free_trace(context.state.position, true), duration)),
+            ChoiceParts{});
         if (!choice) return with_reason(TransferBoundReason::unknown_scalar_approach);
         const std::optional<Program> program = append_choice(*context.program, *choice);
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");

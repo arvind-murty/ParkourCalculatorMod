@@ -34,6 +34,7 @@
 namespace pkc {
 namespace {
 
+using test::case_contact;
 using test::json;
 
 // From start (top 2): low is a run-off with roof over it, slab a step-up, lid a low ceiling, goal a jump; ledge, flush

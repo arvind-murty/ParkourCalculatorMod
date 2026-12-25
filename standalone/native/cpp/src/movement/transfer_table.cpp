@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 
+#include "../schema.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
@@ -177,6 +178,17 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     auto add_case = [&](StartKind kind, const std::string& via, const std::string& face, const VerticalContact& c) {
         if (std::shared_ptr<const Trace> t = case_trace(c, tops.at(face))) add(kind, via, face, t, t->ticks);
     };
+    // Each start's own vertical contacts (AirborneStart::vertical), by (kind, via); a jump and a walk-off have none.
+    std::map<std::pair<StartKind, std::optional<std::string>>, std::vector<VerticalContact>> start_contacts;
+    // A case on the jump input's state at the take-off height (a grind's, a corner jump cancel's, a step's).
+    auto case_start = [&](MovementCase c) {
+        VerticalContact contact;
+        contact.movement_case = c;
+        contact.state = 1;
+        contact.direction = -1;
+        contact.plane = top;
+        return contact;
+    };
     std::vector<GroundMove> ground;
     const std::shared_ptr<const Trace>& trace = geometry.free_trace(top, true);
     for (const std::string& face : kinds.landing)
@@ -211,6 +223,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         contact.state = *hit + 1;
         contact.plane = plane;
         contact.direction = 1;
+        start_contacts[{StartKind::ceiling, underside->name}] = {contact};
         const auto bounced =
             std::make_shared<const Trace>(replay(rest_state(top), 200, true, {contact}, {}, threshold));
         for (const std::string& face : kinds.landing)
@@ -223,14 +236,25 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         // Each way into each underside rectangle on the jump input, then that rectangle on the next state.
         start_variants[{StartKind::grind, underside->name}] =
             entered(*underside, plane, 0, "grind:outside", After::underside);
-        for (const std::string& face : kinds.landing) {
-            VerticalContact grind;
-            grind.movement_case = MovementCase::grind;
-            grind.clearance = clearance;
-            add_case(StartKind::grind, underside->name, face, grind);
-        }
+        VerticalContact grind = case_start(MovementCase::grind);
+        grind.clearance = clearance;
+        start_contacts[{StartKind::grind, underside->name}] = {grind};
+        for (const std::string& face : kinds.landing) add_case(StartKind::grind, underside->name, face, grind);
     }
     auto on_top = [&](const std::string& face) { return Launch{face, tops.at(face), true}; };
+    // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
+    // (a normal step's one grounded input), and a slab boost's jump with its landing on the top the state after.
+    auto ground_move = [&](GroundKind kind, const Face& onto, const std::vector<TransferVariant>& variants) {
+        const bool boost = kind == GroundKind::slab_boost;
+        GroundMove move{kind, on_top(onto.name), boost ? 2 : 1, variants, {}, nullptr};
+        VerticalContact contact = case_start(boost ? MovementCase::slab_boost : MovementCase::normal_step);
+        contact.plane = onto.plane;
+        move.vertical = {contact};
+        if (boost) move.vertical.push_back(VerticalContact{2, -1, onto.plane});
+        move.trace = std::make_shared<const Trace>(
+            replay(rest_state(top), move.airtime, boost, move.vertical, {}, threshold));
+        return move;
+    };
     auto cornered = [](const Face& face, double y) {
         for (std::int64_t xdir : {-1, 1})
             for (std::int64_t zdir : {-1, 1})
@@ -248,19 +272,18 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the
         // next state.
         const std::vector<TransferVariant> steps = listed(entered(*neighbour, top, 0, "case:outside", After::top));
-        if (!steps.empty()) ground.push_back(GroundMove{GroundKind::step, on_top(neighbour->name), 1, steps});
+        if (!steps.empty()) ground.push_back(ground_move(GroundKind::step, *neighbour, steps));
         if (!(f32(.42) < rise)) continue;
         if (!steps.empty() && within_reach(from, *neighbour, Takeoff::jump, 2))
-            ground.push_back(GroundMove{GroundKind::slab_boost, on_top(neighbour->name), 2, steps});
+            ground.push_back(ground_move(GroundKind::slab_boost, *neighbour, steps));
         if (!cornered(*neighbour, top)) continue;
         // Each corner, crossed over the jump input and the next state.
         start_variants[{StartKind::corner_jump_cancel, neighbour->name}] = cornered_rows(*neighbour, top, 0);
-        for (const std::string& face : kinds.landing) {
-            VerticalContact cancel;
-            cancel.movement_case = MovementCase::corner_jump_cancel;
-            cancel.higher_height = neighbour->plane;
+        VerticalContact cancel = case_start(MovementCase::corner_jump_cancel);
+        cancel.higher_height = neighbour->plane;
+        start_contacts[{StartKind::corner_jump_cancel, neighbour->name}] = {cancel};
+        for (const std::string& face : kinds.landing)
             add_case(StartKind::corner_jump_cancel, neighbour->name, face, cancel);
-        }
     }
     // A blip-family ending from each landing on a lower face A: on its landing tick L (on the trace that found the
     // landing) the player steps onto, or past a corner of, each step neighbour N of A above it, wherever the case's own
@@ -326,7 +349,8 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
                 const Launch target = c == MovementCase::blip
                                           ? on_top(higher->name)
                                           : retained_launch(c, higher->name, lower.name, y).value();
-                endings.push_back(FlightEnding{kind, lower.name, higher->name, target, landed.airtime, y, listed});
+                endings.push_back(FlightEnding{kind, lower.name, higher->name, target, landed.airtime, y, listed,
+                                               {contact}, nullptr});
             }
         }
     };
@@ -336,8 +360,9 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         // is one generation never builds.
         const std::vector<Variant>& variants = start_variants.at(key);
         if (onto.empty() || variants.empty()) continue;
-        AirborneStart start{key.first, key.second, {}, {}, std::nullopt};
+        AirborneStart start{key.first, key.second, {}, {}, std::nullopt, {}};
         if (key.first == StartKind::ceiling) start.hit = hits.at(*key.second);
+        if (const auto c = start_contacts.find(key); c != start_contacts.end()) start.vertical = c->second;
         for (const auto& [face, landed] : onto) {
             // Each rectangle of the face, held on the landing tick, that some start variant pairs with.
             std::vector<EndingVariant> rectangles;
@@ -346,10 +371,22 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
             if (!rectangles.empty())
                 start.endings.push_back(
                     FlightEnding{EndingKind::land, std::nullopt, std::nullopt, on_top(face), landed.airtime,
-                                 landed.trace->position.at(static_cast<std::size_t>(landed.airtime - 1)), rectangles});
+                                 landed.trace->position.at(static_cast<std::size_t>(landed.airtime - 1)), rectangles,
+                                 {VerticalContact{landed.airtime, -1, tops.at(face)}}, nullptr});
             blips(face, landed, variants, start.endings);
         }
         if (start.endings.empty()) continue;  // every combination contradicts
+        // Each whole move's trace, once: the start's contacts, then the ending's, from rest at the feet.
+        for (FlightEnding& ending : start.endings) {
+            std::vector<VerticalContact> contacts = start.vertical;
+            contacts.insert(contacts.end(), ending.vertical.begin(), ending.vertical.end());
+            ending.trace = std::make_shared<const Trace>(replay(rest_state(top), ending.airtime,
+                                                                start.kind != StartKind::walk_off, contacts, {},
+                                                                threshold));
+            if (ending.trace->status == TraceStatus::invalid)
+                fail("A transfer's whole move does not simulate as the table found it: from " + launch.face +
+                     " onto " + ending.target.face);
+        }
         keep_paired(start, variants);
         std::sort(start.endings.begin(), start.endings.end(), [](const FlightEnding& a, const FlightEnding& b) {
             return std::tie(a.kind, a.via, a.higher, a.target) < std::tie(b.kind, b.via, b.higher, b.target);
@@ -359,7 +396,16 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     std::sort(ground.begin(), ground.end(), [](const GroundMove& a, const GroundMove& b) {
         return std::tie(a.kind, a.target) < std::tie(b.kind, b.target);
     });
+    for (const GroundMove& move : ground)
+        if (move.trace->status == TraceStatus::invalid)
+            fail("A ground move does not simulate as the table found it: from " + launch.face + " onto " +
+                 move.target.face);
     out.ground = std::move(ground);
+    // The run tick: no jump, back onto the supported launch's own top on the fall's first descent through it.
+    if (launch.supported)
+        if (const std::optional<std::int64_t> t = first_descent(*fall, top))
+            out.run_tick = std::make_shared<const Trace>(
+                replay(rest_state(top), *t + 1, false, {VerticalContact{*t + 1, -1, top}}, {}, threshold));
     return out;
 }
 

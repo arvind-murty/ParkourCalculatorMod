@@ -672,17 +672,20 @@ std::vector<MovementUnit> profile_units(const Profile& profile) {
                             profile.grounded, profile.sneak});
 }
 
-std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial,
+                                              std::shared_ptr<const Trace> trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, LandingPhase landing_phase) {
-    if (trace.status == TraceStatus::invalid) return std::nullopt;
+    if (!trace) fail("A movement choice needs its trace");
+    if (trace->status == TraceStatus::invalid) return std::nullopt;
     std::int64_t owner = 0;
     for (const auto& c : contacts) owner = std::max(owner, c.offset + 1);
     for (const auto& c : cases) owner = std::max(owner, c.input + 1);
     const std::size_t rows = constraints.size();
     MovementChoice choice;
-    choice.profile = assemble_profile(trace, std::move(contacts), std::move(cases), std::move(constraints), {},
+    choice.trace = trace;
+    choice.profile = assemble_profile(*trace, std::move(contacts), std::move(cases), std::move(constraints), {},
                                       landing_phase);
     choice.profile.generated_units = profile_units(choice.profile);
     choice.profile.constraint_owners = std::vector<std::int64_t>(rows, owner);

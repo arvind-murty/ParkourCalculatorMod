@@ -45,6 +45,10 @@
 namespace pkc {
 namespace {
 
+using test::case_contact;
+using test::ChoiceParts;
+using test::event_choice;
+using test::named_choice;
 using test::faces_of;
 using test::json;
 using test::key;

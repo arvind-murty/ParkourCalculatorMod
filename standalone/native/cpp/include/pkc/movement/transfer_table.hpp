@@ -1,6 +1,7 @@
 // The transfer table: every way to leave a launch for another face, as a tree of starts and their endings.
 // Each airborne start (how the player leaves the ground) lists its endings (how its flight ends) with their fastest
-// airtimes; moves that rise from the launch without an airborne start are listed apart. It holds geometry only: it
+// airtimes; moves that rise from the launch without an airborne start are listed apart. It holds geometry and each
+// move's one vertical trace (from rest at the launch's feet: generation never simulates a move itself): it
 // takes the face reachability table's faces (SceneGeometry::reachable) and keeps each landing only where the face
 // table's reach formula (within_reach) reaches the face at the landing's own airtime; reach from an actual arrival is
 // generation's. Generation builds every choice from a grounded state from it (movement/generation), each start with its
@@ -70,7 +71,10 @@ struct EndingVariant : TransferVariant {
 // there: every input from the start's first input (the jump input, or a walk-off's walk-off input, grounded with its Y
 // phase already falling) through the landing input (reach_radius). A blip-family ending lands on its grounded tick as
 // a landing on `via` would, so it has that landing's airtime. `height` is the feet's height on the landing tick
-// (airtime - 1), where a blip-family case's event meets its faces.
+// (airtime - 1), where a blip-family case's event meets its faces. `vertical` is its own vertical contact (the landing,
+// or the blip-family case on the grounded tick's state) and `trace` the whole move's vertical trace, simulated once
+// here from rest at the launch's feet through `airtime` inputs with its start's contacts and its own: every variant
+// of every start variant shares it.
 struct FlightEnding {
     EndingKind kind = EndingKind::land;
     std::optional<std::string> via, higher;  // a blip-family ending's lower face and step neighbour
@@ -78,34 +82,44 @@ struct FlightEnding {
     std::int64_t airtime = 0;
     double height = 0;
     std::vector<EndingVariant> variants;
+    std::vector<VerticalContact> vertical;
+    std::shared_ptr<const Trace> trace;
 };
 
 // One airborne start and its endings, ordered by kind, via, higher, then target. Its variants: a ceiling hit's
 // rectangle of the underside; a grind's way into the underside with the rectangle it borders; a corner jump cancel's
 // corner; a walk-off's way off the launch face. A ceiling hit's `hit` is the input it meets the underside on (its
-// contact on the next state).
+// contact on the next state). `vertical` is its own vertical contacts: a ceiling hit's contact, a grind's or corner
+// jump cancel's case on the jump input's state; none for a jump or walk-off.
 struct AirborneStart {
     StartKind kind = StartKind::jump;
     std::optional<std::string> via;
     std::vector<FlightEnding> endings;
     std::vector<TransferVariant> variants;
     std::optional<std::int64_t> hit;
+    std::vector<VerticalContact> vertical;
 };
 
 // One ground move onto its target's face (a step neighbour of the launch's face), with its airtime: 2 for a slab boost,
 // 1 for a normal step (its one grounded input). Its variants: a way into the target with the top rectangle it borders.
+// `vertical` is its case's contact (and a slab boost's landing on the top) and `trace` its vertical trace from rest at
+// the launch's feet, which every variant shares.
 struct GroundMove {
     GroundKind kind = GroundKind::slab_boost;
     Launch target;
     std::int64_t airtime = 0;
     std::vector<TransferVariant> variants;
+    std::vector<VerticalContact> vertical;
+    std::shared_ptr<const Trace> trace;
 };
 
 // The starts, ordered by kind then via (a start with no ending is left out, and a start lists only the variants some
-// ending variant pairs with), and the ground moves, by kind then target.
+// ending variant pairs with), and the ground moves, by kind then target. `run_tick` is a supported launch's run tick's
+// trace (no jump, landing back on the launch's own top on its first descent, the next state); null for a pretend face.
 struct TransferTable {
     std::vector<AirborneStart> starts;
     std::vector<GroundMove> ground;
+    std::shared_ptr<const Trace> run_tick;
 };
 
 // Every transfer from `launch` with its feet. Ceiling and grind starts only when the scene allows ceiling hits;

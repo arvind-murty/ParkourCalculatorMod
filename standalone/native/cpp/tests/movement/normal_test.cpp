@@ -51,6 +51,10 @@
 namespace pkc {
 namespace {
 
+using test::case_contact;
+using test::ChoiceParts;
+using test::event_choice;
+using test::named_choice;
 using test::json;
 using test::key;
 using test::json_eq;
@@ -452,8 +456,9 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
                 contacts.push_back(VerticalContact{t + 1, -1, 1., std::nullopt, std::nullopt, std::nullopt,
                                                    std::nullopt});
             const Trace trace = replay(context.state, duration, false, contacts, {}, .005);
-            const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
-                                                                         LandingPhase::post);
+            const std::optional<MovementChoice> choice =
+                movement_choice(kind, context.state, std::make_shared<const Trace>(trace), {}, {}, {}, goal,
+                                LandingPhase::post);
             if (choice) out.push_back(*choice);
         }
         return out;

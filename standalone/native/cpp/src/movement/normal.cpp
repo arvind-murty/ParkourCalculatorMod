@@ -96,45 +96,10 @@ Trace trace_head(const Trace& trace, std::int64_t ticks) {
     return out;
 }
 
-std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
-                                           const ScalarState& initial, std::int64_t duration, bool jumping,
-                                           ChoiceParts parts) {
-    Trace trace = replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold);
-    if (trace.status == TraceStatus::invalid) return std::nullopt;
-    return movement_choice(kind, initial, trace, std::move(parts.finite), std::move(parts.cases),
+std::optional<MovementChoice> traced_choice(MovementType kind, const ScalarState& initial,
+                                            std::shared_ptr<const Trace> trace, ChoiceParts parts) {
+    return movement_choice(kind, initial, std::move(trace), std::move(parts.finite), std::move(parts.cases),
                            std::move(parts.constraints), std::move(parts.support), parts.landing_phase);
-}
-
-VerticalContact case_contact(const CaseEvent& event) {
-    VerticalContact contact;
-    contact.movement_case = event.movement_case;
-    contact.plane = event.plane;
-    contact.lower_height = event.lower_height;
-    contact.higher_height = event.higher_height;
-    contact.clearance = event.clearance;
-    contact.state = event.input + 1;
-    contact.direction = -1;
-    return contact;
-}
-
-std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
-                                           const ScalarState& initial, CaseEvent event, bool jumping,
-                                           std::vector<ConstraintRow> constraints,
-                                           std::vector<ContactEvent> finite, std::optional<std::string> support,
-                                           std::optional<VerticalContact> landing) {
-    event.type = kind;
-    const std::int64_t duration = landing ? landing->state : event.input + 1;
-    ChoiceParts parts;
-    parts.vertical = {case_contact(event)};
-    if (landing) {
-        parts.vertical.push_back(*landing);
-        parts.landing_phase = LandingPhase::pre;
-    }
-    parts.finite = std::move(finite);
-    parts.cases = {std::move(event)};
-    parts.constraints = std::move(constraints);
-    parts.support = std::move(support);
-    return event_choice(context, kind, initial, duration, jumping, std::move(parts));
 }
 
 }  // namespace pkc

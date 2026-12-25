@@ -488,6 +488,9 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     std::vector<BackwardMeasures> backward;
     // Set on a backward variant (heuristics/backward.hpp): the search holds it in reserve; append_choice ignores it.
     std::optional<BackwardVerdict> backward_verdict;
+    // The vertical trace the profile was assembled from (derived, never saved): the transfer table's whole move, shared
+    // by its variants, or a free trace's head.
+    std::shared_ptr<const Trace> trace;
 };
 
 // Throw std::invalid_argument naming the offending path.
@@ -548,9 +551,10 @@ Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts,
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
-// A movement choice without given units or ladder events (the open generators' form): nullopt for an invalid
-// trace.
-std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
+// A movement choice without given units or ladder events (the open generators' form), carrying `trace`: nullopt for
+// an invalid trace.
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial,
+                                              std::shared_ptr<const Trace> trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, LandingPhase landing_phase);

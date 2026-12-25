@@ -33,6 +33,7 @@
 #include "movement/settings_records.hpp"
 #include "schema.hpp"
 #include "search/exclusion_records.hpp"
+#include "support/movement.hpp"
 #include "support/numerics.hpp"
 #include "support/random.hpp"
 #include "search/application_internal.hpp"
@@ -43,6 +44,8 @@
 namespace pkc {
 namespace {
 
+using test::ChoiceParts;
+using test::event_choice;
 using test::json;
 using test::key;
 using test::json_eq;

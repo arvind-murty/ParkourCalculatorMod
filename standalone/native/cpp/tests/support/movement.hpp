@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
@@ -29,6 +30,25 @@ struct Replay {
     Trace trace;
 };
 std::vector<Replay> approach_replays(const GenerationContext& c, bool choices = false);
+// The replay-built choice as an oracle for the table-built ones (generation never simulates a move): its parts with
+// the vertical contacts the replay takes.
+struct ChoiceParts : pkc::ChoiceParts {
+    std::vector<VerticalContact> vertical;
+};
+// The choice of `kind` from `initial` over `duration` inputs, its trace replayed with the parts' vertical contacts and
+// finite contacts' hits; nullopt for an invalid trace.
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
+                                           const ScalarState& initial, std::int64_t duration, bool jumping,
+                                           ChoiceParts parts);
+// The vertical contact a case event makes: its case and heights, met at its input + 1.
+VerticalContact case_contact(const CaseEvent& event);
+// `event` as the choice's one case event (its type set to `kind`), contacted at input + 1; with `landing`, running on
+// to that landing's state (a slab boost's air tick onto its top).
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
+                                           const ScalarState& initial, CaseEvent event, bool jumping,
+                                           std::vector<ConstraintRow> constraints,
+                                           std::vector<ContactEvent> finite, std::optional<std::string> support,
+                                           std::optional<VerticalContact> landing = std::nullopt);
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
 // The fixture's stepping case appended to an empty program, as the stepping generators make it (a grind or corner jump
 // cancel as its whole move: in the fixtures, a two-input landing on its jump tick, where its position after is);

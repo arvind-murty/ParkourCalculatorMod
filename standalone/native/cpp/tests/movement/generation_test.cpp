@@ -50,6 +50,10 @@
 namespace pkc {
 namespace {
 
+using test::case_contact;
+using test::ChoiceParts;
+using test::event_choice;
+using test::named_choice;
 using test::json;
 using test::key;
 using test::json_eq;
@@ -799,6 +803,74 @@ TEST(GenerationTests, EveryChoiceFromTheGroundEndsGroundedWithinItsApproach) {
         }
     }
     EXPECT_GT(whole, 0u);
+}
+
+TEST(GenerationTests, EveryChoiceRunsAlongItsTransfersOneSimulatedTrace) {
+    // From every grounded node of the stepping fixtures and 20 random box scenes, every choice carries the trace its
+    // profile was assembled from: exactly the simulator's replay from the decision with the profile's own contacts,
+    // those contacts holding each case event's contact and the landing on its support's top. Every variant of one move
+    // (same type, contacts, duration and jump) shares one trace object: nothing simulates a move per variant.
+    std::vector<Scene> scenes;
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                   "normal_step", "slab_boost"})
+        scenes.push_back(prepare_scene(key(test::stepping_fixture(name), "request")));
+    test::Random rng(20261225);
+    for (int i = 0; i < 20; ++i) scenes.push_back(prepare_scene(test::random_box_request(rng)));
+    std::size_t choices = 0, shared = 0;
+    std::set<MovementCase> cases;
+    for (std::size_t i = 0; i < scenes.size(); ++i) {
+        SCOPED_TRACE(i);
+        const Scene& scene = scenes[i];
+        InteractionGate gate(scene);
+        Program root = empty_program(scene.initial, kVerticalThreshold);
+        root.terminal_support = gate.geometry().start_face(scene).name;
+        for (const Program& node : test::nodes({root}, gate)) {
+            if (!boundary_state(node).on_ground) continue;
+            const GenerationContext c = test::context(node, gate);
+            std::map<std::tuple<MovementType, std::string, bool>, std::set<const Trace*>> moves;
+            std::map<std::tuple<MovementType, std::string, bool>, std::size_t> variants;
+            for (const MovementType type : {MovementType::normal, MovementType::stepping, MovementType::ceiling})
+                for (const MovementChoice& choice : generate_choices(type, c)) {
+                    ++choices;
+                    ASSERT_TRUE(choice.trace);
+                    const Profile& p = choice.profile;
+                    const bool jumping = p.jump.at(0);
+                    ASSERT_TRUE(json_eq(codec::encode(replay(c.state, p.duration, jumping, p.contacts,
+                                                             p.contact_events, kVerticalThreshold)),
+                                        codec::encode(*choice.trace)));
+                    const auto has = [&](const VerticalContact& v) {
+                        return std::any_of(p.contacts.begin(), p.contacts.end(), [&](const VerticalContact& x) {
+                            return json_equal(codec::encode(x), codec::encode(v));
+                        });
+                    };
+                    for (const CaseEvent& e : p.case_events) {
+                        cases.insert(e.movement_case);
+                        EXPECT_TRUE(has(case_contact(e))) << codec::enum_name(e.movement_case);
+                    }
+                    const bool case_ends = std::any_of(p.case_events.begin(), p.case_events.end(),
+                                                       [&](const CaseEvent& e) { return e.input + 1 == p.duration; });
+                    if (choice.terminal_support && !case_ends)
+                        EXPECT_TRUE(has(VerticalContact{p.duration, -1,
+                                                        gate.geometry().face(*choice.terminal_support).plane}));
+                    // One move: its type, jump, contacts and the faces its events name (two undersides at one height
+                    // make equal contacts but are two transfers, each with its own trace); variants differ in rows.
+                    const Array events{codec::encode(p.contacts), codec::encode(p.contact_events),
+                                       codec::encode(p.case_events)};
+                    const auto key = std::make_tuple(type, dumps(array(events), true, true), jumping);
+                    moves[key].insert(choice.trace.get());
+                    ++variants[key];
+                }
+            for (const auto& [key, traces] : moves) {
+                EXPECT_EQ(1u, traces.size());
+                shared += variants[key] > 1;
+            }
+        }
+    }
+    EXPECT_GT(choices, 0u);
+    EXPECT_GT(shared, 0u);
+    for (const MovementCase c : {MovementCase::grind, MovementCase::corner_jump_cancel, MovementCase::slab_boost,
+                                 MovementCase::normal_step, MovementCase::blip, MovementCase::blip_up})
+        EXPECT_TRUE(cases.count(c)) << codec::enum_name(c);
 }
 
 TEST(GenerationTests, GenerationRunsOnlyFromRestOnTheLaunch) {

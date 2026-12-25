@@ -50,6 +50,8 @@
 namespace pkc {
 namespace {
 
+using test::ChoiceParts;
+using test::event_choice;
 using test::json;
 using test::key;
 using test::json_eq;

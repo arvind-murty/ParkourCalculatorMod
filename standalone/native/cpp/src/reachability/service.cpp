@@ -194,10 +194,12 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
         return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
             // The free trace's first `inputs` inputs: the approach adds no rows or contacts.
-            auto choice = approach_choice ? approach_choice(context, inputs, jumping)
-                                          : movement_choice(MovementType::normal, context.state,
-                                                            trace_head(*free_trace(context, jumping), inputs), {}, {},
-                                                            {}, std::nullopt, LandingPhase::post);
+            auto choice = approach_choice
+                              ? approach_choice(context, inputs, jumping)
+                              : traced_choice(MovementType::normal, context.state,
+                                              std::make_shared<const Trace>(
+                                                  trace_head(*free_trace(context, jumping), inputs)),
+                                              {});
             if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
             if (!child) return nullptr;
