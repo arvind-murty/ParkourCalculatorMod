@@ -1251,7 +1251,13 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.store = [&](const std::string& key, const NodeEntry& record, const NodeResult& node,
                   const std::optional<Recovery>& recovery) {
         if (recovery) f.recovery_failure = recovery;
-        nodes[key] = record;
+        NodeEntry& stored = nodes[key] = record;
+        // A feasible node is never solved again, so only its repair's log is kept, for the report.
+        if (!options_.debug && stored.status == NodeStatus::feasible && stored.repair_state) {
+            auto log = std::make_shared<RepairState>();
+            static_cast<RepairLog&>(*log) = *stored.repair_state;
+            stored.repair_state = std::move(log);
+        }
         state_.node_results[key] = node;
         publish();
     };

@@ -61,11 +61,36 @@ TEST(SolveToolTests, SolvesToAValidatedRoute) {
     for (const Value& check : validation) EXPECT_TRUE(is_truthy(key(check, "passed"))) << canonical_json(check);
 }
 
+// `value` with every feasible node's repair state reduced to its log; `kept` counts the ones that held a result.
+Value without_node_results(const Value& value, int& kept) {
+    if (is_list(value)) {
+        Array out;
+        for (const Value& item : items(value)) out.push_back(without_node_results(item, kept));
+        return array(std::move(out));
+    }
+    if (!is_object(value)) return value;
+    Object out;
+    const Value* status = get(fields(value), "status");
+    const bool feasible = status && identical(*status, text("feasible"));
+    for (const auto& [name, item] : fields(value)) {
+        Value reduced = without_node_results(item, kept);
+        if (feasible && name == "repairState") {
+            kept += !is_null(key(reduced, "acceptedResult"));
+            reduced = object(with(fields(reduced), "acceptedResult", kNull));
+            reduced = object(with(fields(reduced), "acceptedVariants", array({})));
+            reduced = object(with(fields(reduced), "context", kNull));
+        }
+        out.emplace_back(name, std::move(reduced));
+    }
+    return object(std::move(out));
+}
+
 TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    // With --debug the report is the plain run's and the records are the plain run's with debug events between them.
+    // With --debug the report is the plain run's with its feasible nodes' accepted results, and the records are the
+    // plain run's with debug events between them.
     test::TemporaryDirectory directory;
     const std::string case_path = work_only_case(directory.path(), "case.json");
     const auto lines = [](const std::filesystem::path& path, bool debug) {
@@ -85,11 +110,16 @@ TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
         if (debug) args.push_back("--debug");
         const Value native = timeless(solved(args, report));
         if (!debug) {
-            plain_report = native;
+            int kept = 0;
+            plain_report = without_node_results(native, kept);
+            EXPECT_EQ(0, kept);
+            EXPECT_TRUE(identical(plain_report, native));  // nor a context or a variant
             plain = lines(records, false);
             EXPECT_TRUE(lines(records, true).empty());
         } else {
-            EXPECT_TRUE(identical(plain_report, native));
+            int kept = 0;
+            EXPECT_TRUE(identical(plain_report, without_node_results(native, kept)));
+            EXPECT_LT(0, kept);
             EXPECT_EQ(plain, lines(records, false));
             EXPECT_FALSE(lines(records, true).empty());
         }

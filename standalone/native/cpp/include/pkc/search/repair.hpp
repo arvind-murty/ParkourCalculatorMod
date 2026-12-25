@@ -251,11 +251,9 @@ struct CompletedBranch {
     std::optional<std::vector<AttemptCertificate>> certificates;
 };
 
-// The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
-// resumes. `expansion_due`: a decision point would still expand a hit point.
-struct RepairState {
+// What the repair loop did: its queue, tree and logs. `expansion_due`: a decision point would still expand a hit point.
+struct RepairLog {
     std::int64_t version = 8;
-    std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;
     std::vector<RepeatedHit> repeated_hits;
@@ -264,9 +262,7 @@ struct RepairState {
     std::vector<RepairBranch> pending, unresolved;
     std::vector<std::string> seen;
     std::optional<RepairBranch> incumbent;
-    std::vector<AcceptedVariant> accepted_variants;
     OrderedMap<RepairFamily> families;
-    std::optional<SolveResult> accepted_result;
     std::optional<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
     std::optional<std::vector<double>> reference_warm_yaw;  // the first accepted yaw
@@ -275,6 +271,14 @@ struct RepairState {
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the root generator's saved state
     std::vector<RouteAttempt> attempt_log;
     std::vector<ContactAttempt> contact_log;
+};
+
+// The repair loop's saved state, which a later solve of the same context resumes: its log, that context, and its
+// accepted results with their whole routes and plans.
+struct RepairState : RepairLog {
+    std::optional<RepairContext> context;
+    std::vector<AcceptedVariant> accepted_variants;
+    std::optional<SolveResult> accepted_result;
 };
 
 Value to_value(const RepairState& state);

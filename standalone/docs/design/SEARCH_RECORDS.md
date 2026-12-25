@@ -128,7 +128,9 @@ accepted plus excluded can exceed `generated`; run-tick bases enter neither.
 
 `pkc_solve --records PATH --debug` (or `tools.profiling.run --debug`) also writes what each repair saw and decided,
 for investigations: the saved state keeps a repair only for feasible nodes and keeps no rejected confirmation, so
-these are otherwise lost. They change nothing: with and without them the report and the other records are identical
+these are otherwise lost. A debug run's report also keeps each feasible node's `repairState.context`,
+`acceptedResult` and `acceptedVariants` (whole routes and plans); a plain run drops them, since nothing solves the node
+again. Nothing else changes: the search, the rest of the report and the other records are identical
 (`SolveToolTests.DebugEventsOnlyAddRecords`). Diagnostics an investigation needs go here, not into temporary prints.
 
 Each is `{"event": "debug", "kind": K, "frame": F, "node": <decision node id, null for a leg solve>, "candidate":

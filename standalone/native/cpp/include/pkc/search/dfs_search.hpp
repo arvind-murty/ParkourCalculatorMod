@@ -111,7 +111,8 @@ struct DfsOptions {
     std::int64_t prior_calls = 0, initial_expanded = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
     std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none
-    bool debug = false;  // the records also get the node and leg solves' debug events
+    // The records also get the node and leg solves' debug events, and feasible nodes keep their repair's accepted results.
+    bool debug = false;
 };
 
 class DfsSearch {

@@ -105,7 +105,8 @@ struct SideVariantRecord {
 struct NodeEntry {
     NodeStatus status = NodeStatus::suspended;
     std::optional<std::string> parent;
-    std::shared_ptr<const RepairState> repair_state;  // null before the check saves one
+    // Null before the check saves one; a feasible node's holds only the log outside a debug run.
+    std::shared_ptr<const RepairState> repair_state;
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;
