@@ -209,10 +209,23 @@ TEST(TransferTableTests, EachStartIsListedOnceWithItsEndings) {
     EXPECT_EQ(GroundKind::step, table.ground[1].kind);
     EXPECT_EQ((Launch{"slab", geometry.face("slab").plane, true}), table.ground[1].target);
     EXPECT_EQ(1, table.ground[1].airtime);
-    // Both enter slab's top by the same ways, and the walk-off leaves start by each of its ways.
+    // Both enter slab's top by the same ways, and the walk-off leaves start by each of its ways, from each rectangle of
+    // start bordering it.
     EXPECT_EQ(rows_of(table.ground[0].variants), rows_of(table.ground[1].variants));
-    for (const AirborneStart& start : table.starts)
-        if (start.kind == StartKind::walk_off) EXPECT_EQ(ways_off(start_face).size(), start.variants.size());
+    for (const AirborneStart& start : table.starts) {
+        if (start.kind != StartKind::walk_off) continue;
+        std::set<std::pair<Region, std::vector<ConstraintRow>>> expected, listed;
+        for (const Region& r : start_face.regions)
+            for (const FaceSide& way : ways_off(start_face)) {
+                const std::vector<const Edge*> touched = touched_edges(start_face, way.region);
+                if (std::any_of(touched.begin(), touched.end(),
+                                [&](const Edge* e) { return borders(*e, r, way.region); }))
+                    expected.insert({r, with_part(way_rows(way, 0, "walk_off:start"), RowPart::variant)});
+            }
+        for (const TransferVariant& v : start.variants) listed.insert({v.launch.value(), v.rows});
+        EXPECT_GT(start_face.regions.size(), 1u);  // so the rectangles matter
+        EXPECT_EQ(expected, listed);
+    }
     expect_well_formed(table);
 }
 
@@ -1347,9 +1360,11 @@ Program on_start_face(const Scene& s) {
 }
 
 TEST(TransferTableTests, TheWalkOffsGroupsAreTheLeaveSets) {
-    // A walk-off's landing groups are its leave classes: each way off the launch face classed by way_class (which
-    // leave_sets orders, pinned by WalkOffFaceTests) against the ending variant's first rectangle, the landing
-    // rectangle or a blip family's lower one. This checks the table's wiring: the face, the rectangle and the indices.
+    // A walk-off's landing groups are its leave classes: each way off the launch face classed by leave_class over the
+    // face edges it touches on its launch rectangle's side (the edges the player crosses from that rectangle) against
+    // the ending variant's first rectangle, the landing rectangle or a blip family's lower one. On a face of one
+    // rectangle every touched edge is on it, so the class is way_class's (which leave_sets orders, pinned by
+    // WalkOffFaceTests). This checks the table's wiring: the face, the rectangles and the indices.
     std::vector<std::pair<Scene, Program>> cases;
     for (const Scene& s : {course(), ell_course(), flush_course(), ell_launch()})
         cases.emplace_back(s, on_start_face(s));
@@ -1359,7 +1374,7 @@ TEST(TransferTableTests, TheWalkOffsGroupsAreTheLeaveSets) {
         test::stepping_program(name, scene, true);
         cases.emplace_back(scene, on_start_face(scene));
     }
-    std::size_t compared = 0, backward = 0;
+    std::size_t compared = 0, backward = 0, convex = 0, concave = 0;
     for (const auto& [s, root] : cases) {
         InteractionGate gate(s);
         const Launch launch = AnchorScene(s).launch_of(root).value();
@@ -1383,7 +1398,20 @@ TEST(TransferTableTests, TheWalkOffsGroupsAreTheLeaveSets) {
                                                          {&v.side, LeaveClass::side},
                                                          {&v.backward, LeaveClass::backward}})
                         for (std::size_t i : *list) {
-                            EXPECT_EQ(expected, way_class(from, ways[way_of[i]], rows_region(first)));
+                            const FaceSide& way = ways[way_of[i]];
+                            const Region& launch_rectangle = start.variants[i].launch.value();
+                            std::vector<SideBound> crossed;
+                            for (const Edge* edge : touched_edges(from, way.region))
+                                if (borders(*edge, launch_rectangle, way.region))
+                                    crossed.push_back({edge->axis == 0 ? Axis::x : Axis::z, edge->sign,
+                                                       edge->coordinate});
+                            EXPECT_EQ(expected, leave_class(from, crossed, crossed, rows_region(first)));
+                            if (from.regions.size() == 1) {
+                                EXPECT_EQ(expected, way_class(from, way, rows_region(first)));
+                                ++convex;
+                            } else {
+                                ++concave;
+                            }
                             ++compared;
                             backward += expected == LeaveClass::backward;
                         }
@@ -1392,6 +1420,8 @@ TEST(TransferTableTests, TheWalkOffsGroupsAreTheLeaveSets) {
     }
     EXPECT_GT(compared, 0u);
     EXPECT_GT(backward, 0u);
+    EXPECT_GT(convex, 0u);
+    EXPECT_GT(concave, 0u);
 }
 
 // A start variant's crossing in words: its first row's side ("+x": the row bounds x from below), or with `all`, every

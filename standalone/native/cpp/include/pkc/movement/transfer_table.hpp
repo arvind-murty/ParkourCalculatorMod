@@ -33,13 +33,15 @@ namespace pkc {
 // hit's rectangle, or the rectangle a grind, step, slab boost, blip or blip-up ends in; none for a walk-off way, a
 // corner, which corner_after judges from its rows, or an empty variant), the span [crossing_begin, crossing_end)
 // of its rows that is its way in or corner: side_variants reads the span's first row as the side's entry and every
-// other row as what the move's sides share (empty for a variant without a way in or corner), and a walk-off way's
-// side off the launch face (its landing group's order reads its region).
+// other row as what the move's sides share (empty for a variant without a way in or corner), a walk-off way's
+// side off the launch face (its landing group's order reads its region) and the launch rectangle it leaves from (a
+// walk-off from a supported launch only: generation takes the variants of the rectangle the player last stood in).
 struct TransferVariant {
     std::vector<ConstraintRow> rows;
     std::optional<Region> judged;
     std::size_t crossing_begin = 0, crossing_end = 0;
     std::optional<FaceSide> way;
+    std::optional<Region> launch;
 };
 
 // How a transfer leaves the launch into the air: a normal jump; a jump hitting the underside `via` (ceiling) or

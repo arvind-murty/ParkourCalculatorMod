@@ -290,8 +290,8 @@ rebuilds the bounds before downstream batches.
 
 ## Run-off walk-off sides
 
-Generation makes a run-off once per way off its launch face it can leave by, that
-way's rows (one per bound, named `walk_off:<face>`) in the program's profile
+Generation makes a run-off once per way off its launch face it can leave by from the
+rectangle the player stands in, that way's rows (one per bound, named `walk_off:<face>`) in the program's profile
 ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants`
 has no walk-off item: the rows are the route's rows like any other.
 

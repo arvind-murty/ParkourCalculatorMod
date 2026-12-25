@@ -102,13 +102,8 @@ std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double
     std::vector<EdgeEntry> out;
     for (const FaceSide& way : ways_off(face))
         for (const Edge* e : touched_edges(face, way.region)) {
-            if (e->axis == 1 || !exposed(face, *e, y)) continue;
-            const std::size_t k = e->axis == 0 ? 0 : 1, along = 1 - k;
-            // The rectangle's side facing the edge's way lies on the edge's line, and the three overlap along it.
-            if (std::fabs(rectangle[e->sign > 0 ? k + 2 : k] - e->coordinate) > kEdgeTolerance) continue;
-            const double lo = std::max({e->lo, way.region[along], rectangle[along]}),
-                         hi = std::min({e->hi, way.region[along + 2], rectangle[along + 2]});
-            if (hi - lo <= kEdgeTolerance) continue;
+            if (e->axis == 1 || !exposed(face, *e, y) || !borders(*e, rectangle, way.region)) continue;
+            const std::size_t k = e->axis == 0 ? 0 : 1;
             std::vector<ConstraintRow> rows = with_part(way_rows(way, state, name), RowPart::variant);
             const ConstraintMode mode = k == 0 ? ConstraintMode::x : ConstraintMode::z;
             const Comparison cmp = e->sign > 0 ? Comparison::greater_equal : Comparison::less_equal;

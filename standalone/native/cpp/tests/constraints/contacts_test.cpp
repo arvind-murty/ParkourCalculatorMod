@@ -94,8 +94,16 @@ GenerationContext landing_context(const Scene& scene, double feet = 1.2) {
     c.program = std::make_shared<const Program>(scalar_program(landing_state(feet)));
     c.state = ScalarState{true, feet, false, kRestCarry};
     c.max_inputs = 30;
-    c.scene = std::make_shared<const GenerationScene>(scene);
     c.launch = test::launch_at(scene, feet);
+    // The empty program stands where the scene starts: on a supported launch, the middle of its first rectangle (a
+    // walk-off leaves from the rectangle holding it).
+    Scene started = scene;
+    if (c.launch && c.launch->supported) {
+        const Region& r = scene_geometry(scene).face(c.launch->face).regions.at(0);
+        started.start_face = c.launch->face;
+        started.initial.position = {(r[0] + r[2]) / 2, feet, (r[1] + r[3]) / 2};
+    }
+    c.scene = std::make_shared<const GenerationScene>(started);
     return c;
 }
 
@@ -477,9 +485,12 @@ struct Faces {
 // The walk-off ways a transfer from `start`'s top face (plane 1) to the first rectangle of `landing`'s top face takes:
 // the transfer table's walk-off start and that landing variant's landing groups, the drop rule (open_ways) over them
 // with each way's rows' reach against a box envelope at the walk-off input's state 0 (interaction_reachability);
-// `blocks` follow start and goal in order. No transfer there: no way.
+// `blocks` follow start and goal in order. The player leaves from the launch rectangles holding `stand` (every
+// rectangle of the face without it), each way's rows listed once though two rectangles leave by it. No transfer
+// there: no way.
 std::optional<Faces> faces(const std::string& landing, const Named& blocks, std::pair<double, double> x = {-9., 9.},
-                           std::pair<double, double> z = {-9., 9.}) {
+                           std::pair<double, double> z = {-9., 9.},
+                           std::optional<std::array<double, 2>> stand = std::nullopt) {
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
     all.insert(all.end(), blocks.begin(), blocks.end());
     const Scene scene = prepare_scene(boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0, all));
@@ -500,16 +511,29 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
             if (ending.kind != EndingKind::land || ending.target.face != onto.name) continue;
             for (const EndingVariant& variant : ending.variants) {
                 if (variant.judged != onto.regions.at(0)) continue;
-                std::vector<std::size_t> ahead = variant.forward;
-                ahead.insert(ahead.end(), variant.side.begin(), variant.side.end());
+                const auto standing = [&](std::vector<std::size_t> group) {
+                    if (!stand) return group;
+                    group.erase(std::remove_if(group.begin(), group.end(),
+                                               [&](std::size_t i) {
+                                                   const Region& r = start.variants[i].launch.value();
+                                                   return !(r[0] <= (*stand)[0] && (*stand)[0] <= r[2] &&
+                                                            r[1] <= (*stand)[1] && (*stand)[1] <= r[3]);
+                                               }),
+                                group.end());
+                    return group;
+                };
+                std::vector<std::size_t> ahead = standing(variant.forward);
+                const std::vector<std::size_t> side = standing(variant.side), behind = standing(variant.backward);
+                ahead.insert(ahead.end(), side.begin(), side.end());
                 std::vector<std::vector<std::size_t>> groups;
                 if (!ahead.empty()) groups.push_back(ahead);
-                if (!variant.backward.empty()) groups.push_back(variant.backward);
+                if (!behind.empty()) groups.push_back(behind);
                 for (std::size_t i : open_ways(groups, [&](std::size_t way) {
                          return !interaction_reachability(envelopes, Interaction{start.variants[way].rows, {}, {}})
                                      .ruled_out;
                      }))
-                    out.options.push_back(start.variants[i].rows);
+                    if (std::find(out.options.begin(), out.options.end(), start.variants[i].rows) == out.options.end())
+                        out.options.push_back(start.variants[i].rows);
             }
         }
     }
@@ -793,6 +817,19 @@ TEST(WalkOffFaceTests, AnLLaunchLeavesByItsNotch) {
     EXPECT_EQ((Ways{"X LE", "Z LE"}), faces("low", with(far), {-1., 0.}, {-1., 0.}).value().ways);
 }
 
+TEST(WalkOffFaceTests, AnLsNotchIsJudgedByTheEdgeItsArmCrosses) {
+    // start + ext: the wide arm x -.3..3.3 by z -.3..1.3 and the tall arm x -.3..2.3 by z -.3..2.3 (the face's
+    // rectangles); notch x >= 2.3, z >= 1.3. low (x 2.7..5.3, z -3.3..-.7) lies ahead of x = 2.3 and behind the whole
+    // face on z. From the tall arm the player crosses only x = 2.3 into the notch, so it is forward; from the wide arm
+    // only z = 1.3, so it is behind and waits.
+    const Named l{{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", json("[3, -1, -3, 5, 0, -1]")}};
+    const std::pair<double, double> anywhere{-9., 9.};
+    EXPECT_EQ((Ways{"X LE", "Z LE", "X GE & Z GE"}), faces("low", l, anywhere, anywhere, {{1., 2.}}).value().ways);
+    EXPECT_EQ((Ways{"X GE", "X LE", "Z LE"}), faces("low", l, anywhere, anywhere, {{3., .5}}).value().ways);
+    // From anywhere on the face: each arm's ways, the notch taken from the tall arm.
+    EXPECT_EQ((Ways{"X GE", "X LE", "Z LE", "X GE & Z GE"}), faces("low", l).value().ways);
+}
+
 TEST(WalkOffFaceTests, AUGapIsOneWayWithThreeBounds) {
     // start (x, z -.3..2.3) with arms up +z: left x -.3..1.3, right x 1.7..3.3, both to z 4.3; the gap between them,
     // x 1.3..1.7 past z 2.3, is one way bounded on three sides. A landing below the gap, reach over the left arm and gap.
@@ -988,6 +1025,80 @@ TEST(WalkOffFaceTests, ARunOffLeavesAnLByItsNotch) {
         const Value proof = check_program(gate, runoff);
         EXPECT_TRUE(is_null(proof)) << dumps(proof, true, false);
     }
+}
+
+TEST(WalkOffFaceTests, AWalkOffLeavesTheRectangleItsLastRunTickHeld) {
+    // The L above (the wide rectangle x -2.3..1.3 by z -2.3..0.3, the tall one x -2.3..-.7 by z -2.3..2.3), the player
+    // starting in the wide one only (x .8, z 0), so every run tick holds it there. `deep` lies below, past x -.7 but
+    // behind the whole face on z: from the wide rectangle the notch is crossed on z = .3, behind, so once the +x way it
+    // borders (to the side) is in reach the walk-off leaves by it and not the notch, which the tall rectangle would
+    // cross forward on x = -.7 (taken with +x). Every walk-off generated (with the gate) is one of the table's variants
+    // of the wide rectangle.
+    Object request = fields(boxes_request(json("[0.8, 1, 0]"), json("[0, -0.0784000015258789, 0.25]"), 0,
+                                          {{"start", json("[-2, 0, -2, 1, 1, 0]")},
+                                           {"arm", json("[-2, 0, 0, -1, 1, 2]")},
+                                           {"deep", json("[0, -31, -12, 8, -30, -3]")},
+                                           {"goal", json("[12, -31, 8, 13, -30, 9]")}}));
+    put(request, "geometryBounds", json("[-10, -32, -14, 20, 12, 14]"));
+    const Scene scene = prepare_scene(object(request));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const std::string launch = geometry.block_top("start").name;
+    ASSERT_EQ(2u, geometry.face(launch).regions.size());
+    InteractionGate gate(scene);
+    using Forms = std::set<std::tuple<ConstraintMode, Comparison, double>>;  // a way's rows, at any state
+    auto forms = [&](const std::vector<ConstraintRow>& rows) {
+        Forms out;
+        for (const ConstraintRow& r : rows)
+            if (r.name == "walk_off:" + launch) out.insert({r.mode, r.cmp, r.rhs});
+        return out;
+    };
+    const TransferTable& table = gate.transfers(geometry.launch_on(launch));
+    // The walk-offs onto deep generated after each count of run ticks, by the rectangle the run ticks held.
+    std::map<Region, std::map<int, std::set<Forms>>> taken;
+    const Program empty = empty_program(to_value(scene.initial));
+    for (const MovementChoice& first :
+         generate_choices(MovementType::normal, program_context(empty, nullptr, scene, 60))) {
+        if (first.profile.duration != 1 || first.terminal_support != launch) continue;
+        std::optional<Program> program = append_choice(empty, first);
+        if (!program) continue;
+        const Region rectangle = contact_rectangle(program->profile.position_constraints, program->profile.case_events,
+                                                   program->profile.contact_events.back())
+                                     .value();
+        std::set<Forms> variants;
+        for (const AirborneStart& start : table.starts)
+            if (start.kind == StartKind::walk_off)
+                for (const TransferVariant& v : start.variants)
+                    if (v.launch == rectangle) variants.insert(forms(v.rows));
+        for (int runs = 1; runs <= 4 && program; ++runs) {
+            std::optional<Program> next;
+            for (const MovementChoice& c :
+                 generate_choices(MovementType::normal, program_context(*program, &gate, scene, 60))) {
+                const Forms f = forms(c.profile.position_constraints);
+                if (!f.empty()) {
+                    EXPECT_TRUE(variants.count(f)) << runs;
+                    if (c.terminal_support == std::string("deep")) taken[rectangle][runs].insert(f);
+                } else if (!next && c.profile.duration == 1 && c.terminal_support == launch) {
+                    next = append_choice(*program, c);  // one more run tick, held in the same rectangle
+                }
+            }
+            program = std::move(next);
+        }
+    }
+    // Every run tick held the wide rectangle. Onto deep, after a count where the +x way (its one row) is taken, the
+    // notch (its two rows) is not, and some count takes +x.
+    ASSERT_EQ(1u, taken.size());
+    EXPECT_LT(taken.begin()->first[3], 1.);  // the wide rectangle, ending at z .3
+    std::size_t sideways = 0;
+    for (const auto& [runs, ways] : taken.begin()->second) {
+        const bool plus_x = std::any_of(ways.begin(), ways.end(), [](const Forms& f) {
+            return f.size() == 1 && std::get<0>(*f.begin()) == ConstraintMode::x &&
+                   std::get<1>(*f.begin()) == Comparison::greater_equal;
+        });
+        if (!plus_x) continue;
+        ++sideways;
+        for (const Forms& f : ways) EXPECT_EQ(1u, f.size()) << runs;
+    }
+    EXPECT_GT(sideways, 0u);
 }
 
 // The names of the faces of the given blocks in one direction, or in all six without `axis`.

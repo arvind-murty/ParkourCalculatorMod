@@ -204,61 +204,13 @@ void judge_move(MovementChoice& choice, const StartJudgement* start, const std::
     choice.backward_verdict = start && start->backward ? start->backward : end;
 }
 
-// The start variants (indices into `start.variants`) a transfer through `ending` takes (kind 1, by the landing): the
-// drop rule over its landing groups, forward with side, then backward (landing_sets); every variant of the first group
-// that reaches. A walk-off's or jump's reach is its rows' under `gate_label`; any other start's is its judgement's. A
-// walk-off from a supported launch orders each group nearest the walk-off state's reach midpoint first (leave_sets'
-// order); with a gate its start position cannot walk off its face on the first tick (no gate: no arrival check), and
-// with no way taken it logs launch_support_not_left at the walk-off state's reach, once per `first` (the rows of the
-// rectangle `ending` is judged by). A start with no crossing (a jump, a ceiling hit, a pretend launch's walk-off) has
-// every variant side.
-std::vector<std::size_t> taken_starts(const GenerationContext& context, const AirborneStart& start,
-                                      const StartParts& parts, const EndingVariant& ending, const Rows& first,
-                                      const GateLabel& gate_label, StartChecks& checks) {
-    const bool walk_off = start.kind == StartKind::walk_off && context.launch->supported;
-    const bool own_reach = start.kind == StartKind::jump || start.kind == StartKind::walk_off;
-    const bool jumping = parts.jumping;
-    std::vector<std::size_t> out;
-    const Scene& scene = context_scene(context);
-    if (!(walk_off && context.gate && context.program->profile.duration == 0 &&
-          context.launch->face == context_geometry(context).start_face(scene).name)) {
-        std::vector<Rect> regions;
-        for (const TransferVariant& v : start.variants) regions.push_back(v.way ? v.way->region : Rect{});
-        std::optional<std::array<double, 2>> midpoint;
-        if (walk_off)
-            if (const std::optional<SpaceBox> reach = approach_state(context, 0, jumping))
-                midpoint = {{(0. + reach->x[0] + reach->x[1]) / 2, (0. + reach->z[0] + reach->z[1]) / 2}};
-        out = open_ways(landing_sets(ending.forward, ending.side, ending.backward, regions, midpoint),
-                        [&](std::size_t i) {
-                            if (!own_reach) return judge_start(context, start, parts, i, checks).reached;
-                            const auto [it, asked] =
-                                checks.reached.try_emplace({jumping, gate_label.owner, gate_label.role, i}, false);
-                            if (asked)
-                                it->second = rows_reachable(context, start.variants[i].rows, jumping, gate_label);
-                            return it->second;
-                        });
-    }
-    if (out.empty() && walk_off && context.gate &&
-        checks.logged.insert({gate_label.owner, gate_label.role, first}).second) {
-        const std::int64_t cut = context.program->profile.duration;
-        ReachVerdict proof;
-        proof.ruled_out = true;
-        proof.reason = ProofReason::launch_support_not_left;
-        proof.tick = cut;
-        proof.face = context.launch->face;
-        context.gate->exclusions.push_back({gate_label.owner, gate_label.role, {context.frame_id},
-                                            rows_region({}, approach_state(context, 0, false).value()), cut, proof});
-    }
-    return out;
-}
-
-// A run tick's rectangles: a no-jump landing on the top the player stands on (the program's terminal support, at its
-// height) keeps the rectangle the program last held the player in there, a landing's or a case's position after; before
-// either, on the start face, each rectangle holding the start point. None for every other
-// landing, which offers each reachable rectangle. An interim until transfer-first generation places runs (owner,
-// 2026-12-20: "we will deal with it in checkpoint 5. we will do (b) as an interim").
-std::optional<std::vector<Region>> run_rectangles(const GenerationContext& context, bool jumping, const Face& face) {
-    if (jumping || !context.state.on_ground || context.program->terminal_support != face.name ||
+// The rectangles of `face` the program last held the player in, when the player stands on it (at its height; the
+// program's terminal support, or for an empty program the start face): the latest landing's, run tick's or case
+// position after's there; before any, on the start face, each rectangle holding the start point. None when the player
+// stands elsewhere or never held on the face.
+std::optional<std::vector<Region>> held_rectangles(const GenerationContext& context, const Face& face) {
+    const bool empty = context.program->profile.duration == 0;  // where the scene starts, on its start face
+    if (!context.state.on_ground || (!empty && context.program->terminal_support != face.name) ||
         std::fabs(face.plane - context.state.position) >= 1e-7)
         return std::nullopt;
     const Profile& profile = context.program->profile;
@@ -283,6 +235,82 @@ std::optional<std::vector<Region>> run_rectangles(const GenerationContext& conte
     for (const Region& r : face.regions)
         if (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]) holding.push_back(r);
     return holding;
+}
+
+// The start variants (indices into `start.variants`) a transfer through `ending` takes (kind 1, by the landing): the
+// drop rule over its landing groups, forward with side, then backward (landing_sets); every variant of the first group
+// that reaches. A walk-off's or jump's reach is its rows' under `gate_label`; any other start's is its judgement's. A
+// walk-off from a supported launch orders each group nearest the walk-off state's reach midpoint first (leave_sets'
+// order); with a gate its start position cannot walk off its face on the first tick (no gate: no arrival check), and
+// with no way taken it logs launch_support_not_left at the walk-off state's reach, once per `first` (the rows of the
+// rectangle `ending` is judged by). A start with no crossing (a jump, a ceiling hit, a pretend launch's walk-off) has
+// every variant side.
+std::vector<std::size_t> taken_starts(const GenerationContext& context, const AirborneStart& start,
+                                      const StartParts& parts, const EndingVariant& ending, const Rows& first,
+                                      const GateLabel& gate_label, StartChecks& checks) {
+    const bool walk_off = start.kind == StartKind::walk_off && context.launch->supported;
+    const bool own_reach = start.kind == StartKind::jump || start.kind == StartKind::walk_off;
+    const bool jumping = parts.jumping;
+    std::vector<std::size_t> out;
+    const Scene& scene = context_scene(context);
+    if (!(walk_off && context.gate && context.program->profile.duration == 0 &&
+          context.launch->face == context_geometry(context).start_face(scene).name)) {
+        std::vector<Rect> regions;
+        for (const TransferVariant& v : start.variants) regions.push_back(v.way ? v.way->region : Rect{});
+        std::optional<std::array<double, 2>> midpoint;
+        // A walk-off leaves from the rectangle the last run tick (or the arrival) held the player in, by the ways
+        // that rectangle borders, judged by the edges it crosses from there (the table's variants per rectangle).
+        std::vector<Region> launch_rectangles;
+        if (walk_off) {
+            if (const std::optional<SpaceBox> reach = approach_state(context, 0, jumping))
+                midpoint = {{(0. + reach->x[0] + reach->x[1]) / 2, (0. + reach->z[0] + reach->z[1]) / 2}};
+            const std::optional<std::vector<Region>> held =
+                held_rectangles(context, context_geometry(context).face(context.launch->face));
+            if (!held || held->empty())
+                fail("A walk-off from " + context.launch->face + " has no launch rectangle");
+            launch_rectangles = *held;
+        }
+        const auto from_launch = [&](const std::vector<std::size_t>& group) {
+            if (!walk_off) return group;
+            std::vector<std::size_t> kept;
+            for (std::size_t i : group)
+                if (std::find(launch_rectangles.begin(), launch_rectangles.end(), start.variants[i].launch.value()) !=
+                    launch_rectangles.end())
+                    kept.push_back(i);
+            return kept;
+        };
+        out = open_ways(landing_sets(from_launch(ending.forward), from_launch(ending.side),
+                                     from_launch(ending.backward), regions, midpoint),
+                        [&](std::size_t i) {
+                            if (!own_reach) return judge_start(context, start, parts, i, checks).reached;
+                            const auto [it, asked] =
+                                checks.reached.try_emplace({jumping, gate_label.owner, gate_label.role, i}, false);
+                            if (asked)
+                                it->second = rows_reachable(context, start.variants[i].rows, jumping, gate_label);
+                            return it->second;
+                        });
+    }
+    if (out.empty() && walk_off && context.gate &&
+        checks.logged.insert({gate_label.owner, gate_label.role, first}).second) {
+        const std::int64_t cut = context.program->profile.duration;
+        ReachVerdict proof;
+        proof.ruled_out = true;
+        proof.reason = ProofReason::launch_support_not_left;
+        proof.tick = cut;
+        proof.face = context.launch->face;
+        context.gate->exclusions.push_back({gate_label.owner, gate_label.role, {context.frame_id},
+                                            rows_region({}, approach_state(context, 0, false).value()), cut, proof});
+    }
+    return out;
+}
+
+// A run tick's rectangles: a no-jump landing on the top the player stands on keeps the rectangles it last held the
+// player in there (held_rectangles). None for every other landing, which offers each reachable rectangle. An interim
+// until transfer-first generation places runs (owner, 2026-12-20: "we will deal with it in checkpoint 5. we will do
+// (b) as an interim").
+std::optional<std::vector<Region>> run_rectangles(const GenerationContext& context, bool jumping, const Face& face) {
+    if (jumping) return std::nullopt;
+    return held_rectangles(context, face);
 }
 
 // A landing's parts: on `face` at tick `t` (its vertical contact on the next state is in the trace), with `rows`.

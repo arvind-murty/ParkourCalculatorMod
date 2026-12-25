@@ -72,7 +72,8 @@ The table stores each face's properties once, when it is built, and they point i
   only where a neighbour touches the face without clipping it. Other faces inside a way are not checked: a hit there is
   repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region the player
   must reach next by each way's `way_class` (forward, side or backward, `leave_class` over the lines it crosses; the
-  transfer table's landing groups use the same classes), `open_ways` keeps every way of the first set with one in
+  transfer table's landing groups use `leave_class` over the lines a way crosses from the launch rectangle the player
+  leaves, the same classes on a face of one rectangle), `open_ways` keeps every way of the first set with one in
   reach, and `way_rows` gives a way's rows;
   the run-off walk-off leaves its launch face this way, and the repair a hit top or underside (a low ceiling over a
   step's take-off included). Stepping entries (a step's, slab boost's, blip's, blip-up's and grind's) come in by a way
