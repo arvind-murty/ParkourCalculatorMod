@@ -61,8 +61,9 @@ public:
     // The final report (metadata, windows, the result with its windows, validation), saved, with `state` (null when the
     // search kept none) in the result's searchState entry. The state is written a piece at a time (io/state_pieces.hpp),
     // so its JSON is never in memory at once. A store that held objects before it is then compacted; every object of a
-    // new one is in the report.
-    void finish(const Value& result, const EventSearchState* state, const Value& validation);
+    // new one is in the report. Unless `resumable`, the state keeps only what reports read, and the report says
+    // `resumable: false`.
+    void finish(const Value& result, const EventSearchState* state, const Value& validation, bool resumable);
     const std::vector<std::string>& windows() const { return windows_; }
 
     double seconds = 0, max_seconds = 0;  // spent saving, in all and in the longest save or patch

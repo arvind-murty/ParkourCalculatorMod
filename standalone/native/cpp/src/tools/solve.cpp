@@ -1,6 +1,7 @@
 // pkc_solve: one task through the solve entry (search/application.hpp). The report is a checkpoint store at --output;
-// --resume continues from a report (io/store.hpp read_report); --records writes the search records
-// (io/search_records.hpp), appending to them on --resume, and --debug adds the debug events (pkc/debug.hpp) to them.
+// --resume continues from a report saved with --save-progress (io/store.hpp read_report); --records writes the search
+// records (io/search_records.hpp), appending to them on --resume, and --debug adds the debug events (pkc/debug.hpp) to
+// them.
 #include <atomic>
 #include <csignal>
 #include <cstdint>
@@ -82,6 +83,9 @@ int main(int argc, char** argv) {
         const pkc::Value fixture = pkc::loads(text.str());
         if (resume) {
             const pkc::Value prior = pkc::read_report(*resume);
+            const pkc::Value* resumable = pkc::is_object(prior) ? pkc::get(pkc::fields(prior), "resumable") : nullptr;
+            if (resumable && !pkc::is_truthy(*resumable))
+                return usage("This report was saved without --save-progress and cannot be resumed");
             const pkc::Value* result = pkc::is_object(prior) ? pkc::get(pkc::fields(prior), "result") : nullptr;
             const pkc::Value* state =
                 result && pkc::is_object(*result) ? pkc::get(pkc::fields(*result), "searchState") : nullptr;

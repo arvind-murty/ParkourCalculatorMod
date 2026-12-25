@@ -1,6 +1,8 @@
 // The final save's encoding of the search state: the same objects as CheckpointEncoder::encode makes of the state's whole
 // JSON tree, without building that tree. The state's outer records are walked field by field and their lists and maps
 // item by item; each remaining part (a program, a solved node, a held alternative) becomes JSON, is encoded and dropped.
+// A state that is not to be resumed leaves out the programs still to be tried, most of a long search's state, keeping
+// what the solve report (tools/profiling/trace.py, node_trace) reads of them.
 #pragma once
 
 #include <map>
@@ -24,8 +26,8 @@ namespace pkc {
 class StatePieces {
 public:
     // `windows` are the stored audit windows, which the DFS state's windows are written as references to.
-    StatePieces(CheckpointEncoder& encoder, const std::vector<std::string>& windows)
-        : encoder_(encoder), windows_(windows) {}
+    StatePieces(CheckpointEncoder& encoder, const std::vector<std::string>& windows, bool resumable)
+        : encoder_(encoder), windows_(windows), resumable_(resumable) {}
 
     std::string encode(const EventSearchState& state) { return text(piece(state)); }
 
@@ -96,6 +98,19 @@ private:
                                                                  : Piece{out.encoder_.references(out.windows_)});
                     return;
                 }
+            if constexpr (std::is_same_v<R, Continuation>)
+                if (!out.resumable_) {
+                    const std::string_view name(key);
+                    if constexpr (std::is_same_v<T, ProgramQueue>)
+                        items.emplace_back(key, out.waiting_nodes(value));
+                    else if constexpr (std::is_same_v<T, OrderedMap<HeldAlternative>>)
+                        items.emplace_back(key, out.held_alternatives(value));
+                    else if (name == "seen" || name == "sideReserves")
+                        items.emplace_back(key, Piece{array({})});
+                    else
+                        items.emplace_back(key, out.piece(value));
+                    return;
+                }
             items.emplace_back(key, out.piece(value));
         }
         template <class T>
@@ -107,6 +122,33 @@ private:
             if (value) req(key, *value);
         }
     };
+
+    // A queue's entries without their keys, each program only by the nodes the report counts it under.
+    Piece waiting_nodes(const ProgramQueue& queue) {
+        std::vector<std::pair<std::string, Piece>> items;
+        for (const auto& [_, program] : queue) {
+            const SearchNotes& notes = program.notes;
+            Object nodes;
+            if (notes.decision_parent) nodes.emplace_back("decisionParent", codec::encode(*notes.decision_parent));
+            if (notes.decision_node) nodes.emplace_back("decisionNode", codec::encode(*notes.decision_node));
+            if (notes.needs_node_solve) nodes.emplace_back("needsNodeSolve", codec::encode(*notes.needs_node_solve));
+            items.emplace_back("", whole(array({kNull, object(std::move(nodes))})));
+        }
+        return list_of(std::move(items));
+    }
+
+    // The report shows a held backward move's program; the others' are left out.
+    Piece held_alternatives(const OrderedMap<HeldAlternative>& alternatives) {
+        std::vector<std::pair<std::string, Piece>> items;
+        for (const auto& [key, held] : alternatives.items) {
+            if (held.backward.value_or(false))
+                items.emplace_back(key, piece(held));
+            else
+                items.emplace_back(
+                    key, piece(HeldAlternative{{}, held.restored, held.next, held.watch, held.side, held.depth, held.backward}));
+        }
+        return object_of(std::move(items));
+    }
 
     template <class T>
     Piece piece(const T& value) {
@@ -154,6 +196,7 @@ private:
 
     CheckpointEncoder& encoder_;
     const std::vector<std::string>& windows_;
+    const bool resumable_;
 };
 
 }  // namespace pkc

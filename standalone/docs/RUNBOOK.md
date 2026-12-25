@@ -91,8 +91,8 @@ solve's trajectory, clips, climbs, walks, decisions and encounter options; p3a1/
 instead of 4.0 MB), and read
 them with `python -B -m tools.profiling.debug RUN/records.jsonl --node <prefix> --kind solve confirmation`.
 
-`pkc_solve` itself reads a case file and writes a checkpoint report; `--resume` continues a saved report.
-`--seconds` and `--max-solver-calls` override the case's settings (a `work_only` case ignores `--seconds` as it
+`pkc_solve` itself reads a case file and writes a checkpoint report; `--resume` continues one saved with
+`--save-progress`. `--seconds` and `--max-solver-calls` override the case's settings (a `work_only` case ignores `--seconds` as it
 ignores its own `seconds`). `pkc_report` prints a saved report as JSON.
 
 ```sh
@@ -116,7 +116,7 @@ without a first-jump whitelist; its origins and domain change are in
 
 ```sh
 build/native/cpp/pkc_solve \
-  --input cases/real11/physical-anchors.json --output runs/real11-new.json.gz
+  --input cases/real11/physical-anchors.json --output runs/real11-new.json.gz --save-progress
 build/native/cpp/pkc_solve \
   --input cases/real11/physical-anchors.json --resume runs/real11-new.json.gz \
   --output runs/real11-resumed-new.json.gz
@@ -124,8 +124,8 @@ python -B -m tools.profiling.run \
   --input cases/real11/physical-anchors.json --output runs/real11-profile-new --seconds 300
 ```
 
-`pkc_solve` saves the final report, which `--resume` continues; add `--save-progress` to also save resumable
-progress during the run, at the cost of about half of a long solve's time. No archived facings or trajectories are
+`pkc_solve` always saves the final report. Only a run with `--save-progress`, which also saves during the run, can be
+resumed; it makes a long solve many times slower ([performance](PERFORMANCE.md#current-measurements)). No archived facings or trajectories are
 seeded into a cold run.
 
 Physical anchor mode uses `seconds` and `max_solver_calls` for the whole session,

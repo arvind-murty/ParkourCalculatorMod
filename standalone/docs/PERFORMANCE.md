@@ -29,21 +29,21 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 29 s with the save at the end, of which the search is 21 s; peak memory footprint 1.1 GB, nearly all of it the search's own |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 24 s with the save at the end, of which the search is 21 s; peak memory footprint 1.1 GB, nearly all of it the search's own |
 
-Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (4.2 s;
+Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (2.2 s;
 shares overlap):
 
 | Part | Share |
 | --- | --- |
-| The search | 63% |
-| - screening candidate programs (`NodeSearch::screen`) | 23% |
-| - the tick solver, all callers | 11% |
-| The one save at the end (`SearchSaver::finish`) | 36% |
-| Writing JSON text, for saves and identities (`dumps`) | 16% |
-| SHA-256 | 5% |
+| Everything but the save | 84% |
+| - screening candidate programs (`NodeSearch::screen`) | 37% |
+| - the tick solver, all callers | 20% |
+| The one save at the end (`SearchSaver::finish`) | 16% |
+| Writing JSON text, for saves and identities (`dumps`) | 5% |
+| SHA-256 | 4% |
 
-With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
+The save is 14% of the 2,048-expansion run above. With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
 
 A program screen's solve takes 97 µs on average over 3,106 screens of that run.
 
@@ -72,7 +72,9 @@ above (shares overlap):
 - IPOPT row reduction ([constraint reduction](reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction)).
 - Content-addressed manifest plus SQLite checkpoints ([checkpoint storage](CHECKPOINT_STORAGE.md)); progress is saved
   during a run only with `--save-progress`. The final save writes the search state a piece at a time, so its cost in
-  memory does not grow with the search.
+  memory does not grow with the search. Without `--save-progress` it leaves out the programs still to be tried
+  ([what a report keeps](CHECKPOINT_STORAGE.md#what-is-stored)): on the 2,048-expansion run, 4 s less and a 67 MB
+  store instead of 152 MB.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
   ([obstacle relevance](design/OBSTACLE_RELEVANCE.md)), and accumulated passage rows screened before each extension
   ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). A program's reach envelopes are built once, by its creation

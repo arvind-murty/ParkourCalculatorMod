@@ -181,6 +181,12 @@ TEST(SolveToolTests, AResumedRunReachesTheUninterruptedBest) {
                                                                saved});
     EXPECT_EQ(1, other.code);
     EXPECT_NE(std::string::npos, other.err.find("Incompatible automatic event continuation")) << other.err;
+    // A run that saved no progress leaves a report that cannot be resumed.
+    const test::Completed refused = test::run(PKC_SOLVE_BINARY, {"--input", case_path, "--output",
+                                                                 (directory.path() / "refused.json.gz").string(),
+                                                                 "--resume", full});
+    EXPECT_EQ(2, refused.code);
+    EXPECT_NE(std::string::npos, refused.err.find("saved without --save-progress and cannot be resumed")) << refused.err;
 }
 
 }  // namespace

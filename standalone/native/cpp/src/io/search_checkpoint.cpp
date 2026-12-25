@@ -133,7 +133,7 @@ void SearchSaver::save(const DfsSnapshot& snapshot) {
     }
 }
 
-void SearchSaver::finish(const Value& result, const EventSearchState* state, const Value& validation) {
+void SearchSaver::finish(const Value& result, const EventSearchState* state, const Value& validation, bool resumable) {
     const bool superseding = store_->size() > 0;  // earlier saves may have left objects this one does not reach
     if (state && state->dfs) {
         const std::vector<Window>& windows = state->dfs->windows;
@@ -148,12 +148,15 @@ void SearchSaver::finish(const Value& result, const EventSearchState* state, con
             if (key == "windows")
                 entries.emplace_back(key, references);
             else if (key == "searchState" && state)
-                entries.emplace_back(key, StatePieces(e, windows_).encode(*state));
+                entries.emplace_back(key, StatePieces(e, windows_, resumable).encode(*state));
             else
                 entries.emplace_back(key, e.encode(value));
         }
         if (!windows) entries.emplace_back("windows", references);
-        return document(e, {{"windows", references}, {"result", e.entries(entries)}, {"validation", e.encode(validation)}});
+        std::vector<std::pair<std::string, std::string>> report{
+            {"windows", references}, {"result", e.entries(entries)}, {"validation", e.encode(validation)}};
+        if (!resumable) report.emplace_back("resumable", e.encode(boolean(false)));
+        return document(e, report);
     }).root;
     store_->publish(root);
     if (superseding) store_->compact();

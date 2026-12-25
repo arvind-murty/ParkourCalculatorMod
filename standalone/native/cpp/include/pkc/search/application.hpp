@@ -62,7 +62,7 @@ struct SolveCaseOptions {
     std::function<bool()> cancelled;                // the cancel event; empty never cancels
     // The I/O boundary owns report metadata and creates savers for each frozen session. Empty writes no report.
     SearchSaverFactory make_saver;
-    bool save_progress = false;
+    bool save_progress = false;  // save during the run too, and keep the whole state in the report so a run can resume it
     // Decodes a fresh owning state on each call: copying mutable DFS graphs would share them between runs.
     // Empty starts fresh; the input boundary owns the checkpoint bytes and decoding.
     std::function<EventSearchState()> load_resume_state;

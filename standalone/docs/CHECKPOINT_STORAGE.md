@@ -11,8 +11,10 @@ report.
   companion's basename. A single writer owns each output path.
 - Objects commit before the manifest switches to the new root, so an interrupted write leaves the previous root
   readable.
-- Storage is lossless: a full report decodes to the same JSON structure, with every candidate, pruning record, pending
-  or unknown candidate, accepted variant, repair cursor and completed request, and exact doubles.
+- Storage is lossless: what is saved decodes to the same JSON structure, with exact doubles. With `--save-progress` that
+  is the whole search state: every candidate, pruning record, pending or unknown candidate, accepted variant, repair
+  cursor and completed request.
+- Only a run with `--save-progress` can be resumed. Any other report says `resumable: false`, and `--resume` refuses it.
 - During a node solve only the active program's `repairState` and `cumulativeCalls` change; any other mutation needs a
   full checkpoint.
 - Storage has its own format version 1, independent of the DFS state schema; resume compatibility is the search's
@@ -20,6 +22,17 @@ report.
 - Route provenance is discarded at import and does not enter repair contexts or affect resume compatibility.
 
 ## What is stored
+
+A report that cannot be resumed keeps what the solve report reads, and all else of the search state. In each frame's
+continuation:
+
+| Field | Kept |
+| --- | --- |
+| `pending`, `ready` | Per program, `[null, {decisionParent, decisionNode, needsNodeSolve}]`, each only when set |
+| `alternatives` | All but `programs`, which is empty; a backward one is whole |
+| `sideReserves`, `seen` | Empty |
+
+A tool that reads these, such as `research/anchor-candidate-audit/audit.py`, needs a report saved with `--save-progress`.
 
 Repair contexts are typed records of the stable route, geometry, scope, objective, policy and probe constraints.
 Supported added constraints and extensions of the same vertical profile can reuse repair work; exact resume
@@ -65,11 +78,11 @@ these frozen snapshots for full saves and repair patches.
 `SolveCaseOptions::make_saver` creates each session's saver from its frozen outer snapshot and stored window keys.
 The CLI binds the output store and report metadata through `search_saver_factory`; the search carries neither
 raw fixture metadata nor the store separately. An empty factory writes no report, while `save_progress` controls
-transition and repair publications. The final report is saved whenever the factory is present.
+transition and repair publications and whether the final report can be resumed. The final report is saved whenever the factory is present.
 
 `solve_case` returns the result with a null `searchState` beside the typed state (`SolvedCase`). The final save writes
 that state in pieces: it walks the state's outer records field by field and turns one program, solved node or held
-alternative at a time into JSON, which it encodes, stores and drops. The stored objects are the ones the whole JSON tree
+alternative at a time into JSON, which it encodes, stores and drops. The objects of a resumable report are the ones the whole JSON tree
 would give, and that tree, several times the size of the search, is never in memory. Progress saves still build it.
 
 | File | Responsibility |
@@ -98,7 +111,7 @@ The decoder makes independent mutable copies at each reference, matching ordinar
 lists/dictionaries that resemble storage tags are escaped by the encoding. Content hashes are checked while reading.
 The store rejects a missing/mismatched companion. When the store held objects before the final save (progress
 saves, or a reused output path), final publication deletes the superseded unreachable ones and vacuums the database; a
-new store has none, so the pass, which reads every object back, is skipped. Current queues and all report audit records remain reachable. Active runs can temporarily
+new store has none, so the pass, which reads every object back, is skipped. All the final report keeps remains reachable. Active runs can temporarily
 retain older roots until final compaction.
 
 Storage size and save-time measurements are in [checkpoint cost](../research/checkpoint-cost/README.md).

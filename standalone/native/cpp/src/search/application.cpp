@@ -1212,7 +1212,7 @@ SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& option
     if (search) solved.state = std::move(search->state);
     if (options.make_saver) {
         const auto saver = options.make_saver(EventSearchSnapshot{}, run.windows);
-        saver->finish(solved.result, solved.state ? &*solved.state : nullptr, solved.validation);
+        saver->finish(solved.result, solved.state ? &*solved.state : nullptr, solved.validation, options.save_progress);
     }
     return solved;
 }
