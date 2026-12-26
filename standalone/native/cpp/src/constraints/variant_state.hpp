@@ -23,15 +23,25 @@
 namespace pkc {
 
 // The sides of the hit face at one movement phase (3 * tick + Y/X/Z): the offered ones with their rows and cost, and
-// every side of the move, offered or not (a corner's own rows decide its availability). An extra phase is a window
-// move outside the stretch, for corners only.
+// every side of the move, offered or not. An extra phase is a window move outside the stretch.
 struct EncounterPhase {
     std::int64_t at = 0;
     OrderedMap<std::vector<ConstraintRow>> options;  // by side index
     OrderedMap<double> costs;
     std::vector<std::int64_t> sides;
-    std::vector<std::int64_t> cover;  // the sides of the face's whole cover at the move's height (stay back's openings)
     bool extra = false;
+};
+
+// An opening of the hit side face (spatial/surfaces openings) on one move: its side index, and its family's direction
+// and ordinal (WayPastFamily).
+struct CornerOpening {
+    std::int64_t side = 0, direction = 0, ordinal = 0;
+};
+
+// A move a corner may sit on (3 * tick + the face's axis) and the openings it may go through there.
+struct CornerMove {
+    std::int64_t at = 0;
+    std::vector<CornerOpening> openings;
 };
 
 struct RequiredStates {
@@ -49,8 +59,7 @@ struct VariantItem {
     // A prepared encounter (prepare_encounter).
     std::optional<std::vector<EncounterSide>> sides;
     std::optional<std::vector<EncounterPhase>> phases;
-    // A side face's moves a corner may sit on, each with the sides of the face's whole cover there (`at` and `sides`).
-    std::optional<std::vector<EncounterPhase>> corner_moves;
+    std::optional<std::vector<CornerMove>> corner_moves;  // a side face's
     std::optional<std::vector<std::array<std::int64_t, 2>>> vertical_clear;  // [phase, vertical side]
     std::optional<std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>>> covered_phases;  // [phase, sides]
     std::optional<std::vector<std::array<std::int64_t, 2>>> excluded_faces;  // [phase, side]
@@ -68,7 +77,7 @@ struct VariantItem {
     // Stay back's run [first, last] (moves, 3 * tick + phase): the unbroken moves at the face's height holding the hit's,
     // from the first that can reach the face. Unset: none (a top or underside, or no such move).
     std::optional<std::array<std::int64_t, 2>> run;
-    // The first move of the run where the player is at the face's height and wholly past its plane: no stay back.
+    // The first move of the run where the player is wholly behind the face, beside it: no stay back.
     std::optional<std::int64_t> past_at;
 };
 
@@ -80,7 +89,7 @@ struct VariantOption {
     std::optional<WayPastFamily> family;
     std::optional<std::vector<std::int64_t>> switches;
     std::optional<bool> forward;
-    std::optional<TurnedSide> turned;  // a corner's: the face at the edge it rounds
+    std::vector<TurnedSide> turned;  // a corner's: the face at each edge it rounds (a gap has two)
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
@@ -111,7 +120,7 @@ struct VariantChoice {
     std::optional<bool> forward;
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
-    std::optional<TurnedSide> turned;  // a corner's: the face at the edge it rounds
+    std::vector<TurnedSide> turned;  // a corner's: the face at each edge it rounds (a gap has two)
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
@@ -213,6 +222,8 @@ struct EnumNames<DropReason> {
 PKC_RECORD(Obstacle);
 PKC_RECORD(VariantProfile);
 PKC_RECORD(EncounterPhase);
+PKC_RECORD(CornerOpening);
+PKC_RECORD(CornerMove);
 PKC_RECORD(RequiredStates);
 PKC_RECORD(VariantItem);
 PKC_RECORD(VariantChoice);
@@ -248,8 +259,20 @@ void describe(R& p, V& v, EncounterPhase*) {
     v.req("options", p.options);
     v.req("costs", p.costs);
     v.req("sides", p.sides);
-    v.req("cover", p.cover);
     v.req("extra", p.extra);
+}
+
+template <class R, class V>
+void describe(R& o, V& v, CornerOpening*) {
+    v.req("side", o.side);
+    v.req("direction", o.direction);
+    v.req("ordinal", o.ordinal);
+}
+
+template <class R, class V>
+void describe(R& m, V& v, CornerMove*) {
+    v.req("at", m.at);
+    v.req("openings", m.openings);
 }
 
 template <class R, class V>
@@ -267,7 +290,7 @@ void describe(R& c, V& v, VariantChoice*) {
     v.opt("forward", c.forward);
     v.opt("key", c.key);
     v.opt("branch", c.branch);
-    v.opt("turned", c.turned);
+    v.req("turned", c.turned);
     v.opt("hitRows", c.hit_rows);
 }
 
@@ -305,7 +328,7 @@ void describe(R& o, V& v, VariantOption*) {
     v.opt("family", o.family);
     v.opt("switches", o.switches);
     v.opt("forward", o.forward);
-    v.opt("turned", o.turned);
+    v.req("turned", o.turned);
     v.opt("hitRows", o.hit_rows);
 }
 

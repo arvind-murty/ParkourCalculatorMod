@@ -25,8 +25,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 47;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 24;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 48;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 25;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -59,8 +59,9 @@ VariantProfile variant_profile(const Profile& profile);
 
 enum class WayPastKind { corner };
 
-// A climbed way past a hit face: the corner past one opening (its direction along the face and the opening's rank by
-// distance from the hit); `side` is the face's own side key.
+// A climbed way past a hit face: the corner through one opening of it. `direction` is the end it goes past, -1 the low
+// one along the face and 1 the high one, or 0 for a gap; `ordinal` numbers the gaps (0 for an end). `side` is the face's
+// own side key.
 struct WayPastFamily {
     WayPastKind kind = WayPastKind::corner;
     SideKey side;
@@ -194,15 +195,14 @@ struct SwitchWindow {
     // stepping case's face; the start face with nothing stood on yet.
     std::string after;
 };
-// The switch window of a hit on `face` at movement `tick` stopped at `at`, against the path `positions` (states
-// 0..through) and the reach `envelopes`. A top or underside: the hit's stretch. A side face, by where the player
+// The switch window of a hit on `face` at movement `tick`, against the path `positions` (states 0..through) and the
+// reach `envelopes`. A top or underside: the hit's stretch. A side face, by where the player
 // stands at the end of the hit's jump against the face (docs/design/AVOIDANCE_PASSAGES.md#stay-back-or-go-past): a
 // landing's rectangle, or a stepping case's two regions (where it starts, its position after); `start_face` is the
 // launch face of a ground case nothing was stood on before.
 SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
                            const Envelopes& envelopes, const std::vector<std::array<double, 2>>& positions,
-                           std::int64_t through, std::int64_t tick, const std::array<double, 3>& at,
-                           const std::string& start_face);
+                           std::int64_t through, std::int64_t tick, const std::string& start_face);
 
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.
