@@ -1142,11 +1142,11 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         CandidateEvent& event = out.candidates[found->second];
         if (event.fate == SearchEventKind::accepted) event.fate = fate;
     };
-    // The rectangles of the launch face the context's program last held the player in (movement/generation); a base
+    // The rectangle of the launch face the context's program last held the player in (movement/generation); a base
     // always stands there.
     auto held_on_launch = [&](const GenerationContext& context) {
-        const std::optional<std::vector<Region>> held =
-            last_held_rectangles(context, context_geometry(context).face(launch.value().face));
+        const std::optional<Region> held =
+            last_held_rectangle(context, context_geometry(context).face(launch.value().face));
         if (!held)
             fail("A run-tick base holds the player in no rectangle of its face: " + program_key(*context.program));
         return *held;
@@ -1161,8 +1161,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         }
         return at->second;
     };
-    std::map<const Program*, std::vector<Region>> parents_held;  // by base
-    // Whether a plain run's tick holds the player in a rectangle its base did not last hold them in: only then can the
+    std::map<const Program*, Region> parents_held;  // by base
+    // Whether a plain run's tick holds the player in another rectangle than its base last held them in: only then can the
     // screen tell something a later transfer's own screen would not (owner, 2026-12-25: "screening run ticks on the
     // same rectangle is pretty retarded. it only really matters for switching rectangles").
     auto switched = [&](const Item& item) {
@@ -1171,10 +1171,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             parent = parents_held.emplace(item.base.get(), held_on_launch(context_of(item.base))).first;
         // Not owned: the context reading it lives only in this call.
         const std::shared_ptr<const Program> child(std::shared_ptr<const Program>{}, &*item.proposal);
-        for (const Region& r :
-             held_on_launch(expansion_context(search, child, program, true, budget)))
-            if (std::find(parent->second.begin(), parent->second.end(), r) == parent->second.end()) return true;
-        return false;
+        return held_on_launch(expansion_context(search, child, program, true, budget)) != parent->second;
     };
     // The moves after `base` its context's `wanted` asks for, with its run tick when `run_tick`, in type and
     // generation order. The context is shared, so `wanted` must not make moves itself.

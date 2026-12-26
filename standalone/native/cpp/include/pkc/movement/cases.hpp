@@ -91,6 +91,11 @@ bool rows_bound_regions(const std::vector<ConstraintRow>& rows);
 // rows_bound_regions never do. A face rectangle's check is this on its region's rows. True without a gate.
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
                     const GateLabel& label);
+// Whether every path in reach that `rows` allow is one `other` allow too: at each state `other` hold, the reachable part
+// of the region `rows` hold there lies inside theirs. Reach is never too small, so true is a proof. False without a
+// gate.
+bool covered(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
+             const std::vector<ConstraintRow>& other, bool jumping);
 // Whether a built move's rows reach together, its constrained states within reach of each other with its own push and
 // friction (InteractionGate::rows_together); every generator asks it of each move it builds. True without a gate.
 bool choice_reachable(const GenerationContext& context, const MovementChoice& choice, bool jumping,

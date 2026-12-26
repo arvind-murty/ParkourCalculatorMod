@@ -309,27 +309,29 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
 }
 
 TEST(ExposedTopTests, Real11RunTickLandingKeepsAWholeRectanglePartlyInReach) {
-    // b1's top is an L of two rectangles: a band from x 741.7 and an arm from x 742.3, overlapping. The run-tick landing
-    // cannot reach x below 742.3, but the band reaches past it, so the gate keeps both whole rectangles: one choice
-    // each, not the arm alone.
+    // b1's top is an L of two rectangles: a band from x 741.7 and an arm from x 742.3, overlapping where the player
+    // starts, so the first run tick is on the larger, the arm, alone, with a gate or none. Its landing reaches only
+    // part of the arm; the choice holds the whole rectangle.
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program program = empty_program(to_value(scene.initial));
     auto b1 = [&](InteractionGate* gate) {
         GenerationContext c = program_context(program, gate, scene);
         std::set<Region> held;
         for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
-            if (choice.terminal_support != std::string("b1")) continue;
+            if (choice.terminal_support != std::string("b1") || choice.profile.jump.at(0)) continue;
             const Profile& p = choice.profile;
             if (p.contact_events.size() != 1) throw std::invalid_argument("expected one contact event");
             held.insert(contact_rectangle(p.position_constraints, p.case_events, p.contact_events[0]).value());
         }
         return held;
     };
-    const std::set<Region> rectangles = b1(nullptr);
-    ASSERT_EQ(2u, rectangles.size());
-    EXPECT_LT(rectangles.begin()->at(0), 742.3);
     InteractionGate gate(scene);
-    EXPECT_EQ(rectangles, b1(&gate));
+    const std::vector<Region>& regions = gate.geometry().face("b1").regions;
+    ASSERT_EQ(2u, regions.size());
+    const auto arm = std::find_if(regions.begin(), regions.end(), [](const Region& r) { return r[0] > 742.3; });
+    ASSERT_NE(regions.end(), arm);
+    EXPECT_EQ((std::set<Region>{*arm}), b1(nullptr));
+    EXPECT_EQ((std::set<Region>{*arm}), b1(&gate));
 }
 
 TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLandingTop) {

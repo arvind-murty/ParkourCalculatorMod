@@ -75,8 +75,8 @@ hop back onto the base's face, a jump, step, slab boost or blip onto another fac
 a walk-off, including a one-input crossing or step-up onto another face. The live
 search uses the same split (`forms_node`): every choice but a plain run forms a
 decision node in `link`, and only plain runs make the take-off search's run-tick
-bases. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in a
-rectangle its parent did not last hold them in (`last_held_rectangles`, `movement/generation`): only then can its own
+bases. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in another
+rectangle than its parent last held them in (`last_held_rectangle`, `movement/generation`): only then can its own
 screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
 seeds nothing; one that stayed in its rectangle is linked unchecked.
 `meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a

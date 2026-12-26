@@ -22,6 +22,8 @@ void validate_contact_events(std::vector<ContactEvent>& events, std::int64_t dur
 Region bounding_region(const std::vector<Region>& regions);
 // The tangent rectangle of the player-space face of `box` on `axis`, shrunk by `clearance`.
 Region expanded_face(const Box& box, int axis, double clearance);
+// The name of the rows holding the player on a contact's rectangle.
+inline constexpr const char* kContactRows = "contact:region";
 // The rows that keep the position on the tangent rectangle `region` of a face on `axis`, at state t1.
 std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1);
 // The state a route contact event's region rows bind: the event's tick, one later for a Z contact or a step.

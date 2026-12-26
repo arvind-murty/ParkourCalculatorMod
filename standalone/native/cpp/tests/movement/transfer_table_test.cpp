@@ -1072,7 +1072,8 @@ TEST(TransferTableTests, AFlushCrossingIsAWalkOffWithItsWays) {
 
 TEST(TransferTableTests, AnLShapedFaceListsBothArms) {
     // Ell's two maximal rectangles: the jump's landing on it and the step onto it list each (the step's per arm and way
-    // in), and generation with the gate builds both with the table's rows.
+    // in). Generation with the gate builds a landing on both with the table's rows, and a step onto the first alone: by
+    // a step's end the player reaches no place on the second that is off the first (duplicate_moves).
     const Scene s = ell_course();
     const Program root = on_start(s);
     InteractionGate gate(s);
@@ -1106,7 +1107,7 @@ TEST(TransferTableTests, AnLShapedFaceListsBothArms) {
                 holds(g.rows, finite_rows(1, ell.regions[k], *landing)))
                 landed.insert(k);
         }
-    EXPECT_EQ((std::set<std::size_t>{0, 1}), stepped);
+    EXPECT_EQ((std::set<std::size_t>{0}), stepped);
     EXPECT_EQ((std::set<std::size_t>{0, 1}), landed);
     EXPECT_TRUE(expect_generated_in_table(s, root, 8).count("step"));
 }

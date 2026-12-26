@@ -200,21 +200,24 @@ void judge_move(MovementChoice& choice, const StartJudgement* start, const std::
     choice.backward_verdict = start && start->backward ? start->backward : end;
 }
 
-// The rectangles of a face the program held the player in: the ones it last held them in and the state they held them
-// at, and every one it held them in since they arrived on the face (the current stay).
+double area(const Region& r) { return (r[2] - r[0]) * (r[3] - r[1]); }
+
+// The rectangles of a face the program held the player in: the one it last held them in and the state it held them at,
+// and every one it held them in since they arrived on the face (the current stay).
 struct HeldRectangles {
-    std::vector<Region> last, stay;
+    std::optional<Region> last;
+    std::vector<Region> stay;
     std::int64_t last_state = 0;
 };
 
 // The rectangles of `face` the program held the player in, when the player stands on it (at its height; the program's
 // terminal support, or for an empty program the start face). `last`: the latest landing's, run tick's or case position
-// after's there, at `last_state`; before any, on the start face, each rectangle holding the start point, at state 0.
-// `stay`: back from the latest,
-// every landing there whose input started grounded (a run tick, or a crossing onto the face at the feet's height),
-// down to the arrival: a landing from the air or a case's position after there, or the scene start, which holds the
-// player in no one rectangle (the start point can lie in several); a state on another face ends it too. None when the
-// player stands elsewhere or never held on the face.
+// after's there, at `last_state`; before any, on the start face, the largest rectangle holding the start point (the
+// player is at one point, so several holding it are duplicates there: duplicate_moves' rule), at state 0. `stay`: back
+// from the latest, every landing there whose input started grounded (a run tick, or a crossing onto the face at the
+// feet's height), down to the arrival: a landing from the air or a case's position after there, or the scene start,
+// which no rows hold in a rectangle; a state on another face ends it too. None when the player stands elsewhere or
+// never held on the face.
 std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, const Face& face) {
     const bool empty = context.program->profile.duration == 0;  // where the scene starts, on its start face
     if ((!empty && context.program->terminal_support != face.name) ||
@@ -250,7 +253,7 @@ std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, 
     HeldRectangles out;
     for (const Stand& s : stands)
         if (s.rectangle) {
-            out.last = {*s.rectangle};
+            out.last = s.rectangle;
             out.last_state = s.state;
         }
     bool arrived = false;
@@ -258,33 +261,38 @@ std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, 
         arrived = it->face != face.name || it->arrival;
         if (it->rectangle) out.stay.push_back(*it->rectangle);
     }
-    if (!out.last.empty()) return out;
+    if (out.last) return out;
     const SceneGeometry& geometry = context_geometry(context);
     const Scene& scene = context_scene(context);
     if (geometry.start_face(scene).name != face.name) return std::nullopt;
     const double x = scene.initial.position[0], z = scene.initial.position[2];
     for (const Region& r : face.regions)
-        if (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]) out.last.push_back(r);
+        if (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3] && (!out.last || area(r) > area(*out.last))) out.last = r;
     return out;
 }
 
 // The rectangles of `face` that may hold the player at the state the next input starts from (the program's last), when
-// they stand on it: a run tick's rows hold them there, and a walk-off leaves from there. The ones the program last
-// held them in (held_rectangles); and when that was one tick before, so the tick between could carry them on, each
-// rectangle of the face one run tick can carry them into from there (its gap to them within reach_radius of a run tick:
-// an overlapping or touching one, or one across a gap narrower than that) that no state since they arrived on the face
-// held, so a run enters each rectangle once and never goes back (owner, 2026-12-24: "we can cross from one rectangle to
-// the next on any tick, but we cant go back"). At the scene start or right after a case's position after, that state
-// is the one last held, so no tick lies between and the player stays where it holds them.
+// they stand on it: a run tick's rows hold them there, and a walk-off leaves from there. The one the program last held
+// them in (held_rectangles), never dropped for another, as leaving it is final; and when that was one tick before, so
+// the tick between could carry them on, each rectangle of the face one run tick can carry them into from there (its gap
+// to it within reach_radius of a run tick: an overlapping or touching one, or one across a gap narrower than that) that
+// no state since they arrived on the face held, so a run enters each rectangle once and never goes back (owner,
+// 2026-12-24: "we can cross from one rectangle to the next on any tick, but we cant go back"), and that has a place in
+// reach outside the one they are in: until then crossing is only standing in the overlap. At the scene start or right
+// after a case's position after, that state is the one last held, so no tick lies between and the player stays where it
+// holds them.
 std::optional<std::vector<Region>> next_rectangles(const GenerationContext& context, const Face& face) {
     const std::optional<HeldRectangles> held = held_rectangles(context, face);
     if (!held) return std::nullopt;
-    if (held->last_state + 1 != context.program->profile.duration) return held->last;
+    std::vector<Region> out;
+    if (!held->last) return out;
+    out.push_back(*held->last);
+    if (held->last_state + 1 != context.program->profile.duration) return out;
     const double run_tick = reach_radius(Takeoff::walk_off, 1);
-    std::vector<Region> out = held->last;
+    const Rows staying = finite_rows(1, *held->last, 0);
     for (const Region& r : face.regions)
-        if (std::find(held->stay.begin(), held->stay.end(), r) == held->stay.end() &&
-            std::find(out.begin(), out.end(), r) == out.end() && gap(held->last, {r}) <= run_tick)
+        if (r != *held->last && std::find(held->stay.begin(), held->stay.end(), r) == held->stay.end() &&
+            gap({*held->last}, {r}) <= run_tick && !covered(context, finite_rows(1, r, 0), staying, false))
             out.push_back(r);
     return out;
 }
@@ -418,6 +426,31 @@ AxisSide entered_side(const ConstraintRow& row) {
     return axis_side(row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::less_equal ? -1 : 1);
 }
 
+// A move's rows split into those holding the player on a face's rectangle (a contact's, a case's landing's or its
+// position after's; a corner's tangent rows share the underside's name but hold no rectangle) and every other row, and
+// the summed area of its rectangles.
+struct RectangleSplit {
+    Rows others;
+    std::map<std::int64_t, Region> held;  // by state
+    double size = 0;
+};
+
+RectangleSplit split_rectangles(const Profile& profile) {
+    std::set<std::int64_t> undersides;  // the states of the positions after under one
+    for (const CaseEvent& e : profile.case_events)
+        if (const Stepping s = stepping(e); s.after == After::underside) undersides.insert(s.state);
+    std::map<std::int64_t, Rows> rectangles;
+    RectangleSplit out;
+    for (const ConstraintRow& r : profile.position_constraints) {
+        const bool rectangle =
+            r.name == kContactRows || r.name == kLandingRows || r.name == region_rows(After::top) ||
+            (r.name == region_rows(After::underside) && undersides.count(r.t1.value()));
+        (rectangle ? rectangles[r.t1.value()] : out.others).push_back(r);
+    }
+    for (const auto& [state, rows] : rectangles) out.size += area(out.held[state] = rows_region(rows));
+    return out;
+}
+
 // One crossing the side release judges: its entry row (the row keeping the player outside the edge it crosses, or a
 // corner's X edge's), the case crossing it and the face whose edge it is.
 struct Crossing {
@@ -427,12 +460,25 @@ struct Crossing {
 };
 
 // A generated choice with the rows its sides share (the move, outside every judged crossing) and its judged crossings
-// in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's).
+// in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's); neither for a move with
+// no judged crossing, which has no sides.
 struct Found {
     MovementChoice choice;
     Rows shared;
     std::vector<Crossing> crossings;
 };
+
+// Drops the duplicates among one ending's or ground move's finished choices (duplicate_moves).
+void drop_duplicates(const GenerationContext& context, bool jumping, std::vector<Found>& found) {
+    if (found.size() < 2) return;
+    std::vector<const MovementChoice*> moves;
+    for (const Found& f : found) moves.push_back(&f.choice);
+    const std::vector<bool> dropped = duplicate_moves(context, jumping, moves);
+    std::vector<Found> kept;
+    for (std::size_t i = 0; i < found.size(); ++i)
+        if (!dropped[i]) kept.push_back(std::move(found[i]));
+    found = std::move(kept);
+}
 
 // side_variants (O12): each judged crossing's role at the decision point (heuristics/sides), against its own face's
 // edges and the decision's deferred side hit on them; the move's role from them (move_role). A backward move becomes a
@@ -462,7 +508,7 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
         // Each move (its crossings' cases and shared rows): each side, forward?
         std::map<std::pair<std::vector<MovementCase>, Rows>, std::vector<std::pair<Found*, bool>>> moves;
         for (Found& f : found) {
-            if (f.choice.backward_verdict) continue;
+            if (f.choice.backward_verdict || f.crossings.empty()) continue;
             std::vector<SideRole> roles;
             std::vector<MovementCase> cases;
             for (const Crossing& c : f.crossings) {
@@ -503,9 +549,9 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
 // Landings from a grounded state: the land endings of the launch's transfer table's starts of `kinds`, each built
 // whole, start and ending as one program. Each ending variant (a rectangle) when the face may hold the feet and its
 // rectangle reaches on its landing tick (and is judged); with each start
-// variant its landing groups take (taken_starts, kind 1); the move's rows reaching together. A grind's or corner jump
-// cancel's crossing is then judged by the side release (kind 2); the move is judged at its start (StartJudgement) and
-// its end.
+// variant its landing groups take (taken_starts, kind 1); the move's rows reaching together. The move is judged at its
+// start (StartJudgement) and its end; then its duplicates are dropped (drop_duplicates) and a grind's or corner jump
+// cancel's crossing is judged by the side release (kind 2).
 void ground_landings(const GenerationContext& context, const TransferTable& table, const std::set<StartKind>& kinds,
                      std::vector<MovementChoice>& out) {
     StartChecks checks;
@@ -537,14 +583,14 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
                     if (!choice || !choice_reachable(context, *choice, parts.jumping, landing_label)) continue;
                     judge_move(*choice, judged ? &judge_start(context, start, parts, i, checks) : nullptr,
                                option->backward, option->measures);
-                    if (!parts.crossed) {
-                        out.push_back(std::move(*choice));
-                        continue;
-                    }
-                    found.push_back({std::move(*choice), concat(outside_crossing(from), variant.rows),
-                                     {{from.rows.at(from.crossing_begin), parts.crossing_case, parts.crossed}}});
+                    if (parts.crossed)
+                        found.push_back({std::move(*choice), concat(outside_crossing(from), variant.rows),
+                                         {{from.rows.at(from.crossing_begin), parts.crossing_case, parts.crossed}}});
+                    else
+                        found.push_back({std::move(*choice), {}, {}});
                 }
             }
+            drop_duplicates(context, parts.jumping, found);
             side_variants(context, found, out);
         }
     }
@@ -562,7 +608,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
 
 
 // The ground moves (steps and slab boosts) of the launch's transfer table, each variant's rows copied, its position
-// after checked and judged, its rows' reach and the whole move's, its sides tagged.
+// after checked and judged, its rows' reach and the whole move's, its duplicates dropped, its sides tagged.
 void ground_steps(const GenerationContext& context, const TransferTable& table, std::vector<MovementChoice>& out) {
     const SceneGeometry& geometry = context_geometry(context);
     for (const GroundMove& move : table.ground) {
@@ -604,6 +650,7 @@ void ground_steps(const GenerationContext& context, const TransferTable& table, 
                                  {{variant.rows.at(variant.crossing_begin), c, &face}}});
             }
         }
+        drop_duplicates(context, jumping, found);
         side_variants(context, found, out);
     }
 }
@@ -714,6 +761,7 @@ void ground_flight_cases(const GenerationContext& context, const TransferTable& 
                     found.push_back({std::move(*choice), shared, std::move(crossings)});
                 }
             }
+            drop_duplicates(context, jumping, found);
             side_variants(context, found, out);
         }
     }
@@ -760,10 +808,30 @@ const SceneGeometry& context_geometry(const GenerationContext& context) {
     return context.gate ? context.gate->geometry() : scene_geometry(own_scene(context).scene);
 }
 
-std::optional<std::vector<Region>> last_held_rectangles(const GenerationContext& context, const Face& face) {
+std::optional<Region> last_held_rectangle(const GenerationContext& context, const Face& face) {
     const std::optional<HeldRectangles> held = held_rectangles(context, face);
     if (!held) return std::nullopt;
     return held->last;
+}
+
+std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping,
+                                  const std::vector<const MovementChoice*>& moves) {
+    std::vector<RectangleSplit> parts;
+    for (const MovementChoice* move : moves) parts.push_back(split_rectangles(move->profile));
+    const auto backward = [&](std::size_t i) { return moves[i]->backward_verdict.has_value(); };
+    const auto before = [&](std::size_t i, std::size_t j) {
+        return std::make_tuple(backward(i), -parts[i].size, i) < std::make_tuple(backward(j), -parts[j].size, j);
+    };
+    const auto inside = [&](std::size_t i, std::size_t j) {
+        return covered(context, moves[i]->profile.position_constraints, moves[j]->profile.position_constraints,
+                       jumping);
+    };
+    std::vector<bool> dropped(moves.size(), false);
+    for (std::size_t i = 0; i < moves.size(); ++i)
+        for (std::size_t j = 0; j < moves.size() && !dropped[i]; ++j)
+            dropped[i] = i != j && !dropped[j] && parts[i].others == parts[j].others &&
+                         (backward(i) || !backward(j)) && inside(i, j) && (before(j, i) || !inside(j, i));
+    return dropped;
 }
 
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {

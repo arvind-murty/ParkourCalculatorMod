@@ -465,7 +465,8 @@ A move is backward for:
   `reachable_rectangle` (`movement/cases`), which landings and ceiling hits call directly and a
   top's or underside's position after through `after_rectangle`: each reachable
   rectangle is its own move, with its own verdict (one the rules fire on is a backward
-  move). A corner case's position after is the region its
+  move), but for [duplicates](OBSTACLE_RELEVANCE.md#overlapping-rectangles), of which the
+  one the rules do not fire on stays. A corner case's position after is the region its
   rows bound one tick after the step (`after_rows`: past the corner, beside the Z edge along
   its run), the far Z side closed by the reachable envelope there (`corner_after`,
   `movement/cases`; not judged without a known envelope). A
