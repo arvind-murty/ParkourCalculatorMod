@@ -274,6 +274,7 @@ void describe(R& r, V& v, Record*) {
     v.opt("timeBoundExclusion", r.time_bound_exclusion);
     v.opt("refinementTimeExclusion", r.refinement_time_exclusion);
     v.opt("variantOf", r.variant_of);
+    v.opt("behind", r.behind);
     v.opt("frameEnd", r.frame_end);
 }
 

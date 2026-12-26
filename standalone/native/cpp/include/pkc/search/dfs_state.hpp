@@ -74,6 +74,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<std::int64_t> refinement_session;
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
+    std::optional<std::vector<std::string>> behind;  // the sibling arrivals (records) it is held behind
     std::optional<FrameEndCheck> frame_end;  // once it ran
 };
 

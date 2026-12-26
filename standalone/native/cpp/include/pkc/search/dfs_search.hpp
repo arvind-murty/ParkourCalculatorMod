@@ -183,6 +183,7 @@ private:
     bool frame_end(Frame& f, Record& chosen);
     CandidateRank witness_rank(const Record& record, Frame& f);
     bool improves(const Record& record) const;
+    void rank_arrivals(Frame& f);
     void commit_finish(Frame& f, Record& chosen);
     void confirm_at_budget_end();
     void succeed(Frame& f, const Program& program);

@@ -340,4 +340,9 @@ struct GuideDistance {
 };
 GuideDistance guide_distance(const NodeSearch& search, const Program& program);
 
+// Whether the program's end is its own solve's: only that stamps its decision point's tick.
+bool solved(const Program& program);
+// Whether two siblings are both solved and end at one point with the same speeds.
+bool ends_alike(const Program& a, const Program& b);
+
 }  // namespace pkc

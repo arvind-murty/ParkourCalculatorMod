@@ -999,6 +999,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     alternate->witness = best;
     alternate->tried = false;
     alternate->variant_of = record.id;
+    alternate->behind.reset();
     alternate->arrival = at_tick;
     alternate->value = candidate.objective;
     alternate->frame_end.reset();
@@ -1376,6 +1377,50 @@ bool DfsSearch::improves(const Record& record) const {
            rank_less(candidate_rank(*record.witness, sense), candidate_rank(state_.best->witness, sense));
 }
 
+void DfsSearch::rank_arrivals(Frame& f) {
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded
+    // An arrival is tried once chosen, and by the frame's next choice everything below it is done.
+    const auto failed = [&](const std::string& id) {
+        return std::any_of(f.records.begin(), f.records.end(),
+                           [&](const RecordPtr& r) { return r->id == id && r->tried; }) &&
+               std::none_of(state_.frames.begin(), state_.frames.end(), [&](const FramePtr& v) {
+                   return v->parent && v->parent->frame == f.id && v->parent->candidate == id &&
+                          v->validated_finish.value_or(false);
+               });
+    };
+    for (const RecordPtr& r : f.records)
+        if (r->behind && std::all_of(r->behind->begin(), r->behind->end(), failed)) r->behind.reset();
+    std::map<std::string, std::vector<std::pair<FinishKey, RecordPtr>>> groups;
+    for (const RecordPtr& r : f.records)
+        if (r->witness && !r->tried && !r->preparation_deferral && !r->behind && r->program->notes.sibling)
+            groups[*r->program->notes.sibling].emplace_back(FinishKey{witness_rank(*r, f), record_priority(*r, f)}, r);
+    for (auto& [_, group] : groups) {
+        std::stable_sort(group.begin(), group.end(),
+                         [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
+        std::vector<RecordPtr> kept;
+        std::vector<std::string> kept_ids;
+        std::vector<std::pair<RecordPtr, FateEvent>> held;
+        for (const auto& [key, r] : group) {
+            const auto same = std::find_if(kept.begin(), kept.end(), [&, &arrival = r](const RecordPtr& k) {
+                return ends_alike(**k->child, **arrival->child);
+            });
+            if (same == kept.end() && competitive(key.first, group.front().first.first)) {
+                kept.push_back(r);
+                kept_ids.push_back(r->id);
+                continue;
+            }
+            FateEvent event;
+            event.kept = false;
+            if (same != kept.end()) event.same_end = node_of(*(*same)->program);
+            held.emplace_back(r, std::move(event));
+        }
+        for (auto& [r, event] : held) {
+            r->behind = kept_ids;
+            record(f, r->id, SearchEventKind::sibling_ranked, std::move(event));
+        }
+    }
+}
+
 void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     if (const std::optional<std::string> node = node_of(*chosen.program))
         if (ObservationDecision* event = state_.observations.decisions.find(*node))
@@ -1555,9 +1600,12 @@ Ending DfsSearch::run() {
                 f->phase = FramePhase::generate;
                 continue;
             }
+            // The final frame's finishes are compared on the scene's own objective, and one that cannot beat the
+            // incumbent is not solved again: none waits.
+            if (!final_frame(*f)) rank_arrivals(*f);
             std::vector<RecordPtr> options;
             for (const RecordPtr& r : f->records)
-                if (r->witness && !r->tried && !r->preparation_deferral)
+                if (r->witness && !r->tried && !r->preparation_deferral && !r->behind)
                     options.push_back(r);
             if (!options.empty()) {
                 // Fewest ticks, then objective, at every frame (user, 2026-11-23).

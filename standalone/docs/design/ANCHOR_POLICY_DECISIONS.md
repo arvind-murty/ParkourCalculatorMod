@@ -683,6 +683,12 @@ and faces, so only where they end tells them apart. Once every member is checked
   its own, but not for a held one that is another top point of a kept transfer's solve.
 - **Drop**: a validated group-end arrival below an expanded one drops them. They can no longer return, so they stop
   counting as live work: siblings can have different decisions, and the held one's own decision must not wait for it.
+- **Arrivals at an anchor** have no decision check, so the frame applies the same rule to them when it chooses
+  (`DfsSearch::rank_arrivals`): of its untried sibling arrivals it tries the competitive ones that end differently, and
+  the others wait (`behind`, their record ids). They come back only once every one of those failed, and never after a
+  finish below one of them. They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
+  the stage's objective compares them. The final frame holds none: a finish that cannot beat the incumbent is not solved
+  again there.
 
 ## Heuristics index
 
@@ -698,7 +704,7 @@ the search keeps what needs the guide plan or the frontier.
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_rectangle` (`movement/cases`) for landings and ceiling hits (`movement/generation`), and through `after_rectangle` for stepping cases' tops and undersides; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
-| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround |
+| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
 
 ## Future work
 

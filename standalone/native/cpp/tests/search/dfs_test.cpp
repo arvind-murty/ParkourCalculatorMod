@@ -532,10 +532,14 @@ Value fallback_best(const Value& best, double rhs) {
                        set_key(key(best, "route"), "constraints", array(std::move(constraints)))));
 }
 
-// The accepted variant "<n>:<i>" holding fallback_best(best, -100 - i).
+// The accepted variant "<n>:<i>" holding fallback_best(best, -100 - i), its path 0.01 blocks further along X per variant:
+// siblings that end at one point would be held (O13).
 Value fallback_variant(const Value& best, std::int64_t n, int i) {
     const std::string branch = std::to_string(n) + ":" + std::to_string(i);
-    return to_value(AcceptedVariant{branch, test::route_best(fallback_best(best, -100. - i)), {}, {}, RepairBranch{}, {}});
+    const Value fallback = fallback_best(best, -100. - i);
+    const Value path = filled_value(array({real(0.5 + 0.01 * (i + 1)), real(0.5)}), n + 1);
+    const Value moved = set_key(fallback, "candidate", set_key(key(fallback, "candidate"), "positions", path));
+    return to_value(AcceptedVariant{branch, test::route_best(moved), {}, {}, RepairBranch{}, {}});
 }
 
 // A node solve's best for `p`: a physical witness with `objective`.
@@ -1868,6 +1872,73 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     EXPECT_EQ(0, sneaks(first->at(0)));
 }
 
+// The arrivals on the anchor that frame 0 tried, in order, each named by its sneaked tick. All are the same jump. A (0),
+// B (1), C (2) and D (3) are siblings and E (4) is not. Ends along X, toward the finish: A and E at 4.5, B 1e-4 behind,
+// C 0.1 behind and D 1 behind. A finish is found below the arrivals in `finishing`.
+std::vector<int> tried_arrivals(const std::set<int>& finishing) {
+    Tree t;
+    t.request = scene_f();
+    t.anchor_search = json(R"({"anchors": ["goal"]})");
+    t.seconds = 10;
+    const Scene s = prepare_scene(t.request);
+    const auto name = [](const Value& p) {
+        const Array& sneak = items(key(key(p, "profile"), "sneak"));
+        for (int i = 0; i < 5; ++i)
+            if (is_truthy(sneak.at(static_cast<std::size_t>(i)))) return i;
+        return -1;
+    };
+    auto tried = std::make_shared<std::vector<int>>();
+    t.frame_source = [=](const Scene& target_scene, const std::vector<Program>& typed_parents, Generation& generation,
+                         const DfsHooks::NodeEvaluator&) {
+        const Value parent = to_value(typed_parents.at(0));
+        std::vector<Value> choices;
+        if (target_scene.goal_face == kAnchor) {
+            Scene base = s;
+            base.goal_face = kAnchor;
+            const Value jump = flight(base, 0);
+            for (int i = 0; i < 5; ++i) {
+                Array sneak = items(key(key(jump, "profile"), "sneak"));
+                sneak.at(static_cast<std::size_t>(i)) = boolean(true);
+                const Value arrival = set_key(jump, "profile", set_key(key(jump, "profile"), "sneak", array(sneak)));
+                choices.push_back(set_key(arrival, "sibling", text(i < 4 ? "one" : "other")));
+            }
+        } else {
+            if (tried->empty() || tried->back() != name(parent)) tried->push_back(name(parent));
+            if (finishing.count(name(parent))) choices.push_back(extend(s, parent, kFinish, 30));
+        }
+        return cursor_source(generation, std::move(choices));
+    };
+    t.evaluate = [name](std::int64_t, const Value& p, const Value&, bool, SearchWork&, TreeRun&) {
+        const std::int64_t n = duration_of(p);
+        const int i = name(p);  // -1: a finish, whose end is not compared
+        const double x = 4.5 - (i < 0 ? 0. : std::array<double, 5>{0., 1e-4, .1, 1., 0.}.at(static_cast<std::size_t>(i)));
+        const auto path = [&](std::int64_t) {
+            return object({{"positions", filled_value(array({real(x), real(.5)}), n + 1)}, {"walls", array({})}});
+        };
+        return stub_answer(stub_best(p, 0., path, false, nullptr), n, 1, kNull);
+    };
+    const TreeRun r = run_tree(t);
+    EXPECT_EQ(finishing.empty(), is_null(key(r.result, "best")));
+    return *tried;
+}
+
+TEST(AnchorDFSTests, OfSiblingArrivalsOnlyTheCompetitiveOnesThatEndDifferentlyAreTried) {
+    // B ends like A and D is more than 0.3 blocks behind it. E ends like A too, but is no sibling.
+    const std::vector<int> tried = tried_arrivals({0, 1, 2, 3, 4});
+    EXPECT_EQ((std::set<int>{0, 2, 4}), std::set<int>(tried.begin(), tried.end()));
+    EXPECT_EQ(3u, tried.size());
+}
+
+TEST(AnchorDFSTests, HeldSiblingArrivalsReturnOnceEveryTriedOneFailed) {
+    // A and C fail, so B and D return and are ranked again: D is held behind B and returns when that fails too.
+    std::vector<int> tried = tried_arrivals({4});
+    tried.erase(std::remove(tried.begin(), tried.end(), 4), tried.end());
+    EXPECT_EQ((std::vector<int>{0, 2, 1, 3}), tried);
+    // One of the tried ones finishing keeps them out for good, the last one tried too.
+    const std::vector<int> kept = tried_arrivals({2});
+    EXPECT_EQ((std::set<int>{0, 2, 4}), std::set<int>(kept.begin(), kept.end()));
+}
+
 // The equally timed finishes of each finish frame are the scored one and its frame_best_reached reserve; the first
 // dispatched finish scores 0, the reserve -1; frameBestTick 20 is the shortest finish. The confirmed finish retires the
 // reserve, so it no longer counts as pending below its node.
@@ -2065,8 +2136,7 @@ TEST(AnchorDFSTests, AnAnchorLegQueuesItsOtherTopPointsAndTheFrameChoosesEach) {
     const TreeRun r = run_tree(recovery_tree(rule));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_EQ(3u, chosen.size());
-    // The original and its alternatives have identical witnesses, so the frame's order among them is their record ids'
-    // (digests): find the original, and compare its alternatives as sets.
+    // Which of the three is best is not the point: find the original, and compare its alternatives as sets.
     Value original = kNull;
     Array alternatives;
     for (const Value& c : chosen) {
@@ -2098,8 +2168,7 @@ TEST(AnchorDFSTests, AFailedFinishTakesTheLegsQueuedAlternativesBeforeSlowerRuns
     rule.fallbacks = true;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    // The direct arrival, then a finish from it and from each alternative, no slower arrival. The original and its
-    // alternatives have identical witnesses, so which finish runs first is their record ids' order (digests).
+    // The direct arrival, then a finish from it and from each alternative, in any order, and no slower arrival.
     Array finishes = items(call_list(*calls));
     ASSERT_EQ(4u, finishes.size());
     EXPECT_TRUE(json_eq(json(R"(["goal", 12])"), finishes.front()));
@@ -2122,7 +2191,6 @@ TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
     const auto [stopped, r] = with_injected(recovery_tree(rule), setup_arrival(prepare_scene(scene_f())));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_FALSE(chosen.empty());
-    // Its alternatives' witnesses are identical to the original's, so the frame's order among them is their record ids'.
     Value original = kNull;
     for (const Value& c : chosen)
         if (is_null(original)) original = variant_of(frame, c);

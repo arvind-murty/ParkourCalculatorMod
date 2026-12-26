@@ -35,25 +35,6 @@ std::optional<std::string> parent_of(const Program& program) {
 
 bool takeoff_search(const Program& program) { return program.notes.takeoff_search.has_value(); }
 
-// Two solved siblings end alike when their X, Z and both speeds are this close, in blocks (and per tick): overlapping
-// rectangles solved to one point. Solved duplicates differ by the solver's precision, under 1e-3; the closest pair of
-// different ends measured (Real11) by 8.6e-3 in position or 2.8e-3 in speed.
-constexpr double kSameEnd = 1e-3;
-
-bool solved(const Program& program) {  // only a node's own solve stamps its end
-    return program.notes.decision_point_tick == program.profile.duration;
-}
-
-bool ends_alike(const Program& a, const Program& b) {
-    if (!solved(a) || !solved(b)) return false;
-    const SearchNotes &p = a.notes, &q = b.notes;
-    for (const std::size_t axis : {0, 1})
-        if (std::abs(p.decision_point->at(axis) - q.decision_point->at(axis)) > kSameEnd ||
-            std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
-            return false;
-    return true;
-}
-
 }  // namespace
 
 Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHooks hooks)

@@ -855,6 +855,27 @@ GuideDistance guide_distance(const NodeSearch& search, const Program& program) {
     return {*i, guides.anchors.at(index), std::hypot(target[0] - free[0], target[2] - free[2])};
 }
 
+bool solved(const Program& program) { return program.notes.decision_point_tick == program.profile.duration; }
+
+namespace {
+
+// Two solved siblings end alike when their X, Z and both speeds are this close, in blocks (and per tick): overlapping
+// rectangles solved to one point. Solved duplicates differ by the solver's precision, under 1e-3; the closest pair of
+// different ends measured (Real11) by 8.6e-3 in position or 2.8e-3 in speed.
+constexpr double kSameEnd = 1e-3;
+
+}  // namespace
+
+bool ends_alike(const Program& a, const Program& b) {
+    if (!solved(a) || !solved(b)) return false;
+    const SearchNotes &p = a.notes, &q = b.notes;
+    for (const std::size_t axis : {0, 1})
+        if (std::abs(p.decision_point->at(axis) - q.decision_point->at(axis)) > kSameEnd ||
+            std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
+            return false;
+    return true;
+}
+
 namespace {
 
 // The moves after one grounded base, in type and choice order, each passed to `move` (duplicates included), and each
