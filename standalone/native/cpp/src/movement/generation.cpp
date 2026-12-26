@@ -221,7 +221,7 @@ struct HeldRectangles {
 // player stands elsewhere or never held on the face.
 std::optional<HeldRectangles> held_rectangles(const GenerationContext& context, const Face& face) {
     const bool empty = context.program->profile.duration == 0;  // where the scene starts, on its start face
-    if (!context.state.on_ground || (!empty && context.program->terminal_support != face.name) ||
+    if ((!empty && context.program->terminal_support != face.name) ||
         std::fabs(face.plane - context.state.position) >= 1e-7)
         return std::nullopt;
     const Profile& profile = context.program->profile;

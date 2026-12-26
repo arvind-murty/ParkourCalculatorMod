@@ -10,8 +10,6 @@
 #include "search/anchors/guide_records.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
-#include "pkc/movement/generation.hpp"
-#include "pkc/movement/normal.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/route.hpp"
