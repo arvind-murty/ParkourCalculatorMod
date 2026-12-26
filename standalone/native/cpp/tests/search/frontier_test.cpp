@@ -822,6 +822,14 @@ TEST(SiblingGroupTests, EverySiblingWithinTheGapIsExpandedBestFirstAndTheOthersA
         EXPECT_FALSE(json_eq(key(event, "candidate"), key(event, "source"))) << name;
     }
     EXPECT_FALSE(g.state().mixed_guides);
+    // It waits for every one of them, the last in rank too.
+    GroupRun live;
+    live.run.guide_points = kGuideAlongX;
+    live.ends = g.ends;
+    for (const char* name : {"a", "far", "b"}) live.add(name, "A");
+    live.run.live = [&] { return std::vector<Program>{live.initial.at(0)}; };
+    live.go();
+    EXPECT_EQ((Names{"solve a", "solve far", "solve b", "expand b", "expand a"}), live.log);
 }
 
 TEST(SiblingGroupTests, SiblingsRankByWhereOneFreeTickTakesThem) {
@@ -850,7 +858,8 @@ TEST(SiblingGroupTests, OfSiblingsThatEndAlikeTheFirstIsExpandedAndTheOthersAreH
                      "expand b"}),
               g.log);
     // The same score at different points, or one point at different speeds, is no duplicate.
-    for (const GroupRun::End& other : {GroupRun::End{5., .1, .1, -.1}, GroupRun::End{5. - 2e-3, 0., .1 + 2e-3, 0.}}) {
+    for (const GroupRun::End& other : {GroupRun::End{5., .1, .1, -.1}, GroupRun::End{5. - 2e-3, 0., .1 + 2e-3, 0.},
+                                       GroupRun::End{5., 0., .1 - 2e-3, 0.}, GroupRun::End{5., 0., .1, 2e-3}}) {
         GroupRun apart;
         apart.run.guide_points = kGuideAlongX;
         apart.ends = {{"a", {5., 0., .1, 0.}}, {"b", other}};
