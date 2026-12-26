@@ -177,6 +177,11 @@ std::size_t cover_rectangle(const Face& face, double u, double v);
 // unbounded). A side face has its own side (beyond its plane), a side past each end of the cover along its horizontal
 // tangent and one in each gap between the cover's pieces; a top or underside has the free rectangles around the cover.
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover);
+// The ways past a side face for feet in [y_lo, y_hi], in order along it: past its low end and its high end (one bound
+// each) and through each gap between (two), over its cover rectangles at that height. A bound is closed where another
+// block hides the face beyond it (Face::closed); an opening closed on every bound is none. Empty where the face is not
+// at that height.
+std::vector<FaceSide> openings(const Face& side, double y_lo, double y_hi);
 // The edges of a top or underside on whose line `region` [x0, z0, x1, z1] lies outside the face, overlapping them.
 std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
 // Whether `rectangle` (one of the face's rectangles) borders `edge` where `region` lies beyond it: the rectangle's side

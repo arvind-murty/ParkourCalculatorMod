@@ -19,7 +19,7 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
   on top of the branch's rows.
 - Each encounter's options are staying back (the face's own side on every move of the hit's jump and the switch
   window where the player can reach the face; going over or under it is staying back) or going past it at one corner
-  (one position in front of the face and past one of its ends; nothing before or after). Every option competes on
+  (one position in front of the face and in one of its openings; nothing before or after). Every option competes on
   the same terms.
 - One builder serves every solve; later domains are conditioned on actual earlier rows.
 - No local avoidance, repair or switch-count caps; global budgets keep unfinished work lazy.
@@ -48,9 +48,7 @@ between them (for a top or underside, every maximal free rectangle around them).
 Gaps narrower than 0.012 are numerical artifacts and are dropped (see
 [decisions](../DECISIONS_AND_PLANS.md)). A move where no piece is reachable is
 covered; one where none is at the player's height is clear. Another block the
-face does not cover is not avoided until a solve hits one of its own faces: an end
-that another block clips is still an end, and going past it into that block is a
-later hit.
+face does not cover is not avoided until a solve hits one of its own faces.
 
 Sides of different moves whose regions nest describe one place (`same`), for
 example the end of a merged face that moves when the player rises above one of
@@ -69,34 +67,36 @@ Z face, Y for a top or underside). The options (`build_options`):
   can reach the face. Moves outside it need none: around it the player is wholly above
   or below the face, and going over or under the face is staying back, so being past
   the plane in another run is no reason to drop it. A move that cannot reach the face
-  needs none either.
-  Nor does a move at whose height the face is open over the hit point: u_h (below)
-  lies in an opening of the face's whole cover there, by the same test that keeps
-  corners off that opening (`opening`, `Opening::holds_hit`), so the two always agree.
-  A taller part of the face elsewhere, still reachable, does not hold the player back
-  there; if the path then hits it, that is a fresh hit.
-  A move of the run wholly past the plane (`pastAt`), or one where H's row is ruled
-  out (each row bounds its own state, so the player must be past) or H is not offered
-  while nothing is proved, leaves no stay back: within the run any way past is a
-  corner. A stepping case's move is read like any other: the envelopes move it at the
-  case's own start and end heights, and it carries rows and can drop stay back.
+  at its own height needs none either, whatever part of the face is beside it elsewhere.
+  A move of the run wholly behind the face and beside it, even partly (`pastAt`,
+  `behind_face`: past the plane, and overlapping along the face a piece at the move's
+  height), or one where H's row is ruled out (each row bounds its own state, so the
+  player must be past) or H is not offered while nothing is proved, leaves no stay back:
+  within the run any way past is a corner. A move past the plane but wholly beyond the
+  face's ends is not beside it and drops nothing. A stepping case's move is read like any
+  other: the envelopes move it at the case's own start and end heights, and it carries
+  rows and can drop stay back.
 - **Go past one corner** at tick k: where tick k's A move starts, the player is both
-  in front of the face (H) and past one of its ends or in a gap (an edge side E: a
-  side touching H's half-plane without lying inside it). The ends are the face's real
-  ends at that height (the sides of its whole cover there, not of the part the move can
-  reach), and overshooting them is fine. The corner moves (`prepare_encounter`) are the
+  in front of the face (H) and in one of its openings (an edge side E: past an end, or
+  in a gap between its walls). The openings (`openings`, `spatial/surfaces`) are the
+  whole face's at the height of that move, not those of the part the move can reach, and
+  overshooting an end is fine. An end where another block hides the rest of the face is
+  closed and no opening; a gap is closed only when both its walls are, since one open
+  wall leaves room beside it. The corner moves (`prepare_encounter`) are the
   window's A moves that can cross the face's plane while the face is at the player's
-  height; an end is not offered on a move whose previous A move is already wholly past
-  it (a corner there is staying back). H's and E's bounds hold on
+  height; an opening is not offered on a move whose previous A move is already wholly
+  inside it and inside an opening at its own height (a corner there is staying back).
+  H's and E's bounds hold on
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
-  first. A corner family is one direction along the face from the hit (u_h, the hit
-  position on the face's horizontal tangent) and one opening in that direction: the
-  nearest to u_h, the next, and so on. At each tick it sits past that opening at the
+  first. A corner family is one opening, named by its place on the face wherever the hit
+  is: past the low end (`direction` -1), past the high end (1) or a gap (0, numbered by
+  `ordinal`). At each tick it sits in that opening at the
   height of that tick's A move, so an end that moves as the player rises over one of
-  a merged face's blocks stays one family. An opening containing u_h belongs to no
-  direction (stay back leaves that move free, above). A corner is built where its
+  a merged face's blocks stays one family. A gap keeps its number while it and one gap
+  of the tick before overlap along the face and neither overlaps another; a merge or a
+  split makes new gaps (`GapNumbers`). A corner is built where its
   own rows are reachable (`interaction_reachability`), whether or not H's rows hold for
   the whole move. A corner past one part's end while under or over another part is
   built without checking that part: a hit on it is repaired like any hit.
@@ -127,20 +127,22 @@ replaces the replay's result unless the replay failed at an earlier tick, and it
 off are placed at the take-off and sorted toward the step's top, or the region past a
 corner jump cancel's corner, as above. The whole-route validation keeps the plain replay.
 
-**Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
-F turns off it (`TurnedSide{G, F}`, below): the opening's bound in the corner's direction
-along G, past an end or into a gap past its near wall, so F always faces that direction.
-The path's rows are the program's
+**Kept corners.** A corner on face G that the path keeps rounds an edge of G at each bound
+of its opening, one past an end and two in a gap, where a face F turns off G facing into
+the opening (`TurnedSide{G, F}`, below). The path's rows are the program's
 kept rows (`VariantProfile::position_constraints`, earlier frames' repairs), the solve's
 repair rows (`VariantInputs::route`) and the node's (`fixed`); a row holds a side's bound
 when its axis and comparison match and its rhs is within `kEdgeTolerance` of the plane.
-- **A re-hit**: G hit again before that edge (the hit not past F's plane) by a move that
+- **A re-hit**: G hit again before such an edge (the hit not past F's plane), on either
+  side of a gap, by a move that
   reads F's axis at a state N after the last row of G's corner on F's side (s_E < N: the
-  crossing slipped later); a hit beyond it, on G's part past a gap, is a fresh hit. The one option holds
+  crossing slipped later). The one option holds
   F's side on every state s_E+1..N; no stay back, no corners. With several such corners,
-  the latest s_E.
+  the latest s_E. A hit beyond the edge is a fresh hit, and so is one at a height where G
+  has no opening on that edge (the feet now below the low wall under the gap): in line
+  with it the player would only meet G again.
 - **A hit on F**: every option (each corner member and stay back) also holds F's own side
-  H from s_E+1 up to its own first H row, on each state whose tick's A move has F at the
+  H from s_E+1 up to its own first H row, at both ends of each A move made with F at the
   player's height (s_E: the last row of G's corner on H, the latest over such corners).
   No corner family goes back round G (an opening on G's own side). A corner member's
   extra rows count toward its reachability and cost, not its hit rows.
@@ -157,9 +159,11 @@ path (`VariantInputs::reference`) is, at a solve's root, the program run at its 
 (the parent's solved facings on its committed ticks, then a straight heading), and in a
 repair node the solved path of the branch whose hit it repairs. It lies
 beyond a side face when wholly behind its plane, an edge on the plane included, or wholly
-past an end of the face along it, where the face is the cover rectangles at the hit's feet
-height (`span_at`; an end included): a landing past a wall's end is reached round that end.
-It lies before the face when wholly in front of the plane and not past an end.
+past an end of the face along it, where the face is the cover rectangles at the feet
+height of the standing itself, not of the hit (`span_at`; an end included): a landing past
+a wall's end is reached round that end. A block that hides the face at that height is
+solid there, so a closed end never puts a standing past it. It lies before the face when
+wholly in front of the plane and not past an end.
 
 **The switch window** decides where corners sit (`switch_window`; a top or underside's
 is the hit's stretch). At a landing ending the hit's stretch (the standing at the
@@ -188,7 +192,8 @@ from the hit both ways. Both before it: the next jump, the stepping move and the
 after it (from L for a flight case, whose input holds no corner, from c for a ground
 case, to the end of the stretch after L + 1), climbing forward only. Else both jumps,
 from the hit both ways. A family with no corner at its start starts at its first later
-corner and climbs forward only. Window moves outside the stretch are prepared along the
+corner and climbs forward only; with none later, at its latest earlier one, climbing
+back. Window moves outside the stretch are prepared along the
 face's axis only; stay back holds them as well as the hit's stretch.
 
 A second corner (going on round the block) is never part of an option: a solve that
@@ -205,9 +210,9 @@ stay-back options; `waysPast` counts corners and a top's or underside's sides. T
 `encounter` [debug event](SEARCH_RECORDS.md#debug-events) lists the options built, the
 corners reachability ruled out, why stay back was not built (`stayBackStop`), and a
 re-hit's (`rehit`) or a turned-onto face's (`turnedOnto`) kept corner. A corner's option
-records the face it turns onto (`turned`: at the edge it rounds, the touching face facing
-the corner's direction on that edge's plane at the player's height in the corner's move;
-none where nothing faces that way): the branch meta joins them
+records the faces it turns onto (`turned`, `turned_faces`: at each edge it rounds, the
+touching face facing into the opening on that edge's plane at the player's height in the
+corner's move; none where nothing faces that way): the branch meta joins them
 along the repair path, the kept point carries them (`RouteBest::turned`),
 `commit_arrival` adds them to the program's (`Program::turned`, copied into every
 child; a frame end, whose re-solve keeps the witness's rows on a fixed branch, takes

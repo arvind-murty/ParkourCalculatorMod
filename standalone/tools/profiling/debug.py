@@ -186,6 +186,12 @@ def decision_lines(event, states):
     return lines
 
 
+def opening_text(corner):
+    """The opening of the hit face a corner goes through: past its end toward - or +, or one of its gaps."""
+    direction = corner['direction']
+    return f'past the {"+" if direction > 0 else "-"} end' if direction else f'through gap {corner["ordinal"]}'
+
+
 def encounter_lines(event, states):
     faces = ', '.join(map(face_text, event['faces']))
     lines = [f'  {faces} hit in tick {event["hitTick"]}, stretch {event["stretch"][0]}-{event["stretch"][1]}, '
@@ -205,12 +211,11 @@ def encounter_lines(event, states):
         t = event['turnedOnto']
         lines.append(f'  holds {faces}\'s side after {face_text(t["corner"])}\'s corner, from state {t["held"] + 1}')
     for i, o in enumerate(event['options'], 1):
-        kind = o['kind'] + (f' {"+" if o["direction"] > 0 else "-"} #{o["ordinal"]}' if 'direction' in o else '')
+        kind = o['kind'] + (f' {opening_text(o)}' if 'direction' in o else '')
         lines.append(f'  {i}. {kind}' + (f' at t{o["tick"]}' if 'tick' in o else '') + (' (start)' if o['start'] else '')
                      + f', cost {o["cost"]:.6f}: {named_rows(o["rows"])}')
     for c in event.get('cornersRuledOut', []):
-        lines.append(f'  ruled out by reachability: corner {"+" if c["direction"] > 0 else "-"} #{c["ordinal"]} '
-                     f'at t{c["tick"]}: {named_rows(c["rows"])}')
+        lines.append(f'  ruled out by reachability: corner {opening_text(c)} at t{c["tick"]}: {named_rows(c["rows"])}')
     return lines
 
 
