@@ -128,8 +128,9 @@ python -B -m tools.profiling.run \
 resumed; it makes a long solve many times slower ([performance](PERFORMANCE.md#current-measurements)). No archived facings or trajectories are
 seeded into a cold run.
 
-Physical anchor mode uses `seconds` and `max_solver_calls` for the whole session,
-and `candidate_seconds` for each numerical request. The case setting `post_alarm`
+`seconds` limits the whole session and `candidate_seconds` each numerical request. `max_solver_calls`
+(`--max-solver-calls`) also stops the session after that many solver calls; without it a run has no such limit. The case
+setting `post_alarm`
 (`pipeline`, the default, or `ipopt`) chooses how alarmed relaxed optima are
 answered ([post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline));
 it is part of the run identity.
@@ -139,12 +140,13 @@ The case setting `work_only` (default `false`) makes a run's outcome independent
 is lifted: the IPOPT wall limit (the request then carries
 `"seconds": null`), the post-alarm pipeline's deadline, the frame-end re-solve's 600 s and the witness replay's 5 s
 compile and scene-check budgets. The work limits stay:
-`max_solver_calls`, `maxPrefixes`, `max_candidates`, the tick solver's 60 rounds and IPOPT's
+`max_solver_calls` when given, the tick solver's 60 rounds and IPOPT's
 `maxIterations`, so a run takes as long as they allow; cancel it to stop it sooner. Timing fields still report
 wall time, so compare outcomes without them. The mode is process-wide while a run executes, because the frame-end
 re-solve and the witness replay read it where they set their limits; it is not part of the run identity, so
 a checkpoint resumes in either mode. Retired settings (`kRetiredSettings` in
-`native/cpp/src/search/application.cpp`, such as `score_call_limit`) are dropped from a task's settings. Changing
+`native/cpp/src/search/application.cpp`, such as `max_candidates`) and request fields (`kRetired` and `kRetiredSearch` in
+`native/cpp/src/scene/normalize.cpp`, such as `maxPrefixes`) are dropped, so older case files still load. Changing
 budgets does not change physical model identities or invalidate compatible checkpoints; it can change work reached
 before timeout.
 

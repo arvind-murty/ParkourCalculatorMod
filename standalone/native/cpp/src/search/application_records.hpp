@@ -57,7 +57,6 @@ void describe(R& t, V& v, SearchTask*) {
 template <class R, class V>
 void describe(R& c, V& v, CheckpointIdentity*) {
     v.req("initialJumpInputs", c.initial_jump_inputs);
-    v.req("searchHorizon", c.search_horizon);
 }
 
 template <class R, class V>

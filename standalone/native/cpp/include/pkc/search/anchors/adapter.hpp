@@ -35,7 +35,6 @@ struct GoalRequest {
 struct GoalBatch {
     std::vector<GoalRequest> requests;
     bool exhausted = false;  // the cursor has no further goals
-    std::int64_t expansions = 0, materializations = 0;
 };
 
 // The guide a stage searches: the guide points from its first pair through its group's target, and that target.

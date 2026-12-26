@@ -78,7 +78,7 @@ Program empty_program(const Value& scalar) {
     return program_from_value(object(program));
 }
 
-// The open ceiling choices (maxInputs 20, threshold 0, no gate) from rest on a floor (top 1) under `solids` (c0, c1,
+// The open ceiling choices (threshold 0, no gate) from rest on a floor (top 1) under `solids` (c0, c1,
 // ...): a context with no gate reads its own scene. A ceiling hit or grind is a transfer's start, so the floor gives it
 // its landing.
 struct Ceiling {
@@ -102,7 +102,6 @@ struct Ceiling {
         GenerationContext c;
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
-        c.max_inputs = 20;
         c.scene = scene;
         c.launch = test::launch_at(scene->scene);
         return c;
@@ -466,7 +465,7 @@ WalkOffs walk_offs(const Scene& scene, InteractionGate& gate, const std::string&
     const SpaceBox reach = approach_state(context, 0, false).value();
     const std::array<double, 2> midpoint{(0. + reach.x[0] + reach.x[1]) / 2, (0. + reach.z[0] + reach.z[1]) / 2};
     const std::string name = "walk_off:" + launch.name;
-    for (Program& p : test::children(scene, out.parent, false, landing, &gate, 60)) {
+    for (Program& p : test::children(scene, out.parent, false, landing, &gate)) {
         std::optional<Region> rectangle;
         for (const ContactEvent& e : p.profile.contact_events)
             if (e.role == ContactRole::landing && e.face == landing)
@@ -579,7 +578,7 @@ TEST(WalkOffSideTests, TheWaysOffAnLLaunchAreSiblings) {
             break;
         }
     ASSERT_EQ(1, parent.profile.duration);
-    const std::vector<Program> programs = test::children(scene, parent, false, "low", &gate, 60);
+    const std::vector<Program> programs = test::children(scene, parent, false, "low", &gate);
     ASSERT_EQ(2u, programs.size());
     std::map<std::string, std::set<std::string>> ways;  // sibling key -> its programs' ways off the launch
     for (const Program& p : programs) {
@@ -987,6 +986,462 @@ TEST(GenerationTests, GenerationRunsOnlyFromRestOnTheLaunch) {
         for (const MovementType type : {MovementType::normal, MovementType::stepping, MovementType::ceiling})
             EXPECT_THROW(generate_choices(type, c), std::invalid_argument);
     }
+}
+
+// A scene of `blocks` whose start face the player stands on at (x, z), feet at 1, with the goal far below them.
+Scene standing_on(const std::vector<std::pair<std::string, Value>>& blocks, double x, double z,
+                  std::array<double, 2> velocity = {0., 0.}) {
+    test::Named named;
+    for (const auto& [id, box] : blocks) named.emplace_back(id, box);
+    named.emplace_back("goal", json("[17, -31, 17, 18, -30, 18]"));
+    Object request = fields(test::boxes_request(array({real(x), real(1.), real(z)}),
+                                                array({real(velocity[0]), real(-0.0784000015258789), real(velocity[1])}),
+                                                -90, named));
+    put(request, "geometryBounds", json("[-20, -32, -20, 20, 12, 20]"));
+    return prepare_scene(object(request));
+}
+
+// The start's decision with `gate`, or with none.
+GenerationContext at_start(InteractionGate& gate, bool gated = true) {
+    Program root = empty_program(gate.scene().initial, kVerticalThreshold);
+    root.terminal_support = gate.geometry().start_face(gate.scene()).name;
+    GenerationContext c = test::context(root, gate);
+    if (!gated) {
+        c.gate = nullptr;
+        c.scene = std::make_shared<const GenerationScene>(gate.scene());
+    }
+    return c;
+}
+
+// The rectangle of the last contact of a choice, which lands on or hits a face of several.
+Region rectangle_of(const MovementChoice& choice, std::size_t contact = 0) {
+    return contact_rectangle(choice.profile.position_constraints, choice.profile.case_events,
+                             choice.profile.contact_events.at(contact))
+        .value();
+}
+
+// The jumps landing on `face`, by rectangle: each lands there once per rectangle.
+std::map<Region, MovementChoice> jumps_onto(const GenerationContext& c, const std::string& face) {
+    std::map<Region, MovementChoice> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, c))
+        if (choice.profile.jump.at(0) && choice.terminal_support == face)
+            EXPECT_TRUE(out.emplace(rectangle_of(choice), choice).second);
+    return out;
+}
+
+// The rectangles a run tick after `program` holds the player in, with the choices.
+std::map<Region, MovementChoice> run_ticks(const GenerationContext& c) {
+    std::map<Region, MovementChoice> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, c))
+        if (choice.profile.duration == 1 && !choice.profile.jump.at(0) &&
+            choice.terminal_support == c.launch.value().face)
+            EXPECT_TRUE(out.emplace(rectangle_of(choice), choice).second);
+    return out;
+}
+
+std::set<Region> rectangles(const std::map<Region, MovementChoice>& moves) {
+    std::set<Region> out;
+    for (const auto& [r, choice] : moves) out.insert(r);
+    return out;
+}
+
+// A start face of two rectangles, long along x (player space -12.3..12.3 by -5.3..5.3, the larger) and long along z
+// (-5.3..5.3 by -9.3..9.3), crossing in the middle.
+struct CrossFace {
+    Scene scene;
+    InteractionGate gate;
+    std::string face;
+    Region along_x, along_z;
+    CrossFace(double x, double z)  // the start block is the one under the player
+        : scene(standing_on({{z > 5. ? "middle" : "start", json("[-12, 0, -5, 12, 1, 5]")},
+                             {"near", json("[-5, 0, -9, 5, 1, -5]")},
+                             {z > 5. ? "start" : "far", json("[-5, 0, 5, 5, 1, 9]")}}, x, z)),
+          gate(scene), face(gate.geometry().start_face(scene).name) {
+        const std::vector<Region>& regions = gate.geometry().face(face).regions;
+        if (regions.size() != 2) throw std::logic_error("the cross is not two rectangles");
+        along_x = regions[0][0] < regions[1][0] ? regions[0] : regions[1];
+        along_z = regions[0][0] < regions[1][0] ? regions[1] : regions[0];
+    }
+};
+
+TEST(OverlappingRectangleTests, AStartInTwoRectanglesIsInTheLarger) {
+    // The start point is one place, so the two rectangles holding it are duplicates there and the larger stays.
+    for (const bool gated : {true, false}) {
+        CrossFace cross(0., 0.);
+        const GenerationContext c = at_start(cross.gate, gated);
+        const Face& face = cross.gate.geometry().face(cross.face);
+        EXPECT_EQ(cross.along_x, last_held_rectangle(c, face));
+        EXPECT_EQ((std::set<Region>{cross.along_x}), rectangles(run_ticks(c)));
+        // In the z arm alone the player is on that one.
+        CrossFace arm(0., 8.);
+        EXPECT_EQ(arm.along_z, last_held_rectangle(at_start(arm.gate, gated), arm.gate.geometry().face(arm.face)));
+    }
+}
+
+TEST(OverlappingRectangleTests, ARunCrossesOnlyOnceTheOtherRectangleHasAPlaceOfItsOwnInReach) {
+    // From rest .8 inside the x rectangle's +z edge, over the overlap: until a run tick can pass that edge, crossing to
+    // the z rectangle would only be standing where both are, so the run stays; then both are offered, each whole.
+    CrossFace cross(0., 4.5);
+    GenerationContext c = at_start(cross.gate);
+    std::vector<bool> crosses;
+    for (int runs = 0; runs < 8; ++runs) {
+        const std::map<Region, MovementChoice> made = run_ticks(c);
+        ASSERT_TRUE(made.count(cross.along_x));
+        const bool offered = made.count(cross.along_z) > 0;
+        const SpaceBox reach = approach_state(c, 0, false).value();
+        EXPECT_EQ(runs > 0 && reach.z[1] > cross.along_x[3], offered) << runs;
+        // The crossing is only for the z arm past that edge; staying is for the whole rectangle.
+        EXPECT_TRUE(made.at(cross.along_x).own_places.empty());
+        if (offered) {
+            const std::vector<OwnPlace>& own = made.at(cross.along_z).own_places;
+            ASSERT_EQ(1u, own.size());
+            EXPECT_EQ(0, own[0].state);
+            EXPECT_EQ((std::vector<Region>{{cross.along_z[0], cross.along_x[3], cross.along_z[2], cross.along_z[3]}}),
+                      own[0].pieces);
+        }
+        crosses.push_back(offered);
+        c = test::context(append_choice(*c.program, made.at(cross.along_x)).value(), cross.gate);
+    }
+    EXPECT_FALSE(crosses[1]);
+    EXPECT_TRUE(crosses.back());
+}
+
+TEST(OverlappingRectangleTests, ALandingWithNoPlaceOfItsOwnInReachIsDropped) {
+    // A hop back onto the face. From its middle all it reaches is the overlap: one landing, the larger rectangle's. From
+    // nearer the +z arm the smaller rectangle has places the larger lacks, and the larger none: that one alone, so what
+    // a rectangle adds in reach decides before its size. Nearer both ends each has its own places: both.
+    const std::vector<std::pair<std::array<double, 2>, std::string>> cases{
+        {{0., 0.}, "x"}, {{0., 4.}, "z"}, {{4., 4.}, "both"}};
+    for (const auto& [at, kept] : cases) {
+        SCOPED_TRACE(kept);
+        CrossFace cross(at[0], at[1]);
+        std::set<Region> expected;
+        if (kept != "z") expected.insert(cross.along_x);
+        if (kept != "x") expected.insert(cross.along_z);
+        EXPECT_EQ(expected, rectangles(jumps_onto(at_start(cross.gate), cross.face)));
+        // With no gate nothing is known to be out of reach.
+        EXPECT_EQ((std::set<Region>{cross.along_x, cross.along_z}),
+                  rectangles(jumps_onto(at_start(cross.gate, false), cross.face)));
+    }
+}
+
+TEST(OverlappingRectangleTests, ACeilingHitWithNoPlaceOfItsOwnInReachIsDropped) {
+    // A cross-shaped ceiling 2.6 over the feet, over all a jump reaches by its hit: the hit is on the larger rectangle
+    // alone, and on both with no gate.
+    const Scene scene = standing_on({{"start", json("[-12, 0, -12, 12, 1, 12]")}, {"lid", json("[-9, 3.6, -3, 9, 4, 3]")},
+                                     {"near", json("[-3, 3.6, -6, 3, 4, -3]")}, {"far", json("[-3, 3.6, 3, 3, 4, 6]")}},
+                                    0., 0.);
+    InteractionGate gate(scene);
+    std::map<bool, std::set<Region>> hits;
+    for (const bool gated : {true, false})
+        for (const MovementChoice& choice : generate_choices(MovementType::ceiling, at_start(gate, gated)))
+            if (choice.profile.contact_events.at(0).role == ContactRole::ceiling) hits[gated].insert(rectangle_of(choice));
+    ASSERT_EQ(2u, hits[false].size());
+    const auto area = [](const Region& r) { return (r[2] - r[0]) * (r[3] - r[1]); };
+    const Region larger = *std::max_element(hits[false].begin(), hits[false].end(),
+                                            [&](const Region& a, const Region& b) { return area(a) < area(b); });
+    EXPECT_EQ((std::set<Region>{larger}), hits[true]);
+}
+
+TEST(OverlappingRectangleTests, MovesOverDifferentEdgesAreNeverDuplicates) {
+    // Diagonally off a step's corner, stepping up across its -x edge and across its -z edge allow the same places at
+    // every state, but the edge decides which side is tried first: both stay.
+    const Scene scene = standing_on({{"start", json("[-6, 0, -6, 6, 1, 6]")}, {"step", json("[1, 1, 1, 4, 1.5, 4]")}},
+                                    .65, .65);
+    InteractionGate gate(scene);
+    const GenerationContext c = at_start(gate);
+    std::vector<MovementChoice> steps;
+    for (MovementChoice& choice : generate_choices(MovementType::stepping, c))
+        if (choice.profile.case_events.at(0).movement_case == MovementCase::normal_step) steps.push_back(std::move(choice));
+    ASSERT_EQ(2u, steps.size());
+    for (const std::size_t i : {0, 1})
+        EXPECT_TRUE(covered(c, steps[i].profile.position_constraints, steps[1 - i].profile.position_constraints, false));
+    EXPECT_EQ((std::vector<bool>{false, false}), duplicate_moves(c, false, {&steps[0], &steps[1]}));
+}
+
+// Which of the hops back onto the cross from (x, z) are kept, the landing rules calling `backward` ones ("x", "z")
+// backward, whichever is made first. One for its places outside the other only is marked "'".
+std::set<std::string> kept_hops(double x, double z, const std::set<std::string>& backward) {
+    CrossFace cross(x, z);
+    const std::map<Region, MovementChoice> all = jumps_onto(at_start(cross.gate, false), cross.face);
+    std::optional<std::set<std::string>> out;
+    for (const std::vector<std::string>& order : {std::vector<std::string>{"x", "z"}, {"z", "x"}}) {
+        std::map<std::string, MovementChoice> hops{{"x", all.at(cross.along_x)}, {"z", all.at(cross.along_z)}};
+        for (const std::string& name : backward) hops.at(name).backward_verdict = BackwardVerdict{};
+        const std::vector<bool> dropped =
+            duplicate_moves(at_start(cross.gate), true, {&hops.at(order[0]), &hops.at(order[1])});
+        std::set<std::string> kept;
+        for (std::size_t i = 0; i < 2; ++i) {
+            if (dropped[i]) continue;
+            const MovementChoice& hop = hops.at(order[i]);
+            kept.insert(order[i] + (hop.own_places.empty() ? "" : "'"));
+            for (const OwnPlace& own : hop.own_places) {
+                EXPECT_EQ(contact_region_offset(hop.profile.contact_events.at(0)), own.state);
+                EXPECT_FALSE(own.pieces.empty());
+                const Region other = order[i] == "x" ? cross.along_z : cross.along_x;
+                for (const Region& piece : own.pieces) {
+                    EXPECT_EQ(piece, within(piece, rectangle_of(hop)));
+                    EXPECT_EQ((std::vector<Region>{piece}), outside(piece, other));
+                }
+            }
+        }
+        EXPECT_TRUE(!out || *out == kept) << "the order made decides";
+        out = kept;
+    }
+    return *out;
+}
+
+TEST(OverlappingRectangleTests, OfTwoThatCoverEachOtherTheHigherPriorityOneStays) {
+    // From the middle each rectangle has what the other has in reach; x is the larger.
+    using Names = std::set<std::string>;
+    EXPECT_EQ((Names{"x"}), kept_hops(0., 0., {}));
+    EXPECT_EQ((Names{"x"}), kept_hops(0., 0., {"z"}));
+    EXPECT_EQ((Names{"z"}), kept_hops(0., 0., {"x"}));  // the smaller, as the larger is backward
+    EXPECT_EQ((Names{"x"}), kept_hops(0., 0., {"x", "z"}));
+}
+
+TEST(OverlappingRectangleTests, OneInsideAnotherIsDroppedUnlessTheOtherHasLowerPriority) {
+    // Nearer the +z arm all x has in reach z has too, and z more.
+    using Names = std::set<std::string>;
+    EXPECT_EQ((Names{"z"}), kept_hops(0., 4., {}));
+    EXPECT_EQ((Names{"z"}), kept_hops(0., 4., {"x"}));
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(0., 4., {"z"}));  // x keeps its priority, z is held for its own places
+    EXPECT_EQ((Names{"z"}), kept_hops(0., 4., {"x", "z"}));
+}
+
+TEST(OverlappingRectangleTests, OfTwoWithPlacesOfTheirOwnTheLowerPriorityOneIsForItsOwn) {
+    // Nearer both arms each has places the other lacks: both stay, and where both are the higher priority one is the
+    // move, else the larger.
+    using Names = std::set<std::string>;
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(4., 4., {}));
+    EXPECT_EQ((Names{"x'", "z"}), kept_hops(4., 4., {"x"}));
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(4., 4., {"z"}));
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(4., 4., {"x", "z"}));
+}
+
+TEST(OverlappingRectangleTests, OneInsideTwoOthersTogetherIsDroppedUnlessOneHasLowerPriority) {
+    // Two large rectangles, low x with low z and high x with high z, overlapping about the start. The face's other two
+    // rectangles, long along x and along z through the overlap, lie in reach within those two together, though in
+    // neither alone. With one of the two backward its places are no longer taken, so both long ones stay for them.
+    const Scene scene = standing_on({{"start", json("[-1, 0, -2, 1, 1, 2]")}, {"low_x", json("[-12, 0, -12, -1, 1, 2]")},
+                                     {"low_z", json("[-1, 0, -12, 1, 1, -2]")}, {"high_x", json("[1, 0, -2, 12, 1, 12]")},
+                                     {"high_z", json("[-1, 0, 2, 1, 1, 12]")}}, 0., 0.);
+    InteractionGate gate(scene);
+    const std::string face = gate.geometry().start_face(scene).name;
+    const std::map<Region, MovementChoice> all = jumps_onto(at_start(gate, false), face);
+    ASSERT_EQ(4u, all.size());
+    const auto name = [](const Region& r) {
+        return std::string(r[0] < -5. ? "-" : "") + (r[2] > 5. ? "+" : "") + "x" + (r[1] < -5. ? "-" : "") +
+               (r[3] > 5. ? "+" : "") + "z";
+    };
+    using Names = std::set<std::string>;
+    const auto kept = [&](const Names& backward) {
+        std::map<Region, MovementChoice> hops = all;
+        std::vector<MovementChoice*> moves;
+        std::vector<std::string> names;
+        for (auto& [r, hop] : hops) {
+            if (backward.count(name(r))) hop.backward_verdict = BackwardVerdict{};
+            moves.push_back(&hop);
+            names.push_back(name(r));
+        }
+        const std::vector<bool> dropped = duplicate_moves(at_start(gate), true, moves);
+        Names out;
+        for (std::size_t i = 0; i < moves.size(); ++i)
+            if (!dropped[i]) out.insert(names[i]);
+        return out;
+    };
+    EXPECT_EQ((Names{"-x-z", "+x+z"}), kept({}));
+    EXPECT_EQ((Names{"-x-z", "+x+z"}), kept({"-+xz", "x-+z"}));
+    EXPECT_EQ((Names{"-x-z", "+x+z", "-+xz", "x-+z"}), kept({"-x-z"}));
+    EXPECT_EQ((Names{"-x-z", "+x+z"}), kept({"-x-z", "+x+z", "-+xz", "x-+z"}));
+}
+
+TEST(OverlappingRectangleTests, AMoveInsideTwoOthersIsDroppedForTheOneOfItsPriority) {
+    // x inside a backward z and a forward z: the forward one takes both of them, in any order.
+    CrossFace cross(0., 4.);
+    const std::map<Region, MovementChoice> all = jumps_onto(at_start(cross.gate, false), cross.face);
+    MovementChoice inside = all.at(cross.along_x), forward = all.at(cross.along_z), backward = forward;
+    backward.backward_verdict = BackwardVerdict{};
+    std::vector<MovementChoice*> moves{&inside, &backward, &forward};
+    std::sort(moves.begin(), moves.end());
+    do {
+        const std::vector<bool> dropped = duplicate_moves(at_start(cross.gate), true, moves);
+        for (std::size_t i = 0; i < moves.size(); ++i) EXPECT_EQ(moves[i] != &forward, dropped[i]);
+    } while (std::next_permutation(moves.begin(), moves.end()));
+}
+
+TEST(OverlappingRectangleTests, TheLandingRulesVerdictsDecideWhichLandingStays) {
+    // From start (x 0..1, z -2.5..-1.5) onto a lower corner-shaped top: `leg`, narrow in x and running on along z, and
+    // `bar`, long in x. The leg's end is out of reach, so all it has in reach lies in the bar, which has more. The guide
+    // set `target` makes the landing rules judge them alike or not.
+    const Scene scene = standing_on({{"start", json("[0, 0, -2.5, 1, 1, -1.5]")}, {"bar", json("[3, -1, 2, 9, 0, 3]")},
+                                     {"leg", json("[3, -1, 3, 4, 0, 14]")}}, .5, -2., {.25, .15});
+    InteractionGate gate(scene);
+    const Face& top = gate.geometry().face("bar+leg");
+    ASSERT_EQ(2u, top.regions.size());
+    const Region leg = top.regions[0][2] < top.regions[1][2] ? top.regions[0] : top.regions[1],
+                 bar = top.regions[0][2] < top.regions[1][2] ? top.regions[1] : top.regions[0];
+    struct Case {
+        const char* name;
+        std::array<double, 4> target;  // x0, z0, x1, z1
+        RuleMode closer, arrives_away;
+        std::set<std::string> kept, backward;
+    };
+    const Case cases[] = {
+        {"neither backward", {20., 20., 21., 21.}, RuleMode::on, RuleMode::off, {"bar"}, {}},
+        {"both backward", {-9., -2., -8., -1.}, RuleMode::on, RuleMode::off, {"bar"}, {"bar"}},
+        // The bar passes the target within its reach, the leg stays short of it.
+        {"the bar alone backward", {5., 1., 5.2, 1.2}, RuleMode::off, RuleMode::on, {"bar", "leg"}, {"bar"}},
+        // Just nearer the bar than the decision is, and just farther from the leg.
+        {"the leg alone backward", {5., -2.95, 5.1, -2.85}, RuleMode::on, RuleMode::off, {"bar"}, {}},
+    };
+    for (const Case& k : cases) {
+        SCOPED_TRACE(k.name);
+        GenerationContext c = at_start(gate);
+        Forward forward{{.5, -2.}, {}};
+        forward.target = {NumBox{k.target[0], 0., k.target[1], k.target[2], 1., k.target[3]}};
+        forward.rules = BackwardRules{k.closer, k.arrives_away, .001, .05};
+        c.forward = forward;
+        // What the rules say of each alone, on its part in reach.
+        std::set<std::string> judged, kept, backward;
+        const std::map<Region, MovementChoice> made = jumps_onto(c, top.name);
+        ASSERT_FALSE(made.empty());
+        const std::int64_t landing = contact_region_offset(made.begin()->second.profile.contact_events.at(0));
+        for (const auto& [name, r] : {std::pair{"bar", bar}, {"leg", leg}}) {
+            const std::optional<Region> part = reachable_part(c, r, landing, true);
+            ASSERT_TRUE(part);
+            if (judge_region(forward, backward_measures(forward, part).value())) judged.insert(name);
+        }
+        const std::string k_name = k.name;
+        EXPECT_EQ(k_name == "neither backward" ? (std::set<std::string>{})
+                  : k_name == "both backward"  ? (std::set<std::string>{"bar", "leg"})
+                  : k_name == "the bar alone backward" ? (std::set<std::string>{"bar"})
+                                                       : (std::set<std::string>{"leg"}),
+                  judged);
+        for (const auto& [r, choice] : made) {
+            const std::string name = r == bar ? "bar" : "leg";
+            kept.insert(name);
+            // Beside the leg the backward bar is only for its places past it.
+            EXPECT_EQ(name == "bar" && k.kept.size() == 2, !choice.own_places.empty());
+            if (choice.backward_verdict) backward.insert(name);
+        }
+        EXPECT_EQ(k.kept, kept);
+        EXPECT_EQ(k.backward, backward);
+    }
+}
+
+TEST(OverlappingRectangleTests, NoRunOrHopIsLost) {
+    // Faces of two or three overlapping rectangles, simulated paths of random facings from a random start. A path that
+    // stays on the face and, once out of a rectangle, never needs it again satisfies the rows of a generated run of its
+    // length, in its own places, and that run passes its check; a hop landing on the face likewise a generated hop. (A
+    // path that needs a rectangle again is the accepted loss: "we cant go back".)
+    test::Random rng(20261226);
+    const auto quarter = [&](std::int64_t lo, std::int64_t hi) { return .25 * static_cast<double>(rng.randint(lo, hi)); };
+    int runs_checked = 0, crossings = 0, hops_checked = 0, faces = 0;
+    for (int sample = 0; sample < 40; ++sample) {
+        SCOPED_TRACE(sample);
+        // Blocks through or beside the first, each overlapping it in player space.
+        const double x1 = quarter(2, 24), z1 = quarter(2, 8);
+        std::vector<std::pair<std::string, Value>> blocks{
+            {"start", array({real(0.), real(0.), real(0.), real(x1), real(1.), real(z1)})}};
+        for (int k = 0; k < rng.randint(1, 2); ++k) {
+            const double a = quarter(-4, 20), w = quarter(2, 12), depth = quarter(1, 24);
+            const bool above = rng.random() < .5;
+            blocks.emplace_back("b" + std::to_string(k),
+                                array({real(a), real(0.), real(above ? z1 : -depth), real(a + w), real(1.),
+                                       real(above ? z1 + depth : 0.)}));
+        }
+        const double x = rng.uniform(0., x1), z = rng.uniform(0., z1);
+        const Scene scene = standing_on(blocks, x, z, {rng.uniform(-.1, .1), rng.uniform(-.1, .1)});
+        InteractionGate gate(scene);
+        const Face& face = gate.geometry().start_face(scene);
+        if (face.regions.size() < 2) continue;
+        ++faces;
+        const auto in = [](const Region& r, const std::array<double, 2>& p) {
+            return r[0] <= p[0] && p[0] <= r[2] && r[1] <= p[1] && p[1] <= r[3];
+        };
+        const GenerationContext first = at_start(gate);
+        const std::optional<Region> start = last_held_rectangle(first, face);
+        ASSERT_TRUE(start);
+        // Every plain run of kRuns ticks.
+        constexpr int kRuns = 8;
+        std::vector<Program> level{*first.program};
+        for (int tick = 0; tick < kRuns; ++tick) {
+            std::vector<Program> next;
+            for (const Program& p : level)
+                for (const auto& [r, choice] : run_ticks(test::context(p, gate)))
+                    next.push_back(append_choice(p, choice).value());
+            level = std::move(next);
+        }
+        ASSERT_FALSE(level.empty());
+        std::vector<Program> hops;
+        for (const auto& [r, choice] : jumps_onto(first, face.name))
+            hops.push_back(append_choice(*first.program, choice).value());
+        const auto satisfied = [&](const Program& p, const std::vector<std::array<double, 2>>& path) {
+            return std::all_of(p.profile.position_constraints.begin(), p.profile.position_constraints.end(),
+                               [&](const ConstraintRow& r) {
+                                   const double at = path.at(static_cast<std::size_t>(r.t1.value()))
+                                                         .at(r.mode == ConstraintMode::x ? 0 : 1);
+                                   return r.cmp == Comparison::greater_equal ? at >= r.rhs : at <= r.rhs;
+                               }) &&
+                   std::all_of(p.own_places.begin(), p.own_places.end(),
+                               [&](const OwnPlace& own) {
+                                   return std::any_of(own.pieces.begin(), own.pieces.end(), [&](const Region& piece) {
+                                       return in(piece, path.at(static_cast<std::size_t>(own.state)));
+                                   });
+                               }) &&
+                   !gate.check_program(std::make_shared<const Program>(p));
+        };
+        const auto simulated = [&](const Program& p) {  // full-speed pushes along a wandering heading
+            Problem problem;
+            static_cast<Model&>(problem) =
+                gate.analysis(std::make_shared<const Program>(p))->envelopes.model.value();
+            problem.walls.clear();
+            problem.contacts.clear();
+            problem.movement.reset();
+            problem.vertical.reset();
+            std::vector<double> yaw;
+            double heading = rng.uniform(-180., 180.);
+            for (std::int64_t t = 0; t < problem.ticks; ++t) {
+                yaw.push_back(heading);
+                heading += rng.random() < .15 ? rng.uniform(-180., 180.) : rng.uniform(-30., 30.);
+            }
+            return validate(problem, yaw).positions;
+        };
+        for (int path = 0; path < 60; ++path) {
+            const std::vector<std::array<double, 2>> ran = simulated(level.front());
+            // The rectangles along the path: the same while the player is in it, then one not left yet.
+            std::function<std::optional<int>(std::size_t, std::vector<Region>)> labels =
+                [&](std::size_t state, std::vector<Region> used) -> std::optional<int> {
+                if (state == kRuns) return static_cast<int>(used.size()) - 1;
+                if (in(used.back(), ran[state])) return labels(state + 1, used);
+                for (const Region& r : face.regions)
+                    if (std::find(used.begin(), used.end(), r) == used.end() && in(r, ran[state])) {
+                        std::vector<Region> more = used;
+                        more.push_back(r);
+                        if (const std::optional<int> found = labels(state + 1, more)) return found;
+                    }
+                return std::nullopt;
+            };
+            if (const std::optional<int> crossed = labels(0, {*start})) {
+                ++runs_checked;
+                crossings += *crossed > 0;
+                EXPECT_TRUE(std::any_of(level.begin(), level.end(),
+                                        [&](const Program& p) { return satisfied(p, ran); }));
+            }
+            if (hops.empty()) continue;
+            const std::vector<std::array<double, 2>> hopped = simulated(hops.front());
+            const std::array<double, 2>& landing = hopped.at(hopped.size() - 2);  // the landing input's state
+            if (std::none_of(face.regions.begin(), face.regions.end(), [&](const Region& r) { return in(r, landing); }))
+                continue;
+            ++hops_checked;
+            EXPECT_TRUE(std::any_of(hops.begin(), hops.end(), [&](const Program& p) { return satisfied(p, hopped); }));
+        }
+    }
+    EXPECT_GT(faces, 25);
+    EXPECT_GT(runs_checked, 500);
+    EXPECT_GT(crossings, 50);
+    EXPECT_GT(hops_checked, 200);
 }
 
 }  // namespace

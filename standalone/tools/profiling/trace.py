@@ -381,7 +381,6 @@ CHECKS = dict(
     interaction_row_unreachable='single-row reachability',
     interaction_region_unreachable='region reachability',
     interaction_distance_unreachable='distance reachability',
-    required_interaction_unreachable='required contact reachability',
     contact_reach_contradiction='contact reachability',
     launch_support_not_left='leaving the launch support',
     search_policy='search policy (time, hard-anchor latch or minimum-run bound)',

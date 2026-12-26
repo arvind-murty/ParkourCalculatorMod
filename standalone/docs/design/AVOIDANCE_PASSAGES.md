@@ -280,9 +280,10 @@ would not. Guide preferences and timeouts never establish exclusions.
 A finite contact on a face of several rectangles (a merged ceiling, a top split by a
 taller neighbour) is one program per rectangle, made by generation before any solve: the face's `regions`, its
 largest rectangles (they may overlap; [scene surfaces](SCENE_SURFACES.md)), each reachable at the contact tick
-(`reachable_rectangle`, `movement/cases`), with its four rows in the program's profile at that tick. The repair never
-chooses a rectangle: its items are hit faces only, and it reads the program's rectangle from its rows
-(`contact_rectangle`, `movement/contact_combinations`) where it needs where the player stands.
+(`reachable_rectangle`, `movement/cases`) and no [duplicate](OBSTACLE_RELEVANCE.md#overlapping-rectangles), with its
+four rows in the program's profile at that tick. The repair never chooses a rectangle: its items are hit faces only,
+and it reads the program's rectangle from its rows (`contact_rectangle`, `movement/contact_combinations`) where it
+needs where the player stands.
 
 Encounter preparation likewise batches active-member checks and then candidate
 face-row checks within each phase. Full proofs, exclusion order and the existing

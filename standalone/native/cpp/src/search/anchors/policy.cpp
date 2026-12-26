@@ -284,50 +284,16 @@ TransferStructure AnchorScene::transfer_structure(const Program& program, std::i
     return out;
 }
 
-SearchCaps search_caps(const Object& request) {
-    SearchCaps caps;
-    if (const Value* cap = get(request, "maxJumps")) caps.max_jumps = num(*cap);
-    if (const Value* cap = get(request, "maxTotalRunTicks")) caps.max_total_run_ticks = num(*cap);
-    if (const Value* cap = get(request, "maxRunTicksPerJump")) caps.max_run_ticks_per_jump = num(*cap);
-    return caps;
-}
-
-std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program) {
+bool within_caps(const SearchCaps& caps, const Program& program) {
+    const std::optional<std::vector<std::int64_t>>& allowed = caps.initial_jump_inputs;
+    if (!allowed) return true;
     const Profile& p = program.profile;
-    std::int64_t jumps = 0, runs = 0;
-    std::optional<std::int64_t> first_jump;
-    for (std::int64_t t = 0; t < p.duration; ++t) {
-        if (p.grounded[t] && p.jump[t]) {
-            ++jumps;
-            if (!first_jump) first_jump = t;
-        } else if (p.grounded[t]) {
-            ++runs;
-        }
-    }
-    if (caps.max_jumps && jumps > *caps.max_jumps) return ExclusionReason::accepted_program;
-    if (caps.max_total_run_ticks && runs > *caps.max_total_run_ticks) return ExclusionReason::accepted_program;
-    if (caps.max_run_ticks_per_jump) {
-        std::int64_t run = 0;
-        for (std::int64_t t = 0; t < p.duration; ++t) {
-            run = p.grounded[t] && !p.jump[t] ? run + 1 : 0;
-            if (run > *caps.max_run_ticks_per_jump) return ExclusionReason::accepted_program;
-        }
-    }
-    if (const std::optional<std::vector<std::int64_t>>& allowed = caps.initial_jump_inputs) {
-        bool ok = false;
-        if (first_jump) {
-            ok = std::find(allowed->begin(), allowed->end(), *first_jump) != allowed->end();
-        } else {
-            std::int64_t latest = 0;
-            for (std::int64_t t : *allowed) latest = std::max(latest, t);
-            ok = p.duration <= latest;
-        }
-        if (!ok) return ExclusionReason::initial_jump_inputs;
-    }
-    return std::nullopt;
+    for (std::int64_t t = 0; t < p.duration; ++t)
+        if (p.grounded[t] && p.jump[t]) return std::find(allowed->begin(), allowed->end(), t) != allowed->end();
+    std::int64_t latest = 0;
+    for (std::int64_t t : *allowed) latest = std::max(latest, t);
+    return p.duration <= latest;
 }
-
-bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_refusal(caps, program); }
 
 EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, const Route& route,
                             const Envelopes* reach, const std::vector<NumBox>& target) const {

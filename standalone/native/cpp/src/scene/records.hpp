@@ -73,12 +73,7 @@ void describe(R& s, V& v, LadderSettings*) {
 
 template <class R, class V>
 void describe(R& s, V& v, MovementSearch*) {
-    v.opt("maxInputs", s.max_inputs);
-    v.opt("maxPrefixes", s.max_prefixes);
-    v.opt("maxQueuedPrefixes", s.max_queued_prefixes);
-    v.opt("maxChoicesPerType", s.max_choices_per_type);
     v.opt("maxEntryInputs", s.max_entry_inputs);
-    v.opt("expansionsPerProposal", s.expansions_per_proposal);
     v.opt("types", s.types);
 }
 
@@ -139,19 +134,11 @@ void describe(R& s, V& v, Scene*) {
     v.req("blocks", s.blocks);
     v.req("inputs", s.inputs);
     v.req("objective", s.objective);
-    v.req("maxJumps", s.max_jumps);
-    v.req("maxPrefixes", s.max_prefixes);
-    v.req("maxQueuedPrefixes", s.max_queued_prefixes);
-    v.req("maxRunTicksPerJump", s.max_run_ticks_per_jump);
-    v.req("maxTotalRunTicks", s.max_total_run_ticks);
-    v.req("maxFlightInputs", s.max_flight_inputs);
     v.req("stairBoost", s.stair_boost);
     v.opt("collisionScene", s.collision_scene);
     v.opt("maxWallHits", s.max_wall_hits);
     v.opt("maxWallHitCandidates", s.max_wall_hit_candidates);
     v.opt("maxContactCombinations", s.max_contact_combinations);
-    v.opt("maxSteppingProfiles", s.max_stepping_profiles);
-    v.opt("maxCombinedEvents", s.max_combined_events);
     v.opt("ceilingHits", s.ceiling_hits);
     v.opt("climbableCells", s.climbable_cells);
     v.opt("ladderSearch", s.ladder_search);

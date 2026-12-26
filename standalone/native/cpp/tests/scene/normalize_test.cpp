@@ -58,6 +58,23 @@ TEST(ObstacleGeometryTests, CollisionBoxesDeriveSupportsAndSurviveNormalizationW
     EXPECT_TRUE(json_eq(json("1"), path_of(result, {"blocks", std::size_t{1}, "solidIndex"})));
 }
 
+TEST(ObstacleGeometryTests, RetiredLimitsAreDroppedAndUnknownFieldsAreRefused) {
+    Object request = fields(scene());
+    put(request, "movementSearch", json(R"({"types": ["normal"]})"));
+    const Value plain = to_value(prepare_scene(object(request)));
+    Object older = request;
+    put(older, "maxJumps", integer_value(1));
+    put(older, "maxPrefixes", integer_value(1));
+    put(older, "maxTotalRunTicks", integer_value(0));
+    put(older, "movementSearch",
+        json(R"({"types": ["normal"], "maxPrefixes": 1, "maxQueuedPrefixes": 1, "maxChoicesPerType": 1})"));
+    EXPECT_TRUE(json_eq(plain, to_value(prepare_scene(object(older)))));
+    put(older, "movementSearch", json(R"({"types": ["normal"], "maxPrograms": 1})"));
+    EXPECT_THROW(prepare_scene(object(older)), std::invalid_argument);
+    put(request, "maxPrograms", integer_value(1));
+    EXPECT_THROW(prepare_scene(object(request)), std::invalid_argument);
+}
+
 // A block is one box, and face names join block ids with '+' and add " X+" and "#n", so those ids are refused.
 TEST(ObstacleGeometryTests, BlocksAreOneBoxWithIdsFreeOfFaceNameCharacters) {
     Value request = scene();

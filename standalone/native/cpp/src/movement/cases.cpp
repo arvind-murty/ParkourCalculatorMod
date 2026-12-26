@@ -184,11 +184,16 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
 
 namespace {
 
+// Whether a row is a horizontal one held at one state.
+bool held_alone(const ConstraintRow& r) {
+    return (r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2;
+}
+
 // The horizontal rows held at one state, by state.
 std::map<std::int64_t, std::vector<ConstraintRow>> held_by_state(const std::vector<ConstraintRow>& rows) {
     std::map<std::int64_t, std::vector<ConstraintRow>> held;
     for (const ConstraintRow& r : rows)
-        if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2) held[*r.t1].push_back(r);
+        if (held_alone(r)) held[*r.t1].push_back(r);
     return held;
 }
 
@@ -217,6 +222,25 @@ bool rows_reachable(const GenerationContext& context, const std::vector<Constrai
         // The state itself, not the tick's Y phase (the same x/z): a move can end on the approach's last state.
         if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, state, label, jumping,
                                  {MovementPhase::state})[0])
+            return false;
+    }
+    return true;
+}
+
+bool covered(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
+             const std::vector<ConstraintRow>& other, bool jumping) {
+    if (!context.gate) return false;
+    // A row that names no one state's x or z is not compared by region: both must have it.
+    for (const ConstraintRow& r : other)
+        if (!held_alone(r) && std::find(rows.begin(), rows.end(), r) == rows.end()) return false;
+    const auto own = held_by_state(rows);
+    for (const auto& [state, at] : held_by_state(other)) {
+        const auto held = own.find(state);
+        const std::optional<Region> part = reachable_part(
+            context, rows_region(held == own.end() ? std::vector<ConstraintRow>{} : held->second), state, jumping);
+        if (!part) return true;  // `rows` allow no path
+        const Region allowed = rows_region(at);
+        if ((*part)[0] < allowed[0] || (*part)[1] < allowed[1] || (*part)[2] > allowed[2] || (*part)[3] > allowed[3])
             return false;
     }
     return true;

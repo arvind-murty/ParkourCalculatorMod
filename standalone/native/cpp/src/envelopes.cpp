@@ -77,9 +77,10 @@ std::map<std::pair<std::int64_t, int>, Interval> row_bounds(const std::vector<Co
 }
 
 // A tick's movement range on one axis from its start velocity bounds and push, unpadded; clamped on a ladder tick.
+// A horizontal inertia threshold would also have to let a speed below it count as 0.
 Interval tick_movement(double v_lo, double v_hi, double magnitude, bool ladder) {
-    double movement_lo = std::min(v_lo, 0.) - magnitude;
-    double movement_hi = std::max(v_hi, 0.) + magnitude;
+    double movement_lo = v_lo - magnitude;
+    double movement_hi = v_hi + magnitude;
     if (ladder) {
         movement_lo = clamp(movement_lo);
         movement_hi = clamp(movement_hi);
@@ -134,6 +135,8 @@ Swept forward_pass(std::int64_t first, std::int64_t last, std::array<double, 2> 
                 if ((direction > 0 && (lo > plane + 1e-7 || hi + movement_hi < plane - 1e-7)) ||
                     (direction < 0 && (hi < plane - 1e-7 || lo + movement_lo > plane + 1e-7)))
                     out.contradiction = reason(tick + 1, axis, ProofReason::contact_reach_contradiction);
+                // The wall cuts the move short of its range.
+                move[axis] = {std::min(move[axis][0], 0.), std::max(move[axis][1], 0.)};
                 p_lo[axis] = p_hi[axis] = plane;
                 v_lo[axis] = v_hi[axis] = 0.;
                 continue;

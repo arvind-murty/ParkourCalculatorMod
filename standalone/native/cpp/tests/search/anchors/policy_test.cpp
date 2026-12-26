@@ -64,7 +64,7 @@ Scene scene(const std::string& goal = "[0, 0, 2, 1, 3, 3]", const std::string& e
         "geometryBounds": [-5, -5, -5, 12, 10, 10], "startBlock": "start", "goalBlock": "goal", "blocks": [
             {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "mid", "boxes": [[4, 0, 0, 5, 2, 1]]},
             {"id": "optional", "boxes": [[6, 0, 0, 7, 2, 1]]}, {"id": "goal", "boxes": [)" + goal + "]}" + extra + R"(],
-        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"]}})"));
 }
 
 // `extra` is the JSON of further blocks, each with a leading comma.
@@ -75,7 +75,7 @@ Scene flush_scene(const std::string& extra = "") {
         "blocks": [{"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "A", "boxes": [[2, 0, 0, 3, 1, 1]]},
                    {"id": "B", "boxes": [[3, 0, 0, 4, 1, 1]]}, {"id": "goal", "boxes": [[6, 0, 0, 7, 1, 1]]})" +
                               extra + R"(],
-        "objective": {"axis": "X", "sense": "MAX"}, "movementSearch": {"types": ["normal", "stepping"], "maxInputs": 60}})"));
+        "objective": {"axis": "X", "sense": "MAX"}, "movementSearch": {"types": ["normal", "stepping"]}})"));
 }
 
 std::string block_json(const std::string& id, const std::string& box) {
@@ -249,7 +249,7 @@ TEST(EncounterGroupTests, HitOnlyBlockExtendsTheChain) {
         "blocks": [{"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "a", "boxes": [[3, 0, 0, 4, 1, 1]]},
                    {"id": "w", "boxes": [[4, 0, 0, 5, 10, 1]]}, {"id": "f", "boxes": [[5, 0, 0, 6, 1.5, 1]]},
                    {"id": "goal", "boxes": [[0, 0, 3, 1, 1, 4]]}],
-        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"]}})");
     auto g = groups(request, {"a"});
     EXPECT_TRUE(json_eq(json(R"(["a", "f", "w"])"), member_blocks(request, g[{0, 0}])));
     EXPECT_TRUE(json_eq(json(R"(["a", "f"])"), key(g[{0, 0}], "landings")));
@@ -661,7 +661,7 @@ Scene lined_up_scene() {
         "geometryBounds": [-5, -5, -5, 10, 10, 12], "startBlock": "start", "goalBlock": "goal", "blocks": [
             {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "a", "boxes": [[0, 0, 3, 1, 1, 4]]},
             {"id": "b", "boxes": [[3, 0, 6, 4, 1, 7]]}, {"id": "goal", "boxes": [[0, 0, 9, 1, 1, 10]]}],
-        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"]}})"));
 }
 
 TEST(AnchorPolicyTests, LinedUpFacesKeepEdgeGuidesUntilOneCollapses) {
@@ -1225,7 +1225,7 @@ TEST(AnchorPolicyTests, ANotchedGoalKeepsItsTerminalPointOnTheFace) {
         "geometryBounds": [-5, -5, -5, 10, 10, 10], "startBlock": "start", "goalBlock": "goal",
         "blocks": [{"id": "start", "boxes": [[0, 0, -3, 1, 1, -2]]}, {"id": "goal", "boxes": [[0, 0, 0, 4, 1, 4]]},
                    {"id": "notch", "boxes": [[1, 1, 2, 3, 4, 5]]}],
-        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"]}})"));
     const GuidePlan guides = build_guides(s, goal_spec(s, kNull), anchor_settings(json("{}"), s));
     const GuidePoint& point = guides.points.back();
     const SceneGeometry& geometry = scene_geometry(s);
@@ -1309,7 +1309,6 @@ std::set<Transfer> generated_transfers(const Scene& s, const Program& root, cons
     GenerationContext c;
     c.program = std::make_shared<const Program>(root);
     c.state = boundary_state(root);
-    c.max_inputs = 40;
     c.scene = std::make_shared<const GenerationScene>(s);
     c.launch = a.launch_of(root);
     const EntryKey own = face_key(a.takeoff_launch(root).value());
@@ -1360,7 +1359,6 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
-        c.max_inputs = 40;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
         c.launch = AnchorScene(s).launch_of(p);
         std::vector<MovementChoice> out;
@@ -1495,7 +1493,6 @@ TEST(AnchorPolicyTests, HardTransferKeepsArbitrarySourceSetupJumpsAndCountsThem)
         EXPECT_TRUE(json_eq(array({integer_value(hops)}), key(result, "transferJumps")));
         EXPECT_TRUE(json_eq(integer_value(hops + 1), key(local_counts(p), "J")));
         EXPECT_TRUE(valid(transfer(s, history(s, std::vector<std::string>(hops, "start")), 0, "start", "mid")));
-        EXPECT_FALSE(within_caps(search_caps(fields(object({{"maxJumps", integer_value(hops)}}))), p));
     }
 }
 
@@ -1544,17 +1541,6 @@ TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
     EXPECT_TRUE(json_eq(json("[0]"), key(result, "preparationJumps")));
     EXPECT_TRUE(json_eq(json("[12]"), key(result, "transferJumps")));
     EXPECT_TRUE(json_eq(json("2"), key(local_counts(landing), "J")));
-}
-
-TEST(AnchorPolicyTests, DeclaredCapsAreNotWidenedDuringRecovery) {
-    const Scene s = scene();
-    Program p = history(s, std::vector<std::string>(11, "start"));
-    p.profile.jump.assign(11, false);
-    EXPECT_TRUE(within_caps({}, p));
-    EXPECT_TRUE(within_caps(search_caps(fields(json(R"({"maxRunTicksPerJump": 11, "maxTotalRunTicks": 11})"))), p));
-    EXPECT_FALSE(within_caps(search_caps(fields(json(R"({"maxRunTicksPerJump": 10})"))), p));
-    p.notes.restored_run = RestoredRun{0, "r"};
-    EXPECT_FALSE(within_caps(search_caps(fields(json(R"({"maxTotalRunTicks": 10})"))), p));
 }
 
 TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDiagonal) {

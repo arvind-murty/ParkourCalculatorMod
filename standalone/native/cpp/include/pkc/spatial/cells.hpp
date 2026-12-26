@@ -12,6 +12,9 @@ using Rect = std::array<double, 4>;    // (u_lo, v_lo, u_hi, v_hi) on one plane
 // Subtract open obstacle from box; optionally keep shared boundaries.
 std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, bool boundaries = false);
 
+// The closed pieces of `a` outside `b`: `a` itself when they do not overlap, none when `b` covers it.
+std::vector<Rect> outside(const Rect& a, const Rect& b);
+
 NumBox point_box(const std::array<double, 3>& p);  // p = (x, y, z)
 // The cover's point nearest `point`; a tie keeps the smaller point, then the first.
 std::array<double, 3> nearest(const std::vector<NumBox>& cover, const std::array<double, 3>& point);

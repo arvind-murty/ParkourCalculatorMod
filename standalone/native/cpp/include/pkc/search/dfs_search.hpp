@@ -103,12 +103,11 @@ struct DfsOptions {
     std::string faces_id;          // the digest of the scene's face table
     std::vector<Program> roots;    // the first frame's parents
     std::string task_face;
-    SearchCaps caps;  // the admitted programs' caps
+    SearchCaps caps;  // the admitted programs' restriction
     bool minimum_run_pruning = false;
     double deadline = 0, started = 0, candidate_seconds = 0, score_seconds = 0;
-    std::int64_t batch_size = 1;
     NumericalBackend numerical_backend = NumericalBackend::ipopt;
-    std::int64_t prior_calls = 0, initial_expanded = 0;
+    std::int64_t prior_calls = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
     std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none
     // The records also get the node and leg solves' debug events, and feasible nodes keep their repair's accepted results.
@@ -184,6 +183,7 @@ private:
     bool frame_end(Frame& f, Record& chosen);
     CandidateRank witness_rank(const Record& record, Frame& f);
     bool improves(const Record& record) const;
+    void rank_arrivals(Frame& f);
     void commit_finish(Frame& f, Record& chosen);
     void confirm_at_budget_end();
     void succeed(Frame& f, const Program& program);

@@ -133,7 +133,7 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, const Con
             ConstraintRow row = at;
             row.cmp = cmp;
             row.mode = coordinate_mode(static_cast<Axis>(a));
-            row.name = "contact:region";
+            row.name = kContactRows;
             row.rhs = region.at(k + 2 * le);
             rows.push_back(std::move(row));
         }
@@ -171,7 +171,7 @@ std::optional<Region> named_rectangle(const std::vector<ConstraintRow>& rows, st
 std::optional<Region> contact_rectangle(const std::vector<ConstraintRow>& rows, const std::vector<CaseEvent>& cases,
                                         const ContactEvent& event) {
     const std::int64_t state = contact_region_offset(event);
-    if (std::optional<Region> own = named_rectangle(rows, state, "contact:region")) return own;
+    if (std::optional<Region> own = named_rectangle(rows, state, kContactRows)) return own;
     for (const CaseEvent& c : cases) {
         const Stepping s = stepping(c);
         if (s.after == After::top && s.face == event.face && s.state == state)

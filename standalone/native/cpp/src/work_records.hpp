@@ -8,13 +8,12 @@ namespace pkc::codec {
 
 template <>
 struct EnumNames<Termination> {
-    inline static constexpr std::array<std::pair<Termination, std::string_view>, 22> values{{
+    inline static constexpr std::array<std::pair<Termination, std::string_view>, 20> values{{
         {Termination::cancelled, "cancelled"},
         {Termination::consumer_closed, "consumer_closed"},
         {Termination::constraint_generation_deadline, "constraint_generation_deadline"},
         {Termination::contact_search_exhausted, "contact_search_exhausted"},
         {Termination::deadline, "deadline"},
-        {Termination::discovery_work_limit, "discovery_work_limit"},
         {Termination::error, "error"},
         {Termination::exhausted, "exhausted"},
         {Termination::first_feasible, "first_feasible"},
@@ -25,7 +24,6 @@ struct EnumNames<Termination> {
         {Termination::lower_bound_reached, "lower_bound_reached"},
         {Termination::numerical_call_limit, "numerical_call_limit"},
         {Termination::numerical_unknown, "numerical_unknown"},
-        {Termination::prefix_limit, "prefix_limit"},
         {Termination::running, "running"},
         {Termination::search_exhausted, "search_exhausted"},
         {Termination::suspended, "suspended"},

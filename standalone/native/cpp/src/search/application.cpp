@@ -63,7 +63,7 @@ const char* const kNumericalCounts[] = {"workerLaunches", "feasibleSeedReturns",
 // Settings no longer used, dropped from a task's settings.
 const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_slots", "objective_gap", "score_seconds",
                                         "score_call_limit", "final_call_limit", "spatial_seconds", "spatial_calls",
-                                        "spatial_candidates", "spatial_prefixes"};
+                                        "spatial_candidates", "spatial_prefixes", "max_candidates"};
 
 }  // namespace
 
@@ -104,14 +104,14 @@ namespace {
 // The ordinary jump from rest on `source_top` until it lands on `target_top` (the shared simulator with a target
 // top), or nullopt when it never lands.
 std::optional<Trace> ordinary_jump(double source_top, double target_top, double threshold) {
-    std::vector<std::optional<double>> jumps(200);
+    std::vector<std::optional<double>> jumps(kMaxMoveInputs);
     jumps[0] = kJumpVelocity;
     TraceOptions options;
     options.target_top = target_top;
     options.stop_on_landing = true;
-    Trace trace = trace_ladder_schedule(rest_state(source_top), std::vector<bool>(201, false),
-                                        std::vector<bool>(200, false), std::vector<bool>(200, false), jumps, {},
-                                        threshold, options);
+    Trace trace = trace_ladder_schedule(rest_state(source_top), std::vector<bool>(kMaxMoveInputs + 1, false),
+                                        std::vector<bool>(kMaxMoveInputs, false),
+                                        std::vector<bool>(kMaxMoveInputs, false), jumps, {}, threshold, options);
     if (trace.status != TraceStatus::landed) return std::nullopt;
     return trace;
 }
@@ -198,7 +198,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                 break;
             }
     }
-    const std::vector<MovementType> types = movement_settings(scene).domain.types;
+    const std::vector<MovementType> types = movement_settings(scene).types;
     const bool ceilings = std::find(types.begin(), types.end(), MovementType::ceiling) != types.end();
     if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
@@ -225,7 +225,6 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         GenerationContext context;
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
-        context.max_inputs = duration;
         // The ordinary jump from rest on the source top: its free trace's first `duration` inputs.
         const std::optional<MovementChoice> choice = traced_choice(
             MovementType::normal, context.state,
@@ -326,7 +325,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
 
 MovementSettings event_movement_settings(const Scene& scene) {
     MovementSettings cfg = movement_settings(scene);
-    std::vector<MovementType>& types = cfg.domain.types;
+    std::vector<MovementType>& types = cfg.types;
     types.erase(std::remove_if(types.begin(), types.end(),
                                [](MovementType t) {
                                    return t != MovementType::normal && t != MovementType::ceiling &&
@@ -416,7 +415,6 @@ struct Session {
     SearchCaps caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
-    std::int64_t batch_size = 24;
     bool minimum_run_pruning = true;
     NumericalBackend numerical_backend = NumericalBackend::ipopt;
 };
@@ -468,7 +466,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"movementGenerationPolicy", integer_value(17)},
         {"constraintGenerationPolicy", integer_value(kGenerationPolicy)},
         {"scene", scene_without_search(s.scene)},
-        {"domain", codec::encode(s.cfg.domain)},
+        {"domain", codec::encode(s.cfg)},
         {"roots", array(root_keys)},
         {"goals", array({})},
         {"terminal", kNull},
@@ -567,10 +565,8 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.started = s.started;
     o.candidate_seconds = s.candidate_seconds;
     o.score_seconds = s.score_seconds;
-    o.batch_size = s.batch_size;
     o.numerical_backend = s.numerical_backend;
     o.prior_calls = prior_calls;
-    o.initial_expanded = initial_expanded;
     o.comparison_policy = kComparisonPolicy;
     o.records = run.options.records;
     o.debug = run.options.debug;
@@ -626,29 +622,6 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                            {"certifiedDominance", boolean(false)}})}};
 }
 
-// The request's discoverySettings: version 1 and positive limits.
-DiscoveryLimits discovery_settings(const Value& settings) {
-    DiscoveryLimits limits;
-    if (is_null(settings)) return limits;
-    const Object& given = fields(settings);
-    for (const auto& [key, _] : given)
-        if (key != "version" && key != "maxGraphExpansions" && key != "maxGuideMaterializations")
-            throw std::invalid_argument("Unsupported discoverySettings field");
-    const auto integer_or = [&given](const char* key, std::int64_t fallback) -> std::optional<std::int64_t> {
-        const Value* value = get(given, key);
-        if (!value) return fallback;
-        const auto* n = std::get_if<std::int64_t>(&value->data);
-        return n ? std::optional<std::int64_t>(*n) : std::nullopt;
-    };
-    if (integer_or("version", 1) != 1) throw std::invalid_argument("Unsupported discoverySettings version");
-    limits.max_graph_expansions = integer_or("maxGraphExpansions", limits.max_graph_expansions).value_or(0);
-    limits.max_guide_materializations =
-        integer_or("maxGuideMaterializations", limits.max_guide_materializations).value_or(0);
-    if (limits.max_graph_expansions < 1 || limits.max_guide_materializations < 1)
-        throw std::invalid_argument("Discovery work limits must be positive integers");
-    return limits;
-}
-
 std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
     std::int64_t out = -1;
     for (const std::shared_ptr<Frame>& f : frames) out = std::max(out, f->index);
@@ -683,7 +656,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     for (const char* k : kNumericalCounts) work[k] = 0;
     for (const auto& [name, n] : totals.numerical.items) work[name] = n;
     work["solverCalls"] = totals.calls;
-    work["maxSolverCalls"] = settings.max_solver_calls;
+    if (settings.max_solver_calls) work["maxSolverCalls"] = *settings.max_solver_calls;
     put(report, "work", codec::encode(work));
     put(report, "expandedPrefixes", integer_value(totals.expanded));
     put(report, "elapsedSeconds", real(search.elapsed_seconds));
@@ -728,10 +701,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
                     {"unresolvedBranches", integer_value(unresolved)}}));
     }
     put(report, "routeGeneration",
-        object({{"backend", text(backend)},
-                {"expansions", integer_value(totals.used_expansions)},
-                {"materializations", integer_value(totals.used_materializations)},
-                {"completeEnumeration", boolean(false)}}));
+        object({{"backend", text(backend)}, {"completeEnumeration", boolean(false)}}));
     return object(std::move(report));
 }
 
@@ -739,7 +709,6 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
 EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const Settings& settings,
                           const std::optional<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
-    const DiscoveryLimits& limits = settings.discovery;
     Scene scene = input.scene;
     const FaceGoal& task = input.goal;
     const AnchorPolicy& anchor_policy = settings.anchor_policy;
@@ -757,7 +726,7 @@ EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const 
                                                {"roots", kNull},
                                                {"filter", codec::encode(checkpoint_identity)},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
-                                               {"domain", codec::encode(cfg.domain)},
+                                               {"domain", codec::encode(cfg)},
                                                {"postAlarm", codec::encode(settings.post_alarm)}}));
     std::optional<EventSearchState> saved;
     if (run.options.load_resume_state) saved = run.options.load_resume_state();
@@ -807,34 +776,31 @@ EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const 
     s.started = started;
     s.candidate_seconds = settings.candidate_seconds;
     s.score_seconds = settings.seconds;
-    s.batch_size = settings.max_candidates;
     s.minimum_run_pruning = settings.minimum_run_pruning;
     s.numerical_backend =
         settings.post_alarm == PostAlarm::ipopt ? NumericalBackend::relaxed : NumericalBackend::relaxed_pipeline;
 
     const bool progress = run.options.save_progress && run.options.make_saver;
-    const std::int64_t max_prefixes = cfg.max_prefixes;
+    s.cfg = cfg;
     EventTotals totals;
     std::optional<SessionSummary> last;
-    while (seconds_now() < deadline && totals.calls < settings.max_solver_calls && totals.expanded < max_prefixes) {
+    const auto out_of_calls = [&] { return settings.max_solver_calls && totals.calls >= *settings.max_solver_calls; };
+    while (seconds_now() < deadline && !out_of_calls()) {
         if (run.cancelled()) {
             totals.ending = {Termination::cancelled, std::nullopt};
             break;
         }
-        auto work = std::make_shared<SearchWork>(settings.max_solver_calls - totals.calls, deadline);
+        std::optional<std::int64_t> calls_left;
+        if (settings.max_solver_calls) calls_left = *settings.max_solver_calls - totals.calls;
+        auto work = std::make_shared<SearchWork>(calls_left, deadline);
         const std::int64_t before_depth = state.dfs ? max_index(state.dfs->stack) : -1;
         const std::int64_t before_frames = state.dfs ? state.dfs->next_frame : 0;
-        s.cfg = cfg;
-        s.cfg.max_prefixes = max_prefixes - totals.expanded;
         const EventSearchSnapshot outer_state = encode_event_search_snapshot(state);
         GoalSearch session = search_goals(run, s, work, state.dfs, outer_state);
         if (run.saver) run.windows = run.saver->windows();  // the saver's stored windows carry over
         state.dfs = std::move(session.state);
         last = std::move(session.summary);
         state.best = state.dfs->best;
-        const DiscoveryWork& discovery_work = state.dfs->discovery_work.value();
-        totals.used_expansions += discovery_work.expansions;
-        totals.used_materializations += discovery_work.materializations;
         const WorkSummary session_work = work->summary();
         const std::int64_t* session_calls = session_work.counts.find("solverCalls");
         const std::int64_t made = session_calls ? *session_calls : 0;
@@ -858,15 +824,11 @@ EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const 
         const bool active = !dfs.stack.empty() || !dfs.goal_queue.empty();
         bool open = false;
         for (const auto& [_, d] : dfs.discovery.items) open = open || !d.exhausted;
-        const bool discoverable = open && totals.used_expansions < limits.max_graph_expansions &&
-                                  totals.used_materializations < limits.max_guide_materializations;
-        if (!active && !discoverable) break;
+        if (!active && !open) break;
         if (!made && !last->expanded && dfs.next_frame == before_frames && !active) break;
     }
     if (seconds_now() >= deadline) totals.ending = {Termination::deadline, std::nullopt};
-    else if (totals.calls >= settings.max_solver_calls)
-        totals.ending = {Termination::numerical_call_limit, std::nullopt};
-    else if (totals.expanded >= max_prefixes) totals.ending = {Termination::prefix_limit, std::nullopt};
+    else if (out_of_calls()) totals.ending = {Termination::numerical_call_limit, std::nullopt};
     totals.event_audits = s.event_audits;
     totals.required_event_rejections = s.required_event_rejections;
     const double elapsed = seconds_now() - started;
@@ -889,8 +851,6 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
             out.candidate_seconds = number(value, key);
         } else if (key == "max_solver_calls") {
             out.max_solver_calls = integer(value, key, 1, 100000);
-        } else if (key == "max_candidates") {
-            out.max_candidates = integer(value, key, 1, 100000);
         } else if (key == "minimum_run_pruning") {
             const auto* flag = std::get_if<bool>(&value.data);
             if (!flag) throw std::invalid_argument("minimum_run_pruning must be boolean");
@@ -927,17 +887,15 @@ SearchTask prepare_search_task(const Value& fixture_value) {
             if (t != MovementType::normal && t != MovementType::ceiling && t != MovementType::stepping)
                 throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
     FaceGoal goal = goal_spec(scene, get_or_null(fixture, "terminalGoal"));
-    SearchCaps caps = search_caps(request);
+    SearchCaps caps;
     if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
-        const std::int64_t max_inputs = movement_settings(scene).domain.max_inputs;
         std::vector<std::int64_t>& sorted = caps.initial_jump_inputs.emplace();
         for (const Value& t : items(*given)) {
             const auto* n = std::get_if<std::int64_t>(&t.data);
-            if (!n || *n < 0 || *n >= max_inputs)
-                throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+            if (!n || *n < 0) throw std::invalid_argument("Initial jump inputs must be nonnegative integers");
             if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
         }
-        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must name at least one input");
         std::sort(sorted.begin(), sorted.end());
     }
     return {std::move(scene), std::move(goal), std::move(caps)};
@@ -946,7 +904,6 @@ SearchTask prepare_search_task(const Value& fixture_value) {
 Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOptions& options, const SearchTask& task) {
     Settings out = task_settings(fixture_value, options);
     const Object& fixture = fields(fixture_value);
-    out.discovery = discovery_settings(get_or_null(fixture, "discoverySettings"));
     const Value& anchors = get_or_null(fixture, "anchorSearch");
     out.anchor_policy = anchor_settings(is_truthy(anchors) ? anchors : object({}), task.scene);
     return out;
@@ -1137,10 +1094,9 @@ Value to_value(const SolvedCase& solved) {
 SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Object& fixture = fields(fixture_value);
     if (get(fixture, "spatialSettings"))
-        throw std::invalid_argument("Legacy spatialSettings is not event discovery; use discoverySettings version1");
+        throw std::invalid_argument("Legacy spatialSettings is not supported");
     const SearchTask task = prepare_search_task(fixture_value);
-    const std::int64_t max_inputs = movement_settings(task.scene).domain.max_inputs;
-    const CheckpointIdentity identity{{task.caps.initial_jump_inputs}, max_inputs};
+    const CheckpointIdentity identity{task.caps.initial_jump_inputs};
     const Settings settings = prepare_search_settings(fixture_value, options, task);
     if (options.records)
         options.records->write(!options.load_resume_state

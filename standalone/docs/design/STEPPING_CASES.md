@@ -212,7 +212,7 @@ its own flight program, and each option is checked with that rectangle's rows at
 that fails is no move there. The built move's states must then reach together (`choice_reachable`,
 [obstacle relevance](OBSTACLE_RELEVANCE.md)): an edge or position after out of reach of a lower
 rectangle, or of a walk-off's side, with the move's own push, is no move. A state's distance from the states before the
-move is left to the screen's reach analysis, which rejects such a move before any solve. A
+move is left to the program check's relaxed solve, which rejects such a move before it is queued. A
 corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
 the player is at the next state's x and still at the first state's z, over the face. Its rows put
 it off the face at both states, so only that check meets the crossing and its travel distance.

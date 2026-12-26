@@ -248,18 +248,13 @@ struct Run {
 
 enum class PostAlarm { ipopt, pipeline };
 
-struct DiscoveryLimits {
-    std::int64_t max_graph_expansions = 5000, max_guide_materializations = 50;
-};
-
 // The checkpoint route search's settings.
 struct Settings {
     double seconds = 30, candidate_seconds = 1;
-    std::int64_t max_solver_calls = 128, max_candidates = 24;
+    std::optional<std::int64_t> max_solver_calls;  // none: only the time limit ends the search early
     bool minimum_run_pruning = true;
     PostAlarm post_alarm = PostAlarm::pipeline;
     bool work_only = false;  // seconds and candidate_seconds are checked, then unlimited (pkc/work.hpp)
-    DiscoveryLimits discovery;
     AnchorPolicy anchor_policy;
 };
 
@@ -272,7 +267,7 @@ struct SessionSummary {
 };
 
 struct EventTotals {
-    std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
+    std::int64_t calls = 0, expanded = 0;
     WorkCounts numerical;                      // the sessions' numerical counters (kNumericalCounts, relaxedFallback:*)
     std::vector<RouteAllocation> allocations;  // this run's sessions
     Ending ending;
@@ -326,10 +321,9 @@ using TurnsSummary = OrderedMap<SpanTurns>;  // by span
 TurnsSummary turns_summary(const Observations& observations);
 // The scene's movement settings with only the generators the event route search runs.
 MovementSettings event_movement_settings(const Scene& scene);
-// What a checkpointed search's context hashes from the fixture: the initial-jump domain and the solve horizon.
+// What a checkpointed search's context hashes from the fixture: the initial-jump domain.
 struct CheckpointIdentity {
     std::optional<std::vector<std::int64_t>> initial_jump_inputs;
-    std::int64_t search_horizon = 0;
 };
 // The checkpoint route search for a run with an initial-jump domain.
 CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,

@@ -29,7 +29,7 @@
   clip accepts what the envelopes accept (an interval inverted by at most `kIntervalTolerance`), so a reach that does
   not contradict always leaves part of the program's rectangle. Before any landing the end set is the scene's initial
   point, the player's exact start, which reach doesn't bound. A program whose envelopes contradict builds no objective: they stop at the
-  contradiction, and the screen's reach proof rejects it. Its point nearest the program's decision point is the end
+  contradiction, and the screen's relaxed solve rejects it. Its point nearest the program's decision point is the end
   point. When that point is inside the anchor's turnaround the end set is placed again
   toward the anchor after it, and aims there. The aim runs from the end point to the target's point nearest it, a
   nearest pair of the two sets: across lined-up edges, their normal. When the end point is on the target the

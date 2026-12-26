@@ -67,31 +67,16 @@ Value prepared_value(const GatePrepared& prepared) {
 }
 
 // Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/gate.json.gz), not maintained.
-// The gate screens as the fixture records: each choice's child's required proof (the fixture's `sequences`), and per
-// prefix its required proof, analysis and program check (a run-off's face selection lands on the program); its metrics
-// count the same work.
+// The gate screens as the fixture records: each prefix's analysis and program check (a run-off's face selection lands on
+// the program); its metrics count the same work.
 TEST(InteractionGateTests, DISABLED_ScreensAsRecorded) {
     const Value g = expected("gate");
     int checked = 0;
-    std::set<std::string> proofs;
     for (const Value& entry : items(key(g, "scenes"))) {
         InteractionGate gate(scene_from_value(key(entry, "scene")));
         for (const Value& node : items(key(entry, "nodes"))) {
             const auto program = std::make_shared<const Program>(program_from_value(key(node, "program")));
-            const Array& sequences = items(key(node, "sequences"));
-            std::size_t i = 0;
-            for (const Value& choice : items(key(node, "choices"))) {
-                ASSERT_LT(i, sequences.size());
-                std::optional<Program> child = append_choice(*program, choice_from_value(choice));
-                ASSERT_TRUE(child.has_value());
-                EXPECT_TRUE(identical(sequences[i++],
-                                      proof_value(gate.required(std::make_shared<const Program>(std::move(*child))))));
-            }
-            EXPECT_EQ(sequences.size(), i);
-            if (!get(fields(node), "required")) continue;
-            const Value required = proof_value(gate.required(program));
-            EXPECT_TRUE(identical(key(node, "required"), required));
-            proofs.insert(is_null(required) ? "" : as_text(key(required, "reason")));
+            if (!get(fields(node), "analysis")) continue;
             const auto [prepared, analysis] = gate.analyzed(program);
             if (is_null(key(node, "analysis"))) {
                 EXPECT_FALSE(analysis);
@@ -107,7 +92,6 @@ TEST(InteractionGateTests, DISABLED_ScreensAsRecorded) {
         EXPECT_TRUE(identical(key(entry, "metrics"), codec::encode(gate.metrics())));
     }
     EXPECT_GT(checked, 0);
-    EXPECT_TRUE(proofs.count(""));
 }
 
 // Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/gate.json.gz), not maintained.
@@ -173,7 +157,8 @@ TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
 // The gate's check_program screens the proposal; the stub compiler's calls are the gate's coefficient misses.
 TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsRealContradiction) {
     const Scene scene = test::flat_scene();
-    Object p = fields(test::flight(scene, 0));
+    Object p = fields(test::flight(scene, 8));
+    EXPECT_FALSE(InteractionGate(scene).check_program(std::make_shared<const Program>(program_from_value(object(p)))));
     Object profile = fields(at(p, "profile"));
     Array rows = items(at(profile, "positionConstraints")), owners = items(at(profile, "constraintOwners"));
     rows.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "GE", "rhs": 10000.0})"));
@@ -186,40 +171,84 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     const Value first = proof_value(gate.check_program(program));
     const Value second = proof_value(gate.check_program(program));
     EXPECT_TRUE(json_eq(first, second));
-    EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
-    EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
+    EXPECT_TRUE(json_eq(json(R"("disk_control_relaxation_infeasible")"), key(first, "reason")));
     EXPECT_EQ(1, metric(gate.metrics().counts, "coefficientMisses"));
+    EXPECT_EQ(1, metric(gate.metrics().counts, "relaxationChecks"));
+    EXPECT_EQ(0, metric(gate.metrics().counts, "analysisMisses"));  // it builds no envelopes
 }
 
-// expand_type from cursor 3: choices 0-2 consume a different boundary state, so composing any of them throws.
-TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
+// A position in reach on each axis but too far off diagonally: only the envelopes' travel check sees it, and the
+// program check, which reads no envelopes, rejects it too.
+TEST(ProposalAnalysisTests, TheProgramCheckRejectsAPositionPastTheTravelBound) {
     const Scene scene = test::flat_scene();
-    test::FrontierRun run(scene);
-    Program root = pkc::empty_program(scene.initial, kVerticalThreshold);
-    root.terminal_support = scene.start_block;
-    GenerationContext context;
-    context.program = std::make_shared<const Program>(root);
-    context.state = boundary_state(root);
-    context.max_inputs = 20;
-    context.scene = std::make_shared<const GenerationScene>(scene);
-    context.launch = AnchorScene(scene).launch_of(root);
-    std::vector<MovementChoice> good;
-    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-        if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
-    ASSERT_EQ(2u, good.size());
-    MovementChoice wrong = good[0];
-    wrong.initial.position = wrong.initial.position + 1;
-    EXPECT_THROW(append_choice(root, wrong), std::invalid_argument);
-    const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
-    NodeSearch search = run.node_search();
-    search.choices_fn = [&](MovementType, const GenerationContext&) { return choices; };
-    const Array position = items(key(to_value(scene.initial), "position"));
-    const double x = num(position.at(0)), z = num(position.at(2));
-    const Expansion expansion =
-        expand_type(search, root, MovementType::normal, 3, {x, x, z, z}, 200, 5, false, false, {}, [] {});
-    std::vector<std::int64_t> ordinals;
-    for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
-    EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
+    InteractionGate gate(scene);
+    Program program = program_from_value(test::flight(scene, 8));
+    const auto free = std::make_shared<const Program>(program);
+    ASSERT_FALSE(gate.check_program(free));
+    program.parent_ticks.reset();  // the travel check then pairs every state
+    const std::int64_t state = 1;  // one tick from the exact start
+    const SpaceBox reach = gate.analysis(free)->envelopes.states.at(static_cast<std::size_t>(state));
+    for (const auto& [mode, far] : {std::pair{ConstraintMode::x, reach.x[1]}, std::pair{ConstraintMode::z, reach.z[1]}}) {
+        ConstraintRow row;
+        row.cmp = Comparison::greater_equal;
+        row.mode = mode;
+        row.name = "test:far_corner";
+        row.rhs = far - 1e-3;
+        row.t1 = state;
+        program.profile.position_constraints.push_back(row);
+    }
+    const auto cornered = std::make_shared<const Program>(program);
+    InteractionGate fresh(scene);  // the program's key is hashed once, before these rows: `gate` would answer from cache
+    const std::optional<ReachContradiction> contradiction = fresh.analysis(cornered)->envelopes.contradiction;
+    ASSERT_TRUE(contradiction);
+    EXPECT_EQ(ProofReason::norm_reach_contradiction, contradiction->reason);
+    const std::optional<ProgramProof> proof = fresh.check_program(cornered);
+    ASSERT_TRUE(proof);
+    EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, proof->reason);
+}
+
+// The program check holds a program in one piece of its own places; no key, solve or later decision knows them.
+TEST(ProposalAnalysisTests, TheProgramCheckHoldsAProgramInItsOwnPlaces) {
+    const Scene scene = test::flat_scene();
+    InteractionGate gate(scene);
+    const Program whole = program_from_value(test::flight(scene, 8));
+    const double x = scene.initial.position.at(0), z = scene.initial.position.at(2);
+    const Region near{x - .3, z - .3, x + .3, z + .3}, far{x + 5., z - .3, x + 6., z + .3};
+    const auto passes = [&](std::vector<OwnPlace> own) {
+        Program program = whole;
+        program.own_places = std::move(own);
+        EXPECT_EQ(program_key(whole), program_key(program));
+        return !gate.check_program(std::make_shared<const Program>(program));
+    };
+    const auto checks = [&] { return metric(gate.metrics().counts, "relaxationChecks"); };
+    EXPECT_TRUE(passes({}));
+    EXPECT_EQ(1, checks());
+    EXPECT_FALSE(passes({{2, {far}}}));  // the same rows, so the same preparation, checked on its own
+    EXPECT_EQ(2, checks());
+    EXPECT_TRUE(passes({{2, {near}}}));
+    EXPECT_TRUE(passes({{2, {far, near}}}));  // one piece is enough
+    EXPECT_FALSE(passes({{2, {near}}, {3, {far}}}));  // but one of every place
+    EXPECT_TRUE(passes({}));
+    EXPECT_EQ(6, checks());  // each asked once: far then near took two
+
+    // A child keeps the places of the moves since its decision, its own shifted to where it starts; a solved decision's
+    // are settled.
+    GenerationContext c = test::context(empty_program(scene.initial, kVerticalThreshold), gate);
+    std::vector<MovementChoice> choices = generate_choices(MovementType::normal, c);
+    const auto run = std::find_if(choices.begin(), choices.end(),
+                                  [](const MovementChoice& m) { return m.profile.duration == 1 && !m.profile.jump[0]; });
+    ASSERT_NE(choices.end(), run);
+    run->own_places = {{0, {near}}};
+    Program p = append_choice(*c.program, *run).value();
+    for (std::int64_t state = 1; state < 3; ++state) p = append_choice(p, *run).value();
+    std::vector<std::int64_t> states;
+    for (const OwnPlace& place : p.own_places) states.push_back(place.state);
+    EXPECT_EQ((std::vector<std::int64_t>{0, 1, 2}), states);
+    p.notes.decision_point_tick = 3;
+    const Program child = append_choice(p, *run).value();
+    ASSERT_EQ(1u, child.own_places.size());
+    EXPECT_EQ(3, child.own_places[0].state);
+    EXPECT_EQ((std::vector<Region>{near}), child.own_places[0].pieces);
 }
 
 // tests/support/proposal_analysis.Coefficients: compile(route, plan, seconds) gives magnitude 1, friction 0.9 and base 0
@@ -345,7 +374,6 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration
     GenerationContext context;
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
-    context.max_inputs = 200 - p.profile.duration;
     // The cursor is at the parent's support b3; b3->b4 is a one-pair group.
     const std::int64_t anchor_index =
         std::find(plan.anchors.begin(), plan.anchors.end(), "b3") - plan.anchors.begin();
@@ -373,17 +401,18 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration
 }
 
 // On its stepping tick an air stepping case or a grind moves at the height where its case stops the move, so its phases
-// have finite heights and still reach the case's own face: the screen's required check passes.
+// have finite heights and still reach the case's own face.
 TEST(InteractionGateTests, SteppingCasesReachTheirOwnFaceOnTheirSteppingTick) {
     for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "grind"}) {
         SCOPED_TRACE(name);
         Scene scene;
         const auto program = std::make_shared<const Program>(test::stepping_program(name, scene));
         InteractionGate gate(scene);
-        EXPECT_FALSE(gate.required(program).has_value());
+        const CaseEvent& event = program->profile.case_events.back();
+        EXPECT_TRUE(test::envelopes_reach(gate, *program, event.face.value(), event.input));
         const auto analysis = gate.analysis(program);
         ASSERT_TRUE(analysis);
-        const PhaseBoxes& tick = analysis->envelopes.phases.at(program->profile.case_events.back().input);
+        const PhaseBoxes& tick = analysis->envelopes.phases.at(event.input);
         for (const SpaceBox* phase : {&tick.y, &tick.x, &tick.z})
             EXPECT_TRUE(std::isfinite(phase->y[0]) && std::isfinite(phase->y[1]));
     }
@@ -393,28 +422,11 @@ TEST(InteractionGateTests, SteppingCasesReachTheirOwnFaceOnTheirSteppingTick) {
 // it moves at are bounded.
 TEST(InteractionGateTests, AGrindReachesItsUndersideOnlyWhereItIs) {
     Scene scene;
-    const auto program = std::make_shared<const Program>(test::stepping_program("grind", scene));
+    const Program program = test::stepping_program("grind", scene);
     InteractionGate gate(scene);
-    const auto analysis = gate.analysis(program);
-    ASSERT_TRUE(analysis);
-    const CaseEvent& grind = program->profile.case_events.back();
-    const Face& underside = gate.geometry().face(grind.face.value());
-    const std::vector<InteractionWindow> windows{
-        {grind.input, MovementPhase::y}, {grind.input, MovementPhase::x}, {grind.input, MovementPhase::z}};
-    const auto reached = [&](double shift) {
-        for (std::size_t k = 0; k < underside.cover.size(); ++k) {
-            Box region = contact_region(underside, k);
-            region[0] += shift;
-            region[3] += shift;
-            const InteractionQuery query{std::nullopt, underside.name, underside.cover[k], region,
-                                         InteractionRole::required_contact, false, std::nullopt, windows};
-            if (query_interaction(query, analysis->envelopes, analysis->key).status != InteractionStatus::absent)
-                return true;
-        }
-        return false;
-    };
-    EXPECT_TRUE(reached(0.));
-    EXPECT_FALSE(reached(10.));
+    const CaseEvent& grind = program.profile.case_events.back();
+    EXPECT_TRUE(test::envelopes_reach(gate, program, grind.face.value(), grind.input));
+    EXPECT_FALSE(test::envelopes_reach(gate, program, grind.face.value(), grind.input, 10.));
 }
 
 }  // namespace

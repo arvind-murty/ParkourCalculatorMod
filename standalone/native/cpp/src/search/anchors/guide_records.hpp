@@ -80,9 +80,6 @@ PKC_RECORD(SearchCaps);
 
 template <class R, class V>
 void describe(R& c, V& v, SearchCaps*) {
-    v.opt("maxJumps", c.max_jumps);
-    v.opt("maxTotalRunTicks", c.max_total_run_ticks);
-    v.opt("maxRunTicksPerJump", c.max_run_ticks_per_jump);
     v.opt("initialJumpInputs", c.initial_jump_inputs);
 }
 

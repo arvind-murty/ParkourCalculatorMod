@@ -34,5 +34,17 @@ TEST(NearestTests, NearestSetIsTheOverlapOrTheNearestEndAndKeepsTies) {
     EXPECT_EQ((std::vector<NumBox>{{1., 1., 3., 2., 1., 3.}}), nearest_set({{1., -inf, 0., 4., inf, 3.}}, {edge}));
 }
 
+TEST(OutsideTests, OutsideKeepsTheClosedPiecesTheOtherRectangleLacks) {
+    using Rects = std::vector<Rect>;
+    const Rect a{0., 0., 6., 4.};
+    EXPECT_EQ((Rects{a}), outside(a, {7., 0., 9., 4.}));                                    // apart
+    EXPECT_EQ((Rects{a}), outside(a, {6., 0., 9., 4.}));                                    // touching
+    EXPECT_EQ((Rects{{0., 0., 2., 4.}}), outside(a, {2., -1., 9., 5.}));                    // over one end
+    EXPECT_EQ((Rects{}), outside(a, a));                                                    // covered
+    EXPECT_EQ((Rects{}), outside(a, {-1., -1., 7., 5.}));
+    EXPECT_EQ((Rects{{0., 0., 2., 4.}, {3., 0., 6., 4.}}), outside(a, {2., -1., 3., 5.}));  // a strip across
+    EXPECT_EQ((Rects{{0., 0., 4., 4.}, {4., 0., 6., 3.}}), outside(a, {4., 3., 9., 9.}));   // a corner cut
+}
+
 }  // namespace
 }  // namespace pkc

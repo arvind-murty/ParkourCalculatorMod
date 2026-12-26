@@ -144,7 +144,7 @@ Value boxes_request(const Value& initial, const Value& velocity, std::int64_t ya
     for (const auto& [id, box] : blocks) list.push_back(object({{"id", text(id)}, {"boxes", array({box})}}));
     Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes",
         "geometryBounds": [-10, -6, -10, 20, 12, 10], "startBlock": "start", "goalBlock": "goal",
-        "maxWallHits": 0, "maxContactCombinations": 0, "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
+        "maxWallHits": 0, "maxContactCombinations": 0, "movementSearch": {"types": ["normal"]}})"));
     put(request, "initial", object({{"position", initial}, {"velocity", velocity}, {"yaw", integer_value(yaw)}}));
     put(request, "blocks", array(list));
     return object(request);

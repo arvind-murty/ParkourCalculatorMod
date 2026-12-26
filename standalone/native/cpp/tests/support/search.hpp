@@ -36,7 +36,7 @@ Program generated(const Scene& base, const std::vector<GeneratedMove>& moves);
 // Every program `parent` gets from the normal choices that jump or not as asked and end on `support`, in generation
 // order, with `gate` when given.
 std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
-                              InteractionGate* gate = nullptr, std::int64_t max_inputs = 20);
+                              InteractionGate* gate = nullptr);
 // `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
 // What a program's keys must follow, built from its fields directly (not the key's own field walk): the program without
@@ -75,6 +75,10 @@ Counts local_counts(const Value& program);
 GuidePlan guide_plan(const Value& stub);
 MotionBound motion(const Value& stub);  // a motion bound from its JSON
 
+// A FrontierHooks::budget that suspends the run on `generation` once `limit` more programs are expanded and every
+// ready program is emitted, leaving the rest queued. `generation` must outlive it.
+std::function<void()> stop_after_expansions(const Generation& generation, std::int64_t limit);
+
 // The Frontier over `scene` (threshold 0) with a real InteractionGate and AnchorScene. The screen is the NodeSearch
 // screen, the program filter the frame's caps and hard latch (NodeSearch::eligible at proposal time) plus `eligible` at
 // take time, the run policy's ordinary test `ordinary`, and a guide leg in `guide_points` gives expansion_context's
@@ -98,6 +102,7 @@ struct FrontierRun {
     std::optional<DecisionPolicy> policy_context = DecisionPolicy{};
     double seconds = 2;
     PriorityHook priority;  // unset: an ordinary decision's queue key
+    std::optional<std::int64_t> expansions;  // stop_after_expansions' limit; unset runs on
     std::function<void(const Value& event)> record; // the search records' sink; unset writes none
 
     explicit FrontierRun(const Scene& s);

@@ -216,6 +216,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             kept.notes.decision_depth = program.notes.decision_depth;
             kept.notes.priority_turnaround = program.notes.priority_turnaround;
             kept.notes.restored_run = program.notes.restored_run;
+            kept.notes.held_hops = program.notes.held_hops;
             kept.notes.last_solved_depth = depth;
             const std::array<double, 2>& point = chosen.candidate.positions.back();
             const std::array<double, 2>& velocity = chosen.candidate.velocity.back();

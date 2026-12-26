@@ -55,8 +55,7 @@ final fate is its last event.
 | `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`, and `via`, where the room's path meets a ceiling it runs through), and `ceilingFit` a ceiling hit's held hop's fit to its ceiling (the same fields, none when its hit binds at the decision). |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
-`screened` (by the screen, among them a jump back onto its launch face with a position out of reach, O11: `proof.reason` `fit_position_unreachable`, its `input`
-that position's state and `face` its face), `policy_rejected`, `queued`,
+`screened` (by the screen), `policy_rejected`, `queued`,
 `held_same_face` (a jump back onto its launch face that does not naturally fit, O11),
 `held_backward` (a backward variant, O10: held unscreened; when it comes back it is `released`, and the take
 screens it, a failure recorded as `screened`), `held_side` (a non-forward side variant) and `run_base`.
@@ -69,9 +68,8 @@ The frontier's events carry the program's `node`:
 | --- | --- |
 | `emitted` | A complete program leaves the frontier for scoring. |
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue, or before its expansion (`proof`). |
-| `limit_drop` | Taken at the input limit (`limit`: `inputs`). |
 | `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` its runner-ups `{candidate, node}`, solved with it and expanded with its sibling group, with no `node_solved` of their own; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
-| `sibling_ranked` | Its sibling group was ranked ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)): `guide` the face of its guide, `guideDistance` its distance to it in blocks, `kept` whether it is expanded or held, and for a duplicate `sameEnd`, the node of the expanded sibling it ends like. Written for every solution of a group with two or more. `candidate` is the solved program's own id and `source` the id it was taken under, since a held one is later `released`, and expanded, under its own. |
+| `sibling_ranked` | Its sibling group was ranked ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)): `guide` the face of its guide, `guideDistance` its distance to it in blocks, `kept` whether it is expanded or held, and for a duplicate `sameEnd`, the node of the expanded sibling it ends like. Written for every solution of a group with two or more. `candidate` is the solved program's own id and `source` the id it was taken under, since a held one is later `released`, and expanded, under its own. Of a frame's sibling arrivals only the held ones get one, with `kept` and `sameEnd` alone. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant joined its forwards' sibling group or was queued (`queued`), or was held behind slack forwards (`held`), its `outcome`. |
@@ -85,7 +83,7 @@ emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with
 when a validated finish retires it) and `descendant_failed`. A scored arrival's
 DFS record id is a score key: those events name the program's candidate id and keep the record id as `record`.
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
-`higher_ticks_without_structural_advantage`, `accepted_program`, `initial_jump_inputs`, `stage_policy`), where the
+`held_hop_limit`, `higher_ticks_without_structural_advantage`, `initial_jump_inputs`, `stage_policy`), where the
 saved exclusion only says `search_policy`.
 
 ## Quantities for research
@@ -104,9 +102,9 @@ closed frames; a run stopped early keeps its open ones in `stack`, `suspended` o
 
 ## Physics and policy fates
 
-Only some fates say something about the move itself. A screen whose proof is reachability or a relaxed solve
-(`required_interaction_unreachable`, `fit_position_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
-verdict are physics. Policy rejections, the latch, the reserves, holds never released, limit drops, time-bound
+Only some fates say something about the move itself. A screen whose proof is the relaxed solve
+(`disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
+verdict are physics. Policy rejections, the latch, the reserves, holds never released, time-bound
 exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
 frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
 A restored backward variant's `screened` event has none: read it from the frame's saved `exclusions` by candidate id.

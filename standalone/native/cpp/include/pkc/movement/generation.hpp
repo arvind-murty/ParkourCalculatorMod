@@ -38,7 +38,6 @@ struct GenerationScene {
 struct GenerationContext {
     std::shared_ptr<const Program> program;
     ScalarState state;                  // boundary_state(program)
-    std::int64_t max_inputs = 200;
     double threshold{kVerticalThreshold};
     bool run_tick_choices = true;
     std::optional<Launch> launch;  // the flight's launch (AnchorScene::launch_of); unset after a ladder tick
@@ -71,14 +70,25 @@ struct GenerationContext {
 const Scene& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
 
-// The rectangles of `face` the context's program last held the player in, as its next run tick reads them: the latest
-// landing's, run tick's or case position after's there, or on the start face before any, each rectangle holding the
-// start point. None when the player does not stand on `face`.
-std::optional<std::vector<Region>> last_held_rectangles(const GenerationContext& context, const Face& face);
+// The rectangle of `face` the context's program last held the player in, as its next run tick reads it: the latest
+// landing's, run tick's or case position after's there, or on the start face before any, the largest one holding the
+// start point. None when the player does not stand on `face`, or starts in none of its rectangles.
+std::optional<Region> last_held_rectangle(const GenerationContext& context, const Face& face);
+
+// Which of one ending's or ground move's finished choices are duplicates generation drops, and the kept ones' own places
+// set. Choices whose only difference is their rectangles (owner, 2026-12-26: "we should only consider cases where the
+// only difference is rectangles") are alternatives, first those the landing rules do not call backward, then the
+// larger, then the first made. One whose every path in reach another allows too (covered, movement/cases) is dropped,
+// never for one of lower priority (owner: "when we have a duplicate we should just keep the higher priority one"): of
+// two that cover each other the first stays, and one inside a backward one stays beside it, since the backward one has
+// more places. Each kept one is then only for the places those before it lack: against the kept ones before it that
+// differ from it in one state's rectangle, its rectangle there outside theirs, in reach (OwnPlace); with none left it
+// is dropped too. No gate knows no reach, so nothing is dropped or set.
+std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping,
+                                  const std::vector<MovementChoice*>& moves);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context` that it asks for (`wanted`), in
-// generation order; none when the context has no input left (max_inputs < 1). A context checkBudget that throws stops
-// it.
+// generation order. A context checkBudget that throws stops it.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
 }  // namespace pkc

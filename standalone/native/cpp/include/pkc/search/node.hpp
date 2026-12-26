@@ -48,7 +48,6 @@ struct NodeFrame {
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_face;  // the task goal's face
     SearchCaps caps;
-    std::int64_t max_inputs = 0;
     std::vector<MovementType> types;
     std::optional<DecisionPolicy> policy_context;
     mutable std::set<std::string> excluded_runs;  // candidates of this frame already in minimumRunExclusions
@@ -134,19 +133,12 @@ struct CaseFit {
 // A jump's measurements, each once: its stepping case positions in state order, and its destination's, the final
 // landing contact's (`landing`) or, when that is a case's position after (an ending blip, blip-up or corner case, or a
 // slab boost's landing), the index of that entry in `cases`. A ceiling hit's move is also measured to its ceiling
-// rectangle at its hit (`ceiling`), and every position after the hit through it (natural_fit's `via`). `unreachable`
-// is the first position whose region the move's own reach leaves empty, by its absolute state and face: the move
-// cannot be there, so it is pruned and nothing else is measured.
+// rectangle at its hit (`ceiling`), and every position after the hit through it (natural_fit's `via`).
 struct TransferFit {
-    struct Position {
-        std::int64_t state = 0;
-        std::optional<std::string> face;
-    };
     std::vector<CaseFit> cases;
     std::optional<FitMeasure> landing;
     std::optional<std::size_t> destination_case;
     std::optional<FitMeasure> ceiling;
-    std::optional<Position> unreachable;
 };
 
 // The case at `input`'s verdict: both its positions fit (a neutral one counts as fitting); none when there is no case
@@ -167,14 +159,13 @@ struct CompletedMove {
 // Every distinct completed move the frame's types generate from `base` in one pass: raw physical proposals, never
 // screened, checked or solved, so any may still fail search policy, feasibility or validation. `base` is grounded
 // with a known last visit (no ladder), `decision` its last solved decision (the base itself for an immediate
-// expansion) giving the heading, point and deferred side, `search` initialized as for expand_type, and
-// `settings_max_inputs` the absolute input limit: a move ending past it is not completed, nothing is truncated to fit.
+// expansion) giving the heading, point and deferred side, and `search` initialized as for expand_type.
 // A plain run (one input staying on the base's named support, forming no decision node) is never a move; every other
 // grounded child is, a walk-off or a one-input crossing onto another face included. Results keep type and
 // choice order and the first of equal program_key; `budget` is called before each append and
 // may throw, and no search state changes (the gate caches as generation does).
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
-                                          std::int64_t settings_max_inputs, const std::function<void()>& budget);
+                                          const std::function<void()>& budget);
 
 // The completed moves after one run-prepared base: `base` is the grounded program after p plain runs on the
 // decision's face (p is its duration less the decision's), shared by its moves.
@@ -189,7 +180,7 @@ struct PreparedMoves {
 // or solved. `decision` is the grounded base at p = 0 and gives every base the heading, point and deferred side; the
 // other preconditions are complete_moves'. A move ends the transfer (a hop back onto L, a step, jump or walk-off
 // elsewhere, a grounded end without a support), so no move is extended by runs. The run bases grow one level at a time
-// from the plain runs of the level before, each distinct history once, and never past a base with no input left. Two
+// from the plain runs of the level before, each distinct history once. Two
 // preparation limits cap them, with H the shortest return to L among the decision's own moves (p = 0): p
 // stays within max_takeoff_run_ticks() and below H, and a prepared jump back onto L (p > 0, a jump first choice ending
 // on L's support) is kept only when its duration stays below 2H. Without a return only the take-off cap applies;
@@ -197,20 +188,18 @@ struct PreparedMoves {
 // kept at its first admission in the call; nothing else differs from complete_moves'. `budget` is called before each
 // append and may throw, leaving no result.
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
-                                            std::int64_t settings_max_inputs, const std::function<void()>& budget);
+                                            const std::function<void()>& budget);
 
 // moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, programs and choices,
 // with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
 // base's preparation on L, at the state its last plain run's support rows bind (neutral after one run), and each
-// jump's stepping positions and destination, at the states their own rows bind, each within that program's own
-// envelopes there (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). A position that leaves nothing within reach prunes its
-// move, and a run position its whole group; a group left with no moves is dropped. Each jump's measurement is the one
-// expand_type's hop hold (O11) takes of a hop. Every estimate starts at the decision's annotated point and velocity,
-// so a decision without them, or with no anchor left, returns the groups unmeasured. A move that does not jump first,
-// or whose visits after its base reach the next anchor, has no fit. Travel and reach are read from each measured
-// program's analysis as the caller's screen left it in the gate's cache (InteractionGate::cached_analysis): a program
-// without one is an error, and nothing is analyzed, ordered, screened, generated or solved. `budget` is called before
-// each program's measurement and may throw, leaving no result.
+// jump's stepping positions and destination, at the states their own rows bind, by the rows alone
+// (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). Each jump's measurement is the one expand_type's hop hold (O11) takes of
+// a hop. Every estimate starts at the decision's annotated point and velocity, so a decision without them, or with no
+// anchor left, returns the groups unmeasured. A move that does not jump first, or whose visits after its base reach the
+// next anchor, has no fit. Travel is read from each measured program's compiled coefficients
+// (InteractionGate::coefficients): no envelopes are built, and nothing is ordered, screened, generated or solved.
+// `budget` is called before each program's measurement and may throw, leaving no result.
 std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
                                          std::vector<PreparedMoves> groups, const std::function<void()>& budget);
 
@@ -255,8 +244,8 @@ struct FasterTakeoffs {
 };
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                                const std::optional<std::vector<ExpansionLanding>>& landings,
-                               const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                               const std::set<std::string>& seen, const std::function<void()>& budget);
+                               const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
+                               const std::function<void()>& budget);
 
 // A landing face's key: a supported face by name, a pretend face by name and height.
 EntryKey face_key(const Launch& launch);
@@ -320,20 +309,17 @@ struct ProposalRecord {
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
 };
 
-// The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
-// also finds each accepted child's landing face (each face's N for its faster take-offs) and a hop's natural fit
-// (holding one that does not fit, screening one with a position out of reach, fit_position_unreachable). `seen` holds
-// the queued program keys; `budget` is called per proposal and may throw (nothing is returned then). It stops after a
-// proposal that brings the cursor to a multiple of `choices_per_type` while a complete program is ready, so the
-// frontier can emit it; `finished` says whether the type's proposals ran out instead.
-struct Expansion {
-    std::vector<ProposalRecord> records;
-    bool finished = false;
-};
-Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,
-                      const std::array<double, 4>& initial_bounds,
-                      std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
-                      const std::set<std::string>& seen, const std::function<void()>& budget);
+// A stopgap (user, 2026-12-25): the most jumps back onto one face that do not fit (O11) a program is restored through.
+inline constexpr std::int64_t kMostHeldHops = 3;
+
+// The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
+// face (each face's N for its faster take-offs) and a hop's natural fit (holding one that does not fit, refused after
+// kMostHeldHops). `seen` holds the queued program keys; `budget` is called per
+// proposal and may throw (nothing is returned then). A turnaround, whose run ticks come one per expansion, proposes
+// none past max_takeoff_run_ticks() since its decision.
+std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent, MovementType kind,
+                                        const std::array<double, 4>& initial_bounds, bool ordinary,
+                                        const std::set<std::string>& seen, const std::function<void()>& budget);
 
 // The take's screen of a restored backward variant, which expand_type held unscreened: the creation screen it skipped
 // (its proof and exclusion when it fails). Clears the program's held_backward note.
@@ -353,5 +339,10 @@ struct GuideDistance {
     double blocks = 0;  // straight and horizontal, from one free tick past its end, the point its solve scored
 };
 GuideDistance guide_distance(const NodeSearch& search, const Program& program);
+
+// Whether the program's end is its own solve's: only that stamps its decision point's tick.
+bool solved(const Program& program);
+// Whether two siblings are both solved and end at one point with the same speeds.
+bool ends_alike(const Program& a, const Program& b);
 
 }  // namespace pkc

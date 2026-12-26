@@ -24,11 +24,10 @@ TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLanding) {
     put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
                                     {"id": "low", "boxes": [[1, 0, -2, 4, 1.5, 2]]},
                                     {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]}])"));
-    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 60})"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"]})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
-    context.max_inputs = 60;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);

@@ -186,14 +186,16 @@ using test::saved_and_resumed;
 // evaluator, filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are
 // the defaults (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every
 // child here is complete) and its NodeSearch has a neutral frame whose screen is `screen` (unset: every proposal
-// passes); `choices` replaces generate_choices (empty: generated), `initial` the initial programs.
+// passes); `choices` replaces generate_choices (empty: generated), `initial` the initial programs, and the run stops after
+// `expansions` when given.
 Frontier persistent_programs(Generation& generation, const Scene& scene, const MovementSettings& settings,
                              InteractionGate& gate,
                              const AnchorScene& anchors,
                              const std::function<std::vector<MovementChoice>(MovementType,
                                                                            const GenerationContext&)>& choices,
                              const std::function<Value(Program&)>& screen = {},
-                             const std::optional<std::vector<Program>>& initial = std::nullopt) {
+                             const std::optional<std::vector<Program>>& initial = std::nullopt,
+                             std::optional<std::int64_t> expansions = std::nullopt) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
@@ -203,6 +205,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = [] {};
+    if (expansions) hooks.budget = test::stop_after_expansions(generation, *expansions);
     hooks.priority = [](const Program& p) {
         return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
@@ -221,8 +224,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         f.task_face = f.goal_face;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
-        f.max_inputs = settings.domain.max_inputs;
-        f.types = settings.domain.types;
+        f.types = settings.types;
         f.policy_context.reset();
         search.gate = &gate;
         search.anchors = &anchors;
@@ -253,14 +255,10 @@ Value marker(const Program& program) {
     return value(rows.at(0).rhs);
 }
 
-TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfterReload) {
+TEST(PersistentGenerationTests, AReloadKeepsEveryCandidateStillWaiting) {
     Scene scene = flat_scene();
     MovementSettings cfg = movement_settings(scene);
-    cfg.domain.max_inputs = 1;
-    cfg.max_prefixes = 1;
-    cfg.max_queued_prefixes = 2;
-    cfg.max_choices_per_type = 2;
-    cfg.domain.types = std::vector<MovementType>{MovementType::normal};
+    cfg.types = std::vector<MovementType>{MovementType::normal};
     scene.movement_search = movement_search(cfg);
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
@@ -291,12 +289,6 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
         saved = saved_and_resumed(report.report.value().continuation);
         gen.close();
     }
-    // The automatic route queue shrinks a route's final allocation.
-    // Allocation fields can appear in both settings and the scene.
-    cfg.max_prefixes = 2;
-    cfg.max_queued_prefixes = 1;
-    cfg.max_choices_per_type = 3;
-    scene.movement_search = movement_search(cfg);
     Generation resumed;
     resumed.report.emplace().continuation = saved;
     Frontier again = persistent_programs(resumed, scene, cfg, gate, anchors, generated);
@@ -313,7 +305,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     EXPECT_TRUE(resumed.report.value().continuation.exhausted);
     Scene changed = scene;
     MovementSettings wider = cfg;
-    wider.domain.max_inputs = 2;
+    wider.types.push_back(MovementType::stepping);
     changed.movement_search = movement_search(wider);
     Generation incompatible;
     incompatible.report.emplace().continuation = saved;
@@ -328,11 +320,11 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
 
 TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     const Scene scene = flat_scene();
-    // maxPrefixes 4, not 1: with the real gate the root's normal proposals are a hop back onto start and a run tick,
-    // and the first goal arrival needs four expansions.
+    // With the real gate the root's normal proposals are a hop back onto start and a run tick, and the first goal
+    // arrival needs four expansions.
+    constexpr std::int64_t kExpansions = 4;
     MovementSettings cfg = movement_settings(scene);
-    cfg.max_prefixes = 4;
-    cfg.domain.types = std::vector<MovementType>{MovementType::normal};
+    cfg.types = std::vector<MovementType>{MovementType::normal};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     Object root = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
@@ -349,7 +341,8 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     Generation reference;
     std::vector<Program> reference_values;
     {
-        Frontier source = persistent_programs(reference, scene, cfg, gate, anchors, {}, recording(reference_screened), initial);
+        Frontier source = persistent_programs(reference, scene, cfg, gate, anchors, {}, recording(reference_screened),
+                                              initial, kExpansions);
         reference_values = drain(source);
         source.close();
     }
@@ -368,19 +361,19 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     EXPECT_EQ(Termination::deadline, report.report.value().termination);
     EXPECT_EQ(std::optional<std::string>("screen_deadline"), report.report.value().message);
     const Continuation state = saved_and_resumed(report.report.value().continuation);
-    // The batch commits nothing when its screen throws, so the root's expansion stays at its first type's cursor 0.
+    // The batch commits nothing when its screen throws, so the root's expansion stays at its first type.
     ASSERT_TRUE(state.expansion.has_value());
     const ExpansionState& expansion = *state.expansion;
     EXPECT_EQ(0, expansion.program.profile.duration);
     EXPECT_EQ(0, expansion.kind);
-    EXPECT_EQ(0, expansion.cursor);
     EXPECT_EQ(0, state.generated);
     std::vector<std::string> resumed_screened;
     Generation resumed;
     resumed.report.emplace().continuation = state;
     std::vector<Program> values;
     {
-        Frontier source = persistent_programs(resumed, scene, cfg, gate, anchors, {}, recording(resumed_screened), initial);
+        Frontier source = persistent_programs(resumed, scene, cfg, gate, anchors, {}, recording(resumed_screened),
+                                              initial, kExpansions);
         values = drain(source);
         source.close();
     }

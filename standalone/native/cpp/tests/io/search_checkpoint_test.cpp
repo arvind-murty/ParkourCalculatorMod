@@ -219,19 +219,14 @@ TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
     EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
 }
 
-// solve_case on flat_scene (maxInputs 28, maxPrefixes 64, an empty anchor search, 8 s, 20 solver calls, initial jump
+// solve_case on flat_scene (an empty anchor search, 8 s, 20 solver calls, initial jump
 // inputs [0]), saving progress into the store. SolveCaseOptions::observe_publication sees each publication of the
 // search's saver, and every one is read back here.
 using SolveCheckpointTests = StoreCase;
 
 TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the persistence checks";
-    Object request = fields(to_value(flat_scene()));
-    Object movement = fields(key(object(request), "movementSearch"));
-    put(movement, "maxInputs", integer_value(28));
-    put(movement, "maxPrefixes", integer_value(64));
-    put(request, "movementSearch", object(movement));
-    const Value fixture = object({{"request", object(request)}, {"anchorSearch", json("{}")},
+    const Value fixture = object({{"request", to_value(flat_scene())}, {"anchorSearch", json("{}")},
                                   {"initialJumpInputs", json("[0]")},
                                   {"settings", json(R"({"seconds": 8, "max_solver_calls": 20})")}});
     std::int64_t checked = 0;

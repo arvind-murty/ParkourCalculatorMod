@@ -35,25 +35,6 @@ std::optional<std::string> parent_of(const Program& program) {
 
 bool takeoff_search(const Program& program) { return program.notes.takeoff_search.has_value(); }
 
-// Two solved siblings end alike when their X, Z and both speeds are this close, in blocks (and per tick): overlapping
-// rectangles solved to one point. Solved duplicates differ by the solver's precision, under 1e-3; the closest pair of
-// different ends measured (Real11) by 8.6e-3 in position or 2.8e-3 in speed.
-constexpr double kSameEnd = 1e-3;
-
-bool solved(const Program& program) {  // only a node's own solve stamps its end
-    return program.notes.decision_point_tick == program.profile.duration;
-}
-
-bool ends_alike(const Program& a, const Program& b) {
-    if (!solved(a) || !solved(b)) return false;
-    const SearchNotes &p = a.notes, &q = b.notes;
-    for (const std::size_t axis : {0, 1})
-        if (std::abs(p.decision_point->at(axis) - q.decision_point->at(axis)) > kSameEnd ||
-            std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
-            return false;
-    return true;
-}
-
 }  // namespace
 
 Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHooks hooks)
@@ -65,7 +46,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
                          {"comparisonPolicy", integer_value(options_.comparison_policy)},
                          {"proposalPolicy", integer_value(1)},
                          {"scene", scene_without_search(options_.scene)},
-                         {"settings", codec::encode(settings.domain)},  // a resume may change the budget
+                         {"settings", codec::encode(settings)},
                          {"roots", array(std::move(roots))},
                          {"threshold", real(options_.threshold)}};
     put(context_value, "version", integer_value(4));
@@ -90,12 +71,8 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     seen_.insert(state_->seen.begin(), state_->seen.end());
     const double x = options_.scene.initial.position[0], z = options_.scene.initial.position[2];
     initial_bounds_ = {x, x, z, z};
-    types_ = settings.domain.types;
+    types_ = settings.types;
     goal_face_ = scene_geometry(options_.scene).goal_face(options_.scene).name;
-    max_prefixes_ = settings.max_prefixes;
-    max_queued_prefixes_ = settings.max_queued_prefixes;
-    max_choices_per_type_ = settings.max_choices_per_type;
-    max_inputs_ = settings.domain.max_inputs;
 }
 
 bool Frontier::complete(const Program& p) const {
@@ -203,7 +180,7 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const FasterTakeoffs result =
-        pkc::faster_takeoffs(native, e.program, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
+        pkc::faster_takeoffs(native, e.program, e.landings, initial_bounds_, seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
@@ -387,20 +364,17 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
 }
 
 void Frontier::expand(ExpansionState& e) {
-    // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it. It stops where a
-    // ready program is emitted (the cursor check in run()).
+    // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it.
     std::string context_id;
     const NodeSearch search = hooks_.node_search(context_id);
-    const Expansion batch =
-        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor, initial_bounds_,
-                    max_inputs_, max_choices_per_type_, !state_->ready.empty(), e.landings.has_value(), seen_,
-                    hooks_.budget);
-    for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
+    const std::vector<ProposalRecord> records =
+        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), initial_bounds_,
+                    e.landings.has_value(), seen_, hooks_.budget);
+    for (const ProposalRecord& record : records) hooks_.apply(record.effects, context_id);
     const std::optional<std::string> node = node_id(e.program);
-    for (const ProposalRecord& record : batch.records) {
+    for (const ProposalRecord& record : records) {
         if (hooks_.record) hooks_.record(record.candidate.value());
         ++state_->generated;
-        e.cursor = record.ordinal + 1;
         commit(record.exclusions, record.screened, record.policy_rejections, node);
         Program child;
         if (record.outcome == ProposalOutcome::queued || record.outcome == ProposalOutcome::held ||
@@ -428,10 +402,7 @@ void Frontier::expand(ExpansionState& e) {
             }
         }
     }
-    if (batch.finished) {
-        ++e.kind;
-        e.cursor = 0;
-    }
+    ++e.kind;
 }
 
 void Frontier::update(Termination termination, std::optional<std::string> message) {
@@ -454,7 +425,6 @@ void Frontier::update(Termination termination, std::optional<std::string> messag
     r.queue_policy = "persistent";
     r.types = types_;
     r.explicit_program_priority = false;
-    r.deferred_prefixes = std::max<std::int64_t>(0, static_cast<std::int64_t>(s.pending.size()) - max_queued_prefixes_);
     r.minimum_ticks_proven = false;
 }
 
@@ -523,13 +493,6 @@ bool Frontier::check_member() {
         enqueue(program);
         leave();
         reserves_->finish_at_restore(node_id(program));  // it left the group
-        return true;
-    }
-    if (program.profile.duration >= max_inputs_) {
-        FateEvent event;
-        event.limit = RecordLimit::inputs;
-        record(taken, node_id(program), SearchEventKind::limit_drop, std::move(event));
-        die();
         return true;
     }
     if (!program.notes.needs_node_solve.value_or(false)) {  // a run tick, or a solved program that came back
@@ -706,7 +669,7 @@ std::optional<Program> Frontier::run() {
     try {
         while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.group || restore()) {
             hooks_.budget();
-            if (!s.ready.empty() && (!s.expansion || s.expansion->cursor % max_choices_per_type_ == 0)) {
+            if (!s.ready.empty()) {
                 Program program = take_ready();
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
                     FateEvent event;
@@ -721,10 +684,6 @@ std::optional<Program> Frontier::run() {
                 return program;
             }
             if (!s.expansion) {
-                if (expanded_ >= max_prefixes_) {
-                    update(Termination::prefix_limit);
-                    return std::nullopt;
-                }
                 if (!s.group) {
                     restore();
                     take_group();

@@ -59,7 +59,7 @@ struct HeldSameFace {
 
 struct ExpansionState {  // one decision's expansion, a movement type at a time
     Program program;
-    std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
+    std::int64_t kind = 0;  // the next type to expand; types.size(): the types are done
     // An ordinary decision's queued jump-now children's landings on other faces, which set each face's N for
     // faster_takeoffs.
     std::optional<std::vector<ExpansionLanding>> landings;
@@ -173,7 +173,6 @@ struct GenerationReport {  // the frontier's progress, rewritten at each update
     std::string queue_policy;
     std::vector<MovementType> types;
     bool explicit_program_priority = false;
-    std::int64_t deferred_prefixes = 0;
     Continuation continuation;
     bool minimum_ticks_proven = false;
 };
@@ -207,7 +206,7 @@ struct FrontierHooks {
 
 struct FrontierOptions {
     Scene scene;     // the target scene
-    MovementSettings settings;  // maxPrefixes already reduced by the search's expansions
+    MovementSettings settings;
     std::vector<Program> initial_programs;
     std::optional<DecisionPolicy> policy_context;
     double threshold = kVerticalThreshold;
@@ -259,7 +258,6 @@ private:
     std::array<double, 4> initial_bounds_{};
     std::vector<MovementType> types_;
     std::string goal_face_;  // the scene's goalFace: the frame's goal
-    std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0;
     bool finished_ = false;
 };
 

@@ -221,7 +221,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
     Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},
                                            {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
-    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"]})"));
     const Scene scene = prepare_scene(object(request));
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     int compared = 0;
@@ -231,7 +231,6 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         GenerationContext context;
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
-        context.max_inputs = 30;
         context.scene = generation_scene;
         context.launch = AnchorScene(generation_scene->scene).launch_of(program);
         const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
@@ -283,13 +282,12 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
                                            {"floor", json("[1, 0, -2, 3, 1, 1]")},
                                            {"step", json("[1, 0, 1, 3, 1.5, 3]")},
                                            {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
-    put(request, "movementSearch", json(R"({"types": ["stepping"], "maxInputs": 30})"));
+    put(request, "movementSearch", json(R"({"types": ["stepping"]})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
-    context.max_inputs = 30;
     context.scene = std::make_shared<const GenerationScene>(scene);
     context.launch = AnchorScene(scene).launch_of(start);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
@@ -437,15 +435,10 @@ TEST(ConstraintRowTests, ThePartIsRecordedButNotCompared) {
     }
 }
 
-TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
-    Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), 0,
-                                          {{"start", json("[-5, 0, -5, 5, 1, 5]")}, {"goal", json("[10, 0, 0, 11, 1, 1]")}}));
-    put(request, "movementSearch", json(R"({"maxInputs": 400})"));
-    const Scene scene = prepare_scene(object(request));
-    EXPECT_EQ(movement_settings(scene).domain.max_inputs, kMaxInputs);
-    put(request, "movementSearch", json(R"({"maxInputs": 401})"));
-    EXPECT_THROW(movement_settings(prepare_scene(object(request))), std::invalid_argument);
-
+TEST(ProgramLengthTests, AProgramHasNoLengthLimit) {
+    const Scene scene = prepare_scene(
+        boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), 0,
+                      {{"start", json("[-5, 0, -5, 5, 1, 5]")}, {"goal", json("[10, 0, 0, 11, 1, 1]")}}));
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
     const auto floor_choice = [&](const Program& program, std::int64_t ticks) {
@@ -456,17 +449,14 @@ TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
         return event_choice(context, MovementType::normal, context.state, ticks, false, std::move(parts));
     };
     Program program = empty_program(scene.initial, kVerticalThreshold);
-    for (std::int64_t i = 0; i < kMaxInputs / 50; ++i) {
+    for (int i = 0; i < 20; ++i) {
         const std::optional<MovementChoice> choice = floor_choice(program, 50);
         ASSERT_TRUE(choice);
         const std::optional<Program> child = append_choice(program, *choice);
         ASSERT_TRUE(child);
         program = *child;
     }
-    EXPECT_EQ(program.profile.duration, kMaxInputs);
-    const std::optional<MovementChoice> one_more = floor_choice(program, 1);
-    ASSERT_TRUE(one_more);
-    EXPECT_FALSE(append_choice(program, *one_more));
+    EXPECT_EQ(1000, program.profile.duration);
 }
 
 }  // namespace

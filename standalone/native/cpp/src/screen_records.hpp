@@ -1,4 +1,4 @@
-// The field lists of the interaction queries and their proofs, shared by their JSON conversions.
+// The field lists of the interaction queries and the program proof, shared by their JSON conversions.
 #pragma once
 
 #include "codec.hpp"
@@ -23,17 +23,8 @@ struct EnumNames<InteractionStatus> {
         {InteractionStatus::not_ruled_out, "not_ruled_out"}}};
 };
 
-template <>
-struct EnumNames<InteractionReason> {
-    inline static constexpr std::array<std::pair<InteractionReason, std::string_view>, 3> values{{
-        {InteractionReason::all_scoped_phases_excluded, "all_scoped_phases_excluded"},
-        {InteractionReason::interaction_retained, "interaction_retained"},
-        {InteractionReason::unknown_motion_family, "unknown_motion_family"}}};
-};
-
 PKC_RECORD(InteractionWindow);
 PKC_RECORD(InteractionQuery);
-PKC_RECORD(InteractionProof);
 PKC_RECORD(ProgramProof);
 
 template <class R, class V>
@@ -55,26 +46,8 @@ void describe(R& q, V& v, InteractionQuery*) {
 }
 
 template <class R, class V>
-void describe(R& p, V& v, InteractionProof*) {
-    v.req("policy", p.policy);
-    v.req("context", p.context);
-    v.req("role", p.role);
-    v.req("ruledOut", p.ruled_out);
-    v.req("status", p.status);
-    v.req("reason", p.reason);
-    v.req("phases", p.phases);
-    v.req("owner", p.owner);
-    v.req("interior", p.interior);
-    v.req("invalidation", p.invalidation);
-}
-
-template <class R, class V>
 void describe(R& p, V& v, ProgramProof*) {
     v.req("reason", p.reason);
-    v.opt("input", p.input);
-    v.opt("face", p.face);
-    v.opt("boxes", p.boxes);
-    v.opt("proof", p.proof);
     v.opt("relaxation", p.relaxation);
     v.opt("status", p.status);
 }

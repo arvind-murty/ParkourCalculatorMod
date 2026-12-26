@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -180,7 +181,8 @@ Route prepare_route(const Value& request) {
     const Value& profile_value = get_or_null(route, "profile");
     if (!is_object(profile_value)) fail("Supply the route's movement profile");
     const Object& profile = fields(profile_value);
-    const std::int64_t duration = integer(get_or_null(profile, "duration"), "duration", 1, kMaxInputs);
+    const std::int64_t duration = integer(get_or_null(profile, "duration"), "duration", 1,
+                                          std::numeric_limits<std::int64_t>::max() - 1);
     // grounded holds every state, including the landing; jump holds every input.
     for (auto [key, size] : {std::pair{"grounded", duration + 1}, std::pair{"jump", duration}}) {
         const Value& flags = get_or_null(profile, key);
