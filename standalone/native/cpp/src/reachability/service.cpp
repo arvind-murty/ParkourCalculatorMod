@@ -91,13 +91,6 @@ std::string InteractionGate::analysis_key(const GatePrepared& prepared, const Pr
         array({integer_value(kProofPolicy), text(prepared.key), codec::encode(program.parent_ticks)}));
 }
 
-template <class T>
-std::shared_ptr<const T> InteractionGate::peek(const std::string& key) const {
-    const auto found = index_.find(key);
-    if (found == index_.end()) return nullptr;
-    return std::any_cast<std::shared_ptr<const T>>(found->second->second);
-}
-
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
     const std::string key = prepared_key(*program, require_complete);
@@ -123,27 +116,12 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
-std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> InteractionGate::cached_analysis(
-    const std::shared_ptr<const Program>& program) const {
-    const std::shared_ptr<const GatePrepared> prepared =
-        peek<GatePrepared>("prepared:" + prepared_key(*program, false));
-    if (!prepared) return {nullptr, nullptr};
-    const std::shared_ptr<const GateAnalysis> analysis =
-        peek<GateAnalysis>("analysis:" + analysis_key(*prepared, *program));
-    if (!analysis) return {nullptr, nullptr};
-    return {prepared, analysis};
-}
-
 std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& route, const Plan& plan) {
     const CoefficientRequest request = coefficient_request(route, plan);
     return cached<Coefficients>("coefficients:" + coefficients_key(request), "coefficient",
                                 [&]() -> std::shared_ptr<const Coefficients> {
         return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });
-}
-
-std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<const Program>& program) {
-    return required_proof(*this->analysis(program), *program, geometry_);
 }
 
 const TransferTable& InteractionGate::transfers(const std::optional<Launch>& launch) {
@@ -203,7 +181,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
     // empty. The prefix (the program's physics key) fixes a pretend face's feet.
     const std::optional<Launch>& launch = context.launch;
     const std::int64_t horizon = remember<std::int64_t>(
-        prefix + "horizon/" + (launch ? launch->face : "") + "/" + std::to_string(context.max_inputs), [&] {
+        prefix + "horizon/" + (launch ? launch->face : ""), [&] {
             double lowest = std::numeric_limits<double>::infinity();
             if (launch) {
                 lowest = geometry_.face(launch->face).plane;
@@ -212,10 +190,8 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
             } else {
                 for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
             }
-            // Within the replay horizon (input_limit): a descent past it is no landing.
-            std::optional<std::int64_t> landing = first_descent(*free_trace(context, jumping), lowest);
-            if (landing && *landing >= std::min<std::int64_t>(context.max_inputs, 200)) landing.reset();
-            return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
+            const std::optional<std::int64_t> landing = first_descent(*free_trace(context, jumping), lowest);
+            return landing ? std::min(*landing + 2, kMaxMoveInputs) : kMaxMoveInputs;
         });
     // A question past the approach's last state (state `horizon`), or an approach that can't be built, is a bug in what
     // generation asks (owner).
@@ -313,30 +289,57 @@ bool InteractionGate::rows_together(const GenerationContext& context, const Move
     return false;
 }
 
-std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
-                                                      const GateAnalysis& analysis) {
-    auto prepared = this->prepared(program);
-    Route route = prepared->result.route;
+namespace {
+
+// The rows holding a program in its own places, one set per way to take a piece of each: one empty set without any.
+std::vector<std::vector<ConstraintRow>> own_place_rows(const Program& program) {
+    std::vector<std::vector<ConstraintRow>> out{{}};
+    for (const OwnPlace& place : program.own_places) {
+        std::vector<std::vector<ConstraintRow>> next;
+        for (const std::vector<ConstraintRow>& rows : out)
+            for (const Region& piece : place.pieces) {
+                next.push_back(rows);
+                for (ConstraintRow& row : finite_rows(1, piece, place.state)) next.back().push_back(std::move(row));
+            }
+        out = std::move(next);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepared,
+                                                      const std::vector<ConstraintRow>& extra) {
+    Route route = prepared.result.route;
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     const std::vector<Region> footprints = route_footprints(route.faces);
     for (std::size_t i = 0; i < route.faces.size(); ++i) route.faces[i].derived_footprint = footprints.at(i);
     Plan plan = schedule(route);
-    plan.vertical = prepared->result.plan.vertical;
-    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {});
+    plan.vertical = prepared.result.plan.vertical;
+    const auto compiled_ticks = coefficients(prepared.result.route, prepared.result.plan);
+    return disk_screen(numerical_problem(route, plan, *compiled_ticks, nullptr), extra);
 }
 
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program) {
-    auto analysis = this->analysis(program);
-    const std::string key = "screen:" + analysis->key;
+    const auto prepared = this->prepared(program);
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     using Verdict = std::optional<ProgramProof>;
+    const std::vector<std::vector<ConstraintRow>> places = own_place_rows(*program);
+    std::string key = "screen:" + prepared->key;
+    if (!program->own_places.empty()) {  // the preparation is shared with programs of the same rows
+        Array held;
+        for (const std::vector<ConstraintRow>& rows : places) held.push_back(to_value(rows));
+        key += ":" + digest(array(std::move(held)));
+    }
     auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
-        if (std::optional<ProgramProof> proof = required(program)) return std::make_shared<const Verdict>(proof);
         if (wall_hits) return std::make_shared<const Verdict>();
-        // The disk relaxation's proof when the screen is infeasible.
-        count("relaxationChecks");
-        const std::optional<DiskScreen> screen = relaxation(program, *analysis);
-        if (!screen || !screen->proof) return std::make_shared<const Verdict>();
+        // The disk relaxation's proof when the screen is infeasible, in every piece of its own places.
+        std::optional<DiskScreen> screen;
+        for (const std::vector<ConstraintRow>& rows : places) {
+            count("relaxationChecks");
+            screen = relaxation(*prepared, rows);
+            if (!screen || !screen->proof) return std::make_shared<const Verdict>();
+        }
         ProgramProof proof;
         proof.reason = screen->proof->reason;
         proof.relaxation = screen->proof->relaxation;

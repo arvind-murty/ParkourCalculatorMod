@@ -40,6 +40,7 @@
 #include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
 #include "support/compiler.hpp"
+#include "support/generation.hpp"
 #include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/spatial.hpp"
@@ -102,7 +103,6 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
-    c.max_inputs = 40;
     c.scene = std::make_shared<const GenerationScene>(scene);
     c.launch = AnchorScene(scene).launch_of(program);
     return c;
@@ -129,14 +129,14 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     first.cases = std::set<MovementCase>{kind};
     for (const MovementChoice& choice :
          generate_choices(kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping, first)) {
-        std::optional<Program> c = append_choice(root, choice, 60);
+        std::optional<Program> c = append_choice(root, choice);
         if (!c || !has_case(c->profile, kind)) continue;
         if (landed(*c)) {
             result.emplace_back(*c, *c);
             continue;
         }
         for (const MovementChoice& next : generate_choices(MovementType::normal, context(*c, gate))) {
-            std::optional<Program> p = append_choice(*c, next, 60);
+            std::optional<Program> p = append_choice(*c, next);
             if (p && landed(*p)) result.emplace_back(*c, *p);
         }
     }
@@ -195,7 +195,6 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
-    c.max_inputs = 10;
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
     if (forward) turnaround = forward->point;
@@ -811,7 +810,6 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
             return out;
         };
         GenerationContext c = context(program, gate);
-        c.max_inputs = 20;
         if (reject) c.feet_allowed_fn = [block](const std::string& n) { return n != block; };
         const std::string top = gate.geometry().block_top(block).name;
         std::set<MovementCase> touched;
@@ -843,7 +841,6 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
     for (const Face& f : scene_geometry(scene).faces(1, 1)) tops.insert(f.name);
     auto grinds = [&](const std::function<bool(const std::string&)>& feet) {
         GenerationContext grind = ungated_context(empty_program(to_value(scene.initial)), scene);
-        grind.max_inputs = 20;
         grind.feet_allowed_fn = feet;
         std::set<MovementCase> out;
         for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
@@ -1074,7 +1071,6 @@ GenerationContext split_l_context(const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
-    c.max_inputs = 10;
     c.scene = std::make_shared<const GenerationScene>(scene);
     c.launch = test::launch_at(scene);
     return c;
@@ -1107,7 +1103,6 @@ TEST(ExposureTests, ANotchEntryThroughARealGateKeepsTheWaysInReach) {
         SCOPED_TRACE(std::string(codec::enum_name(kind)));
         InteractionGate gate(scene);
         GenerationContext c = test::context(program, gate);
-        c.max_inputs = 10;
         c.cases = std::set<MovementCase>{kind};
         EXPECT_EQ(notch_only,
                   entries_by_rectangle(generate_choices(MovementType::stepping, c), kind, "case:outside", "case:region"));
@@ -1128,17 +1123,18 @@ TEST(ExposureTests, AGrindEntersALNotchUnderTheRectangleItBorders) {
 TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
     // The stepping and ceiling choices from each stepping fixture's start, as "cases|inputs|support" (support "air"
     // when the choice ends airborne) with their counts, sorted. Each lower landing rectangle and position-after
-    // rectangle is its own choice (the fixtures' lower faces are rings of overlapping rectangles). A blip or corner
+    // rectangle is its own choice (the fixtures' lower faces are rings of overlapping rectangles), but for one that adds
+    // no place in reach to another over the same edges (duplicate_moves). A blip or corner
     // blip side whose entry rows never meet its lower landing's rectangle is not one (rows_reachable), nor one whose
     // states cannot all be reached together (rows_together). A grind or corner jump cancel is built whole, so every
     // choice ends grounded: in these fixtures each lands on its jump tick on a face at the take-off height (start,
     // goal), and the cancel also blips onto obstacle from there.
     const std::map<std::string, std::string> expected{
-        {"blip", R"(["blip|12|goal x4", "corner_blip|12|- x2"])"},
-        {"blip_up", R"(["blip_up|15|- x16", "corner_blip_up|15|- x6"])"},
-        {"corner_blip", R"(["blip|14|higher x12", "corner_blip|14|- x4"])"},
-        {"corner_blip_up", R"(["blip_up|14|- x12", "corner_blip_up|14|- x4"])"},
-        {"corner_jump_cancel", R"(["blip|12|obstacle x11", "corner_blip|12|- x3",
+        {"blip", R"(["blip|12|goal x2", "corner_blip|12|- x2"])"},
+        {"blip_up", R"(["blip_up|15|- x6", "corner_blip_up|15|- x6"])"},
+        {"corner_blip", R"(["blip|14|higher x4", "corner_blip|14|- x4"])"},
+        {"corner_blip_up", R"(["blip_up|14|- x4", "corner_blip_up|14|- x4"])"},
+        {"corner_jump_cancel", R"(["blip|12|obstacle x5", "corner_blip|12|- x3",
                                    "corner_jump_cancel+blip|2|obstacle x2", "corner_jump_cancel|2|goal x1",
                                    "corner_jump_cancel|2|start x1", "normal_step|1|obstacle x1",
                                    "slab_boost|2|obstacle x1"])"},
@@ -1367,19 +1363,23 @@ TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
     }
 }
 
-TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
+TEST(GenerationReachTests, EachSteppingCaseDropsOnlyDuplicatesAndOptionsTheScreenRejects) {
     // From each fixture's start, a real gate offers a subset of the options offered with no gate (each lower rectangle
-    // its own option), and the screen's reachability step rejects every option it drops but a flight case's whose side
-    // misses on its lower rectangle (R7). A drop is a flight case whose lower landing is out of reach at its tick, or an
-    // option whose own rows (or corner crossing) miss the reach: the sides and corners the player starts on the far
-    // side of, or whose states cannot all be reached together (rows_together: a blip-up's or corner blip-up's position
-    // after out of reach of where its lower landing's rows hold the player).
-    std::set<std::string> own_drops, rectangle_drops;
+    // its own option), and the program check rejects every option it drops but duplicates: those a kept option that
+    // differs in rectangles alone allows every path in reach of. Any other drop is a flight case whose lower landing is
+    // out of reach at its tick, or an option whose own rows (or corner crossing) miss the reach: the sides and corners
+    // the player starts on the far side of, or whose states cannot all be reached together (rows_together: a blip-up's
+    // or corner blip-up's position after out of reach of where its lower landing's rows hold the player).
+    std::set<std::string> own_drops, duplicates;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
         const Value data = test::stepping_fixture(name);
-        const Scene scene = prepare_scene(key(data, "request"));
+        Value raw = key(data, "request");
+        // From rest the faces behind the player are in reach too, which leaves these cases' own checks a drop.
+        if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up")
+            raw = test::replaced(raw, {"initial", "velocity"}, json("[0, -0.0784000015258789, 0]"));
+        const Scene scene = prepare_scene(raw);
         const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
         const Program program = empty_program(to_value(scene.initial));
         const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
@@ -1407,17 +1407,13 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
             SCOPED_TRACE("dropped at input " + std::to_string(e.input));
             std::optional<Program> child = append_choice(program, choice);
             ASSERT_TRUE(child.has_value());
-            // A flight case whose side misses the reach on its lower rectangle (R7) can pass the screen's required
-            // check, which reads the case's face, not the lower one: such a drop is generation's own, on a lower face
-            // of several rectangles.
-            if (!gate.required(std::make_shared<const Program>(std::move(*child))).has_value()) {
-                ASSERT_TRUE(e.lower_face.has_value());
-                EXPECT_GT(scene_geometry(scene).face(*e.lower_face).regions.size(), 1u);
-                bool own = false;
-                for (const GateExclusion& x : gate.exclusions)
-                    own = own || (x.owner == e.face && x.role == codec::enum_name(kind) && x.input == e.input);
-                EXPECT_TRUE(own);
-                rectangle_drops.insert(name);
+            // A drop the program check would pass is a duplicate: a kept option on other rectangles allows its every path.
+            if (!gate.check_program(std::make_shared<const Program>(std::move(*child))).has_value()) {
+                bool allowed = false;
+                for (const auto& [_, other] : kept)
+                    allowed = allowed || test::allowed_by(gated, kind != MovementCase::normal_step, choice, other);
+                EXPECT_TRUE(allowed);
+                duplicates.insert(name);
                 continue;
             }
             bool explained = false, own_drop = false;
@@ -1444,8 +1440,8 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
     EXPECT_EQ((std::set<std::string>{"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
                                      "normal_step", "slab_boost"}),
               own_drops);
-    // In these fixtures every drop is one the screen rejects too: each lower rectangle is its own program.
-    EXPECT_TRUE(rectangle_drops.empty());
+    // The flight cases with a side, over lower faces that are rings of overlapping rectangles.
+    EXPECT_EQ((std::set<std::string>{"blip", "blip_up"}), duplicates);
 }
 
 TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
@@ -1487,10 +1483,12 @@ TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
 TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
     // `front`, `band` and `back` make one top at 1, U-shaped around `higher` (top 1.5, player space x -.3..2.3,
     // z -2.3..2.3): its largest rectangles are `left` in front of its -x side, `bottom` across its -z side (the whole
-    // width, overlapping both arms) and `right` past its +x side. Each lower rectangle is its own program. A rectangle
-    // meets a side's outside row when it holds a point there, its edge included. From the start on bottom a blip lands
+    // width, overlapping both arms) and `right` past its +x side. A program holds one lower rectangle. A rectangle
+    // meets a side's outside row when it holds a point there, its edge included. From the start on bottom a blip can land
     // on the rectangles its side meets: by -x left and bottom, by +x bottom and right, by -z all three, by +z none, so it
-    // isn't generated. A corner blip enters along an X side, within its run: by -x on left only, by +x on right only.
+    // isn't generated. Off a side one rectangle holds everything the others do there (left by -x, right by +x, bottom by
+    // -z), so it alone is a program (duplicate_moves). A corner blip enters along an X side, within its run: by -x on
+    // left only, by +x on right only.
     // With no gate (no reach) every side lands on each rectangle its rows hold with, the transfer table's combinations:
     // every gated landing and more, each of them holding.
     const Scene scene = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
@@ -1553,10 +1551,13 @@ TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
         return std::includes(whole.begin(), whole.end(), part.begin(), part.end());
     };
     const Lands blips = lands(gated, MovementCase::blip, "blip:wall_avoid");
-    EXPECT_EQ(joined(joined(on({{"X", "LE"}}, {left, bottom}), on({{"X", "GE"}}, {bottom, right})),
-                     on({{"Z", "LE"}}, all)),
+    EXPECT_EQ(joined(joined(on({{"X", "LE"}}, {left}), on({{"X", "GE"}}, {right})), on({{"Z", "LE"}}, {bottom})),
               blips);
-    EXPECT_TRUE(within(blips, lands(ungated, MovementCase::blip, "blip:wall_avoid")));
+    const Lands every = lands(ungated, MovementCase::blip, "blip:wall_avoid");
+    EXPECT_TRUE(within(blips, every));
+    EXPECT_TRUE(within(joined(joined(on({{"X", "LE"}}, {left, bottom}), on({{"X", "GE"}}, {bottom, right})),
+                              on({{"Z", "LE"}}, all)),
+                       every));
     gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::corner_blip};
     const Lands corners = lands(gated, MovementCase::corner_blip, "case:outside");
     EXPECT_EQ(joined(on({{"X", "LE"}}, {left}), on({{"X", "GE"}}, {right})), corners);
@@ -1861,7 +1862,6 @@ TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(scalar_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
-        c.max_inputs = 10;
         c.scene = std::make_shared<const GenerationScene>(ceiling);
         c.launch = test::launch_at(ceiling);
         c.forward = judging_forward(at, target);

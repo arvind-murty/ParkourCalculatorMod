@@ -107,9 +107,8 @@ struct EncounterGroup {
     std::vector<std::string> anchors, members, landings;
 };
 
-// A request's caps on the programs the search admits; an absent cap admits any program.
+// A case's restriction on the programs the search admits; absent, it admits any program.
 struct SearchCaps {
-    std::optional<double> max_jumps, max_total_run_ticks, max_run_ticks_per_jump;
     // The inputs the first grounded jump may launch on; a program with no jump yet may run through the latest.
     std::optional<std::vector<std::int64_t>> initial_jump_inputs;
 };
@@ -262,10 +261,6 @@ struct DecisionPolicy {
 };
 // The decision policy as the JSON its identities hash; null without one.
 Value decision_policy_key(const std::optional<DecisionPolicy>& policy);
-// The request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
-SearchCaps search_caps(const Object& request);
-// Why a program breaks the caps: accepted_program (the jump or run caps) or initial_jump_inputs, else none.
-std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program);
 bool within_caps(const SearchCaps& caps, const Program& program);
 // The encounter groups of the named faces (the start, the anchors and the goal), over the scene's faces and their
 // reachability tables.

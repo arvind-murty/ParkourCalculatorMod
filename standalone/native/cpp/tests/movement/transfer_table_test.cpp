@@ -66,7 +66,6 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
-        c.max_inputs = 40;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
         c.launch = AnchorScene(s).launch_of(p);
         std::vector<std::pair<MovementChoice, Program>> out;
@@ -774,7 +773,6 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
             }
             const Trace& trace = own ? *own : approach.at(start.kind != StartKind::walk_off);
             for (const FlightEnding& ending : start.endings) {
-                if (ending.airtime > c.max_inputs) continue;  // past the approach's horizon
                 if (own) ++endings[start.kind];
                 const Face& face = gate.geometry().face(ending.kind == EndingKind::land ? ending.target.face
                                                                                         : ending.via.value());
@@ -795,11 +793,9 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
 
 Scene scene_of(const std::string& position, const std::string& goal, const std::string& blocks);  // below
 
-TEST(TransferTableTests, AChoiceEndsWithinTheInputLimit) {
-    // A whole move is built only when its landing state (its airtime) is within the inputs left, as the approach
-    // replay's horizon held it: with its airtime left it is, with one input fewer it is not. Checked on every start's
-    // land endings built with every input left: a jump's, and a ceiling hit's, grind's and corner jump cancel's, whose
-    // start comes first in the same move (each from its start's generator, start_generator).
+TEST(TransferTableTests, EveryStartsLandEndingIsBuiltWhole) {
+    // A jump, and a ceiling hit, grind and corner jump cancel, whose start comes first in the same move: some land
+    // ending of each is built by its start's generator (start_generator) and lasts the table's airtime.
     std::map<StartKind, std::size_t> landings;
     // A grind into lid (underside 2.3 in player space over x -0.3..1.3) from beside it on start (x up to 2.3), its
     // +x side, landing back on start.
@@ -808,10 +804,8 @@ TEST(TransferTableTests, AChoiceEndsWithinTheInputLimit) {
     for (const Scene& s : {course(), cancel_course(0.7, 2), grind}) {
         InteractionGate gate(s);
         const GenerationContext c = test::context(on_start(s), gate);
-        auto built = [&](MovementType type, std::int64_t inputs, const std::function<bool(const MovementChoice&)>& is) {
-            GenerationContext limited = c;
-            limited.max_inputs = inputs;
-            const std::vector<MovementChoice> all = generate_choices(type, limited);
+        auto built = [&](MovementType type, const std::function<bool(const MovementChoice&)>& is) {
+            const std::vector<MovementChoice> all = generate_choices(type, c);
             return std::any_of(all.begin(), all.end(), is);
         };
         for (const AirborneStart& start : gate.transfers(c.launch).starts) {
@@ -845,11 +839,7 @@ TEST(TransferTableTests, AChoiceEndsWithinTheInputLimit) {
                     return starts_so(choice) && choice.terminal_support == ending.target.face &&
                            choice.profile.duration == ending.airtime && choice.profile.grounded.back();
                 };
-                if (!built(type, c.max_inputs, lands)) continue;
-                SCOPED_TRACE(start_name(start.kind) + " onto " + ending.target.face);
-                EXPECT_TRUE(built(type, ending.airtime, lands));
-                EXPECT_FALSE(built(type, ending.airtime - 1, lands));
-                ++landings[start.kind];
+                landings[start.kind] += built(type, lands);
             }
         }
     }
@@ -989,7 +979,6 @@ TEST(TransferTableTests, APretendFacesJumpsAndWalkOffsAreTheGeneratorsLandingsFr
         GenerationContext c;
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
-        c.max_inputs = 40;
         c.scene = std::make_shared<const GenerationScene>(scene);  // no gate
         c.launch = AnchorScene(scene).launch_of(program);
         std::set<StartKind> compared;
@@ -1083,7 +1072,8 @@ TEST(TransferTableTests, AFlushCrossingIsAWalkOffWithItsWays) {
 
 TEST(TransferTableTests, AnLShapedFaceListsBothArms) {
     // Ell's two maximal rectangles: the jump's landing on it and the step onto it list each (the step's per arm and way
-    // in), and generation with the gate builds both with the table's rows.
+    // in). Generation with the gate builds a landing on both with the table's rows, and a step onto the first alone: by
+    // a step's end the player reaches no place on the second that is off the first (duplicate_moves).
     const Scene s = ell_course();
     const Program root = on_start(s);
     InteractionGate gate(s);
@@ -1117,7 +1107,7 @@ TEST(TransferTableTests, AnLShapedFaceListsBothArms) {
                 holds(g.rows, finite_rows(1, ell.regions[k], *landing)))
                 landed.insert(k);
         }
-    EXPECT_EQ((std::set<std::size_t>{0, 1}), stepped);
+    EXPECT_EQ((std::set<std::size_t>{0}), stepped);
     EXPECT_EQ((std::set<std::size_t>{0, 1}), landed);
     EXPECT_TRUE(expect_generated_in_table(s, root, 8).count("step"));
 }

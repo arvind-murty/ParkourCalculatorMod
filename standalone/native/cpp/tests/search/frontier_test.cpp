@@ -323,10 +323,10 @@ Program root(const Scene& scene) {
     return program_from_value(object(r));
 }
 
-// flat_scene with maxPrefixes=limit, maxInputs=60, policy context {version 1, span 0} and
-// a 3 s deadline. The program_filter (at most two run ticks, then the start→goal transfer check once latched) is the
-// frame's maxTotalRunTicks cap and hard latch, which NodeSearch::eligible applies when a child is proposed and, wired
-// as the DFS wires it, when it is taken. The real gate runs.
+// flat_scene stopped after `limit` expansions, policy context {version 1, span 0} and a 3 s deadline. The
+// program filter (a first jump by tick 2, then the start→goal transfer check once latched) is the frame's initial jump
+// inputs and hard latch, which NodeSearch::eligible applies when a child is proposed and, wired as the DFS wires it,
+// when it is taken. The real gate runs.
 struct AnchorFrontier {
     FrontierRun run;
     Generation generation;
@@ -338,16 +338,14 @@ struct AnchorFrontier {
         : run(flat_scene()) {
         run.evaluate = std::move(evaluate);
         run.record = std::move(record);
-        run.caps.max_total_run_ticks = 2.;
+        run.caps.initial_jump_inputs = {0, 1, 2};
         run.latched = latched;
         run.eligible = [this](Program& p) { return run.node_eligible(p); };
+        run.expansions = limit;
         run.policy_context = DecisionPolicy{};
         run.seconds = 3;
         if (continuation) generation.report.emplace().continuation = *continuation;
-        MovementSettings cfg = movement_settings(run.scene);
-        cfg.max_prefixes = limit;
-        cfg.domain.max_inputs = 60;
-        source.emplace(run.frontier(generation, cfg, {root(run.scene)}));
+        source.emplace(run.frontier(generation, movement_settings(run.scene), {root(run.scene)}));
     }
 
     std::vector<Program> list() {  // every program, closing the frontier also when it throws
@@ -412,7 +410,7 @@ TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
             calls.push_back(p);
             return feasible(p);
         },
-        std::nullopt, 30);
+        std::nullopt, 120);
     const std::vector<Program> programs = source.list();
     ASSERT_FALSE(calls.empty());
     bool hop = false;
@@ -458,7 +456,7 @@ TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
         const auto* proof = std::get_if<ProgramProof>(&x.proof);
         if (proof && proof->reason == ProofReason::search_policy) rejected.push_back(codec::encode(x));
     }
-    // A fixed filter (at most two run ticks) rejects children only as they are generated; the root has no decision node.
+    // A fixed filter (a first jump by tick 2) rejects children only as they are generated; the root has no decision node.
     EXPECT_EQ(static_cast<std::int64_t>(rejected.size()), state.policy_rejections);
     EXPECT_FALSE(rejected.empty());
     for (const FrontierExclusion& x : state.exclusions) {
@@ -488,7 +486,6 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
         return feasible(p);
     };
     Continuation saved;
-    std::int64_t first_rejections = 0;
     {
         AnchorFrontier source(evaluate);
         const std::optional<Program> first = source.source->next();
@@ -496,13 +493,11 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
         ASSERT_TRUE(first.has_value());
         EXPECT_EQ(1, local_counts(*first).J);
         saved = test::saved_and_resumed(source.state());
-        first_rejections = source.state().policy_rejections;
     }
-    AnchorFrontier resumed(evaluate, saved, 30, true);
-    // The resumed run applies the latch: its frame holds it and its filter rejects more children.
+    AnchorFrontier resumed(evaluate, saved, 120, true);
+    // The resumed run's frame holds the latch, which allows setup hops on the source.
     ASSERT_EQ(1u, resumed.run.node_search().frame.hard_latches.count("start→goal"));
     const std::vector<Program> emitted = resumed.list();
-    EXPECT_GT(resumed.state().policy_rejections, first_rejections);
     bool hop = false;
     for (const Program& p : emitted) hop = hop || local_counts(p).J >= 2;
     EXPECT_TRUE(hop);
@@ -549,7 +544,6 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
-    context.max_inputs = 40;
     context.cases = std::set<MovementCase>{MovementCase::blip_up};
     context.scene = std::make_shared<const GenerationScene>(s);
     context.launch = AnchorScene(s).launch_of(root);
@@ -1043,7 +1037,7 @@ struct SideOptions {  // side_frontier's arguments
     std::optional<std::string> drop;
     std::optional<Continuation> continuation;
     bool alternative = false;
-    std::int64_t max_prefixes = 100;
+    std::int64_t expansions = 100;  // the run stops after this many
 };
 
 struct SideRun {
@@ -1080,7 +1074,6 @@ SideRun side_frontier(const SideOptions& o) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
-    context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
     context.launch = AnchorScene(s).launch_of(start);
     std::optional<Program> root;
@@ -1095,7 +1088,7 @@ SideRun side_frontier(const SideOptions& o) {
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
-        std::optional<Program> child = append_choice(start, choice, 40);
+        std::optional<Program> child = append_choice(start, choice);
         if (child && child->terminal_support == start_block && stays(*child)) {
             root = std::move(child);
             break;
@@ -1198,8 +1191,8 @@ SideRun side_frontier(const SideOptions& o) {
             if (test::is(node, h.notes.decision_node->value().c_str())) ++out.expanded_alternatives;
         if (!is_null(node) && !out.solved_before_expansion) out.solved_before_expansion = out.log.size();
     };
-    MovementSettings cfg = movement_settings(s);
-    cfg.max_prefixes = o.max_prefixes;
+    run.expansions = o.expansions;
+    const MovementSettings cfg = movement_settings(s);
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
     Frontier source = run.frontier(generation, cfg, {program_from_value(object(root_value))});
@@ -1372,10 +1365,9 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     ASSERT_TRUE(stopped);  // the screen interrupted the expansion
     EXPECT_EQ(Termination::deadline, r.termination);
     EXPECT_TRUE(json_eq(json("[]"), array(r.log)));
-    // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
+    // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type with no sides.
     ASSERT_TRUE(r.state.expansion.has_value());
     EXPECT_EQ(1, r.state.expansion->kind);
-    EXPECT_EQ(0, r.state.expansion->cursor);
     EXPECT_FALSE(r.state.expansion->sides.has_value());
     o.continuation = test::saved_and_resumed(r.state);
     r = side_frontier(o);
@@ -1392,7 +1384,7 @@ Value sides(const std::vector<Program>& programs) {  // the programs' sides, sor
 TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     // With them, the root's expansion reserves its sides behind the queued forward.
     SideOptions o = corridor_long();
-    o.max_prefixes = 1;
+    o.expansions = 1;
     SideRun r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());
     ASSERT_EQ(1u, r.state.side_reserves->size());

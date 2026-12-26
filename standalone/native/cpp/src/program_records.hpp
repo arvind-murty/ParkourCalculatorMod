@@ -181,6 +181,7 @@ struct EnumNames<TakeoffSearchKind> {
         {{TakeoffSearchKind::next, "next"}}};
 };
 PKC_RECORD(RestoredRun);
+PKC_RECORD(HeldHops);
 PKC_RECORD(ScalarState);
 PKC_RECORD(ConstraintRow);
 PKC_RECORD(VerticalContact);
@@ -267,6 +268,12 @@ template <class R, class V>
 void describe(R& r, V& v, RestoredRun*) {
     v.req("frame", r.frame);
     v.req("candidate", r.candidate);
+}
+
+template <class R, class V>
+void describe(R& h, V& v, HeldHops*) {
+    v.req("face", h.face);
+    v.req("count", h.count);
 }
 
 template <class R, class V>
@@ -495,6 +502,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("sideVariant", n.side_variant);
     v.opt("alternativeOf", n.alternative_of);
     v.opt("restoredRun", n.restored_run);
+    v.opt("heldHops", n.held_hops);
     v.opt("heldBackward", n.held_backward);
 }
 

@@ -235,13 +235,13 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
 bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }
 
 std::optional<ExclusionProof> NodeSearch::refusal(const Program& program) const {
-    std::optional<ExclusionReason> reason = caps_refusal(frame.caps, program);
-    if (!reason && !program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face,
-                                    program))
-        reason = ExclusionReason::stage_policy;
-    if (!reason) return std::nullopt;
     ExclusionProof proof;
-    proof.reason = *reason;
+    if (!within_caps(frame.caps, program))
+        proof.reason = ExclusionReason::initial_jump_inputs;
+    else if (!program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face, program))
+        proof.reason = ExclusionReason::stage_policy;
+    else
+        return std::nullopt;
     return proof;
 }
 
@@ -252,8 +252,6 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     if (!bound) bound = reserve_slower(program, effects);
     if (!bound) bound = run_bound(program, effects);
     if (bound) return *bound;
-    // check_program builds this program's analysis, which the hop hold's natural fit reads (never building one), so
-    // nothing passes this screen without it.
     if (std::optional<ProgramProof> proof = gate->check_program(std::make_shared<const Program>(program))) return *proof;
     return std::nullopt;
 }
@@ -298,13 +296,12 @@ std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, co
 
 // The generator context of an expansion: `program` is the context's program, `decision` the decision expanding.
 GenerationContext expansion_context(const NodeSearch& search, const std::shared_ptr<const Program>& program,
-                                    const Program& decision, std::int64_t settings_max_inputs, bool run_ticks,
+                                    const Program& decision, bool run_ticks,
                                     const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     GenerationContext context;
     context.program = program;
     context.state = boundary_state(*program);
-    context.max_inputs = settings_max_inputs - program->profile.duration;
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
@@ -325,8 +322,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
 // A region a move's constructed rows bind at the absolute `state`: a landing contact's, a ceiling hit's (`ceiling`), or
 // a stepping case's position before its input (`step` set, not `after`) or after it. `face` holds the region on its
 // top or underside (a ground case's band carries its launch face as a label), none for the area past a corner unless
-// a landing's rows bind there; `regions` are its rectangles within every row at `state` and within the program's own
-// envelopes there, empty when nothing is left.
+// a landing's rows bind there; `regions` are its rectangles within every row at `state`.
 struct RegionCheck {
     std::int64_t state = 0;
     std::optional<std::string> face;
@@ -343,13 +339,11 @@ struct RegionCheck {
 // that case's position after is that position, counted once (a slab boost's; a corner jump cancel's flush landing).
 // `choice` is the move's one choice, appended at `begin` (null for a plain run, which has no case): every case and
 // contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is then held
-// within every row the move binds at its state and within `reach`, the program's own envelopes (its analysis), every
-// side (user: reach bounds every side, and overlapping moves' rows only narrow). A position at or past the envelopes'
-// contradiction keeps nothing; one past envelopes without a contradiction is an error. `support` labels a ground
-// case's band.
+// within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the player
+// reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
 std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
                                        const std::optional<std::string>& support, const Route& route,
-                                       const MovementChoice* choice, const Envelopes& reach) {
+                                       const MovementChoice* choice) {
     const Profile& profile = program.profile;
     const std::vector<ConstraintRow>& rows = profile.position_constraints;
     // The choice's own event for the composed case `e`, matched by shifted input and case.
@@ -383,7 +377,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         if (s.after == After::top) {
             after.face = s.face.value();
             after.regions = case_regions(after_rows(e, rows));
-        } else {  // past a corner: open on its far Z side until the reach closes it
+        } else {  // past a corner: open on its far Z side
             after.regions = {rows_region(after_rows(local, own))};
         }
         out.push_back(std::move(after));
@@ -409,15 +403,9 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     }
     for (RegionCheck& c : out) {
         std::vector<Region> kept;
-        if (!(reach.contradiction && c.state >= reach.contradiction->state)) {  // no path reaches a contradiction
-            if (c.state >= static_cast<std::int64_t>(reach.states.size()))
-                fail("A measured position at state " + std::to_string(c.state) + " is past its program's envelopes");
-            const Region bounds = rows_region(tick_rows(rows, c.state));
-            for (const Region& r : c.regions)
-                if (const std::optional<Region> part = within(r, bounds))
-                    if (const std::optional<Region> in = within_reach(*part, reach.states[c.state]))
-                        kept.push_back(*in);
-        }
+        const Region bounds = rows_region(tick_rows(rows, c.state));
+        for (const Region& r : c.regions)
+            if (const std::optional<Region> part = within(r, bounds)) kept.push_back(*part);
         c.regions = std::move(kept);
     }
     std::stable_sort(out.begin(), out.end(), [](const RegionCheck& a, const RegionCheck& b) { return a.state < b.state; });
@@ -441,15 +429,6 @@ NaturalFit check_fit(const Program& decision, const Coefficients& ticks, const s
                        target, slice(ticks.magnitude), slice(ticks.friction), via);
 }
 
-// The analysis the screen left in the gate's cache for `program`, with its preparation; never built here (owner: only
-// existing envelopes), so a program without one is an error.
-std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> screened_analysis(
-    const NodeSearch& search, const std::shared_ptr<const Program>& program) {
-    auto found = search.gate->cached_analysis(program);
-    if (!found.second) fail("A measured program has no cached analysis: " + program_key(*program));
-    return found;
-}
-
 // The fit at `check` toward `target`, its room through `via` when given: neutral and unmeasured at the decision
 // itself, where there is no travel yet.
 FitMeasure fit_measure(const Program& decision, const Coefficients& ticks, const std::vector<NumBox>& target,
@@ -460,28 +439,25 @@ FitMeasure fit_measure(const Program& decision, const Coefficients& ticks, const
 }
 
 // The one natural-fit measurement of a jump, shared by measure_moves and the hop hold (O11): `program`'s stepping
-// positions and destination toward `target`, each within the program's own envelopes (its screened analysis), and a
-// ceiling hit's rectangle at its hit, every later position's room running through it. `program` is the `first` choice
-// appended to `base` (the decision, or a run-prepared base on its face). It stops at its first position the reach
-// leaves empty (`unreachable`: the move is pruned).
+// positions and destination toward `target`, by its rows alone, and a ceiling hit's rectangle at its hit, every later
+// position's room running through it. `program` is the `first` choice appended to `base` (the decision, or a
+// run-prepared base on its face).
 TransferFit measure_jump(const NodeSearch& search, const Program& decision, const std::vector<NumBox>& target,
                          const Program& base, const std::shared_ptr<const Program>& program,
                          const MovementChoice& first) {
-    const auto [prepared, analysis] = screened_analysis(search, program);
+    const std::shared_ptr<const GatePrepared> prepared = search.gate->prepared(program);
+    const Route& route = prepared->result.route;
     TransferFit fit;
-    const std::vector<RegionCheck> checks = region_checks(*program, base.profile.duration, base.terminal_support,
-                                                          prepared->result.route, &first, analysis->envelopes);
-    const Coefficients& ticks = analysis->coefficients;
+    const std::vector<RegionCheck> checks =
+        region_checks(*program, base.profile.duration, base.terminal_support, route, &first);
+    const std::shared_ptr<const Coefficients> compiled = search.gate->coefficients(route, prepared->result.plan);
+    const Coefficients& ticks = *compiled;
     const RegionCheck* ceiling = nullptr;  // a whole move has one start, so at most one hit
     // The destination is the move's last region: its landing's, or a case's position after. A move ends at its first
     // landing, so no other landing region precedes it, and it never ends at its ceiling hit.
     for (std::size_t i = 0; i < checks.size(); ++i) {
         const RegionCheck& check = checks[i];
         const bool last = i + 1 == checks.size();
-        if (check.regions.empty()) {
-            fit.unreachable = TransferFit::Position{check.state, check.face};
-            return fit;
-        }
         if (check.ceiling) {
             if (ceiling || last) fail("A measured move has two ceiling hits or ends at one: " + program_key(*program));
             ceiling = &check;
@@ -566,9 +542,8 @@ FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::opti
 
 // The proposal of `choice` on `parent`, with the decision notes it inherits. Every move ends at its arrival, and one on
 // the frame's goal names the goal as its support (a blip-up names none of its own).
-std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice,
-                               std::int64_t settings_max_inputs) {
-    std::optional<Program> out = append_choice(parent, choice, settings_max_inputs);
+std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice) {
+    std::optional<Program> out = append_choice(parent, choice);
     if (!out) return out;
     const SearchNotes& from = parent.notes;
     SearchNotes& notes = out->notes;
@@ -579,6 +554,7 @@ std::optional<Program> compose(const NodeSearch& search, const Program& parent, 
     if (from.deferred_side) notes.deferred_side = from.deferred_side;
     if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
     if (from.restored_run) notes.restored_run = from.restored_run;
+    if (from.held_hops) notes.held_hops = from.held_hops;
     notes.priority_turnaround = from.decision_turnaround.value_or(false);
     const Face& goal = search.gate->geometry().face(search.frame.goal_face);
     if (goal_arrival(*out, goal)) out->terminal_support = goal.name;
@@ -729,30 +705,37 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
 
 }  // namespace
 
-Expansion expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind, std::int64_t cursor,
-                      const std::array<double, 4>& initial_bounds,
-                      std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
-                      const std::set<std::string>& seen, const std::function<void()>& budget) {
+std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind,
+                                        const std::array<double, 4>& initial_bounds, bool ordinary,
+                                        const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     // This batch's own children, checked beside `seen`: that set grows with the whole search, so it is never copied.
     std::set<std::string> added;
     auto parent = std::make_shared<const Program>(parent_program);
-    const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
+    const GenerationContext context = expansion_context(search, parent, *parent, !ordinary, budget);
     const std::vector<MovementChoice> choices = choices_of(search, kind, context);
     const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
     const std::optional<EntryKey> own_face = landing_face(search, *parent);
-    Expansion expansion;
-    std::vector<ProposalRecord>& records = expansion.records;
-    auto emits = [&](std::int64_t ordinal) { return ready && (ordinal + 1) % choices_per_type == 0; };
+    const std::optional<HeldHops>& hops = parent->notes.held_hops;
+    const std::int64_t held_hops = hops && hops->face == parent->terminal_support ? hops->count : 0;
+    // The run ticks the parent ends in, since its decision. Without the cap a turnaround whose jump never works out
+    // would run on for ever.
+    std::int64_t runs = 0;
+    const Profile& before = parent->profile;
+    for (std::int64_t t = before.duration - 1;
+         t >= parent->notes.decision_point_tick.value_or(0) && before.grounded[t] && !before.jump[t]; --t)
+        ++runs;
+    const bool no_more_runs = !ordinary && runs >= max_takeoff_run_ticks();
+    std::vector<ProposalRecord> records;
     for (std::size_t ordinal = 0; ordinal < choices.size(); ++ordinal) {
         budget();
-        if (static_cast<std::int64_t>(ordinal) < cursor) continue;
         ProposalRecord record;
         record.ordinal = static_cast<std::int64_t>(ordinal);
-        std::optional<Program> proposal = compose(search, *parent, choices[ordinal], settings_max_inputs);
+        std::optional<Program> proposal = compose(search, *parent, choices[ordinal]);
+        if (no_more_runs && proposal && plain_run(*parent, choices[ordinal], *proposal)) continue;
         const std::optional<BackwardVerdict>& backward = choices[ordinal].backward_verdict;
         Checked checked = check(search, proposal, initial_bounds, seen, &added, record.effects, backward.has_value());
         record.exclusions = checked.exclusions;
@@ -774,47 +757,41 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             Program child = std::move(*proposal);
             // Found before any frontier state changes (a hop's natural fit).
             std::optional<HopFit> fit;
-            std::optional<TransferFit::Position> unreachable;  // a hop's position out of reach
             if (ordinary) {
                 const std::int64_t start = parent->profile.duration;
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
                 if (hops_back(child, start, *parent)) {
-                    // It is measured as the prepared fit measures a jump (measure_jump) on the analysis the screen
-                    // just built for it, its choice from this expansion's context: its fit is its destination's (and
-                    // its ceiling's), its total every input to the landing. Null without the next anchor's guide set.
+                    // It is measured as the prepared fit measures a jump (measure_jump), its choice from this
+                    // expansion's context: its fit is its destination's (and its ceiling's), its total every input to
+                    // the landing. Null without the next anchor's guide set.
                     const std::int64_t total = child.profile.duration - start;
                     const auto program = std::make_shared<const Program>(child);
                     if (const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, *parent)) {
                         const TransferFit measured = measure_jump(search, *parent, *anchor_set, *context.program,
                                                                   program, choices[ordinal]);
-                        unreachable = measured.unreachable;
-                        if (!unreachable) {
-                            const FitMeasure* at = destination(measured);
-                            // A ceiling hit binding at the decision itself is neutral: no travel yet, so it fits.
-                            if (!at || !at->fit ||
-                                (measured.ceiling && !measured.ceiling->neutral && !measured.ceiling->fit))
-                                fail("A hop's natural fit is unmeasured: " + program_key(*program));
-                            fit = HopFit{*at->fit, *parent->terminal_support, total,
-                                         measured.ceiling ? measured.ceiling->fit : std::nullopt};
-                        }
+                        const FitMeasure* at = destination(measured);
+                        // A ceiling hit binding at the decision itself is neutral: no travel yet, so it fits.
+                        if (!at || !at->fit ||
+                            (measured.ceiling && !measured.ceiling->neutral && !measured.ceiling->fit))
+                            fail("A hop's natural fit is unmeasured: " + program_key(*program));
+                        fit = HopFit{*at->fit, *parent->terminal_support, total,
+                                     measured.ceiling ? measured.ceiling->fit : std::nullopt};
                     }
                 }
             }
-            if (unreachable) {
-                // The hop cannot be where its rows put it: screened like a screen's proof (user: an empty position
-                // prunes the move), neither queued nor held.
-                ProgramProof proof;
-                proof.reason = ProofReason::fit_position_unreachable;
-                proof.input = unreachable->state;
-                proof.face = unreachable->face;
-                checked.exclusions.push_back(exclusion(child, proof, ExclusionScope::owned_proposal));
-                checked.screened = 1;
-                checked.outcome = CheckedOutcome::screened;
-                checked.proof = std::move(proof);
+            if (fit && !hop_fits(*fit) && held_hops >= kMostHeldHops) {
+                ExclusionProof proof;
+                proof.reason = ExclusionReason::held_hop_limit;
+                ProgramProof refused;  // as check() records a policy refusal
+                refused.reason = ProofReason::search_policy;
+                checked.exclusions.push_back(exclusion(child, std::move(refused), std::nullopt));
                 record.exclusions = checked.exclusions;
-                record.screened = checked.screened;
-                record.outcome = ProposalOutcome::screened;
-                proposal = std::move(child);  // the screened proposal its record names
+                checked.policy_rejections = 1;
+                checked.outcome = CheckedOutcome::rejected;
+                checked.proof = std::move(proof);
+                record.policy_rejections = checked.policy_rejections;
+                record.outcome = ProposalOutcome::rejected;
+                proposal = std::move(child);  // the refused proposal its record names
             } else {
                 record.meaningful = forms_node(*parent, choices[ordinal], child);
                 record.side_variant = choices[ordinal].side_variant;
@@ -822,8 +799,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                 link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
+                if (held) child.notes.held_hops = HeldHops{*parent->terminal_support, held_hops + 1};
                 record.outcome = proposal_outcome(checked.outcome, held);
-                if (!held) ready = ready || complete(child);
                 if (ordinary) {
                     ProposalRecord::Ordinary found{{}, std::move(fit)};
                     // The expansion's landings on other faces than the decision's, by landing face (a pretend face
@@ -853,10 +830,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.candidate->backward = backward;
         }
         records.push_back(std::move(record));
-        if (emits(records.back().ordinal)) return expansion;
     }
-    expansion.finished = true;
-    return expansion;
+    return records;
 }
 
 HeldScreen screen_held(const NodeSearch& search, Program& program) {
@@ -880,18 +855,39 @@ GuideDistance guide_distance(const NodeSearch& search, const Program& program) {
     return {*i, guides.anchors.at(index), std::hypot(target[0] - free[0], target[2] - free[2])};
 }
 
+bool solved(const Program& program) { return program.notes.decision_point_tick == program.profile.duration; }
+
+namespace {
+
+// Two solved siblings end alike when their X, Z and both speeds are this close, in blocks (and per tick): overlapping
+// rectangles solved to one point. Solved duplicates differ by the solver's precision, under 1e-3; the closest pair of
+// different ends measured (Real11) by 8.6e-3 in position or 2.8e-3 in speed.
+constexpr double kSameEnd = 1e-3;
+
+}  // namespace
+
+bool ends_alike(const Program& a, const Program& b) {
+    if (!solved(a) || !solved(b)) return false;
+    const SearchNotes &p = a.notes, &q = b.notes;
+    for (const std::size_t axis : {0, 1})
+        if (std::abs(p.decision_point->at(axis) - q.decision_point->at(axis)) > kSameEnd ||
+            std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
+            return false;
+    return true;
+}
+
 namespace {
 
 // The moves after one grounded base, in type and choice order, each passed to `move` (duplicates included), and each
 // plain run's program to `run` when it is set. Every choice from the ground ends grounded, so each child but a plain
 // run is a move.
 void moves_from(const NodeSearch& search, const std::shared_ptr<const Program>& base, const Program& decision,
-                std::int64_t settings_max_inputs, const std::function<void()>& budget,
+                const std::function<void()>& budget,
                 const std::function<void(Program&& run)>& run, const std::function<void(CompletedMove&& move)>& move) {
-    const GenerationContext context = expansion_context(search, base, decision, settings_max_inputs, true, budget);
+    const GenerationContext context = expansion_context(search, base, decision, true, budget);
     for_each_forward_choice(search, context, [&](MovementChoice& first) {
         budget();
-        std::optional<Program> child = append_choice(*base, first, settings_max_inputs);
+        std::optional<Program> child = append_choice(*base, first);
         if (!child) return;
         if (plain_run(*base, first, *child)) {
             if (run) run(std::move(*child));
@@ -922,10 +918,10 @@ PreparationLimits preparation_limits(const Program& decision, std::optional<std:
 }  // namespace
 
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
-                                          std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+                                          const std::function<void()>& budget) {
     std::vector<CompletedMove> out;
     std::set<std::string> keys;
-    moves_from(search, std::make_shared<const Program>(base), decision, settings_max_inputs, budget, nullptr,
+    moves_from(search, std::make_shared<const Program>(base), decision, budget, nullptr,
                [&](CompletedMove&& move) {
                    if (keys.insert(program_key(move.program)).second) out.push_back(std::move(move));
                });
@@ -933,7 +929,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
 }
 
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
-                                            std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+                                            const std::function<void()>& budget) {
     std::optional<PreparationLimits> limits;  // set by the decision's own moves, the first level
     std::optional<std::int64_t> shortest;     // the decision's shortest return to L
     std::vector<PreparedMoves> out;
@@ -946,12 +942,11 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
             const auto grow = [&](Program&& child) {
                 // A return lasts at least two inputs, so the first level's run is within the limit on a named face.
                 const bool within = limits ? runs < limits->runs : decision.terminal_support.has_value();
-                if (within && child.profile.duration < settings_max_inputs &&
-                    next_keys.insert(program_key(child)).second)
+                if (within && next_keys.insert(program_key(child)).second)
                     next.push_back(std::make_shared<const Program>(std::move(child)));
             };
             PreparedMoves found{base, {}, std::nullopt};
-            moves_from(search, base, decision, settings_max_inputs, budget, grow, [&](CompletedMove&& move) {
+            moves_from(search, base, decision, budget, grow, [&](CompletedMove&& move) {
                 // A prepared jump back onto L is compared with two shortest hops; every other move takes the runs'
                 // limit alone.
                 const bool hop = hops_back(move.program, base->profile.duration, decision);
@@ -989,20 +984,18 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
     if (!target || !decision.notes.decision_point || !decision.notes.decision_velocity) return groups;
     const NodeFrame& f = search.frame;
     const std::string next = search.anchors->next_anchor(decision, f.anchors, f.task_face);
-    const auto empty = [](const RegionCheck& c) { return c.regions.empty(); };
-    std::vector<PreparedMoves> out;
     for (PreparedMoves& group : groups) {
         const Program& base = *group.base;
         const std::int64_t start = base.profile.duration;
         if (start > decision.profile.duration) {
-            // The last plain run's support contact on L: the only region its input's rows bind, within the base's own
-            // envelopes.
+            // The last plain run's support contact on L: the only region its input's rows bind.
             budget();
-            const auto [prepared, analysis] = screened_analysis(search, group.base);
-            const std::vector<RegionCheck> run = region_checks(base, start - 1, base.terminal_support,
-                                                               prepared->result.route, nullptr, analysis->envelopes);
-            if (std::any_of(run.begin(), run.end(), empty)) continue;  // every move starts after that run
-            if (!run.empty()) group.run_fit = fit_measure(decision, analysis->coefficients, *target, run.back());
+            const std::shared_ptr<const GatePrepared> prepared = search.gate->prepared(group.base);
+            const Route& route = prepared->result.route;
+            const std::vector<RegionCheck> run = region_checks(base, start - 1, base.terminal_support, route, nullptr);
+            if (!run.empty())
+                group.run_fit = fit_measure(decision, *search.gate->coefficients(route, prepared->result.plan), *target,
+                                            run.back());
         }
         // A jump, unless it reaches the next anchor: that is the jump the preparation is for.
         const auto measured = [&](const CompletedMove& move) {
@@ -1011,21 +1004,14 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
             return std::none_of(visits.begin(), visits.end(),
                                 [&](const Visit& v) { return v.first > start && v.second == next; });
         };
-        std::vector<CompletedMove> kept;
         for (CompletedMove& move : group.moves) {
-            if (measured(move)) {
-                budget();
-                move.fit = measure_jump(search, decision, *target, base, std::make_shared<const Program>(move.program),
-                                        move.first);
-                if (move.fit->unreachable) continue;
-            }
-            kept.push_back(std::move(move));
+            if (!measured(move)) continue;
+            budget();
+            move.fit = measure_jump(search, decision, *target, base, std::make_shared<const Program>(move.program),
+                                    move.first);
         }
-        if (kept.empty()) continue;
-        group.moves = std::move(kept);
-        out.push_back(std::move(group));
     }
-    return out;
+    return groups;
 }
 
 EntryKey face_key(const Launch& launch) {
@@ -1081,8 +1067,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
 
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                                const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
-                               const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                               const std::set<std::string>& seen, const std::function<void()>& budget) {
+                               const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
+                               const std::function<void()>& budget) {
     // The fewest-total transfer per landing face (owner, 2026-12-24: "per-landing face (with pretend faces treated
     // similarly: as distinct) minimum total-tick transfer ... should be our overarching principle"): for every face M
     // other than the decision's own L, the run ticks plus a departure with the fewest total ticks, below M's own N
@@ -1156,11 +1142,11 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         CandidateEvent& event = out.candidates[found->second];
         if (event.fate == SearchEventKind::accepted) event.fate = fate;
     };
-    // The rectangles of the launch face the context's program last held the player in (movement/generation); a base
+    // The rectangle of the launch face the context's program last held the player in (movement/generation); a base
     // always stands there.
     auto held_on_launch = [&](const GenerationContext& context) {
-        const std::optional<std::vector<Region>> held =
-            last_held_rectangles(context, context_geometry(context).face(launch.value().face));
+        const std::optional<Region> held =
+            last_held_rectangle(context, context_geometry(context).face(launch.value().face));
         if (!held)
             fail("A run-tick base holds the player in no rectangle of its face: " + program_key(*context.program));
         return *held;
@@ -1170,13 +1156,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     auto context_of = [&](const std::shared_ptr<const Program>& base) -> GenerationContext& {
         auto at = contexts.find(base.get());
         if (at == contexts.end()) {
-            GenerationContext context = expansion_context(search, base, program, settings_max_inputs, true, budget);
+            GenerationContext context = expansion_context(search, base, program, true, budget);
             at = contexts.emplace(base.get(), std::move(context)).first;
         }
         return at->second;
     };
-    std::map<const Program*, std::vector<Region>> parents_held;  // by base
-    // Whether a plain run's tick holds the player in a rectangle its base did not last hold them in: only then can the
+    std::map<const Program*, Region> parents_held;  // by base
+    // Whether a plain run's tick holds the player in another rectangle than its base last held them in: only then can the
     // screen tell something a later transfer's own screen would not (owner, 2026-12-25: "screening run ticks on the
     // same rectangle is pretty retarded. it only really matters for switching rectangles").
     auto switched = [&](const Item& item) {
@@ -1185,10 +1171,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             parent = parents_held.emplace(item.base.get(), held_on_launch(context_of(item.base))).first;
         // Not owned: the context reading it lives only in this call.
         const std::shared_ptr<const Program> child(std::shared_ptr<const Program>{}, &*item.proposal);
-        for (const Region& r :
-             held_on_launch(expansion_context(search, child, program, settings_max_inputs, true, budget)))
-            if (std::find(parent->second.begin(), parent->second.end(), r) == parent->second.end()) return true;
-        return false;
+        return held_on_launch(expansion_context(search, child, program, true, budget)) != parent->second;
     };
     // The moves after `base` its context's `wanted` asks for, with its run tick when `run_tick`, in type and
     // generation order. The context is shared, so `wanted` must not make moves itself.
@@ -1199,7 +1182,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         context.run_tick_wanted = run_tick;
         std::vector<Item*> made;
         for_each_forward_choice(search, context, [&](MovementChoice& choice) {
-            std::optional<Program> c = compose(search, *base, choice, settings_max_inputs);
+            std::optional<Program> c = compose(search, *base, choice);
             if (!c) return;
             Item& item = items.emplace_back();
             item.base = base;

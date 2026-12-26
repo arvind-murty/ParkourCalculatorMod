@@ -42,6 +42,13 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
     return pieces;
 }
 
+std::vector<Rect> outside(const Rect& a, const Rect& b) {
+    std::vector<Rect> pieces;
+    for (const NumBox& p : subtract_open({a[0], 0., a[1], a[2], 0., a[3]}, {b[0], -1., b[1], b[2], 1., b[3]}))
+        pieces.push_back({p[0], p[2], p[3], p[5]});
+    return pieces;
+}
+
 namespace {
 
 double dist(const std::array<double, 3>& p, const std::array<double, 3>& point) {  // Euclidean distance

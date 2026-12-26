@@ -5,11 +5,14 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "support/movement.hpp"
@@ -53,6 +56,38 @@ std::vector<std::vector<MovementChoice>> generated(const Program& program, Inter
         result.push_back(generate_choices(kind, c));
     }
     return result;
+}
+
+std::vector<ConstraintRow> without_rectangles(const GenerationContext& context, const MovementChoice& choice) {
+    // Rows of one name at one state that together bound a rectangle of a top or underside hold the move on it.
+    std::set<Region> rectangles;
+    for (const std::int64_t sign : {-1, 1})
+        for (const Face* face : context_geometry(context).contact_faces(1, sign))
+            rectangles.insert(face->regions.begin(), face->regions.end());
+    const std::vector<ConstraintRow>& rows = choice.profile.position_constraints;
+    std::vector<ConstraintRow> out;
+    for (const ConstraintRow& r : rows) {
+        const std::optional<Region> held =
+            r.name && r.t1 ? named_rectangle(rows, *r.t1, *r.name) : std::optional<Region>{};
+        if (!held || !rectangles.count(*held)) out.push_back(r);
+    }
+    return out;
+}
+
+bool allowed_by(const GenerationContext& context, bool jumping, const MovementChoice& dropped,
+                const MovementChoice& kept) {
+    if (dropped.profile.duration != kept.profile.duration || dropped.terminal_support != kept.terminal_support ||
+        without_rectangles(context, dropped) != without_rectangles(context, kept))
+        return false;
+    for (std::int64_t state = 0; state <= dropped.profile.duration; ++state) {
+        const std::vector<ConstraintRow> held = tick_rows(kept.profile.position_constraints, state);
+        if (held.empty()) continue;
+        const Region a = rows_region(tick_rows(dropped.profile.position_constraints, state)), b = rows_region(held);
+        const SpaceBox reach = approach_state(context, state, jumping).value();
+        const std::optional<Region> left = within(a, reach);
+        if (left && within(*left, b) != left) return false;
+    }
+    return true;
 }
 
 std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate) {

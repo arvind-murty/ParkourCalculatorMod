@@ -22,10 +22,10 @@ enum class ComparisonAction {
 enum class ProtectionReason { more_jump_inputs, fewer_run_inputs, fewer_air_inputs };
 enum class CompatibilityReason { different_or_unavailable_comparison_context };
 enum class ExclusionReason {
-    accepted_program,
     elapsed_inputs_exceed_incumbent_finish,
     frame_best_reached,
     global_single_jump_latch,
+    held_hop_limit,
     higher_ticks_without_structural_advantage,
     initial_jump_inputs,
     optimistic_remaining_time_exceeds_incumbent,

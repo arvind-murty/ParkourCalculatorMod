@@ -307,6 +307,12 @@ struct RestoredRun {
     std::string candidate;
 };
 
+// The held jumps back onto `face` (O11) a program was restored through.
+struct HeldHops {
+    std::string face;
+    std::int64_t count = 0;
+};
+
 // The kind of a take-off search's landing face: a face that supports the player, a pretend face (a stepping case's
 // higher top at its retained height, with nothing under the feet), or a same-face hop (O11's held one).
 enum class EntryKind { face, pretend_face, same_face };
@@ -402,6 +408,7 @@ struct SearchNotes {
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
+    std::optional<HeldHops> held_hops;
     // A held backward variant's verdict until the take screens it (search/frontier.cpp).
     std::optional<BackwardVerdict> held_backward;
 };
@@ -425,6 +432,14 @@ struct LastTick {
     bool hit = false;
 };
 
+// The places a move has for itself where rectangles overlap: at `state` its own program check holds the player in one of
+// `pieces`, its rectangle outside those of the moves it differs from in that alone (movement/generation). No solve does.
+// Derived, neither saved nor keyed: a program read back is checked on its whole rectangles.
+struct OwnPlace {
+    std::int64_t state = 0;
+    std::vector<Region> pieces;
+};
+
 struct Program {
     ScalarState initial;
     Profile profile;
@@ -441,6 +456,7 @@ struct Program {
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
     std::optional<ChainAnchor> prefix_chain;
+    std::vector<OwnPlace> own_places;  // of the moves since its decision (append_choice)
     SearchNotes notes;
     // The chains this program's children resume (prefix_chain), computed by its first child and shared by the rest.
     // Derived from the program's content, so neither saved nor keyed; a builder that copies a program and changes its
@@ -466,6 +482,7 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     // The vertical trace the profile was assembled from (derived, never saved): the transfer table's whole move, shared
     // by its variants, or a free trace's head.
     std::shared_ptr<const Trace> trace;
+    std::vector<OwnPlace> own_places;  // states from the move's start
 };
 
 // Throw std::invalid_argument naming the offending path.
@@ -491,13 +508,12 @@ struct Unsupported : std::logic_error {
     using std::logic_error::logic_error;
 };
 
-// The longest program, in ticks.
-constexpr std::int64_t kMaxInputs = 400;
+// The longest single move, in ticks: how far a fall is followed. A program has no length limit.
+constexpr std::int64_t kMaxMoveInputs = 200;
 
 // The program extended by `choice`, or nullopt when the choice does not compose.
 // Malformed input throws std::invalid_argument.
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice,
-                                     std::int64_t max_inputs = kMaxInputs);
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice);
 
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);

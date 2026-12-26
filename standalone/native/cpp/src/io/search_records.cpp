@@ -87,7 +87,6 @@ void SearchRecords::write(const SearchEvent& event) {
             v.opt("source", e.source);
             v.opt("child", e.child);
             v.opt("proof", e.proof);
-            v.opt("limit", e.limit);
             v.opt("outcome", e.outcome);
             v.opt("decision", e.decision);
             v.opt("reserve", e.reserve);

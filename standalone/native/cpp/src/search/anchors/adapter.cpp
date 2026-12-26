@@ -70,7 +70,7 @@ AnchorCursor AnchorAdapter::initial_cursor(const std::vector<Program>& roots) co
 
 GoalBatch AnchorAdapter::next_goals(const AnchorCursor& cursor, const std::vector<Program>& parents,
                                     bool exhausted, const std::function<void()>& check) const {
-    if (exhausted) return {{}, true, 0, 0};
+    if (exhausted) return {{}, true};
     check();
     // One request per frame: a landing on the group's end anchor face, or on the task's face for the finish.
     const std::int64_t end = cursor.group_end;
@@ -86,7 +86,6 @@ GoalBatch AnchorAdapter::next_goals(const AnchorCursor& cursor, const std::vecto
     GoalBatch batch;
     batch.requests.push_back(std::move(request));
     batch.exhausted = true;
-    batch.materializations = 1;
     return batch;
 }
 

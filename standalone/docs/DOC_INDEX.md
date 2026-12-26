@@ -53,8 +53,6 @@ current revision; files under `research/` are dated evidence.
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solver: the relaxed pipeline and the IPOPT final solve |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | Detailed reusable contract / implementation reference: Local Minecraft movement replay |
-| [logs/c7/perf-extended/report.md](../logs/c7/perf-extended/report.md) | Current navigation / implementation or evidence record: Solve report |
-| [logs/c7/perf-physical/report.md](../logs/c7/perf-physical/report.md) | Current navigation / implementation or evidence record: Solve report |
 | [research/README.md](../research/README.md) | Research evidence / prototype; see research guide: Research and preserved evidence |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | Frozen source-era evidence; use research guide for reproduction: Real11 candidate inventory |
 | [research/anchor-feasibility/README.md](../research/anchor-feasibility/README.md) | Frozen source-era evidence; use research guide for reproduction: Anchor DFS and physical Real11 finish |

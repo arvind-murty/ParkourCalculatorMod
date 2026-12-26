@@ -45,9 +45,9 @@ service before wall/call/catalogue caps. IPOPT never chooses these discrete meth
 
 | Combination / candidate | What we construct or preserve | Filtering / ordering before numerical work | Given to IPOPT? |
 | --- | --- | --- | --- |
-| `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only [each landing face's fewest-total transfer](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs) is generated: run ticks then a departure faster than that face's own fastest jump-now landing (within the run cap without one), ties kept, with a reserve for each face's next total. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
+| `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time, at most `max_takeoff_run_ticks()` (11) since the decision; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only [each landing face's fewest-total transfer](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs) is generated: run ticks then a departure faster than that face's own fastest jump-now landing (within the run cap without one), ties kept, with a reserve for each face's next total. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
 | `jump → S → jump → E` | A source setup hop followed by one transfer. Setup impulses remain in the span's J count. | Same tests; more J or fewer R/A can protect the later arrival from peer deferral. | Selected completed setup hop gets a node feasibility query; eligible arrival gets its anchor query. |
-| `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching; bounded by existing caps. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
+| `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
 | `S → C → E` through a new optional support | Optional acyclic support contacts within an unlatched span. Required anchors still stay ordered. | Owner/order/reachability checks. After S→E latches hard, an intermediate support is outside that transfer domain. | Only surviving selected nodes/arrivals. A latch-excluded topology does not get a recovery NLP. |
 | `S → air → E` or run-off | Normal free movement from the actual scalar boundary; approaches, all from the ground, consider jump and nonjump outcomes (at an ordinary decision run ticks, walk-offs and walking steps are generated only inside a landing face's fewest-total transfer). | Scalar landing clock, supports and reachability. A completed hard transfer must have exactly one transfer jump, so pure run-off cannot satisfy it. | Eligible selected meaningful landing/contact or anchor query; no per-air-input NLP. |
 | Named stepping: normal step, slab boost, corner cancel, blip/up/corner variants | Existing case builders fix the contact outcome and corresponding physical rows; enabled cases depend on scene/generator settings. | Height and departed-face checks, each option's rows against the approach reach, then the whole move's states against each other (`choice_reachable`). | Surviving selected cases can reach numerical evaluation in generic/unlatched movement or permitted source preparation. Completed stepped transfers cannot establish/satisfy a hard latch. |
@@ -75,16 +75,15 @@ hop back onto the base's face, a jump, step, slab boost or blip onto another fac
 a walk-off, including a one-input crossing or step-up onto another face. The live
 search uses the same split (`forms_node`): every choice but a plain run forms a
 decision node in `link`, and only plain runs make the take-off search's run-tick
-bases. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in a
-rectangle its parent did not last hold them in (`last_held_rectangles`, `movement/generation`): only then can its own
+bases. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in another
+rectangle than its parent last held them in (`last_held_rectangle`, `movement/generation`): only then can its own
 screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
 seeds nothing; one that stayed in its rectangle is linked unchecked.
 `meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
 run tick, so the rule also compares the base's and the child's supports. Every choice
 from the ground lands (a ceiling hit, grind or corner jump cancel is one whole move to
 its landing), so a move is one choice appended to its base, with the actual inputs
-through its landing; one that does not end within the absolute input limit is not
-completed (a program with no input left has no choices).
+through its landing.
 
 A move's `terminal_support` alone names its destination face. A blip-up, corner blip
 or corner blip-up ends grounded without one; that end is a new decision of its own,
@@ -112,13 +111,13 @@ face. A move made for a transfer that leaves, lands or takes its ticks unlike it
 runs on the decision's named face L, for every allowed p from 0. Each group holds
 one prepared base B, the grounded program after those runs, and its moves exactly as
 `complete_moves` gives them from B; B is shared by its moves. The decision is the base
-at p = 0, and every base is generated with its point, heading and deferred side. Each base brings its own state,
-duration and remaining inputs. One traversal per base yields both its moves and the
+at p = 0, and every base is generated with its point, heading and deferred side. Each base brings its own state
+and duration. One traversal per base yields both its moves and the
 plain runs that seed the next level, so each distinct run history is expanded once.
 
 Durations are input counts from the decision D: p = duration(B) − duration(D), and a
 move's edge is duration(Q) − duration(D), every input through the landing once. A
-nonzero history before D uses up the absolute limit but adds nothing to p. Only plain
+nonzero history before D adds nothing to p. Only plain
 runs on L count toward p. A walk-off, walking step or one-input crossing onto another
 face is a move; it ends the transfer and seeds no level. A blip-up or corner-blip end
 without a support is likewise a move. A hop back onto L ends the transfer too: no move
@@ -170,10 +169,9 @@ with no anchor left, gets its groups back unmeasured.
 Each measurement (`FitMeasure`) is taken at the state s that the move's own
 constructed rows bind, read from the event and its rows, over the model's inputs
 [duration(D), s). Travel uses that whole program's compiled per-tick magnitude and
-friction (its analysis's coefficients, the values its model copies), shared by every
+friction (`InteractionGate::coefficients`, the values its relaxed solve uses), shared by every
 position of the program, whichever choice owns the position. Measurement builds no
-analysis: regions come from the move's own rows, held within the program's own
-envelopes (below). That state can coincide with the program's duration or the one before it, but it is
+envelopes: regions come from the move's own rows. That state can coincide with the program's duration or the one before it, but it is
 never derived from the duration: elapsed costs and caps keep every input, and several
 checks in one move add nothing to its edge. A check at D itself has no travel and is
 neutral (left unmeasured). Every other position is measured: one with no region or no
@@ -192,27 +190,15 @@ infeasibility proof.
 
 Every region is then taken within every row the move binds at its state (`tick_rows`),
 another case's or a landing's included: overlapping moves are not restricted, their
-rows only narrow (user). It is also taken within the program's own envelopes at that
-state, on every side (user: reach bounds every side), clipped as the anchor objective
-clips (`within_reach`): the analysis the screen built for the program, read from the
-gate's cache (`InteractionGate::cached_analysis`) and never built for the fit (user:
-only existing envelopes; a program without one is an error). Those envelopes hold every
-row of the move at every state and its own vertical schedule, so a position after a
-ceiling hit lies where the player can be having passed under the ceiling. A jump's
+rows only narrow (user). Whether the player can get to all of a region is not asked: the
+relaxed solve has already shown the program reaches it, and the fit judges only the room
+the move leaves. So a grind or corner jump cancel whose entry edge lies behind D's point
+is measured as if from D's point, with the room its landing face has ahead. A jump's
 cases, landing and ceiling hit belong to its one choice (each case matched to the
 composed case by its shifted input and type), and the run position to the plain run. A
-ground case's band and the area past a corner come from that choice's rows; the
-envelopes close the sides those rows leave open (the far Z side past a corner). The
-launch support is checked a state earlier (the last run's contact, or D's), so its face
-never cuts the band: a supported player can start the jump input past its edge.
-
-A rectangle cut away is dropped, and a position with none left cannot be where the move
-puts it, so it prunes the move (user: an empty position prunes), as does a position at or
-past the envelopes' contradiction (no path reaches it); a position past envelopes without
-a contradiction is an error. `measure_moves` drops the move, a run position's whole group
-(every move starts after that run) and any group left with no moves; the hop hold
-screens the hop (below). Only a measured move is clipped or pruned, and its measurement
-stops at its first pruned position.
+ground case's band and the area past a corner come from that choice's rows; a side those
+rows leave open (the far Z side past a corner) stays open. The launch support is checked
+a state earlier (the last run's contact, or D's), so its face never cuts the band: a supported player can start the jump input past its edge.
 
 A ceiling hit's move (user: two parts) is also measured on its ceiling rectangle at its
 hit, the same test over the inputs from D to the hit (`TransferFit::ceiling`; neutral when
@@ -238,32 +224,25 @@ its jump tick): that position is the landing's rectangles within the corner's ro
 fitting, and none without a case at that input. No crossing-phase (X) fit is taken.
 
 Measurement only reads: no screen, generation, analysis, solve or
-ordering change. Its gate work is reading each measured program's cached analysis (its
-preparation, envelopes and coefficients), which never builds, counts or refreshes; a
-program the caller's screen left no analysis for is an error. `measure_moves`' callers
-(its tests) screen first, each move right before its measurement, as the live search does:
-the gate keeps 512 entries, so screening a large expansion whole would evict earlier
-analyses before they are read. `budget` runs before each program's measurement and may
+ordering change. Its gate work is each measured program's preparation and coefficients,
+which its screen has cached. `budget` runs before each program's measurement and may
 throw, leaving no result. Each candidate's screen and later solves stay separate: a fit
-proves nothing, though a position out of reach prunes. The live hop fit (O11) is the
-same measurement (`measure_jump`) of the hop, on the analysis the screen built for it in
-the same proposal, its choice read from the expansion's decision: its fit is the
-destination's and, for a ceiling hit, its ceiling's. A hop with a position out of reach is
-screened (`fit_position_unreachable` at that state and face, scope `owned_proposal`):
-neither queued nor held.
+proves and prunes nothing. The live hop fit (O11) is the same measurement
+(`measure_jump`) of the hop, its choice read from the expansion's decision: its fit is
+the destination's and, for a ceiling hit, its ceiling's.
 
 ## The dispatch pipeline: what “pruned” actually means
 
 | Boundary | Decision and evidence | Fate of the work | IPOPT worker at this boundary? |
 | --- | --- | --- | --- |
-| Domain / ownership | Enabled movement types, requested caps, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. Caps are limits, not physical-impossibility proofs. | No. |
+| Domain / ownership | Enabled movement types, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. | No. |
 | Early producer prerequisite | Shared `InteractionGate` approach checks. Required contact absent means reject that proposal; unwanted contact absent means omit its avoidance alternatives. Top and underside contacts are checked per rectangle, so an unreachable rectangle is never a walk decision. A built move whose own states cannot be reached together is dropped in generation too (`choice_reachable`). | Retain unknowns; budget/timeout does not become absence. | No; coefficient compilation and interval/disk-relaxation work are analytical preparation. |
-| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. Persist the cursor across JSON resume. | No. |
-| Fixed-model screen | The program's vertical schedule read from its own trace (`scheduled_vertical`: each move simulated once by the transfer table, never replayed here; the final route's check replays it), required-event envelopes, propagated reach/travel bounds and disk-relaxation exclusion. Accumulated obstacle rows are screened before downstream generation and again when more rows are added. | Reject only the checked proposal/model. Changed rows/projections need their own analysis; separate passes do not establish joint feasibility. | No. The disk relaxation is not the full-strength problem. |
+| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. An interrupted movement type is redone on resume. | No. |
+| Fixed-model screen | The program's vertical schedule read from its own trace (`scheduled_vertical`: each move simulated once by the transfer table, never replayed here; the final route's check replays it) and disk-relaxation exclusion, held in its [own places](design/OBSTACLE_RELEVANCE.md#overlapping-rectangles) where its rectangles overlap others'; no envelopes, which reject nothing the relaxation passes. Accumulated obstacle rows are screened before downstream generation and again when more rows are added. | Reject only the checked proposal/model. Changed rows/projections need their own analysis; separate passes do not establish joint feasibility. | No. The disk relaxation is not the full-strength problem. |
 | Global finish bound | Compare current `T + max(H,V)` with the one best validated full finish. | Exclude only if strictly greater; equality remains eligible. No queue-wide bound refresh. This overrides local count protection. | No. |
 | Final-frame best finish | In the final frame, the earliest arrival among its scored finishes that are not excluded and did not fail their frame-end re-solve (`best_arrival`). | A node whose elapsed ticks are at least that arrival is a restorable reserve (`frame_best_reached`), not solved; no count protection, ticks are the objective. Anchor frames keep the guarded peer deferral. | No. |
 | Local hard-arrival peer comparison | One compatible validated peer must be strictly earlier, with no more-J or lower-cost protection for the candidate. | **Recoverably defer**, retaining exact program/ownership/proof. Open prefixes and unlatched spans are not suppressed by this arrival rule. | No. |
-| Queue selection | A frame scores its whole queue in shared ordinary/turn priority order: every arrival its generator yields, every interrupted solve refined, until the generator is exhausted. Only then does it choose, by fewest ticks and then best objective (`witness_rank`: at an anchor, the stage's onward objective scored on each arrival's own path), lazily rechecking the chosen record against current peers/incumbent. Reserved work (deferred slower run-tick arrivals, held alternatives) is not part of the queue. | Descend via DFS; unchosen arrivals stay for the frame's later chooses. Priority alone is not a deferral proof. | No. |
+| Queue selection | A frame scores its whole queue in shared ordinary/turn priority order: every arrival its generator yields, every interrupted solve refined, until the generator is exhausted. Only then does it choose, by fewest ticks and then best objective (`witness_rank`: at an anchor, the stage's onward objective scored on each arrival's own path), lazily rechecking the chosen record against current peers/incumbent. Reserved work (deferred slower run-tick arrivals, held alternatives) is not part of the queue. | Descend via DFS; unchosen arrivals stay for the frame's later chooses, except that siblings of a better arrival can wait behind it ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). Priority alone is not a deferral proof. | No. |
 | Selected meaningful internal decision | Every completed meaningful movement decision; retain prior contacts/anchors but omit the pending end-anchor predicate. | Evaluate exact node from original state. Reuse saved exact feasible/rejected node result where applicable; unknown work remains saved. | Possibly. Eligible solve preparation can still screen/block before a wrapper call. |
 | Required anchor arrival | Query the actual achieved anchor clock, regardless of cadence. | Optimize the onward guide objective over the alternatives the switch-tick climb visits, keep the best and queue up to two close alternatives as records of their own; physical validation; validated arrival can learn hard topology and become peer evidence. | Yes for every visited alternative; screens and caps can still prevent a call. |
 | Final physical landing | Optimize configured terminal objective at fixed candidate T; outer search compares actual T first, then terminal objective. | Update the single validated incumbent with the finish's frame-end answer (below). | Normally for surviving terminal variants: `stopOnFeasible: false`, so a feasible seed does not replace optimization. Caps/screens may prevent a call. |
@@ -503,14 +482,14 @@ checks (`search/anchors/adapter.hpp`). The solve entry (`search/application.hpp`
 builds the roots, context, resume checks and gate, and keeps the result. Each publish hands the saver a frozen
 snapshot that names the paths of the repair it patches ([checkpoint storage](CHECKPOINT_STORAGE.md)). The frontier
 expands each decision one movement type at a time (`search/node.hpp`): generation, composition (which names a goal
-arrival's support), the frame's screen and eligibility (incumbent, hard-latch and run bounds, program screen, caps,
-anchor audit), acceptance and linking run in one call, with an ordinary decision's landing faces and launch-face
+arrival's support), the frame's screen and eligibility (incumbent, hard-latch and run bounds, program screen, initial
+jump inputs, anchor audit), acceptance and linking run in one call, with an ordinary decision's landing faces and launch-face
 hops' natural fit (O11), and the frontier applies its queued and held children, exclusions, take-off records and DFS
 state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
 exclusions, queues its children and holds each face's reserved next total as an alternative. Nothing is kept between
-a decision's take-off searches: a restored reserve makes its run-tick bases and moves again from its decision.
-A batch stops where a ready program would be emitted and commits nothing when the budget stops it, so a resumed
-expansion redoes it from the saved cursor.
+a decision's take-off searches: a restored reserve makes its run-tick bases and moves again from its decision. A batch
+covers one movement type and commits nothing when the budget stops it, so a resumed expansion redoes that type; ready
+programs are emitted between batches.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
 hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis

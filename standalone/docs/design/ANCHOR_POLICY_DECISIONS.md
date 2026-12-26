@@ -25,7 +25,7 @@ plan.
 
 A hard jump has one transfer jump between S and E. It can have any allowed number of setup jumps that land back on S before that transfer. This applies to every starting anchor, including the implicit opening support.
 
-A validated one-transfer S→E witness latches the ordered pair globally for the solve, across changed incoming histories/backtracking. Preparatory S→S hops remain legal after the latch. Ordinary runs and setup jumps remain subject to the original domain/caps, and all requested grounded impulses still count in J for ordering. No initial-span exception is needed.
+A validated one-transfer S→E witness latches the ordered pair globally for the solve, across changed incoming histories/backtracking. Preparatory S→S hops remain legal after the latch. Ordinary runs and setup jumps remain subject to the original domain, and all requested grounded impulses still count in J for ordering. No initial-span exception is needed.
 
 The transfer starts after the last completed source contact before the target arrival. Earlier impulses are preparation; the final transfer has exactly one requested grounded impulse. An unfinished prefix can be preparing or in flight without already committing to target versus source landing. A source contact in the target-arrival input belongs to that same physical transfer case rather than resetting preparation. Aliased patches use physical owners.
 
@@ -384,7 +384,7 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   ignores where the decision's player can be, so an entry can name a landing no built move makes; the round only
   tries it. Run counts by start class (`takeoff_runs`):
   1. **Jumping** (a jump, ceiling hit, grind, corner jump cancel or slab boost): k = 1 to `max_takeoff_run_ticks()` =
-     11 run ticks (a flat jump lasts 12 ticks), on top of the request caps and the time bound; k = 0 is the
+     11 run ticks (a flat jump lasts 12 ticks), on top of the time bound; k = 0 is the
      expansion's own jump-now.
   2. **Walk-off** (a fall, a one-input crossing or step-up onto another face): k = 0 to 10, its walk-off input
      (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.
@@ -430,7 +430,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 
 Every resolution is logged in the frontier's `takeoffCandidates`: the landing face's key, the run count k, the total,
 A, N (the face's N_M) and the round (the face's restores, 0 at the decision's own expansion).
-Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
+Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`), at most
+`max_takeoff_run_ticks()` = 11 since the decision (`expand_type` in `search/node`).
 
 ## O10 — Backward moves at ordinary decisions are held in reserve
 
@@ -464,7 +465,8 @@ A move is backward for:
   `reachable_rectangle` (`movement/cases`), which landings and ceiling hits call directly and a
   top's or underside's position after through `after_rectangle`: each reachable
   rectangle is its own move, with its own verdict (one the rules fire on is a backward
-  move). A corner case's position after is the region its
+  move), but for [duplicates](OBSTACLE_RELEVANCE.md#overlapping-rectangles), of which the
+  one the rules do not fire on stays. A corner case's position after is the region its
   rows bound one tick after the step (`after_rows`: past the corner, beside the Z edge along
   its run), the far Z side closed by the reachable envelope there (`corner_after`,
   `movement/cases`; not judged without a known envelope). A
@@ -541,11 +543,9 @@ is one whole move to its landing, a ceiling hit, grind, slab boost or corner jum
 included. Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
-final landing contact's region rows, or the stepping case position it ends at, within every row at that state and
-within the hop's own envelopes there: the analysis the screen built for it moments before, read from the gate's
-cache and never built for the test (user: only existing envelopes; a hop whose analysis is not cached is an error).
-A hop with a position of its move that its envelopes leave empty, or that lies at or past their contradiction, is
-screened (`fit_position_unreachable`), neither queued nor held:
+final landing contact's region rows, or the stepping case position it ends at, within every row at that state.
+The rows alone bound it, not the player's reach (user, 2026-12-25: whether a landing is reachable is no question of
+fit; the relaxed solve has answered it):
 
 - **Q and G:** Q is the region's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there
@@ -576,7 +576,9 @@ decision they reserve for, deepest first (a decision's reserves before its ances
 when both died), then O10's backward variants after the others, then the queue's priority
 order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
 back onto the face before a full hop. They come back one at a time: the first restored
-keeps its decision live, so the next waits until it dies. Each held jump is logged in
+keeps its decision live, so the next waits until it dies. A program is restored through at most
+`kMostHeldHops` = 3 held jumps onto one face; the next is refused (`held_hop_limit`), a stopgap (user, 2026-12-25)
+until hop chains are reworked ([S14](../DEFERRED_WORK.md)). Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, the room
 and travel of the part that does not fit (a ceiling hit's ceiling part first). Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
@@ -682,6 +684,12 @@ and faces, so only where they end tells them apart. Once every member is checked
   its own, but not for a held one that is another top point of a kept transfer's solve.
 - **Drop**: a validated group-end arrival below an expanded one drops them. They can no longer return, so they stop
   counting as live work: siblings can have different decisions, and the held one's own decision must not wait for it.
+- **Arrivals at an anchor** have no decision check, so the frame applies the same rule to them when it chooses
+  (`DfsSearch::rank_arrivals`): of its untried sibling arrivals it tries the competitive ones that end differently, and
+  the others wait (`behind`, their record ids). They come back only once every one of those failed, and never after a
+  finish below one of them. They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
+  the stage's objective compares them. The final frame holds none: a finish that cannot beat the incumbent is not solved
+  again there.
 
 ## Heuristics index
 
@@ -697,7 +705,7 @@ the search keeps what needs the guide plan or the frontier.
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_rectangle` (`movement/cases`) for landings and ceiling hits (`movement/generation`), and through `after_rectangle` for stepping cases' tops and undersides; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
-| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround |
+| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
 
 ## Future work
 

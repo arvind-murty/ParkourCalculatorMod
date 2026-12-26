@@ -322,11 +322,8 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
 }
 
 void DfsSearch::expand_discovery(Discovery& discovery) {
-    DiscoveryWork& used = *state_.discovery_work;
     const GoalBatch batch =
         adapter_->next_goals(discovery.cursor, discovery.parents, discovery.exhausted, hooks_.check);
-    used.expansions += batch.expansions;
-    used.materializations += batch.materializations;
     discovery.exhausted = batch.exhausted;
     for (const GoalRequest& request : batch.requests) {
         FramePtr f = make_frame(discovery.index, discovery.parents, discovery.parent, request.goal, request,
@@ -357,10 +354,11 @@ std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
 }
 
 Objective DfsSearch::program_objective(const Program& program) {
-    // The node solve's objective, from the preparation and analysis the program's screen cached (search/node.cpp).
+    // From the analysis the node solve reads next, so the gate builds it once for both.
     const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
-    // Its screen excluded a program whose envelopes contradict; a frame-end program drops only repair rows, so its
-    // envelopes are at least as wide.
+    // The envelopes hold no contradiction: the relaxed solve of its creation screen met every row to within 1e-9
+    // (kTickLimitTolerance), and they are padded by more. A frame-end program drops only repair rows, so its envelopes
+    // are at least as wide.
     return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
                                        &analysis->envelopes);
 }
@@ -457,8 +455,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
     n.anchors = anchor_names_;
     n.task_face = options_.task_face;
     n.caps = options_.caps;
-    n.max_inputs = options_.cfg.domain.max_inputs;
-    n.types = options_.cfg.domain.types;
+    n.types = options_.cfg.types;
     n.policy_context = policy_context;
     search.records = options_.records != nullptr;
     for (const auto& [frame_id, candidate] : excluded_runs_)
@@ -597,9 +594,6 @@ void DfsSearch::generate(Frame& f) {
         return continuation ? continuation->expanded : 0;
     };
     const std::int64_t before = expanded_of();
-    MovementSettings settings = options_.cfg;
-    settings.max_prefixes =
-        std::max<std::int64_t>(0, settings.max_prefixes - (state_.expanded - options_.initial_expanded));
     const std::int64_t span = span_info(f).first;
     const SceneInitial& initial = options_.scene.initial;
     for (Program& root : f.parents) {
@@ -618,7 +612,7 @@ void DfsSearch::generate(Frame& f) {
         DecisionPolicy{options_.anchor_policy, span, options_.guide_plan.id, stage(f).score_context};
     FrontierOptions frontier_options;
     frontier_options.scene = target_scene;
-    frontier_options.settings = settings;
+    frontier_options.settings = options_.cfg;
     frontier_options.initial_programs = f.parents;
     frontier_options.policy_context = policy_context;
     frontier_options.comparison_policy = options_.comparison_policy;
@@ -677,7 +671,7 @@ void DfsSearch::generate(Frame& f) {
         if (frontier) frontier->close();
     };
     try {
-        while (static_cast<std::int64_t>(f.ready.size()) < options_.batch_size) {
+        while (true) {
             const std::optional<Program> p = next();
             if (!p) {
                 const Continuation* continuation = f.generation.continuation();
@@ -1005,6 +999,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     alternate->witness = best;
     alternate->tried = false;
     alternate->variant_of = record.id;
+    alternate->behind.reset();
     alternate->arrival = at_tick;
     alternate->value = candidate.objective;
     alternate->frame_end.reset();
@@ -1382,6 +1377,50 @@ bool DfsSearch::improves(const Record& record) const {
            rank_less(candidate_rank(*record.witness, sense), candidate_rank(state_.best->witness, sense));
 }
 
+void DfsSearch::rank_arrivals(Frame& f) {
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded
+    // An arrival is tried once chosen, and by the frame's next choice everything below it is done.
+    const auto failed = [&](const std::string& id) {
+        return std::any_of(f.records.begin(), f.records.end(),
+                           [&](const RecordPtr& r) { return r->id == id && r->tried; }) &&
+               std::none_of(state_.frames.begin(), state_.frames.end(), [&](const FramePtr& v) {
+                   return v->parent && v->parent->frame == f.id && v->parent->candidate == id &&
+                          v->validated_finish.value_or(false);
+               });
+    };
+    for (const RecordPtr& r : f.records)
+        if (r->behind && std::all_of(r->behind->begin(), r->behind->end(), failed)) r->behind.reset();
+    std::map<std::string, std::vector<std::pair<FinishKey, RecordPtr>>> groups;
+    for (const RecordPtr& r : f.records)
+        if (r->witness && !r->tried && !r->preparation_deferral && !r->behind && r->program->notes.sibling)
+            groups[*r->program->notes.sibling].emplace_back(FinishKey{witness_rank(*r, f), record_priority(*r, f)}, r);
+    for (auto& [_, group] : groups) {
+        std::stable_sort(group.begin(), group.end(),
+                         [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
+        std::vector<RecordPtr> kept;
+        std::vector<std::string> kept_ids;
+        std::vector<std::pair<RecordPtr, FateEvent>> held;
+        for (const auto& [key, r] : group) {
+            const auto same = std::find_if(kept.begin(), kept.end(), [&, &arrival = r](const RecordPtr& k) {
+                return ends_alike(**k->child, **arrival->child);
+            });
+            if (same == kept.end() && competitive(key.first, group.front().first.first)) {
+                kept.push_back(r);
+                kept_ids.push_back(r->id);
+                continue;
+            }
+            FateEvent event;
+            event.kept = false;
+            if (same != kept.end()) event.same_end = node_of(*(*same)->program);
+            held.emplace_back(r, std::move(event));
+        }
+        for (auto& [r, event] : held) {
+            r->behind = kept_ids;
+            record(f, r->id, SearchEventKind::sibling_ranked, std::move(event));
+        }
+    }
+}
+
 void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     if (const std::optional<std::string> node = node_of(*chosen.program))
         if (ObservationDecision* event = state_.observations.decisions.find(*node))
@@ -1441,7 +1480,6 @@ void DfsSearch::confirm_at_budget_end() {
 
 Ending DfsSearch::run() {
     Ending ending{Termination::exhausted, std::nullopt};
-    state_.discovery_work = DiscoveryWork{};
     if (state_.stack.empty() && state_.next_frame == 0 && state_.goal_owners.items.empty())
         frame(0, options_.roots, {}, std::nullopt);
     for (std::size_t i = 0; i < state_.discovery.items.size(); ++i)
@@ -1562,9 +1600,12 @@ Ending DfsSearch::run() {
                 f->phase = FramePhase::generate;
                 continue;
             }
+            // The final frame's finishes are compared on the scene's own objective, and one that cannot beat the
+            // incumbent is not solved again: none waits.
+            if (!final_frame(*f)) rank_arrivals(*f);
             std::vector<RecordPtr> options;
             for (const RecordPtr& r : f->records)
-                if (r->witness && !r->tried && !r->preparation_deferral)
+                if (r->witness && !r->tried && !r->preparation_deferral && !r->behind)
                     options.push_back(r);
             if (!options.empty()) {
                 // Fewest ticks, then objective, at every frame (user, 2026-11-23).
@@ -1674,12 +1715,6 @@ Ending DfsSearch::run() {
         }
     }
     publish();
-    if (ending.termination == Termination::exhausted)
-        for (const auto& [_, d] : state_.discovery.items)
-            if (!d.exhausted) {
-                ending.termination = Termination::discovery_work_limit;
-                break;
-            }
     return ending;
 }
 

@@ -87,7 +87,8 @@ TEST(CanonicalIdentityTests, SeededFloatAndStringFuzz) {
 TEST(CanonicalIdentityTests, EveryValueInTheReal11RequestsMatches) {
     const Value g = expected("canonical");
     const Object& expected = fields(key(g, "real11"));
-    const std::filesystem::path cases = std::filesystem::path(PKC_TEST_FIXTURES) / "../../cases/real11";
+    // The requests as recorded; cases/real11 has changed since.
+    const std::filesystem::path cases = std::filesystem::path(PKC_TEST_FIXTURES) / "canonical-real11";
     std::size_t files = 0;
     for (const auto& entry : std::filesystem::directory_iterator(cases)) {
         if (entry.path().extension() != ".json") continue;

@@ -37,7 +37,6 @@ enum class ProofReason {
     contact_reach_contradiction,
     disk_control_relaxation_infeasible,
     entry_impossible,
-    fit_position_unreachable,
     interaction_distance_unreachable,
     interaction_region_unreachable,
     interaction_row_unreachable,
@@ -46,7 +45,6 @@ enum class ProofReason {
     no_program,
     norm_reach_contradiction,
     not_ruled_out,
-    required_interaction_unreachable,
     search_policy,
     window_outside_context
 };

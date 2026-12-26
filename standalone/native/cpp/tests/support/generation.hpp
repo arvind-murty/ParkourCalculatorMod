@@ -24,6 +24,12 @@ Program empty_program(const Value& initial);
 // mid-air).
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
                                                    const std::optional<Launch>& launch);
+// The rows of a choice but those holding it on a rectangle, and whether `kept` differs from `dropped` in rectangles
+// alone and allows every path in reach that `dropped` allows: at every state, what `dropped` leaves of the approach's
+// reach there lies in the region of `kept`. The oracle for duplicate_moves, whatever their priority.
+std::vector<ConstraintRow> without_rectangles(const GenerationContext& context, const MovementChoice& choice);
+bool allowed_by(const GenerationContext& context, bool jumping, const MovementChoice& dropped,
+                const MovementChoice& kept);
 std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);
 std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs();
 // A random box request drawn from `rng`.

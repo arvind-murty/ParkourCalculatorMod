@@ -83,7 +83,7 @@ std::vector<Indexed> points(const Scene& scene, const SceneGeometry& geometry, c
             indexed.face = geometry.find_face(*face);
             point.corners = indexed.face ? face_corners(*indexed.face, {}, wall) : std::vector<Point>{};
             point.face = std::move(face);
-        } else if (name == "contact:region") {
+        } else if (name == kContactRows) {
             if (const auto found = contacts.find(key); found != contacts.end()) {
                 point.kind = found->second.kind;
                 point.face = found->second.face;
