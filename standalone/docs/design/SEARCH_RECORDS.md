@@ -102,8 +102,8 @@ closed frames; a run stopped early keeps its open ones in `stack`, `suspended` o
 
 ## Physics and policy fates
 
-Only some fates say something about the move itself. A screen whose proof is reachability or a relaxed solve
-(`fit_position_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
+Only some fates say something about the move itself. A screen whose proof is the relaxed solve
+(`disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
 verdict are physics. Policy rejections, the latch, the reserves, holds never released, time-bound
 exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
 frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
