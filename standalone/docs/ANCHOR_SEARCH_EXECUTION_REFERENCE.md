@@ -49,7 +49,7 @@ service before wall/call/catalogue caps. IPOPT never chooses these discrete meth
 | `jump → S → jump → E` | A source setup hop followed by one transfer. Setup impulses remain in the span's J count. | Same tests; more J or fewer R/A can protect the later arrival from peer deferral. | Selected completed setup hop gets a node feasibility query; eligible arrival gets its anchor query. |
 | `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching; bounded by existing caps. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
 | `S → C → E` through a new optional support | Optional acyclic support contacts within an unlatched span. Required anchors still stay ordered. | Owner/order/reachability checks. After S→E latches hard, an intermediate support is outside that transfer domain. | Only surviving selected nodes/arrivals. A latch-excluded topology does not get a recovery NLP. |
-| `S → air → E` or run-off/continuation | Normal free movement from the actual scalar boundary; grounded approaches consider jump and nonjump outcomes (at an ordinary decision a nonjump outcome is a run tick, generated only inside a landing face's fewest-total transfer), airborne ones do not invent grounded impulses. | Scalar landing clock, supports and reachability. A completed hard transfer must have exactly one transfer jump, so pure run-off cannot satisfy it. | Eligible selected meaningful landing/contact or anchor query; no per-air-input NLP. |
+| `S → air → E` or run-off | Normal free movement from the actual scalar boundary; approaches, all from the ground, consider jump and nonjump outcomes (at an ordinary decision a nonjump outcome is a run tick, generated only inside a landing face's fewest-total transfer). | Scalar landing clock, supports and reachability. A completed hard transfer must have exactly one transfer jump, so pure run-off cannot satisfy it. | Eligible selected meaningful landing/contact or anchor query; no per-air-input NLP. |
 | Named stepping: normal step, slab boost, corner cancel, blip/up/corner variants | Existing case builders fix the contact outcome and corresponding physical rows; enabled cases depend on scene/generator settings. | Cheap height/owner checks, shared approach reachability, then the common joint outcome before side/corner fan-out where applicable. Unknown named probe heights retain coverage. | Surviving selected cases can reach numerical evaluation in generic/unlatched movement or permitted source preparation. Completed stepped transfers cannot establish/satisfy a hard latch. |
 | Lower/higher blip pair with 8 wall choices or 4 corner choices | Check each wall choice's and corner's own rows against the approach reach (and a corner's crossing); name the choices that pass if the shared rows name a choice. | Each named side or corner is its own child, and its fixed-model screen rejects a lower landing and higher face the player cannot reach together: B3@28's sides and corners are rejected there. | No worker for a screen-rejected child. Surviving variants still require selection. |
 | Ceiling clip or launch grind | Existing ceiling family when enabled; fixed contact/case history. | Shared eligibility and scene checks. A possible/unknown shortening ceiling disables the ordinary-flight contribution for that transfer. | Eligible selected choices can reach a worker. The maintained Real11 case enables normal, stepping and ceiling movement. |
@@ -81,13 +81,11 @@ screen tell more than the screens of the transfers built after it, which hold it
 seeds nothing; one that stayed in its rectangle is linked unchecked. A base is checked at most once per decision: a
 restored take-off reserve keeps the results of the searches before it.
 `meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
-run tick, so the rule also compares the base's and the child's supports. A choice that ends airborne (a ceiling hit,
-grind or corner jump cancel) is a shared prefix, never a move of its own. Its continuations
-always land, and each is a move, so one prefix can land on several faces, or on one
-face at one tick through different rows; every such landing holds the same `prefix`
-program. A move keeps both choices and the actual inputs through its landing; one
-that does not end within the absolute input limit is not completed (a program with no
-input left has no choices).
+run tick, so the rule also compares the base's and the child's supports. Every choice
+from the ground lands (a ceiling hit, grind or corner jump cancel is one whole move to
+its landing), so a move is one choice appended to its base, with the actual inputs
+through its landing; one that does not end within the absolute input limit is not
+completed (a program with no input left has no choices).
 
 A move's `terminal_support` alone names its destination face. A blip-up, corner blip
 or corner blip-up ends grounded without one; that end is a new decision of its own,
@@ -97,7 +95,7 @@ support on the completion record, and the next frame's root drops it again
 (`leg_start`, `search/goals`). `last_visited_face` (the
 `AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
 face. Moves are distinct by `program_key`, never by destination or tick, and
-keep type, choice and continuation order.
+keep type and choice order.
 
 These are raw physical proposals: nothing is screened, checked, linked, fitted or
 solved, and they may still fail search policy, feasibility or validation. The frontier
@@ -111,10 +109,8 @@ run-tick levels, `complete_moves` and `moves_after_runs` share one choice traver
 `moves_after_runs` (`search/node`) lists the completed moves after p consecutive plain
 runs on the decision's named face L, for every allowed p from 0. Each group holds
 one prepared base B, the grounded program after those runs, and its moves exactly as
-`complete_moves` gives them from B; B is shared by its moves. A flight's `prefix` is
-the airborne program after its first choice, built on its own B and never shared
-across bases. The decision is the base at p = 0, and every base and flight is
-generated with its point, heading and deferred side. Each base brings its own state,
+`complete_moves` gives them from B; B is shared by its moves. The decision is the base
+at p = 0, and every base is generated with its point, heading and deferred side. Each base brings its own state,
 duration and remaining inputs. One traversal per base yields both its moves and the
 plain runs that seed the next level, so each distinct run history is expanded once.
 
@@ -162,7 +158,7 @@ comparison keeps its counts.
 ### Natural fit of prepared moves
 
 `measure_moves` (`search/node`) takes `moves_after_runs`' groups from D and returns
-them in the same order, with the same bases, prefixes, programs and choices, adding
+them in the same order, with the same bases, programs and choices, adding
 natural fits (`natural_fit`, `heuristics/held_ticks`). The raw calls stay unmeasured;
 nothing calls `measure_moves` in the live search. Every estimate starts at D's
 annotated decision point and velocity and aims at the next anchor's guide set from D
@@ -200,14 +196,11 @@ clips (`within_reach`): the analysis the screen built for the program, read from
 gate's cache (`InteractionGate::cached_analysis`) and never built for the fit (user:
 only existing envelopes; a program without one is an error). Those envelopes hold every
 row of the move at every state and its own vertical schedule, so a position after a
-ceiling hit lies where the player can be having passed under the ceiling. A case's
-positions belong to the choice whose case it is (the first choice or the continuation,
-matched to the composed case by its shifted input and type), a landing or ceiling hit to
-the choice whose own contact it is (a grind landing flush at its jump tick is the
-continuation's, though its rows bind at the prefix's last state), and the run position
-to the plain run. A ground case's band and the area past a corner come from the rows of
-the choice that owns the case; the envelopes close the sides those rows leave open (the
-far Z side past a corner). The
+ceiling hit lies where the player can be having passed under the ceiling. A jump's
+cases, landing and ceiling hit belong to its one choice (each case matched to the
+composed case by its shifted input and type), and the run position to the plain run. A
+ground case's band and the area past a corner come from that choice's rows; the
+envelopes close the sides those rows leave open (the far Z side past a corner). The
 launch support is checked a state earlier (the last run's contact, or D's), so its face
 never cuts the band: a supported player can start the jump input past its edge.
 
@@ -229,7 +222,7 @@ keep one part.
 
 Rectangles come from the owners the anchor objective uses (`contact_regions`,
 `case_regions`): each program's one rectangle there, as its rows hold it. A jump is decided by the first
-input of its first choice, even under a non-jumping continuation. A jump whose visits
+input of its choice. A jump whose visits
 after B (`AnchorScene::visits`) reach D's next anchor (`next_anchor`, the task's face
 when it is next) has no transfer fit: it is the jump the preparation is for. That
 exemption decides nothing else. A move's `TransferFit` keeps each stepping case's
@@ -252,8 +245,7 @@ analyses before they are read. `budget` runs before each program's measurement a
 throw, leaving no result. Each candidate's screen and later solves stay separate: a fit
 proves nothing, though a position out of reach prunes. The live hop fit (O11) is the
 same measurement (`measure_jump`) of the hop, on the analysis the screen built for it in
-the same proposal, its first choice read from the expansion's decision and an airborne
-child as the prefix its continuation from `landings_of` lands from: its fit is the
+the same proposal, its choice read from the expansion's decision: its fit is the
 destination's and, for a ceiling hit, its ceiling's. A hop with a position out of reach is
 screened (`fit_position_unreachable` at that state and face, scope `owned_proposal`):
 neither queued nor held.

@@ -476,9 +476,9 @@ own alternative watching the
 decision's node (`Frontier::hold_backward`) and restores it once the decision is exhausted,
 after the decision's other reserves (restore order under O11). The take screens it before
 anything else uses it; a failed screen is its death, so the decision's next reserve comes
-back at the next take. The peeked children of `landings_of` and the faster take-off bases
-and moves skip backward variants. Run ticks are not generated moves and are not judged.
-A landing back on the launch face is never judged; O11's fit decides whether it is held.
+back at the next take. The faster take-off bases and moves skip backward variants. Run
+ticks are not generated moves and are not judged. A landing back on the launch face is never
+judged; O11's fit decides whether it is held.
 
 ### Landing rules (`anchorSearch.backwardRules`)
 
@@ -531,9 +531,9 @@ it is natural; on B4 the natural jump overshoots, and landing back needs braking
 the B4 hop waits while the 3-run-tick jump onto B5 lives.
 
 P's launch face is its terminal support L. A child of P lands back on it when it jumps on
-its first input and every landing `landings_of` finds for it (its own, or a ceiling hit's,
-grind's, slab boost's or corner jump cancel's earliest landing) ends on L (`hops_back` in
-`search/node`). Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
+its first input and ends on L (`hops_back` in `search/node`): every choice from the ground
+is one whole move to its landing, a ceiling hit, grind, slab boost or corner jump cancel
+included. Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
 final landing contact's region rows, or the stepping case position it ends at, within every row at that state and

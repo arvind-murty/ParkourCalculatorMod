@@ -154,18 +154,14 @@ struct TransferFit {
 // at `input`.
 std::optional<bool> case_fits(const TransferFit& fit, std::int64_t input);
 
-// One forward move from a grounded program to the next grounded state: the unprojected program, the choice appended
-// to the base and, after an airborne first choice (a ceiling hit, grind or corner jump cancel), the continuation that
-// lands. Its terminal_support alone names a destination face; a grounded end without one (a blip-up or corner blip)
-// is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor. `prefix` is the
-// airborne program after `first` that the continuation lands from, one object shared by every landing of that flight;
-// null for a direct move.
+// One forward move from a grounded program to the next grounded state: the unprojected program and the one choice
+// appended to the base (a ceiling hit, grind or corner jump cancel included: every choice lands). Its terminal_support
+// alone names a destination face; a grounded end without one (a blip-up or corner blip) is a move of its own.
+// `last_visited_face` is visit history (AnchorScene::launch), never a floor.
 struct CompletedMove {
     std::string last_visited_face;
     Program program;
-    std::shared_ptr<const Program> prefix;
     MovementChoice first;
-    std::optional<MovementChoice> continuation;
     std::optional<TransferFit> fit;  // measure_moves' (a measured jump's), else none
 };
 
@@ -175,18 +171,16 @@ struct CompletedMove {
 // expansion) giving the heading, point and deferred side, `search` initialized as for expand_type, and
 // `settings_max_inputs` the absolute input limit: a move ending past it is not completed, nothing is truncated to fit.
 // A plain run (one input staying on the base's named support, forming no decision node) is never a move; every other
-// grounded child is, a walk-off or a one-input crossing onto another face included. Results keep type,
-// choice and continuation order and the first of equal program_key; `budget` is called before each append and
+// grounded child is, a walk-off or a one-input crossing onto another face included. Results keep type and
+// choice order and the first of equal program_key; `budget` is called before each append and
 // may throw, and no search state changes (the gate caches as generation does).
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget);
 
 // The completed moves after one run-prepared base: `base` is the grounded program after p plain runs on the
-// decision's face (p is its duration less the decision's), shared by its moves; `from` is the base its last plain run
-// was appended to (null at p = 0), whose context generated that run.
+// decision's face (p is its duration less the decision's), shared by its moves.
 struct PreparedMoves {
     std::shared_ptr<const Program> base;
-    std::shared_ptr<const Program> from;
     std::vector<CompletedMove> moves;
     std::optional<FitMeasure> run_fit;  // measure_moves' (p > 0), else none
 };
@@ -206,8 +200,8 @@ struct PreparedMoves {
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
                                             std::int64_t settings_max_inputs, const std::function<void()>& budget);
 
-// moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, prefixes, programs and
-// choices, with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
+// moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, programs and choices,
+// with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
 // base's preparation on L, at the state its last plain run's support rows bind (neutral after one run), and each
 // jump's stepping positions and destination, at the states their own rows bind, each within that program's own
 // envelopes there (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). A position that leaves nothing within reach prunes its
