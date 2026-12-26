@@ -459,7 +459,7 @@ landing was repaired toward it. `append_choice` copies the rows into every child
 later solve's scene validation still covers the earlier stretches: a re-solve can drift
 into a face no kept row covers, and that face gets a repair node on its stretch like any
 other hit (`obstacle_key`).
-The other top points are queued beside the winner (`search/repair` `node_alternatives`,
+The other top points stand beside the winner (`search/repair` `node_alternatives`,
 user 2026-12-07): the accepted points of the families' kept timings over the whole
 repair tree, whatever their branch choices, ordered by `candidate_rank`; the best and
 up to 2 more with its ticks and an objective within `kQueuedGap` (0.3, at most the repair's `kCompetitiveGap`: the
@@ -468,9 +468,9 @@ clean point is dropped. An anchor leg queues the same points (`DfsSearch::score`
 (`variant_record`) that the frame takes in its finish order once the original's subtree is done. Each becomes
 a solved program built like the winner (its own
 rows) with its own `decisionNode` and the winner's `decisionParent`; one
-that equals an earlier program is dropped. The frontier keeps them per node in its
-continuation (`alternatives`, with `decisionParents`) and queues them at once, as
-restored (`search/frontier`). Siblings are stored in the node cache entry, so a resume
+that equals an earlier program is dropped. The frontier expands them with the node's
+[sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups), solved already, and keeps them per node in its
+continuation (`alternatives`, already restored, with `decisionParents`). Siblings are stored in the node cache entry, so a resume
 that re-evaluates the in-flight node does not lose them. A check interrupted mid-climb (cancelled, out of
 time or calls) has a best but has not decided the node: it is `suspended`, and the
 resume continues the same climb before the node's choice is used.

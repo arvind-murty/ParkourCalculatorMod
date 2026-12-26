@@ -347,10 +347,28 @@ solve's repair waits outside it: once the solve returns, a hit point is expanded
 
 A state with a running node or `expansionDue` is pending: a decision check is `suspended` (resumed exactly first), a
 record is refined (`numerical_pending`), and outcome classification does not close the node. A decision check and a
-leg handle the repair's runner-ups alike: its other top points (`node_alternatives`) are queued beside the best at
-once, a decision check's as the node's siblings in the frontier's queue, a leg's as frame records of their own
+leg handle the repair's runner-ups alike: its other top points (`node_alternatives`) stand beside the best at once, a
+decision check's as solved programs of its [sibling group](#sibling-groups), a leg's as frame records of their own
 (`variant_record`, transition `queued_alternative`, `variantOf` naming the original) that the frame takes in its
 finish order once the original's subtree is done.
+
+### Sibling groups
+
+Siblings are programs with one `sibling_key`: the same inputs, contacts, cases and faces, differing only in variant rows
+(rectangle, edge, corner, walk-off side), repair rows and facings. They can come from different decisions, themselves
+siblings. The frontier takes the first waiting program with every other waiting sibling (`Frontier::take_group`;
+siblings share their ticks and jumps, so they wait at one place in the queue) and checks them all before it expands any
+(`check_member`): the program filter, a restored backward variant's screen, the node solve. Each feasible solve adds its
+best point and its runner-ups to the group's solutions, the runner-ups with no check of their own. Held sides whose
+forwards are solved without slack ([O12](design/ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side))
+join the open group. Then each solution is expanded in turn (`start_expansion`), after the program filter once more: an
+arrival of the group may have latched a hard transfer it breaks. A held take-off search is taken alone. A program with
+no node solve of its own (a turnaround's run tick) is expanded unsolved. A sibling that waits only after its group closed
+(a restored backward variant or slower run) forms a group with whatever siblings wait then.
+
+The open group is saved with the frame's continuation (`group`: `members` still to check, `solutions`, `kept` still to
+expand; the member being solved is `nodeInFlight`), since the frontier is built again after every arrival it yields. Each
+of its programs counts as live work at its node, as in the queue.
 
 ## Tick policy, protections and examples
 

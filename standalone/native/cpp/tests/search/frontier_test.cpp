@@ -584,6 +584,185 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     EXPECT_EQ(std::optional<std::int64_t>(0), p->parent_ticks);
 }
 
+using Names = std::vector<std::string>;
+
+// Marker programs on the flat scene's start, each its own variant row and expanding into nothing, so that only what the
+// frontier does with sibling groups runs: which programs it solves and expands, in order.
+struct GroupRun {
+    FrontierRun run;
+    Generation generation;
+    Names log;  // "solve a", "expand a"
+    std::set<std::string> infeasible;
+    std::map<std::string, Names> runner_ups;  // a solve's other top points, by its node
+    int calls = 0, stop_at = 0;  // the program filter's calls, and the one the budget runs out in (0: none)
+    std::vector<Program> initial;
+
+    explicit GroupRun(const Scene& scene = test::flat_scene()) : run(scene) {
+        run.choices = [](MovementType, const GenerationContext&) { return std::vector<MovementChoice>{}; };
+        run.eligible = [this](Program&) {
+            if (++calls == stop_at) throw Timeout(Termination::deadline);
+            return true;
+        };
+        run.evaluate = [this](Program& p, OrderedMap<NodeEntry>&) {
+            const std::string name = p.notes.decision_node->value();
+            log.push_back("solve " + name);
+            if (infeasible.count(name)) return evaluation(NodeStatus::oracle_rejected, p);
+            NodeEvaluation out = feasible(p);
+            for (const std::string& other : runner_ups[name]) {
+                Program h = with_row(p, RowPart::repair);
+                h.notes.decision_node = std::optional<std::string>{other};
+                h.notes.alternative_of = name;
+                out.siblings.push_back(std::move(h));
+            }
+            return out;
+        };
+        run.record = [this](const Value& event) {
+            if (test::is(get_or_null(fields(event), "fate"), "expanded"))
+                log.push_back("expand " + as_text(key(event, "node")));
+        };
+    }
+
+    Program with_row(Program p, RowPart part) {  // each call's row is its own
+        ConstraintRow row{Comparison::greater_equal, ConstraintMode::x, "marker", -1000. - ++rows, 0};
+        row.part = part;
+        p.profile.position_constraints.push_back(row);
+        if (!p.profile.constraint_owners) p.profile.constraint_owners.emplace();
+        p.profile.constraint_owners->push_back(0);
+        return p;
+    }
+
+    Program& add(const char* name, const char* sibling, bool solve = true) {
+        Program p = with_row(root(run.scene), RowPart::variant);
+        p.notes.decision_node = std::optional<std::string>{name};
+        p.notes.sibling = sibling;
+        if (solve) p.notes.needs_node_solve = true;
+        return initial.emplace_back(std::move(p));
+    }
+
+    // Runs from the saved state when there is one, until an arrival (true) or the frontier's end.
+    bool next() {
+        if (generation.report) {
+            const Continuation saved = saved_and_resumed(*generation.continuation());
+            generation.report->continuation = saved;
+        }
+        Frontier frontier = run.frontier(generation, movement_settings(run.scene), initial);
+        const bool arrived = frontier.next().has_value();
+        frontier.close();
+        if (arrived) log.push_back("arrive");
+        return arrived;
+    }
+
+    // To the frontier's end, which is built again after every arrival, as a frame's is.
+    Termination go() {
+        while (next()) {}
+        return generation.report->termination;
+    }
+
+    const Continuation& state() { return *generation.continuation(); }
+
+private:
+    int rows = 0;
+};
+
+Names node_names(const std::vector<Program>& programs) {
+    Names out;
+    for (const Program& p : programs) out.push_back(p.notes.decision_node->value());
+    return out;
+}
+
+// Two siblings a and b around a program of another key, a feasible one with a runner-up, and one that fails.
+void two_groups(GroupRun& g) {
+    g.add("a", "A");
+    g.add("other", "B");
+    g.add("b", "A");
+    g.add("failed", "A");
+    g.runner_ups["a"] = {"a2"};
+    g.infeasible = {"failed"};
+}
+
+TEST(SiblingGroupTests, SiblingsAreAllSolvedBeforeAnyIsExpanded) {
+    // A solve's runner-up is expanded with the group, with no solve of its own.
+    GroupRun g;
+    two_groups(g);
+    EXPECT_EQ(Termination::exhausted, g.go());
+    EXPECT_EQ((Names{"solve a", "solve b", "solve failed", "expand a", "expand a2", "expand b", "solve other",
+                     "expand other"}),
+              g.log);
+    EXPECT_FALSE(g.state().group);
+}
+
+TEST(SiblingGroupTests, AGroupStoppedAnywhereContinuesAsIfItHadNotBeen) {
+    GroupRun whole;
+    two_groups(whole);
+    whole.go();
+    ASSERT_GT(whole.calls, 6);
+    for (int stop = 1; stop <= whole.calls; ++stop) {
+        SCOPED_TRACE(stop);
+        GroupRun g;
+        two_groups(g);
+        g.stop_at = stop;
+        EXPECT_EQ(Termination::deadline, g.go());
+        EXPECT_GT(g.generation.report->remaining_prefixes, 0);
+        EXPECT_EQ(Termination::exhausted, g.go());
+        EXPECT_EQ(whole.log, g.log);
+    }
+}
+
+TEST(SiblingGroupTests, AGroupIsEveryWaitingSiblingWhateverItsOrderingButNoTakeoffSearch) {
+    // A sibling in a turnaround counts another tick kind in its queue key. A held take-off search is a copy of its
+    // decision, sibling key included.
+    GroupRun g;
+    g.run.priority = [](const Program& p) {
+        return PriorityKey{p.profile.duration, 0, p.notes.priority_turnaround.value_or(false) ? 5 : 1, ""};
+    };
+    g.add("a", "A");
+    g.add("turn", "A").notes.priority_turnaround = true;
+    g.add("search", "A", false).notes.takeoff_search.emplace();
+    g.add("other", "B");
+    g.add("b", "A");
+    g.stop_at = 1;
+    EXPECT_EQ(Termination::deadline, g.go());
+    ASSERT_TRUE(g.state().group);
+    EXPECT_EQ((Names{"a", "b", "turn"}), node_names(g.state().group->members));
+    EXPECT_EQ((Names{"search", "other"}), node_names(waiting(g.state().pending)));
+}
+
+TEST(SiblingGroupTests, AnArrivalBetweenTwoExpansionsLeavesTheRestOfTheGroupOpen) {
+    // From start's far edge, where a jump at once reaches the goal.
+    GroupRun g(prepare_scene(test::replaced(object(test::flat_request()), {"initial", "position", "0"}, real(2.9))));
+    // Each sibling jumps onto the goal. A child of a program without ticks holds only its choice's rows, so each choice
+    // gets a row of its own, else the second jump would be the first's program again.
+    double row = -2000.;
+    g.run.choices = [&row](MovementType kind, const GenerationContext& context) {
+        std::vector<MovementChoice> kept;
+        for (MovementChoice& c : generate_choices(kind, context)) {
+            if (c.terminal_support != std::optional<std::string>("goal")) continue;
+            c.profile.position_constraints.push_back(
+                ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "marker", --row, 1});
+            c.profile.constraint_owners.value().push_back(c.profile.duration);
+            kept.push_back(std::move(c));
+        }
+        return kept;
+    };
+    g.add("a", "A");
+    g.add("b", "A");
+    ASSERT_TRUE(g.next());
+    EXPECT_EQ((Names{"solve a", "solve b", "expand a", "arrive"}), g.log);
+    ASSERT_TRUE(g.state().group);
+    ASSERT_EQ(1u, g.state().group->kept.size());
+    EXPECT_EQ("b", g.state().group->kept[0].program.notes.decision_node->value());
+    EXPECT_EQ(Termination::exhausted, g.go());
+    EXPECT_EQ((Names{"solve a", "solve b", "expand a", "arrive", "expand b", "arrive"}), g.log);
+}
+
+TEST(SiblingGroupTests, AProgramWithoutANodeSolveIsExpandedUnsolved) {  // a run tick at a turnaround
+    GroupRun g;
+    g.add("run", "A", false);
+    g.add("run2", "A", false);
+    g.go();
+    EXPECT_EQ((Names{"expand run", "expand run2"}), g.log);
+}
+
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
 std::optional<std::string> side(const Program& p) {
     const ConstraintRow* last = nullptr;
@@ -638,6 +817,8 @@ struct SideRun {
     Array log;
     Continuation state;
     std::vector<Program> emitted;
+    int expanded_alternatives = 0;
+    std::optional<std::size_t> solved_before_expansion;  // the solves before the first solved program was expanded
     Termination termination = Termination::running;
 };
 
@@ -723,16 +904,15 @@ SideRun side_frontier(const SideOptions& o) {
     };
     run.eligible = [&keep](Program& p) { return keep(p); };
     run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
-        const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
+        EXPECT_FALSE(p.notes.alternative_of);  // a solve's runner-ups are solved already
         const Value tag_side =
             p.notes.side_variant ? codec::encode(p.notes.side_variant->crossings.at(0).side) : kNull;
         // An untagged side is a backward variant (O10), restored after the decision's sides.
         const Value logged = !is_null(tag_side) || !side(p) ? tag_side : text("backward " + *side(p));
-        out.log.push_back(alternative ? text("alternative") : logged);
+        out.log.push_back(logged);
         // The evaluated program comes back without its tag, as branch_program returns it.
         Program program = p;
         program.notes.side_variant.reset();
-        if (alternative) alternatives.push_back(program);
         std::string status = "slack";
         if (!is_null(tag_side))
             if (auto found = o.outcomes.find(as_text(tag_side)); found != o.outcomes.end()) status = found->second;
@@ -761,6 +941,7 @@ SideRun side_frontier(const SideOptions& o) {
                 std::optional<std::string>{digest(array({text(node), text("alternative"), integer_value(0)}))};
             h.notes.alternative_of = node;
             h.notes.needs_node_solve = true;
+            alternatives.push_back(h);
             result.siblings.push_back(std::move(h));
         }
         if (forward) result.side_outcome = side_of(status);
@@ -777,6 +958,13 @@ SideRun side_frontier(const SideOptions& o) {
                         GuidePoint{x + number(leg.at(0)), y, z + number(leg.at(1))}};
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
+    run.record = [&](const Value& event) {
+        if (!test::is(get_or_null(fields(event), "fate"), "expanded")) return;
+        const Value node = get_or_null(fields(event), "node");
+        for (const Program& h : alternatives)
+            if (test::is(node, h.notes.decision_node->value().c_str())) ++out.expanded_alternatives;
+        if (!is_null(node) && !out.solved_before_expansion) out.solved_before_expansion = out.log.size();
+    };
     MovementSettings cfg = movement_settings(s);
     cfg.max_prefixes = o.max_prefixes;
     Generation generation;
@@ -839,6 +1027,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
+        EXPECT_EQ(std::optional<std::size_t>(3), r.solved_before_expansion);  // the sides join the forward's group
         // The live forward keeps the decision alive, so its backward Z+ side (O12) stays held. (No blip enters across
         // Z+: it would land on the corridor beyond the target's Z+ side, past the corridor's end.)
         std::size_t held_backward = 0;
@@ -859,17 +1048,18 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
 }
 
 TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
-    // The forward's node sibling sits beside it under the decision, not below it.
+    // The forward's node sibling sits beside it under the decision, not below it. It is expanded with the forward's
+    // group, with no check of its own.
     SideOptions o = corridor_long();
     o.alternative = true;
     o.live = Live::alternatives;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_EQ(1, r.expanded_alternatives);
     o.live = Live::none;
     r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"], "backward Z+"])"),
-                      array({slice(r.log, 0, 2), sorted_texts(items(slice(r.log, 2, r.log.size() - 1))),
-                             r.log.back()})));
+    EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], "backward Z+"])"),
+                      array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size() - 1))), r.log.back()})));
 }
 
 TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFails) {

@@ -56,6 +56,8 @@ PKC_RECORD(ExpansionState);
 PKC_RECORD(HeldAlternative);
 PKC_RECORD(SideReserve);
 PKC_RECORD(NodeEntry);
+PKC_RECORD(SolvedSibling);
+PKC_RECORD(SiblingGroup);
 PKC_RECORD(Continuation);
 PKC_RECORD(GenerationReport);
 PKC_RECORD(InFlight);
@@ -151,6 +153,20 @@ void describe(R& e, V& v, NodeEntry*) {
 }
 
 template <class R, class V>
+void describe(R& s, V& v, SolvedSibling*) {
+    v.req("program", s.program);
+    v.req("taken", s.taken);
+}
+
+template <class R, class V>
+void describe(R& g, V& v, SiblingGroup*) {
+    v.opt("sibling", g.sibling);
+    v.req("members", g.members);
+    v.req("solutions", g.solutions);
+    v.req("kept", g.kept);
+}
+
+template <class R, class V>
 void describe(R& c, V& v, Continuation*) {
     v.req("version", c.version);
     v.req("context", c.context);
@@ -170,6 +186,7 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("alternatives", c.alternatives);
     v.opt("succeededNodes", c.succeeded_nodes);
     v.opt("takeoffCandidates", c.takeoff_candidates);
+    v.opt("group", c.group);
     v.opt("nodeInFlight", c.node_in_flight);
     v.opt("sideReserves", c.side_reserves);
     v.opt("sideVariants", c.side_variants);

@@ -25,6 +25,11 @@ Reserves::Reserves(Continuation& state) : state_(&state) {
         }
     for (const ProgramQueue* queue : {&state.pending, &state.ready})
         for (const auto& [_, program] : *queue) add(node_id(program));
+    if (state.group) {
+        for (const Program& program : state.group->members) add(node_id(program));
+        for (const std::vector<SolvedSibling>* solved : {&state.group->solutions, &state.group->kept})
+            for (const SolvedSibling& sibling : *solved) add(node_id(sibling.program));
+    }
     if (state.node_in_flight) add(node_id(*state.node_in_flight));
     if (state.expansion) add(node_id(state.expansion->program));
     if (state.side_reserves)

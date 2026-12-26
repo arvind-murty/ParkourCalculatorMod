@@ -94,17 +94,44 @@ void Frontier::enqueue(const Program& program) {
     (complete(program) ? state_->ready : state_->pending).emplace(hooks_.priority(program), program);
 }
 
-Program Frontier::take(ProgramQueue& queue) {
-    Program program = std::move(queue.begin()->second);
-    queue.erase(queue.begin());
+Program Frontier::take_ready() {
+    Program program = std::move(state_->ready.begin()->second);
+    state_->ready.erase(state_->ready.begin());
     reserves_->finish_at_restore(node_id(program));
     return program;
 }
 
+void Frontier::take_group() {
+    // Siblings share their ticks and jumps, so only the queue's entries with those are looked at. Their third key part
+    // can differ: one in a turnaround counts air ticks there, the others run ticks. A held take-off search is a copy of
+    // its solved decision, sibling key included, so it is always taken alone. Each program keeps the live count it had
+    // in the queue.
+    ProgramQueue& queue = state_->pending;
+    const std::int64_t ticks = std::get<0>(queue.begin()->first), jumps = std::get<1>(queue.begin()->first);
+    SiblingGroup& group = state_->group.emplace();
+    group.members.push_back(std::move(queue.begin()->second));
+    auto entry = queue.erase(queue.begin());
+    if (takeoff_search(group.members.front())) return;
+    group.sibling = group.members.front().notes.sibling;
+    if (!group.sibling) return;
+    while (entry != queue.end() && std::get<0>(entry->first) == ticks && std::get<1>(entry->first) == jumps) {
+        if (entry->second.notes.sibling != group.sibling || takeoff_search(entry->second)) {
+            ++entry;
+            continue;
+        }
+        group.members.push_back(std::move(entry->second));
+        entry = queue.erase(entry);
+    }
+}
+
 void Frontier::record(const Program& program, SearchEventKind fate, FateEvent event) const {
+    if (hooks_.record) record(program_key(program), node_id(program), fate, std::move(event));
+}
+
+void Frontier::record(const std::string& candidate, const NodeId& node, SearchEventKind fate, FateEvent event) const {
     if (!hooks_.record) return;
-    event.candidate = program_key(program);
-    event.node = node_id(program);
+    event.candidate = candidate;
+    event.node = node;
     event.fate = fate;
     hooks_.record(std::move(event));
 }
@@ -275,8 +302,8 @@ void Frontier::hold_sides(ExpansionState& e) {
 
 void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result) {
     // Record a forward node's outcome: 'failed' without a result, else its sideOutcome. Once a reserve's forwards all
-    // have one, queue its sides when none is slack; otherwise hold each behind the slack forwards and their node
-    // siblings until those branches die (Reserves::restore).
+    // have one, its sides join the open group (their forwards') when none is slack; otherwise hold each behind the slack
+    // forwards and their node siblings until those branches die (Reserves::restore).
     std::vector<SideReserve>& reserves = *state_->side_reserves;
     auto matches = [&](const SideReserve& r) {
         return std::any_of(r.forwards.begin(), r.forwards.end(),
@@ -305,8 +332,9 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
                 FateEvent event;
                 event.outcome = SideSettlement::queued;
                 record(child, SearchEventKind::side_settled, std::move(event));
-                enqueue(child);
-                reserves_->finish(node_id(child));  // it left side_reserves
+                if (child.notes.sibling != state_->group.value().sibling)
+                    throw std::logic_error("A held side is no sibling of its forward");
+                state_->group->members.push_back(child);  // with the live count it had in side_reserves
             }
             continue;
         }
@@ -395,7 +423,9 @@ void Frontier::update(Termination termination, std::optional<std::string> messag
     r.generated = s.generated;
     r.emitted_programs = s.emitted;
     r.screened_prefixes = s.screened;
-    r.remaining_prefixes = static_cast<std::int64_t>(s.pending.size() + s.ready.size()) +
+    const std::size_t grouped =
+        s.group ? s.group->members.size() + s.group->solutions.size() + s.group->kept.size() : 0;
+    r.remaining_prefixes = static_cast<std::int64_t>(s.pending.size() + s.ready.size() + grouped) +
                            s.expansion.has_value() + s.node_in_flight.has_value();
     r.queued_complete_programs = static_cast<std::int64_t>(s.ready.size());
     r.queue_drops = r.partial_queue_drops = r.complete_queue_drops = 0;
@@ -427,20 +457,168 @@ void Frontier::close() {
     if (!state_->exhausted && report_->termination == Termination::running) update(Termination::consumer_closed);
 }
 
+bool Frontier::check_member() {
+    Continuation& s = *state_;
+    std::vector<Program>& members = s.group->members;
+    bool in_flight = s.node_in_flight.has_value();
+    Program program = in_flight ? *s.node_in_flight : members.front();
+    // It stays where it is until its check decides, so a budget that stops the check loses nothing.
+    const auto leave = [&] {
+        if (in_flight)
+            s.node_in_flight.reset();
+        else
+            members.erase(members.begin());
+    };
+    const auto die = [&] {
+        leave();
+        settle_sides(node_id(program));
+        reserves_->finish_at_restore(node_id(program));
+    };
+    const std::string taken = program_key(program);  // its candidate id before the node solve changes it
+    if (const std::optional<ExclusionProof> refused = hooks_.ineligibility(program)) {
+        FateEvent event;
+        event.proof = refused;
+        record(taken, node_id(program), SearchEventKind::policy_rejected_at_take, std::move(event));
+        ++s.policy_rejections;
+        die();
+        return true;
+    }
+    if (program.notes.held_backward) {
+        // A restored backward variant was held unscreened (expand_type): its creation screen runs now. A
+        // failure is its death, so its decision's next reserve comes back at the next take.
+        std::string context_id;
+        HeldScreen screen = screen_held(hooks_.node_search(context_id), program);
+        hooks_.apply(screen.effects, context_id);
+        const std::optional<std::string> decision =
+            program.notes.needs_node_solve.value_or(false) ? parent_of(program) : node_id(program);
+        commit(screen.exclusions, screen.proof ? 1 : 0, 0, decision);
+        if (screen.proof) {
+            record(taken, node_id(program), SearchEventKind::screened);
+            die();
+            return true;
+        }
+    }
+    if (complete(program)) {
+        enqueue(program);
+        leave();
+        reserves_->finish_at_restore(node_id(program));  // it left the group
+        return true;
+    }
+    if (program.profile.duration >= max_inputs_) {
+        FateEvent event;
+        event.limit = RecordLimit::inputs;
+        record(taken, node_id(program), SearchEventKind::limit_drop, std::move(event));
+        die();
+        return true;
+    }
+    if (!program.notes.needs_node_solve.value_or(false)) {  // a run tick, or a solved program that came back
+        leave();
+        s.group->solutions.push_back({std::move(program), taken});
+        return true;
+    }
+    // Query a decision when it is selected for descent. Merely constructing an unselected sibling
+    // must not spend NLPs.
+    leave();
+    s.node_in_flight = program;
+    in_flight = true;
+    update();
+    const NodeEvaluation result = hooks_.evaluate_node(*s.node_in_flight, *s.nodes);
+    program = result.program;
+    s.node_in_flight = program;
+    const NodeStatus status = result.status;
+    if (hooks_.record) {
+        FateEvent event;
+        event.status = status;
+        event.alternatives.emplace();
+        for (const Program& h : result.siblings) event.alternatives->push_back({program_key(h), node_id(h)});
+        // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
+        event.query.emplace();
+        const std::optional<std::string> solved = node_id(program);
+        const NodeEntry* stored = solved && !solved->empty() ? s.nodes->find(*solved) : nullptr;
+        if (stored && stored->query) *event.query = *stored->query;
+        if (result.solved) {
+            event.solved_objective = result.solved->objective;
+            event.objective = result.solved->value;
+        }
+        record(taken, node_id(program), SearchEventKind::node_solved, std::move(event));
+    }
+    if (status == NodeStatus::suspended || status == NodeStatus::error) {
+        update(status == NodeStatus::suspended ? Termination::suspended : Termination::error);
+        return false;
+    }
+    if (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted) {
+        die();
+        update();
+        return true;
+    }
+    // Solved: no solution is solved again, also after it was held and came back.
+    const auto keep = [&](Program solution, std::string id) {
+        solution.notes.needs_node_solve.reset();
+        s.group->solutions.push_back({std::move(solution), std::move(id)});
+    };
+    leave();
+    keep(program, taken);
+    // The solve's other top points are solutions beside its best. Their entry, already restored, names them to the sides
+    // held behind this node (settle_sides).
+    const std::string node = node_id(program).value();
+    if (!result.siblings.empty() && !s.alternatives->contains(node)) {
+        HeldAlternative alternative;
+        alternative.programs = result.siblings;
+        alternative.next = static_cast<std::int64_t>(result.siblings.size());
+        for (const Program& h : result.siblings) {
+            alternative.restored.push_back(node_id(h).value());
+            reserves_->link(node_id(h).value(), parent_of(h));
+            reserves_->add(node_id(h));
+            keep(h, program_key(h));
+        }
+        reserves_->hold(node, std::move(alternative));
+    }
+    settle_sides(node_id(program), &result);
+    return true;
+}
+
+bool Frontier::start_expansion() {
+    Continuation& s = *state_;
+    SiblingGroup& group = *s.group;
+    if (group.kept.empty()) group.kept = std::exchange(group.solutions, {});
+    SolvedSibling next = group.kept.front();
+    Program& program = next.program;
+    // The group's arrivals so far may have latched a hard transfer this one breaks.
+    const std::optional<ExclusionProof> refused = hooks_.ineligibility(program);
+    group.kept.erase(group.kept.begin());
+    reserves_->finish_at_restore(node_id(program));  // it dies, or its children are queued by then
+    if (refused) {
+        FateEvent event;
+        event.proof = refused;
+        record(next.taken, node_id(program), SearchEventKind::policy_rejected_at_take, std::move(event));
+        ++s.policy_rejections;
+        return false;
+    }
+    record(next.taken, node_id(program), SearchEventKind::expanded);
+    ExpansionState e;
+    e.kind = takeoff_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
+    // Ordinary decision: the types yield jump-now children; faster_takeoffs adds run ticks.
+    if (!takeoff_search(program) && hooks_.ordinary(program)) e.landings.emplace();
+    e.program = std::move(program);
+    s.expansion = std::move(e);
+    ++expanded_;
+    ++s.expanded;
+    return true;
+}
+
 // The loop up to its next yield; nullopt where the generator returns.
 std::optional<Program> Frontier::run() {
     Continuation& s = *state_;
     if (!reserves_) {
         reserves_.emplace(s);
-        // Resumed in the middle of a program: it ends at the next restore, like one taken in this run.
-        if (s.node_in_flight) reserves_->finish_at_restore(node_id(*s.node_in_flight));
+        // Resumed in the middle of an expansion: it ends at the next restore, like one started in this run.
         if (s.expansion) reserves_->finish_at_restore(node_id(s.expansion->program));
     }
     try {
-        while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.node_in_flight || restore()) {
+        while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.group || restore()) {
             hooks_.budget();
             if (!s.ready.empty() && (!s.expansion || s.expansion->cursor % max_choices_per_type_ == 0)) {
-                Program program = take(s.ready);
+                Program program = take_ready();
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
                     FateEvent event;
                     event.proof = proof;
@@ -458,112 +636,17 @@ std::optional<Program> Frontier::run() {
                     update(Termination::prefix_limit);
                     return std::nullopt;
                 }
-                if (!s.node_in_flight) restore();
-                const bool in_flight = s.node_in_flight.has_value();
-                Program program = in_flight ? *s.node_in_flight : take(s.pending);
-                const std::optional<ExclusionProof> refused = hooks_.ineligibility(program);
-                if (in_flight) *s.node_in_flight = program;  // the in-flight copy follows the program
-                const Program taken = program;  // its candidate id before the node solve changes it
-                if (refused) {
-                    FateEvent event;
-                    event.proof = refused;
-                    record(taken, SearchEventKind::policy_rejected_at_take, std::move(event));
-                    ++s.policy_rejections;
-                    s.node_in_flight.reset();
-                    settle_sides(node_id(program));
-                    continue;
+                if (!s.group) {
+                    restore();
+                    take_group();
                 }
-                if (program.notes.held_backward) {
-                    // A restored backward variant was held unscreened (expand_type): its creation screen runs now. A
-                    // failure is its death, so its decision's next reserve comes back at the next take.
-                    std::string context_id;
-                    HeldScreen screen = screen_held(hooks_.node_search(context_id), program);
-                    hooks_.apply(screen.effects, context_id);
-                    const std::optional<std::string> decision =
-                        program.notes.needs_node_solve.value_or(false) ? parent_of(program) : node_id(program);
-                    commit(screen.exclusions, screen.proof ? 1 : 0, 0, decision);
-                    if (screen.proof) {
-                        record(taken, SearchEventKind::screened);
-                        s.node_in_flight.reset();
-                        settle_sides(node_id(program));
-                        continue;
-                    }
-                }
-                if (complete(program)) {
-                    enqueue(program);
-                    continue;
-                }
-                if (program.profile.duration >= max_inputs_) {
-                    FateEvent event;
-                    event.limit = RecordLimit::inputs;
-                    record(taken, SearchEventKind::limit_drop, std::move(event));
-                    s.node_in_flight.reset();
-                    settle_sides(node_id(program));
-                    continue;
-                }
-                if (program.notes.needs_node_solve.value_or(false)) {
-                    // Query a decision when it is selected for descent. Merely constructing an unselected sibling
-                    // must not spend NLPs.
-                    s.node_in_flight = program;
-                    update();
-                    const NodeEvaluation result = hooks_.evaluate_node(*s.node_in_flight, *s.nodes);
-                    program = result.program;
-                    s.node_in_flight = program;
-                    const NodeStatus status = result.status;
-                    if (hooks_.record) {
-                        FateEvent event;
-                        event.status = status;
-                        event.alternatives.emplace();
-                        for (const Program& h : result.siblings)
-                            event.alternatives->push_back({program_key(h), node_id(h)});
-                        // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
-                        event.query.emplace();
-                        const std::optional<std::string> solved = node_id(program);
-                        const NodeEntry* stored = solved && !solved->empty() ? s.nodes->find(*solved) : nullptr;
-                        if (stored && stored->query) *event.query = *stored->query;
-                        if (result.solved) {
-                            event.solved_objective = result.solved->objective;
-                            event.objective = result.solved->value;
-                        }
-                        record(taken, SearchEventKind::node_solved, std::move(event));
-                    }
-                    if (status == NodeStatus::suspended || status == NodeStatus::error) {
-                        update(status == NodeStatus::suspended ? Termination::suspended : Termination::error);
-                        return std::nullopt;
-                    }
-                    s.node_in_flight.reset();
-                    if (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted) {
-                        settle_sides(node_id(program));
-                        update();
-                        continue;
-                    }
-                    // The node's siblings are queued now, as already restored, so none is left to hold back.
-                    const std::string node = node_id(program).value();
-                    if (!result.siblings.empty() && !s.alternatives->contains(node)) {
-                        HeldAlternative alternative;
-                        alternative.programs = result.siblings;
-                        alternative.next = static_cast<std::int64_t>(result.siblings.size());
-                        for (const Program& h : result.siblings) {
-                            alternative.restored.push_back(node_id(h).value());
-                            reserves_->link(node_id(h).value(), parent_of(h));
-                            enqueue(h);
-                        }
-                        reserves_->hold(node, std::move(alternative));
-                    }
-                    settle_sides(node_id(program), &result);
-                    program.notes.needs_node_solve.reset();
-                }
-                ExpansionState e;
-                e.program = program;
-                e.kind = takeoff_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
-                if (!takeoff_search(program) && hooks_.ordinary(program)) {
-                    // Ordinary decision: the types yield jump-now children; faster_takeoffs adds run ticks.
-                    e.landings.emplace();
-                }
-                record(taken, SearchEventKind::expanded);
-                s.expansion = std::move(e);
-                ++expanded_;
-                ++s.expanded;
+                const SiblingGroup& group = *s.group;
+                const bool checking = s.node_in_flight || !group.members.empty();
+                if (checking && !check_member()) return std::nullopt;
+                const bool started = !checking && start_expansion();
+                if (!s.node_in_flight && group.members.empty() && group.solutions.empty() && group.kept.empty())
+                    s.group.reset();
+                if (!started) continue;
             }
             ExpansionState& e = *s.expansion;
             if (e.kind == static_cast<std::int64_t>(types_.size())) {

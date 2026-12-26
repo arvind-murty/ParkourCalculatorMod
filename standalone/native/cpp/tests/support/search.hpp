@@ -96,7 +96,8 @@ struct FrontierRun {
     std::vector<GuidePoint> guide_points;
     std::optional<DecisionPolicy> policy_context = DecisionPolicy{};
     double seconds = 2;
-    std::function<void(const Value& event)> record;  // the search records' sink; unset writes none
+    PriorityHook priority;  // unset: an ordinary decision's queue key
+    std::function<void(const Value& event)> record; // the search records' sink; unset writes none
 
     explicit FrontierRun(const Scene& s);
 

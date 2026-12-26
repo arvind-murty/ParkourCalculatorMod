@@ -311,6 +311,9 @@ TEST_F(SolveCheckpointTests, TheStateInPiecesIsStoredAsItsWholeTreeIs) {
     continuation.pending.clear();
     continuation.nodes->items.clear();
     expect_same("a node solve in flight");
+    const Program& waiting = running->parents.at(0);
+    continuation.group = SiblingGroup{"sibling", {waiting}, {{waiting, "solved"}}, {{waiting, "kept"}}};
+    expect_same("a sibling group open");
     running->generation.report.reset();
     expect_same("a generation not started");
 }
@@ -319,15 +322,30 @@ TEST_F(SolveCheckpointTests, TheStateInPiecesIsStoredAsItsWholeTreeIs) {
 Value reported(const Value& continuation) {
     Value out = continuation;
     const auto put_field = [&](const char* name, Value value) { out = object(with(fields(out), name, std::move(value))); };
+    const auto nodes_of = [](const Value& program) {
+        Object nodes;
+        for (const char* name : {"decisionParent", "decisionNode", "needsNodeSolve"})
+            if (const Value* node = get(fields(program), name)) nodes.emplace_back(name, *node);
+        return object(std::move(nodes));
+    };
     for (const char* queue : {"pending", "ready"}) {
         Array waiting;
-        for (const Value& entry : items(key(continuation, queue))) {
-            Object nodes;
-            for (const char* name : {"decisionParent", "decisionNode", "needsNodeSolve"})
-                if (const Value* node = get(fields(items(entry)[1]), name)) nodes.emplace_back(name, *node);
-            waiting.push_back(array({kNull, object(std::move(nodes))}));
-        }
+        for (const Value& entry : items(key(continuation, queue)))
+            waiting.push_back(array({kNull, nodes_of(items(entry)[1])}));
         put_field(queue, array(std::move(waiting)));
+    }
+    if (const Value* group = get(fields(continuation), "group")) {
+        Value reduced = *group;
+        Array members;
+        for (const Value& program : items(key(*group, "members"))) members.push_back(nodes_of(program));
+        reduced = object(with(fields(reduced), "members", array(std::move(members))));
+        for (const char* solved : {"solutions", "kept"}) {
+            Array siblings;
+            for (const Value& s : items(key(*group, solved)))
+                siblings.push_back(object(with(fields(s), "program", nodes_of(key(s, "program")))));
+            reduced = object(with(fields(reduced), solved, array(std::move(siblings))));
+        }
+        put_field("group", reduced);
     }
     put_field("seen", array({}));
     if (get(fields(continuation), "sideReserves")) put_field("sideReserves", array({}));
@@ -361,6 +379,7 @@ TEST_F(SolveCheckpointTests, AReportThatCannotBeResumedKeepsOnlyTheNodesOfWaitin
     solving.notes.needs_node_solve = true;
     waiting.notes.decision_node = "node";
     continuation.pending = test::queue_of({solving, waiting});
+    continuation.group = SiblingGroup{"sibling", {solving}, {{waiting, "solved"}}, {{waiting, "kept"}}};
     continuation.seen = {"program"};
     HeldAlternative held;
     held.programs = {waiting};

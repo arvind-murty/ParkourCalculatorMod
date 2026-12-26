@@ -629,8 +629,9 @@ backward (O10).
   `slack`. A node that is not solved (solve interval) counts as tight. An oracle-rejected,
   exhausted or deferred (numerically unknown) node, or one dropped when taken from the
   queue, has failed.
-- **Promote or reserve**: once every forward of the move has an outcome, its sides are
-  queued when none is slack. Otherwise each is held (`alternatives`, watching the slack
+- **Promote or reserve**: once every forward of the move has an outcome, its sides join the
+  forwards' open [sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups) when none
+  is slack, so they are solved before any of them is expanded. Otherwise each is held (`alternatives`, watching the slack
   forwards and their node's siblings):
   restored once those branches died, never below a validated group-end arrival. An
   unresolved node is rejected, so it never keeps a branch alive.

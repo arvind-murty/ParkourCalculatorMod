@@ -68,12 +68,12 @@ The frontier's events carry the program's `node`:
 | Fate | When |
 | --- | --- |
 | `emitted` | A complete program leaves the frontier for scoring. |
-| `policy_rejected_at_take` | The program filter refused it when taken from the queue (`proof`). |
+| `policy_rejected_at_take` | The program filter refused it when taken from the queue, or before its expansion (`proof`). |
 | `limit_drop` | Taken at the input limit (`limit`: `inputs`). |
-| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the siblings queued at once `{candidate, node}`; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
+| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` its runner-ups `{candidate, node}`, solved with it and expanded with its sibling group, with no `node_solved` of their own; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
-| `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
+| `side_settled` | A held side variant joined its forwards' sibling group or was queued (`queued`), or was held behind slack forwards (`held`), its `outcome`. |
 | `runs_reserved` | A take-off reserve of `decision` was held (a copy of the solved decision, so a new id). |
 
 The node-solve and expansion events use the id the program had when taken, before the node solve kept

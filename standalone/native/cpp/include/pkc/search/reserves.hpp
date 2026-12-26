@@ -1,6 +1,6 @@
 // Held-back moves ("reserves", Continuation::alternatives) and the decision nodes they wait on: a reserve returns to the
-// queue once every node it waits on has died. A node is alive while live work is at or below it: queued, being solved or
-// expanded, a held side variant, or work its frame has not finished (FrontierHooks::frame_work).
+// queue once every node it waits on has died. A node is alive while live work is at or below it: queued, in the open
+// sibling group, being solved or expanded, a held side variant, or work its frame has not finished (FrontierHooks::frame_work).
 #pragma once
 
 #include <cstddef>

@@ -130,7 +130,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.budget = [deadline] {
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout(Termination::deadline);
     };
-    hooks.priority = [](const Program& p) {
+    hooks.priority = priority ? priority : [](const Program& p) {
         return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [this](Program& p) {

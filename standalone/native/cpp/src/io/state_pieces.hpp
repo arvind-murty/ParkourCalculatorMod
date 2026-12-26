@@ -103,6 +103,8 @@ private:
                     const std::string_view name(key);
                     if constexpr (std::is_same_v<T, ProgramQueue>)
                         items.emplace_back(key, out.waiting_nodes(value));
+                    else if constexpr (std::is_same_v<T, SiblingGroup>)
+                        items.emplace_back(key, out.group_nodes(value));
                     else if constexpr (std::is_same_v<T, OrderedMap<HeldAlternative>>)
                         items.emplace_back(key, out.held_alternatives(value));
                     else if (name == "seen" || name == "sideReserves")
@@ -123,18 +125,39 @@ private:
         }
     };
 
-    // A queue's entries without their keys, each program only by the nodes the report counts it under.
+    // A program only by the nodes the report counts it under.
+    static Value nodes_of(const Program& program) {
+        const SearchNotes& notes = program.notes;
+        Object nodes;
+        if (notes.decision_parent) nodes.emplace_back("decisionParent", codec::encode(*notes.decision_parent));
+        if (notes.decision_node) nodes.emplace_back("decisionNode", codec::encode(*notes.decision_node));
+        if (notes.needs_node_solve) nodes.emplace_back("needsNodeSolve", codec::encode(*notes.needs_node_solve));
+        return object(std::move(nodes));
+    }
+
+    // A queue's entries without their keys, their programs reduced.
     Piece waiting_nodes(const ProgramQueue& queue) {
         std::vector<std::pair<std::string, Piece>> items;
-        for (const auto& [_, program] : queue) {
-            const SearchNotes& notes = program.notes;
-            Object nodes;
-            if (notes.decision_parent) nodes.emplace_back("decisionParent", codec::encode(*notes.decision_parent));
-            if (notes.decision_node) nodes.emplace_back("decisionNode", codec::encode(*notes.decision_node));
-            if (notes.needs_node_solve) nodes.emplace_back("needsNodeSolve", codec::encode(*notes.needs_node_solve));
-            items.emplace_back("", whole(array({kNull, object(std::move(nodes))})));
-        }
+        for (const auto& [_, program] : queue) items.emplace_back("", whole(array({kNull, nodes_of(program)})));
         return list_of(std::move(items));
+    }
+
+    // The open group in its saved shape, its programs reduced.
+    Piece group_nodes(const SiblingGroup& group) {
+        Array members;
+        for (const Program& program : group.members) members.push_back(nodes_of(program));
+        const auto solved = [](const std::vector<SolvedSibling>& siblings) {
+            Array out;
+            for (const SolvedSibling& s : siblings)
+                out.push_back(object({{"program", nodes_of(s.program)}, {"taken", codec::encode(s.taken)}}));
+            return array(std::move(out));
+        };
+        Object out;
+        if (group.sibling) out.emplace_back("sibling", codec::encode(*group.sibling));
+        out.emplace_back("members", array(std::move(members)));
+        out.emplace_back("solutions", solved(group.solutions));
+        out.emplace_back("kept", solved(group.kept));
+        return whole(object(std::move(out)));
     }
 
     // The report shows a held backward move's program; the others' are left out.

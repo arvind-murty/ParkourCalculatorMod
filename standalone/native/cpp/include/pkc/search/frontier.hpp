@@ -24,7 +24,7 @@ namespace pkc {
 
 enum class SideOutcome { failed, slack, tight };
 
-// A decision check's outcome (search/dfs.hpp): the program the search continues from, the other top points queued
+// A decision check's outcome (search/dfs.hpp): the program the search continues from, the other top points expanded
 // beside it (`siblings`) and the programs held until those branches died (`alternatives`).
 // For the search records: what a node solve optimized, and the kept witness's value when it found one.
 struct NodeSolveObjective {
@@ -112,6 +112,22 @@ struct NodeEntry {
     std::optional<std::vector<Program>> siblings;
 };
 
+// A checked sibling: its program, and its candidate id when it was taken, which its later events use (the node solve
+// adds repair rows, so its own id changes).
+struct SolvedSibling {
+    Program program;
+    std::string taken;
+};
+
+// The waiting programs with one sibling_key, taken together: all are checked before any is expanded. Each is in one
+// place at a time: `members` until checked (the one being solved is Continuation::node_in_flight), then `solutions`,
+// with its solve's runner-ups, then `kept` until its expansion starts.
+struct SiblingGroup {
+    std::optional<std::string> sibling;  // null for a program taken alone
+    std::vector<Program> members;
+    std::vector<SolvedSibling> solutions, kept;
+};
+
 // Programs waiting to be taken, the smallest key first and equal keys in the order they were added. A key is set once
 // (PriorityHook): it reads only the program and its frame's span start, which stay the same while the program waits.
 using ProgramQueue = std::multimap<PriorityKey, Program>;
@@ -132,7 +148,8 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
     std::optional<std::vector<TakeoffLog>> takeoff_candidates;
-    std::optional<Program> node_in_flight;
+    std::optional<SiblingGroup> group;      // the group being checked or expanded
+    std::optional<Program> node_in_flight;  // its member being solved
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
 };
@@ -200,7 +217,10 @@ private:
     bool complete(const Program& program) const;
     bool restore();
     void enqueue(const Program& program);  // the one way onto a queue
-    Program take(ProgramQueue& queue);     // its first program, whose node stays alive until the next restore
+    Program take_ready();  // the first ready program, whose node stays alive until the next restore
+    void take_group();     // the first waiting program and every other one with its sibling key
+    bool check_member();   // checks the group's next member; false when the search stops in its solve
+    bool start_expansion();  // of the group's next kept program, every member checked; false when the filter refuses it
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
     void faster_takeoffs(ExpansionState& e);
@@ -216,6 +236,7 @@ private:
     std::optional<Program> run();
     // A search-records fate event of `program` (keyed by its candidate id as it is now) when records are on.
     void record(const Program& program, SearchEventKind fate, FateEvent event = {}) const;
+    void record(const std::string& candidate, const NodeId& node, SearchEventKind fate, FateEvent event = {}) const;
 
     GenerationReport* report_;
     Continuation* state_;

@@ -333,7 +333,8 @@ def node_trace(state, scene=None):
                 program = alternative['programs'][0]
                 held_backward.setdefault(solved(alternative['watch'][0]),[]).append(dict(
                     held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
-        for _, program in source.get('pending',[]):  # [queue key, program]
+        group = source.get('group') or {}  # the siblings taken together: its members are not solved yet
+        for program in [p for _, p in source.get('pending',[])]+group.get('members',[]):  # [queue key, program]
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
         ends = {key:node['program']['profile']['duration'] for key,node in source['nodes'].items()}
         nodes = []
@@ -362,7 +363,7 @@ def node_trace(state, scene=None):
             generated=generation.get('generated'),screened=generation.get('screenedPrefixes'),
             policyRejections=generation.get('policyRejections'),expanded=generation.get('totalExpandedPrefixes'),
             generatedPolicyRejections=sum(r.get('search_policy',0) for r in pruned.values()),
-            unexpanded=len(source.get('pending',[])))
+            unexpanded=len(source.get('pending',[]))+sum(len(group.get(k,[])) for k in ('members','solutions','kept')))
     return trees
 
 

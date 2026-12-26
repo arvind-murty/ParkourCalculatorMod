@@ -504,8 +504,8 @@ std::string program_physics_key(const Program& program);
 
 // The program key's shared part: everything about the program from tick 0 but its variant and repair rows and its
 // corner turns. Two programs share it exactly when they differ only in those, so siblings (variants and repairs of one
-// move) share it, and so do their children that append the same move. Read only by search records until siblings are
-// scheduled together.
+// move) share it, and so do their children that append the same move. The frontier takes the siblings waiting in its
+// queue together (SiblingGroup).
 std::string sibling_key(const Program& program);
 
 // The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0.

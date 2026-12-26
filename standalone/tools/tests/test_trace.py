@@ -166,7 +166,11 @@ class TraceTests(unittest.TestCase):
                      c=node('reserve', 'exhausted', 9, {3, 7}, ground+[land(8, 'b2')], grind, outside))
         # A node built from a held reserve belongs to the node holding it, as does a child queued from the reserve.
         continuation = dict(nodes=nodes, decisionParents=dict(reserve='b'),
-                            pending=[[[], dict(needsNodeSolve=True, decisionParent='reserve')]], exclusions=[
+                            pending=[[[], dict(needsNodeSolve=True, decisionParent='reserve')]],
+                            # An open sibling group under node c: one to solve, two solved and not expanded.
+                            group=dict(members=[dict(needsNodeSolve=True, decisionParent='c')],
+                                       solutions=[dict(program=dict(decisionNode='x'), taken='x')],
+                                       kept=[dict(program=dict(decisionNode='y'), taken='y')]), exclusions=[
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
             takeoffCandidates=[dict(node='root', key='["face", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
                                dict(node='a', key='["face", "b2"]', k=None, total=None, N=None, outcome='unreached',
@@ -200,7 +204,8 @@ class TraceTests(unittest.TestCase):
                       '| B2 | [2, 3] | [0, 1] | [0, 1] |\n| B3 | [0, 1] | [3, 4] | [0, 1] |\n| B4 | [0, 1] | [4, 5] | [0, 1] |', markdown)
         self.assertIn('Decision nodes solved: 3 (2 feasible, 1 no alternative survived (backtracks)). Prefixes generated: 9; '
                       'ruled out by the screens: 1; rejected by the search policy: 2 (1 when generated, 1 when taken from the '
-                      'queue); expanded: 2; left unexpanded: 1.', markdown)
+                      'queue); expanded: 2; left unexpanded: 4.', markdown)
+        self.assertEqual([0, 1, 1], [n['queued'] for n in trees[3]['nodes']])
         # t6 follows t5's landing input, so it is a run tick; node 3.3 starts on the grind's landing input.
         self.assertIn('- node 3.1 (feasible, t0-5): runs 3 ticks on B1 (t0-2), jumps t3, lands on B2 t5\n'
                       '  - node 3.2 (feasible, t6-7): runs 1 tick on B2 (t6), jumps t7, grinds under B3 t7 from its X- '

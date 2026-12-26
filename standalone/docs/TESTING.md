@@ -29,6 +29,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Full acceptance | `search/ordered_route_test.cpp` |
 | Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
+| Sibling groups: what is taken together, solve and expansion order, stopping and arrivals in the middle of a group, live counts | `search/frontier_test.cpp` (`SiblingGroupTests`), `search/reserves_test.cpp` |
 | Checkpoints and resume | `io/store_test.cpp`, `io/search_checkpoint_test.cpp` |
 | Program and sibling keys: each field's part, siblings of every variant kind, keys against content and from tick 0; the bytes they hash | `key_bytes_test.cpp`, `program_test.cpp` (`ProgramKeyTests`, `ParentExtensionTests`), `movement/cases_test.cpp` (`SiblingKeyTests`), `movement/generation_test.cpp` (`WalkOffSideTests`, `OpenCeilingTests`), `constraints/contacts_test.cpp` (`ExposedTopTests`), `search/dfs_test.cpp` (`DecisionCheckQueuesItsOtherTopPointAsASibling`); helpers `support/search.hpp` (`key_disagreements`) |
 | Search records | `search/node_test.cpp` (`SearchRecordsTests`), `program_test.cpp` (`MoveKeyTests`); on real runs, `tools.profiling.records` ([search records](design/SEARCH_RECORDS.md#checker)) |
