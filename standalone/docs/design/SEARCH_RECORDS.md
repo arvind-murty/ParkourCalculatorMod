@@ -50,7 +50,7 @@ final fate is its last event.
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, sides}` of the appended choice; `sides` its side variant's judged crossings' sides in the move's order (empty when untagged). |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
-| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` for the rectangle the move ends in (a landing's or ceiling hit's, a stepping case's position after), each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
+| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): a list of `{closer, arrivesAway}`: for a ceiling hit, grind or corner jump cancel the region at its start first, then the region the move ends in (a landing's rectangle, a stepping case's position after), each value the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
 | `backward` | A backward variant's verdict ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve)): `{reason, side, need, margin, measures}`, `reason` one of `closer`, `arrives_away` (`need` and `margin` the rule's), `side_behind` ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)), `entry_against_guide` (O12 with no side faced). Absent otherwise. |
 | `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`, and `via`, where the room's path meets a ceiling it runs through), and `ceilingFit` a ceiling hit's held hop's fit to its ceiling (the same fields, none when its hit binds at the decision). |
 
@@ -90,7 +90,8 @@ saved exclusion only says `search_policy`.
 
 ## Quantities for research
 
-What the search already keeps in the report is not repeated in the records; join on the ids:
+What the search already keeps in the report is not repeated in the records; join on the ids. `frames[]` below holds the
+closed frames; a run stopped early keeps its open ones in `stack`, `suspended` or `goalQueue` beside it:
 
 | Quantity | Where |
 | --- | --- |
@@ -104,10 +105,11 @@ What the search already keeps in the report is not repeated in the records; join
 ## Physics and policy fates
 
 Only some fates say something about the move itself. A screen whose proof is reachability or a relaxed solve
-(`required_interaction_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
+(`required_interaction_unreachable`, `fit_position_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
 verdict are physics. Policy rejections, the latch, the reserves, holds never released, limit drops, time-bound
 exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
 frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
+A restored backward variant's `screened` event has none: read it from the frame's saved `exclusions` by candidate id.
 
 ## Record-to-counter map
 
@@ -116,11 +118,11 @@ Per frame, against the saved generation continuation:
 | Counter | Records |
 | --- | --- |
 | `generated` | `candidate` events with `source: expansion`, every fate. |
-| `screened` | `candidate` events with fate `screened`, both sources. |
+| `screened` | `candidate` events with fate `screened`, both sources, plus `screened` fate events (restored backward variants). |
 | `policyRejections` | `candidate` events `policy_rejected` plus `policy_rejected_at_take` events. |
 | `expanded` | `expanded` events. |
 | `emitted` | `emitted` events. |
-| `exclusions` (length) | `screened` plus `policy_rejected` candidates. |
+| `exclusions` (length) | The `screened` count plus the `policy_rejected` candidates. |
 
 `generated` does not count faster take-off candidates, while the accepted (`seen`) and excluded programs include them, so
 accepted plus excluded can exceed `generated`. A run-tick base never enters the accepted programs, and enters the
@@ -131,7 +133,7 @@ it.
 ## Debug events
 
 `pkc_solve --records PATH --debug` (or `tools.profiling.run --debug`) also writes what each repair saw and decided,
-for investigations: the saved state keeps a repair only for feasible nodes and keeps no rejected confirmation, so
+for investigations: the saved state keeps only the log of a feasible node's repair and no rejected confirmation's point, so
 these are otherwise lost. A debug run's report also keeps each feasible node's `repairState.context`,
 `acceptedResult` and `acceptedVariants` (whole routes and plans); a plain run drops them, since nothing solves the node
 again. Nothing else changes: the search, the rest of the report and the other records are identical

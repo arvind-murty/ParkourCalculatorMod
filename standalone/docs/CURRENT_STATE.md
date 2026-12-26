@@ -13,8 +13,11 @@ solver's own.
 - Search: a depth-first search over decision nodes along a guide plan of automatically found
   [encounter groups](design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups); each frame examines its whole queue,
   then chooses by ticks and objective ([execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
-- Generation: movement choices plus [geometry-driven avoidance passages](design/AVOIDANCE_PASSAGES.md) per hit
-  face, added once a solve hits the face, in each solve's repair tree.
+- Generation: every move is one choice from the ground to its landing, taken from its launch's
+  [transfer table](design/OBSTACLE_RELEVANCE.md#selected-shared-interface); each rectangle and edge it can use is its
+  own program. Those siblings are solved together and only the competitive ones expanded
+  ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)).
+  [Avoidance passages](design/AVOIDANCE_PASSAGES.md) are added once a solve hits a face, in that solve's repair tree.
 - Numerics: each node solve is the [disk relaxation](reference/NUMERICAL_SOLVER.md#disk-relaxation) on our tick solver; an
   alarmed candidate goes through the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
   (case setting `post_alarm`: `pipeline`, the default, or `ipopt`), and every chosen witness is re-solved at full
@@ -32,9 +35,11 @@ solver's own.
 
 - Learned search research: a learned per-frame move proposal model built from search records; branch
   `research/learned-search`, code under `research/learned-search`.
-- Minimum held ticks: the held-strat prototype (`pkc/frame/held_strats.hpp`, `frame_facts probe`, stale: no longer builds) and the
-  natural-fit test; the search's ladder (deferred S23) is kept on the local branch `archive/min-held-ticks-ladder` for
-  backward momentum; branch `research/min-held-ticks`.
+- Minimum held ticks, branch `research/min-held-ticks`: how few ticks to stay on a face before leaving it. Next are the
+  heuristics, starting with a natural fit for every move (today only hops back onto the launch face are measured, O11).
+  Two earlier versions are kept as references: the held-strat prototype (`pkc/frame/held_strats.hpp`; its
+  `frame_facts probe` no longer builds) and the search's ladder (deferred S23, local branch
+  `archive/min-held-ticks-ladder`), for backward momentum.
 
 ## Focus areas and where to read
 

@@ -21,18 +21,20 @@ deadline-bound runs.
 
 ## Current measurements
 
-The C++ solver, measured when PR #12's behavior was ported to it
-([evidence](../research/native-core/README.md#mains-pr-12-in-the-native-core-2026-11-23)):
+On an Apple M1 Pro:
 
 | Control | Result |
 | --- | --- |
-| `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
-| Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
-| Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 24 s with the save at the end, of which the search is 21 s; peak memory footprint 1.1 GB, nearly all of it the search's own |
+| `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783547, 208 solver calls, 61 frame-end solves, 4.2 s, of which the search is 3.2 s; 2.1 s of CPU |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,405 solver calls, no finish, 41 s with the save at the end, of which the search is 35 s; peak memory footprint 2.5 GB |
 
-Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (2.2 s;
-shares overlap):
+The short and fixed-work controls were last measured when PR #12's behavior was ported to C++
+([evidence](../research/native-core/README.md#mains-pr-12-in-the-native-core-2026-11-23)).
+
+The shares below were measured on PR #27 (`2b3ef4d8d`), before every move was built from the ground to its landing. There
+the extended control took 24 s, 21 s of it the search, for 3,261 solver calls.
+
+Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` (2.2 s; shares overlap):
 
 | Part | Share |
 | --- | --- |
@@ -43,12 +45,12 @@ shares overlap):
 | Writing JSON text, for saves and identities (`dumps`) | 5% |
 | SHA-256 | 4% |
 
-The save is 14% of the 2,048-expansion run above. With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
+The save is 14% of that revision's 2,048-expansion run. With `--save-progress` the same 300 calls take 182 s of CPU: every full save converts the whole search state again.
 
 A program screen's solve takes 97 µs on average over 3,106 screens of that run.
 
-A short run hides costs that grow with the queue, so profile a long one too. In the search of the 2,048-expansion run
-above (shares overlap):
+A short run hides costs that grow with the queue, so profile a long one too. In the search of that revision's
+2,048-expansion run (shares overlap):
 
 | Part | Share |
 | --- | --- |

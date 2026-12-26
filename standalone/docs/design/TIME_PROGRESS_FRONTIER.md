@@ -10,8 +10,9 @@ The node objective itself is in [search objective](SEARCH_OBJECTIVE.md).
   priority never authorizes pruning on its own.
 - A slower compatible candidate is protected from deferral when it has more jump inputs or fewer run inputs (fewer air
   inputs in a turnaround) than its peer (`count_protections`). Raw extra air or run inputs are no protection.
-- The search compares **no** position or velocity: there is no position, forward-velocity or speed guard and no global
-  position/velocity exclusion pass. Arrivals that tie on ticks are chosen by the node objective, which is position
+- Outside a sibling group, whose solutions share one schedule and are ranked by where they end
+  ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)), the search compares **no** position or
+  velocity: there is no position, forward-velocity or speed guard and no global position/velocity exclusion pass. Arrivals that tie on ticks are chosen by the node objective, which is position
   along the guide direction at the last tick.
 - A node witness's velocity (`decisionVelocity`) is the velocity of the one witness the search keeps, from that
   position-maximizing solve (position one free tick past the end, [search objective](SEARCH_OBJECTIVE.md#contract)).

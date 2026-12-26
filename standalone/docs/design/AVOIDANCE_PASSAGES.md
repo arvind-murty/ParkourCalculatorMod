@@ -25,7 +25,7 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
 - No local avoidance, repair or switch-count caps; global budgets keep unfinished work lazy.
 - Each side family's switch timings are climbed on optimized solves and a family keeps its 3 best; the repair keeps
   its top 3 points (same ticks, objective within 0.3 blocks of the best) and drops what cannot join them. A decision
-  check keeps the best point's rows and queues the other top points beside it.
+  check keeps the best point's rows and adds the other top points to its sibling group.
 
 ## Movement, geometry and the passage domain
 
@@ -150,8 +150,9 @@ state after its input, on the contact's regions) and at each stepping case that 
 on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
 the jump, its air tick then landing on that top, corner blip and corner blip-up on the lower landing; a corner jump cancel or
 grind stands on no face of its own) (`standings`, reading
-[where a case puts the player](STEPPING_CASES.md#where-a-case-puts-the-player)). A standing's rectangle is the region
-holding the reference path's position there, else the nearest (`targeted`). The reference
+[where a case puts the player](STEPPING_CASES.md#where-a-case-puts-the-player)). A standing's rectangle is the one the
+program's rows hold there (`contact_rectangle`, `named_rectangle`); before any standing, the start face's rectangle
+holding the reference path's position, else the nearest (`holding`). The reference
 path (`VariantInputs::reference`) is, at a solve's root, the program run at its seed facings
 (the parent's solved facings on its committed ticks, then a straight heading), and in a
 repair node the solved path of the branch whose hit it repairs. It lies
@@ -170,15 +171,15 @@ With nothing standing at the stretch's end, or the next stretch past the horizon
 the hit's stretch alone.
 
 At a [stepping case](STEPPING_CASES.md#where-a-case-puts-the-player) with input L
-ending the hit's stretch `[c, L + 1)` (every case at a program's end; inside a program
+ending the hit's stretch `[c, L + 1)` (a normal step or flight case at a program's end; inside a program
 only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch; a
-slab boost's move goes on to its landing on the top, which ends its stretch, so its hit
+slab boost's, corner jump cancel's or grind's move goes on to its landing, which ends its stretch, so its hit
 is judged as that landing's),
-or a ground case (normal step, slab boost, corner jump cancel, grind) ending the next
+or a normal step ending the next
 stretch when the hit is in the stretch before it, the case is judged by two regions:
 where it starts (a flight case's lower face at L; a ground case's launch face, the last
 face stood on by L, else the scene's start face, `VariantInputs::start_face`) and its
-position after at L + 1 (the higher top; the corner or underside its rows bound,
+position after at L + 1 (the higher top; the corner its rows bound,
 `rows_region` over `after_rows`, a side no row bounds closed by the reach at L + 1: past a
 corner only its far Z side). Both beyond the
 face: this jump, the jump before and the stepping move (a flight case's own stretch; a
@@ -279,7 +280,7 @@ would not. Guide preferences and timeouts never establish exclusions.
 A finite contact on a face of several rectangles (a merged ceiling, a top split by a
 taller neighbour) is one program per rectangle, made by generation before any solve: the face's `regions`, its
 largest rectangles (they may overlap; [scene surfaces](SCENE_SURFACES.md)), each reachable at the contact tick
-(`reachable_option`, `movement/cases`), with its four rows in the program's profile at that tick. The repair never
+(`reachable_rectangle`, `movement/cases`), with its four rows in the program's profile at that tick. The repair never
 chooses a rectangle: its items are hit faces only, and it reads the program's rectangle from its rows
 (`contact_rectangle`, `movement/contact_combinations`) where it needs where the player stands.
 
@@ -290,8 +291,8 @@ rebuilds the bounds before downstream batches.
 
 ## Run-off walk-off sides
 
-Generation makes a run-off once per way off its launch face it can leave by from the
-rectangle the player stands in, that way's rows (one per bound, named `walk_off:<face>`) in the program's profile
+Generation makes a run-off once per reachable way off its launch face, of the first landing group that has one, from the
+rectangle the player stands in or one that tick can cross into, that way's rows (one per bound, named `walk_off:<face>`) in the program's profile
 ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants`
 has no walk-off item: the rows are the route's rows like any other.
 
@@ -303,8 +304,8 @@ replay of a solved point, and repaired as a hit face below.
 
 Every solve (decision check, anchor leg, final frame, frame-end re-solve) runs the
 same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
-The root is the caller's generator (`search/engine`) with no hit face, so contact
-regions are enumerated up front but faces are not. A first solve therefore runs without avoidance rows. A frame-end re-solve
+The root is the caller's generator (`search/engine`) with no hit face, so its
+one variant adds no rows (generation already chose the rectangles). A first solve therefore runs without avoidance rows. A frame-end re-solve
 (`RepairOptions::fixed_branch`) starts at the chosen witness's own branch route
 instead and never draws the root's variants, which the witness already chose among;
 its generator, built over the witness's route, only builds its hit nodes.
@@ -336,13 +337,11 @@ arrival: `RepairOptions::defer_last_movement`, set from the solve policy's purpo
 leaves some clips to the next movement (`RepairLoop::scene_check`): it reads the clip's
 [switch window](#stay-back-or-go-past) (`switch_window`, on the solve's path and the
 program's reach, which every repair node's own reach lies inside, so a node never wants a
-window deferral let through). A side-face clip waits when its window's last jump has no
-landing by the program's end (`SwitchWindow::past_end`): the window wants the jump after
-the hit's (in front of the face, or both) and that jump is past the end or cut in the air
-there (a ceiling hit's), or the hit's own jump is cut there. A landing behind the face, or
+window deferral let through). A side-face clip waits when its window's last jump
+is past the program's end (`SwitchWindow::past_end`): the window wants the jump after
+the hit's (in front of the face, or both) and the program ends before it. A landing behind the face, or
 a stepping case with both its regions behind it, gives this jump and is repaired now (the
-target landing is a good guide). At most one stepping move and one jump wait, or the jump
-before a cut one. A top or underside clip never waits: it is repaired in the solve that
+target landing is a good guide). At most one stepping move and one jump wait. A top or underside clip never waits: it is repaired in the solve that
 meets it, sorted toward the program's own next standing (user, 2026-12-23). A solve with no generator (a test seam) defers nothing. A deferred
 check is feasible and keeps the clip with `deferred` naming the last face the program
 stands on at or before the end of the hit's jump (`SwitchWindow::after`); the replay
@@ -356,8 +355,8 @@ end, after <face>)").
 
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs measured against the hit point's own solved path (`HitPoint::positions`),
-building only that face's item, on top of the point's rows (which hold
-every rectangle and walk-off chosen on the path; `VariantInputs::fixed`).
+building only that face's item, on top of the point's rows (the repair
+rows chosen on the path; `VariantInputs::fixed`).
 Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
 so a hit on a stretch a parent already passed is repaired the same way.
@@ -403,11 +402,10 @@ unresolved work under its own contract.
 ## Choosing among alternatives
 
 Each emitted variant carries a `family`, a digest of every chosen item with its
-side keys or, for a corner, its family key (or the effective key of a
-non-passage option such as a landing rectangle), `switches`, the input of every side
+side keys or, for a corner, its family key, `switches`, the input of every side
 change in item order, and `forward`. Variants of one family differ only in when they
-switch. In rank mode with `climb_families` (anchor legs and the last leg of the anchor
-search) `solve_contact_branches` solves a family's first arrival (its start), then the
+switch. In rank mode with `climb_families` (decision checks, anchor legs and the last
+leg) `solve_contact_branches` solves a family's first arrival (its start), then the
 held variants one switch input away from its best point (only the later one for a
 `forward` family, or for a switch whose hit-face rows the best point's solve keeps more
 than `kSideSlack` (1e-3) from binding: that switch does not bind, so an earlier one
@@ -442,7 +440,7 @@ branches can still replace; decision checks make intermediate choices.
 
 Inside a group, movement and avoidance are decided together: a feasible decision
 check climbs every side family's switch timings at the node objective, keeps the
-best point as the branch's intermediate choice, and queues the other top points beside it.
+best point as the branch's intermediate choice, and adds the other top points to its sibling group.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
 - a face item chooses its side family `{faces, begin, end, sides}` (the same side keys the climb's `family` uses); a
@@ -452,10 +450,7 @@ Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
 the witness's repair chose (its avoidance rows) as retained
 position constraints, as a group-end arrival does
-(`commit_arrival`). A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
-jump whose window reached past the program's end was deferred without a row
-([deferred clips](#deferred-clips)), and one in front of the target
-landing was repaired toward it. `append_choice` copies the rows into every child. A
+(`commit_arrival`). `append_choice` copies the rows into every child. A
 later solve's scene validation still covers the earlier stretches: a re-solve can drift
 into a face no kept row covers, and that face gets a repair node on its stretch like any
 other hit (`obstacle_key`).

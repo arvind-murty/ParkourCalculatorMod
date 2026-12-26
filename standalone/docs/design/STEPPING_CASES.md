@@ -30,12 +30,12 @@ This section is the reference for movement timing. Read it before reasoning abou
 
 The position label does not change the input's movement constants. The input producing a normal jump tick begins grounded; the input producing a blip grounded tick begins airborne.
 
-"Hit" names obstacle hits only: wall collisions (`hit`/`hitInputs` masks, especially on ladders), ceiling hits and the repair tree's hits. The tick after a landing is the grounded tick, and the case events' timing key for it is `grounded`.
+"Hit" names obstacle hits only: wall collisions (`hit`/`hitInputs` masks, especially on ladders), ceiling hits and the repair tree's hits. The tick after a landing is the grounded tick, and the case events' timing key for it is `grounded` (a normal step's event still writes `hit`).
 
-Terminology conflicts to resolve in adapters/docs:
+Terms that differ in code:
 
 - Internal `JumpPhysicsInputs.jumpTick` names an impulse-applying input, not the user's resulting jump position tick. Preserve its API meaning and translate explicitly.
-- Internal route event `landing` commonly denotes the resolved contact/end state G; the standard pre-landing support check is on L. Use explicit L/G names in the new case layer.
+- Internal route event `landing` commonly denotes the resolved contact/end state G; the standard pre-landing support check is on L. Use explicit L/G names.
 - Blip and blip-up differ by the landing/higher-height relation and hit result.
 - **Grind** means the specified ceiling jump-cancel variant. One occurrence is sufficient; the code does not require repetition.
 - Jump cancel remains an umbrella description, not a synonym for only slab boost or only grind. The mirrored external reference uses broader wording; the definitions here are authoritative.
@@ -104,7 +104,7 @@ Probe boxes/displacements are low-level collision inputs, not evidence for an ar
 
 ## Ceiling classification
 
-The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, slab/stair boost, blip, blip-up and the three corner cases. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
+The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, slab/stair boost, blip, blip-up and the three corner cases. A blip-family ending belongs to its start's type: ceiling after a ceiling hit or grind, stepping after a jump, corner jump cancel or walk-off. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
 
 Inside a ladder, `ladder_ceiling` is local handling within ladder climbing, with the shared primitive helpers. Do not turn a ladder-owned input into a normal ceiling unit. Normal air before, between and after ladders can use the ceiling type. Keep the actual pre/post occupancy masks at entry/exit boundaries and preserve inherited ladder-local contact combinations.
 
@@ -113,8 +113,9 @@ Repeated steps, axis directions, multiple boxes and compatible contact combinati
 ## Where a case puts the player
 
 A case has a landing, the lower face it touches down on during its input L, and a position after, at the state
-after its input, where its own rows hold the player and where the program its move builds ends; a slab boost's move
-goes on one air tick and lands on the top (an ordinary landing, not the case's). The position after is never called a
+after its input, where its own rows hold the player. A normal step's or blip-family case's program ends there; a slab
+boost goes on one air tick and lands on the top (an ordinary landing, not the case's), and a grind or corner jump
+cancel goes on to its landing or blip-family ending. The position after is never called a
 landing. `stepping` (`heuristics/stepping`) gives both per case event:
 
 | Case | Landing | Position after |
@@ -137,27 +138,28 @@ its face, its own program), none when they leave none. `rows_region` is the regi
 closes an already computed region the same way). A ground case's position before its input is its band: the input
 moves at most one jump tick (`kJumpTick`, 0.7), so it lies within that of the position after on every side, cut by
 every row at the input (its entry rows) and by the reach; the launch support binds a state earlier, so its face does
-not cut it. Prepared fit reads a ground case's band and a corner's position after on the owning
-choice's own rows within every row at that tick and within the approach reach that choice's generation read there,
+not cut it. A natural fit reads a ground case's band and a corner's position after on the owning
+choice's own rows within every row at that tick and within the program's own envelopes there (its screened analysis),
 every side
 ([natural fit of prepared moves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#natural-fit-of-prepared-moves)).
-`region_rows` and `kLandingRows` name a top's, an underside's and a lower landing's rows for the generators that
-write them. Each reader picks the position it needs: move generation's reach checks (a top's or underside's
-reachable rectangles at the position after's state, `after_choices` in `movement/cases`; the lower face at L, the
+`region_rows` and `kLandingRows` name a top's, an underside's and a lower landing's rows for the transfer
+table, which writes them. Each reader picks the position it needs: move generation's reach checks (a top's or underside's
+reachable rectangle at the position after's state, `after_rectangle`, or `corner_after` past a corner, in
+`movement/cases`; the lower face at L, the
 landing tick generation itself sets), the repair tree's standings and switch window (where the
 case starts and its position after, [avoidance passages](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)), the
 anchor policy's visits (the landing, then the higher top when the position after is on or over it), feet touches and
-the objective's end set (the face's rectangles those rows bound: the higher top, a corner case's lower face, a grind's
-underside; [anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or a blip-up
+the objective's end set (the face's rectangles those rows bound: the higher top, or a corner blip's or corner blip-up's
+lower face; [anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or a blip-up
 above it: `goal_arrival` and the frame solve's final `landing_satisfied`, `search/goals`) and a run-off's first
 landing ([obstacle relevance](OBSTACLE_RELEVANCE.md)).
 
 ## Implementation
 
-The `collision_boxes` support graph calls the registered `stepping` and `ceiling`
-generators alongside normal movement; ordinary jumps are kept beside them. Ground steps (normal step, slab/stair
+An expansion calls `generate_choices` for each of its movement types (normal, stepping, ceiling), each reading the
+launch's transfer table; ordinary jumps are kept beside the cases. Ground steps (normal step, slab/stair
 boost, corner jump cancel) take the higher top from the launch face's step neighbours; air steps (blip, blip-up,
-corner blip, corner blip-up) take the lower face from the launch face's landing set and the higher top from the lower
+corner blip, corner blip-up) take the lower face from the launch face's `landing` set (`walk_off` after a walk-off) and the higher top from the lower
 face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases' height tests below stay exact.
 
 | Type | Named case | Input producing the named state | Result |
@@ -172,7 +174,7 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 | ceiling | ceiling_hit | Normal upward air, or initial jump | Actual underside plane and zero vertical carry before gravity/drag |
 | ceiling | grind | Ground/jump into J | Outside before J, under low ceiling on J, zero rise; ordinary air follows |
 
-Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`;
+Owners: `movement/cases` builds the case rows (`entries`, `corner_rows`, `rectangle_rows`) and their reach checks;
 the transfer table (`movement/transfer_table`) writes every case's rows from a grounded state, once per launch, with
 the same helpers; `movement/generation` proposes the table's support, corner, ceiling and grind cases, from grounded
 states only. A grind, a corner jump cancel and a ceiling hit are each built whole
@@ -181,7 +183,7 @@ their J is never a move's end: a grind's or cancel's start variant is taken by i
 rule), its crossing then judged by the side rule with the ending's, and the move held as a backward variant when its
 start or its end is ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve));
 `movement/contact_profiles` holds shared underside and
-sequence helpers. `maxSteppingProfiles` defaults to 128 (`scene/normalize`).
+sequence helpers.
 
 Case geometry follows the exposed scene surfaces (`movement/cases`): approach,
 outside and wall options exist only on a side face exposed at the feet height (a side
@@ -200,7 +202,7 @@ edges (a neighbour's cut shortens them). An event names its face (`face`; a flig
 lower landing's `lowerFace`), which the scene check replays against
 ([collision on faces](SCENE_SURFACES.md#collision-on-faces)); a choice that repeats another's
 rows is dropped. Grind uses each low merged
-underside, entered from outside by its ways the same way, one per side plane. Generation checks
+underside, entered from outside by its ways the same way, one entry per way and rectangle. Generation checks
 each option's rows against the approach reach, state by state, under the case's own role
 (`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). Rows
 that bound no region at a state fail it outright (`rows_bound_regions`, which the transfer table
@@ -222,7 +224,7 @@ Every stepping case's sides of one move (same faces and shared rows; a corner ca
 are judged by the side rule, on the row of the edge each entry crosses (a grind's or corner jump cancel's whole move
 with a blip-family ending crosses two, each judged against its own face, the move forward only when both are): a side
 whose entry row the decision point already satisfies (within 0.001) is forward, the sides adjacent to it wait for it
-in the frontier, and the side opposite it is a backward variant; a side the decision's witness hit and deferred is
+in the frontier, and the side opposite it is a backward variant (at a turnaround it waits like the others); a side the decision's witness hit and deferred is
 the one faced; with no side faced (a grind under its ceiling), the heading decides
 ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)).
 
