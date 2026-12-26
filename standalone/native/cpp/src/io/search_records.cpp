@@ -106,6 +106,9 @@ void SearchRecords::write(const SearchEvent& event) {
                 v.req("alternatives", array(std::move(alternatives)));
             }
             v.opt("solvedObjective", e.solved_objective);
+            v.opt("guide", e.guide);
+            v.opt("guideDistance", e.guide_distance);
+            v.opt("kept", e.kept);
         }
         write(v.done());
     }, event);

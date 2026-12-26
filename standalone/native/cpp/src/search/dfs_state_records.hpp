@@ -58,6 +58,7 @@ PKC_RECORD(SideReserve);
 PKC_RECORD(NodeEntry);
 PKC_RECORD(SolvedSibling);
 PKC_RECORD(SiblingGroup);
+PKC_RECORD(MixedGuides);
 PKC_RECORD(Continuation);
 PKC_RECORD(GenerationReport);
 PKC_RECORD(InFlight);
@@ -117,7 +118,7 @@ void describe(R& h, V& v, HeldAlternative*) {
     v.req("restored", h.restored);
     v.req("next", h.next);
     v.opt("watch", h.watch);
-    v.opt("side", h.side);
+    v.opt("behind", h.behind);
     v.opt("depth", h.depth);
     v.opt("backward", h.backward);
 }
@@ -167,6 +168,12 @@ void describe(R& g, V& v, SiblingGroup*) {
 }
 
 template <class R, class V>
+void describe(R& m, V& v, MixedGuides*) {
+    v.req("sibling", m.sibling);
+    v.req("guides", m.guides);
+}
+
+template <class R, class V>
 void describe(R& c, V& v, Continuation*) {
     v.req("version", c.version);
     v.req("context", c.context);
@@ -190,6 +197,7 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("nodeInFlight", c.node_in_flight);
     v.opt("sideReserves", c.side_reserves);
     v.opt("sideVariants", c.side_variants);
+    v.opt("mixedGuides", c.mixed_guides);
 }
 
 template <class R, class V>

@@ -94,6 +94,7 @@ struct FrontierRun {
     SearchCaps caps;       // NodeFrame::caps
     bool latched = false;  // a hard latch on the start→goal span
     std::vector<GuidePoint> guide_points;
+    std::optional<GuidePlan> guides;  // the whole guide plan, instead of one of `guide_points`
     std::optional<DecisionPolicy> policy_context = DecisionPolicy{};
     double seconds = 2;
     PriorityHook priority;  // unset: an ordinary decision's queue key

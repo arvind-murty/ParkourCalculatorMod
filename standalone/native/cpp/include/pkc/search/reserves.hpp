@@ -1,6 +1,7 @@
 // Held-back moves ("reserves", Continuation::alternatives) and the decision nodes they wait on: a reserve returns to the
 // queue once every node it waits on has died. A node is alive while live work is at or below it: queued, in the open
-// sibling group, being solved or expanded, a held side variant, or work its frame has not finished (FrontierHooks::frame_work).
+// sibling group, being solved or expanded, a held side variant or sibling, or work its frame has not finished
+// (FrontierHooks::frame_work).
 #pragma once
 
 #include <cstddef>
@@ -61,6 +62,11 @@ private:
     void add(Node* node);
     void finish(Node* node);
     bool returnable(const HeldAlternative& reserve, const std::string& key) const;
+    // Whether a held side or sibling counts as live work at its node. It stops once an arrival below a node it waits on
+    // was validated: it can never return, and its own decision, not always the arrival's, must not wait for it (user,
+    // 2026-12-07: reserves are dropped once their reservation parent is feasible). Arrivals are only validated between
+    // two Reserves, so counting it, or not, when one is built is enough.
+    bool held_live(const HeldAlternative& reserve, const std::string& key) const;
     Node* living(const HeldAlternative& reserve, const std::string& key);  // a live node it waits on, else null
 
     Continuation* state_;

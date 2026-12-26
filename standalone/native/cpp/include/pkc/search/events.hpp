@@ -23,7 +23,7 @@ enum class SearchEventKind {
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
     held_backward, held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
-    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
+    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, sibling_ranked, side_settled
 };
 enum class TakeoffRole { base, move };
 enum class RecordLimit { inputs };
@@ -119,6 +119,10 @@ struct FateEvent : TransitionDetails {
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;
     std::optional<Objective> solved_objective;  // what a node solve optimized; `objective` is the kept witness's value
+    // A ranked sibling's guide face, its distance to it (GuideDistance) and whether it is expanded or held.
+    std::optional<std::string> guide;
+    std::optional<double> guide_distance;
+    std::optional<bool> kept;
 };
 
 using SearchEvent = std::variant<CandidateEvent, FateEvent>;

@@ -168,7 +168,7 @@ private:
                 items.emplace_back(key, piece(held));
             else
                 items.emplace_back(
-                    key, piece(HeldAlternative{{}, held.restored, held.next, held.watch, held.side, held.depth, held.backward}));
+                    key, piece(HeldAlternative{{}, held.restored, held.next, held.watch, held.behind, held.depth, held.backward}));
         }
         return object_of(std::move(items));
     }

@@ -380,13 +380,14 @@ TEST_F(SolveCheckpointTests, AReportThatCannotBeResumedKeepsOnlyTheNodesOfWaitin
     waiting.notes.decision_node = "node";
     continuation.pending = test::queue_of({solving, waiting});
     continuation.group = SiblingGroup{"sibling", {solving}, {{waiting, "solved"}}, {{waiting, "kept"}}};
+    continuation.mixed_guides = {MixedGuides{"sibling", {{"node", "goal"}}}};
     continuation.seen = {"program"};
     HeldAlternative held;
     held.programs = {waiting};
     held.restored = {"restored"};
     held.next = 1;
     held.watch = {{"watched"}};
-    held.side = {{"side"}};
+    held.behind = {{"behind"}};
     held.depth = 2;
     held.backward = false;
     HeldAlternative backward = held;

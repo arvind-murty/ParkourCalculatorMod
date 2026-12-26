@@ -67,15 +67,17 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
     std::optional<std::vector<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
-// Programs held until other branches die: a node's siblings (restored when it was solved), held sides, a held same-face
-// hop.
+// Programs held until other branches die: a node's runner-ups (restored when it was solved), a held side or sibling, a
+// held same-face hop.
 struct HeldAlternative {
     std::vector<Program> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
     // The nodes whose branches must die first (else the key).
     std::optional<std::vector<std::optional<std::string>>> watch;
-    std::optional<std::vector<std::string>> side;  // a held side variant's slack forward nodes (settle_sides)
+    // The nodes a program that is live work while it is held waits behind: a side's slack forwards (settle_sides), a
+    // sibling's expanded ones (rank_group).
+    std::optional<std::vector<std::string>> behind;
     // The depth of the decision it reserves for (restore goes deepest first), and whether it holds a backward variant
     // (restored after its decision's other reserves).
     std::optional<std::int64_t> depth;
@@ -121,11 +123,18 @@ struct SolvedSibling {
 
 // The waiting programs with one sibling_key, taken together: all are checked before any is expanded. Each is in one
 // place at a time: `members` until checked (the one being solved is Continuation::node_in_flight), then `solutions`,
-// with its solve's runner-ups, then `kept` until its expansion starts.
+// with its solve's runner-ups, then, once all are checked, held or in `kept` until its expansion starts, best first.
 struct SiblingGroup {
     std::optional<std::string> sibling;  // null for a program taken alone
     std::vector<Program> members;
     std::vector<SolvedSibling> solutions, kept;
+};
+
+// A ranked group whose solutions had different guides, for the solve's state: only those with the furthest one were
+// ranked (rank_group).
+struct MixedGuides {
+    std::string sibling;
+    std::vector<std::tuple<std::string, std::string>> guides;  // each solution's node and its guide's face
 };
 
 // Programs waiting to be taken, the smallest key first and equal keys in the order they were added. A key is set once
@@ -152,6 +161,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<Program> node_in_flight;  // its member being solved
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
+    std::optional<std::vector<MixedGuides>> mixed_guides;
 };
 
 struct GenerationReport {  // the frontier's progress, rewritten at each update
@@ -220,6 +230,7 @@ private:
     Program take_ready();  // the first ready program, whose node stays alive until the next restore
     void take_group();     // the first waiting program and every other one with its sibling key
     bool check_member();   // checks the group's next member; false when the search stops in its solve
+    void rank_group();     // keeps the group's competitive solutions, best first, and holds the others behind them
     bool start_expansion();  // of the group's next kept program, every member checked; false when the filter refuses it
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);

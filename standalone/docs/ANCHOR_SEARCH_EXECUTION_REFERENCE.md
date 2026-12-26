@@ -361,10 +361,12 @@ siblings share their ticks and jumps, so they wait at one place in the queue) an
 (`check_member`): the program filter, a restored backward variant's screen, the node solve. Each feasible solve adds its
 best point and its runner-ups to the group's solutions, the runner-ups with no check of their own. Held sides whose
 forwards are solved without slack ([O12](design/ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side))
-join the open group. Then each solution is expanded in turn (`start_expansion`), after the program filter once more: an
+join the open group. Then the group is ranked: the competitive solutions are kept, best first, and the others held behind
+them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). Each kept one is expanded in
+turn (`start_expansion`), after the program filter once more: an
 arrival of the group may have latched a hard transfer it breaks. A held take-off search is taken alone. A program with
 no node solve of its own (a turnaround's run tick) is expanded unsolved. A sibling that waits only after its group closed
-(a restored backward variant or slower run) forms a group with whatever siblings wait then.
+(a restored backward variant, held sibling or slower run) forms a group with whatever siblings wait then.
 
 The open group is saved with the frame's continuation (`group`: `members` still to check, `solutions`, `kept` still to
 expand; the member being solved is `nodeInFlight`), since the frontier is built again after every arrival it yields. Each

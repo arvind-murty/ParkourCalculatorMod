@@ -353,7 +353,7 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
             HeldAlternative alternative;
             alternative.programs = {child};
             alternative.watch = watch;
-            alternative.side = slack;
+            alternative.behind = slack;
             alternative.depth = child.notes.decision_depth.value_or(1) - 1;  // a step is a meaningful child
             reserves_->hold(key, std::move(alternative));
             reserves_->finish(node_id(child));  // it left side_reserves
@@ -577,10 +577,73 @@ bool Frontier::check_member() {
     return true;
 }
 
+void Frontier::rank_group() {
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded
+    Continuation& s = *state_;
+    SiblingGroup& group = *s.group;
+    std::vector<SolvedSibling> ranked;
+    for (SolvedSibling& solution : std::exchange(group.solutions, {})) {
+        // Only a node's own solve stamps its end; a program without one (a turnaround's run tick) is always expanded.
+        const Program& program = solution.program;
+        const bool solved = program.notes.decision_point_tick == program.profile.duration;
+        (solved ? ranked : group.kept).push_back(std::move(solution));
+    }
+    if (ranked.size() < 2) {
+        group.kept.insert(group.kept.end(), ranked.begin(), ranked.end());
+        return;
+    }
+    std::string context_id;
+    const NodeSearch search = hooks_.node_search(context_id);
+    std::vector<GuideDistance> distances;
+    std::vector<CandidateRank> ranks;
+    for (const SolvedSibling& solution : ranked) {
+        distances.push_back(guide_distance(search, solution.program));
+        ranks.emplace_back(solution.program.profile.duration, distances.back().blocks);
+    }
+    // Distances to different guides do not compare: only the solutions with the furthest one along the route are ranked.
+    std::int64_t furthest = distances[0].index;
+    for (const GuideDistance& d : distances) furthest = std::max(furthest, d.index);
+    if (std::any_of(distances.begin(), distances.end(), [&](const GuideDistance& d) { return d.index != furthest; })) {
+        if (!s.mixed_guides) s.mixed_guides.emplace();
+        MixedGuides& mixed = s.mixed_guides->emplace_back(MixedGuides{group.sibling.value(), {}});
+        for (std::size_t i = 0; i < ranked.size(); ++i)
+            mixed.guides.emplace_back(node_id(ranked[i].program).value(), distances[i].face);
+    }
+    std::vector<std::size_t> order;  // the ranked ones, best first
+    for (std::size_t i = 0; i < ranked.size(); ++i)
+        if (distances[i].index == furthest) order.push_back(i);
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank_less(ranks[a], ranks[b]); });
+    std::vector<bool> kept(ranked.size());
+    std::vector<std::string> kept_nodes;
+    for (const std::size_t i : order) {
+        if (!competitive(ranks[i], ranks[order[0]])) break;
+        kept[i] = true;
+        kept_nodes.push_back(node_id(ranked[i].program).value());
+        group.kept.push_back(ranked[i]);
+    }
+    for (std::size_t i = 0; i < ranked.size(); ++i) {
+        const Program& program = ranked[i].program;
+        FateEvent event;
+        event.source = ranked[i].taken;
+        event.guide = distances[i].face;
+        event.guide_distance = distances[i].blocks;
+        event.kept = kept[i];
+        record(program, SearchEventKind::sibling_ranked, std::move(event));
+        if (kept[i]) continue;
+        HeldAlternative alternative;
+        alternative.programs = {program};
+        alternative.watch.emplace(kept_nodes.begin(), kept_nodes.end());
+        alternative.behind = kept_nodes;
+        alternative.depth = program.notes.decision_depth.value_or(1) - 1;  // the decision it reserves for, its parent
+        reserves_->hold(digest(array({node_value(node_id(program)), text("sibling")})), std::move(alternative));
+        reserves_->finish(node_id(program));  // it left the group
+    }
+}
+
 bool Frontier::start_expansion() {
     Continuation& s = *state_;
     SiblingGroup& group = *s.group;
-    if (group.kept.empty()) group.kept = std::exchange(group.solutions, {});
+    if (group.kept.empty()) rank_group();
     SolvedSibling next = group.kept.front();
     Program& program = next.program;
     // The group's arrivals so far may have latched a hard transfer this one breaks.

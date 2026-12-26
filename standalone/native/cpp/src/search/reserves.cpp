@@ -12,8 +12,6 @@ namespace {
 
 NodeId node_id(const Program& program) { return program.notes.decision_node.value_or(NodeId{}); }
 
-bool held_side(const HeldAlternative& reserve) { return reserve.side && reserve.next == 0; }
-
 }  // namespace
 
 Reserves::Reserves(Continuation& state) : state_(&state) {
@@ -37,8 +35,8 @@ Reserves::Reserves(Continuation& state) : state_(&state) {
             for (const Program& program : reserve.programs) add(node_id(program));
     if (!state.alternatives) return;
     for (std::size_t i = 0; i < state.alternatives->items.size(); ++i) {
-        const HeldAlternative& reserve = state.alternatives->items[i].second;
-        if (held_side(reserve)) add(node_id(reserve.programs.at(0)));
+        const auto& [key, reserve] = state.alternatives->items[i];
+        if (held_live(reserve, key)) add(node_id(reserve.programs.at(0)));
         unfiled_.push_back(i);
     }
 }
@@ -84,7 +82,7 @@ void Reserves::finish_at_restore(const NodeId& id) { in_progress_.push_back(id);
 
 void Reserves::hold(const std::string& key, HeldAlternative reserve) {
     auto& items = state_->alternatives->items;
-    if (held_side(reserve)) add(node_id(reserve.programs.at(0)));
+    if (held_live(reserve, key)) add(node_id(reserve.programs.at(0)));
     const auto found = std::find_if(items.begin(), items.end(), [&](const auto& item) { return item.first == key; });
     unfiled_.push_back(static_cast<std::size_t>(found - items.begin()));
     if (found == items.end()) {
@@ -92,7 +90,7 @@ void Reserves::hold(const std::string& key, HeldAlternative reserve) {
         return;
     }
     // The old one may still be filed under a node: restore checks what it finds there against the new one.
-    if (held_side(found->second)) finish(node_id(found->second.programs.at(0)));
+    if (held_live(found->second, key)) finish(node_id(found->second.programs.at(0)));
     found->second = std::move(reserve);
 }
 
@@ -109,6 +107,10 @@ bool Reserves::returnable(const HeldAlternative& reserve, const std::string& key
         for (const NodeId& id : *reserve.watch)
             if (id && won(*id)) return false;
     return true;
+}
+
+bool Reserves::held_live(const HeldAlternative& reserve, const std::string& key) const {
+    return reserve.behind && reserve.next == 0 && returnable(reserve, key);
 }
 
 Reserves::Node* Reserves::living(const HeldAlternative& reserve, const std::string& key) {
@@ -163,7 +165,7 @@ std::vector<const Program*> Reserves::restore(const std::vector<NodeId>& frame_w
         const NodeId id = node_id(program);
         restored.push_back(&state_->pending.emplace(std::get<PriorityKey>(entry), program)->second);
         add(id);
-        if (held_side(reserve)) finish(id);
+        if (held_live(reserve, key)) finish(id);
         ++reserve.next;
         // A move that opens no decision of its own (a held backward run-off at the frame start) has no node.
         reserve.restored.push_back(id.value_or(std::string(kFrameStart)));

@@ -33,7 +33,7 @@ def introduced(events):
         if e['event'] == 'candidate':
             ids.update(i for i in (e['candidate'], e.get('reserve')) if i)
         elif e['event'] == 'fate':
-            if e['fate'] in ('frame_root', 'queued_alternative', 'runs_reserved'):
+            if e['fate'] in ('frame_root', 'queued_alternative', 'runs_reserved', 'sibling_ranked'):
                 ids.add(e['candidate'])
             for alternative in e.get('alternatives', []):
                 ids.add(alternative['candidate'])

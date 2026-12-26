@@ -71,6 +71,7 @@ The frontier's events carry the program's `node`:
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue, or before its expansion (`proof`). |
 | `limit_drop` | Taken at the input limit (`limit`: `inputs`). |
 | `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` its runner-ups `{candidate, node}`, solved with it and expanded with its sibling group, with no `node_solved` of their own; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
+| `sibling_ranked` | Its sibling group was ranked ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)): `guide` the face of its guide, `guideDistance` its distance to it in blocks, `kept` whether it is expanded or held. Written for every solution of a group with two or more. `candidate` is the solved program's own id and `source` the id it was taken under, since a held one is later `released`, and expanded, under its own. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant joined its forwards' sibling group or was queued (`queued`), or was held behind slack forwards (`held`), its `outcome`. |
@@ -161,5 +162,5 @@ decimals with each row's slack, clips by face, tick and phase, and x, z, y per s
 
 `python -B -m tools.profiling.records RECORDS.jsonl REPORT.json.gz` checks every frame of a run: the counter map, that
 every fate event's candidate was introduced by an event (a checked candidate, a reserve, a frame root, a node solve's
-alternative, a held take-off search or a leg's queued alternative), and that each frame on the best route chose an
+alternative, a ranked sibling, a held take-off search or a leg's queued alternative), and that each frame on the best route chose an
 emitted arrival whose decision nodes were all queued, every node above it expanded, from an expanded frame root.

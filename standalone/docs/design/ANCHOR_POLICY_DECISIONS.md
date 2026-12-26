@@ -1,6 +1,6 @@
 # Anchor search decisions: DFS, binary turns and observability
 
-The policies of the anchor DFS, O1 to O12. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
+The policies of the anchor DFS, O1 to O13. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
 combination, pruning and dispatch table, and [decisions](../DECISIONS_AND_PLANS.md) holds the one-line rulings these
 sections expand. Feasibility scheduling is in [O4](#o4--exact-dfs-node-feasibility-and-solve-cadence); visit scope is
 in [O6](#o6--revisit-generation-deferred-same-block-jumps-required), with the deferred revisit design in its own
@@ -19,6 +19,7 @@ plan.
 - An ordinary decision generates jump-now children plus only faster take-offs (O9), no backward moves (O10),
   launch-face jumps only when they fit (O11), and holds a step's or slab boost's other sides behind its forward side
   (O12).
+- Siblings are solved together; those within 0.3 blocks of the best are expanded, the others held behind them (O13).
 - Every node and leg solve optimizes its objective ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
 ## O1 — Hard-jump status is a solve-wide latch
@@ -637,7 +638,7 @@ backward (O10).
   unresolved node is rejected, so it never keeps a branch alive.
 - **Faster take-offs**: a held side counts as live work (`Reserves`, `search/reserves`), so a faster
   take-off reserve, held jump or backward variant watching it, or its decision, waits until
-  the side variants are exhausted. A held side otherwise counts as a queued child of its
+  the side variants are exhausted, or dropped by an arrival below a slack forward (as O13's held siblings). A held side otherwise counts as a queued child of its
   decision: its landing sets its face's N (O9).
 
 Why a slack forward may wait: the forward and another side are the same program but for
@@ -650,6 +651,29 @@ Each held side is logged in `sideVariants` (its decision, its `crossings` with t
 case, face and side, its forwards with their crossings' sides, their outcomes and its
 alternative entry); the solve report lists them under the decision's expansion.
 
+## O13 — Only competitive siblings are expanded
+
+The solutions of a [sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups) share their inputs, contacts
+and faces, so only where they end tells them apart. Once every member is checked (`Frontier::rank_group`):
+
+- **Score** (`guide_distance`, `search/node`): the straight horizontal distance from one free tick past the solution's
+  end (`decision_point` plus `decision_velocity`, the point its solve scored) to the nearest point of its guide's set.
+  The free tick keeps a speed difference that a held last position hides (a walking step's, the blip family's). Its
+  guide is its next anchor's set or, solved inside that anchor's turn (O5), the set of the anchor after it, judged at the
+  solved position. The solves' own values are not compared: each solves toward its own aim.
+- **Different guides**: distances to different anchors do not compare. Only the solutions with the guide furthest along
+  the route are ranked; the others are held, however near. Each such group is logged in the frame's continuation
+  (`mixedGuides`: its sibling key, each solution's node and guide).
+- **Cut**: every solution within `kCompetitiveGap` (0.3 blocks, the repair's gap) of the best is expanded, best first,
+  with no limit on their number. A group with one solution is not ranked, and a program with no solve of its own (a
+  turnaround's run tick) is always expanded.
+- **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`). They come back together once
+  those branches died, are not solved again, and are ranked again among themselves. An expanded sibling's own fallbacks
+  come back before them, and they before their decision's fallbacks (slower take-offs, unfit hops, backward moves): a
+  held sibling counts as live work at its node.
+- **Drop**: a validated group-end arrival below an expanded one drops them. They can no longer return, so they stop
+  counting as live work: siblings can have different decisions, and the held one's own decision must not wait for it.
+
 ## Heuristics index
 
 Every heading-based heuristic, what it does to a move and where it lives. The pure judges are in `heuristics/`;
@@ -657,13 +681,14 @@ the search keeps what needs the guide plan or the frontier.
 
 | Heuristic | Does | Judge | Call sites |
 | --- | --- | --- | --- |
-| O5 turnaround or ordinary | an ordinary decision gets a heading, a turnaround none, so none of the rows below apply | `classify` (`search/anchors/policy`) | `search/dfs`, `search/dfs_search` |
+| O5 turnaround or ordinary | an ordinary decision gets a heading, a turnaround none, so none of the rows below but O13 apply | `classify` (`search/anchors/policy`) | `search/dfs`, `search/dfs_search` |
 | Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward` |
 | Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`; the research-only held strats (`frame/held_strats`) |
 | O9 faster take-offs | reserves each face's next total | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
+| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, or with a nearer guide than another's | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround |
 
 ## Future work
 

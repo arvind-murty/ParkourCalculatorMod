@@ -188,7 +188,7 @@ class TraceTests(unittest.TestCase):
                                forwards=[['b', ['X+', 'Z-']]], outcomes=dict(b='tight')),
                           dict(node='a', child='s3', crossings=[dict(case='slab_boost', face='b2', side='X+')],
                                forwards=[['b', ['Z-']]])],
-            alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], side=['b'])))
+            alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], behind=['b'])))
         frame = dict(id=3, goal=dict(kind='landing', face='b2'), parents=[dict(decisionNode='root')], goalRequest=dict(afterTick=0), records=[],
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
                                      continuation=continuation))

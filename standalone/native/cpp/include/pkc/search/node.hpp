@@ -345,4 +345,14 @@ struct HeldScreen {
 };
 HeldScreen screen_held(const NodeSearch& search, Program& program);
 
+// How far a solved program is from its guide, which ranks solved siblings
+// (docs/design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded). Its guide is its next anchor's
+// guide set or, solved inside that anchor's turn, the set of the anchor after it (decision_index).
+struct GuideDistance {
+    std::int64_t index = 0;  // the guide's place along the route
+    std::string face;
+    double blocks = 0;  // straight and horizontal, from one free tick past its end, the point its solve scored
+};
+GuideDistance guide_distance(const NodeSearch& search, const Program& program);
+
 }  // namespace pkc

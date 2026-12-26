@@ -5,7 +5,9 @@
 - A complete route ranks by total ticks, then by the task's objective: `(ticks, -value)` for MAX, `(ticks, value)` for
   MIN. Every frame chooses its arrival the same way: fewest ticks, then best objective. At an anchor that objective is
   the stage's onward objective (`onward_objective`) scored on each arrival's own witness path, since each arrival
-  solves its own direction (`DfsSearch::witness_rank`); nothing is re-solved for it. Run count is accounting, not a
+  solves its own direction (`DfsSearch::witness_rank`); nothing is re-solved for it. Solved siblings inside a frame
+  rank by their distance to the next guide, not by an objective
+  ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). Run count is accounting, not a
   ranking key.
 - Every node solve maximizes **position** along one horizontal direction one free tick past the program's last tick.
   That tick moves by the last tick's stored velocity plus a push its free facing makes constant, so the objective is

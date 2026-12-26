@@ -98,7 +98,9 @@ std::vector<const Program*> restore_by_walking(Continuation& state, const std::v
         for (const SideReserve& reserve : *state.side_reserves)
             for (const Program& program : reserve.programs) live(program);
     for (const auto& [_, held] : state.alternatives->items)
-        if (held.side && held.next == 0) live(held.programs.at(0));
+        if (held.behind && held.next == 0 &&  // dropped once a node it waits on succeeded
+            std::none_of(held.watch->begin(), held.watch->end(), [&](const NodeId& n) { return n && succeeded.count(*n); }))
+            live(held.programs.at(0));
     std::vector<const Program*> restored;
     for (std::size_t i : waiting) {
         auto& [node, held] = state.alternatives->items[i];
@@ -292,13 +294,29 @@ TEST(ReservesTests, AHeldSideKeepsItsDecisionAliveUntilItIsTried) {
     s.queue("f");
     s.hold("r", {"P"});
     HeldAlternative side = reserve({at("side")}, Watch{"f"});
-    side.side = Names{"f"};
+    side.behind = Names{"f"};
     s.reserves->hold("held side", side);
     EXPECT_EQ(2, s.live("P"));
     s.take("f");
     EXPECT_EQ(Names{"side"}, s.restore());
     EXPECT_EQ(1, s.live("side"));  // counted where it is queued, no longer where it was held
     s.take("side");
+    EXPECT_EQ(Names{"r"}, s.restore());
+}
+
+TEST(ReservesTests, AHeldSiblingIsDroppedOnceAnArrivalBelowTheExpandedOneIsValidated) {
+    // The siblings decide under two parents: the held one can no longer return, so its own parent does not wait for it.
+    Search s({{"A", {}}, {"B", {}}, {"expanded", "A"}, {"held", "B"}});
+    s.queue("expanded");
+    s.hold("r", {"B"});
+    HeldAlternative sibling = reserve({at("held")}, Watch{"expanded"});
+    sibling.behind = Names{"expanded"};
+    s.reserves->hold("sibling", sibling);
+    EXPECT_EQ(1, s.live("B"));
+    EXPECT_EQ(Names{}, s.restore());
+    for (const char* node : {"expanded", "A", kFrameStart}) s.state.succeeded_nodes->push_back(node);
+    s.reserves.emplace(s.state);
+    EXPECT_EQ(0, s.live("B"));
     EXPECT_EQ(Names{"r"}, s.restore());
 }
 
@@ -424,7 +442,7 @@ struct RandomSearch {
         for (const Program& p : settled.programs) {
             if (slack) {
                 HeldAlternative held = reserve({p}, Watch{random.choice(nodes)}, random.randbelow(3));
-                held.side = Names{*held.watch->front()};
+                held.behind = Names{*held.watch->front()};
                 search.reserves->hold("side " + *node_id(p), std::move(held));
                 seen["held side"] += 1;
             } else {

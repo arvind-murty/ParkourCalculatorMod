@@ -272,11 +272,16 @@ struct Heading {
     std::string face;            // the target's face
 };
 
+// The last anchor `program` reached, within the frame's encounter group.
+std::int64_t reached_anchor(const NodeSearch& search, const Program& program) {
+    return std::min(search.anchors->audit(program, search.frame.anchors).reached, search.frame.group_end);
+}
+
 // The direction a decision heads: from its decision point toward the anchor guide its objective aims at
 // (decision_target); none with no guide left or the point on it.
 std::optional<Heading> heading(const NodeSearch& search, const Program& decision) {
     const NodeFrame& f = search.frame;
-    const std::int64_t reached = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
+    const std::int64_t reached = reached_anchor(search, decision);
     if (reached + 1 >= static_cast<std::int64_t>(f.guide_plan.points.size())) return std::nullopt;  // none left
     const std::vector<double>& point = decision.notes.decision_point.value();
     const GuidePoint from{point.at(0), 0., point.at(1)};
@@ -292,7 +297,7 @@ std::optional<Heading> heading(const NodeSearch& search, const Program& decision
 // The guide set of the decision's next anchor (heading's index before its turn rule); none with no anchor left.
 std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, const Program& decision) {
     const NodeFrame& f = search.frame;
-    const std::int64_t reached = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
+    const std::int64_t reached = reached_anchor(search, decision);
     if (reached + 1 >= static_cast<std::int64_t>(f.guide_plan.points.size())) return std::nullopt;
     return f.guide_plan.sets[static_cast<std::size_t>(reached + 1)];
 }
@@ -866,6 +871,19 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
     if (out.proof) out.exclusions.push_back(exclusion(program, *out.proof, ExclusionScope::owned_proposal));
     program.notes.held_backward.reset();
     return out;
+}
+
+GuideDistance guide_distance(const NodeSearch& search, const Program& program) {
+    const GuidePlan& guides = search.frame.guide_plan;
+    const std::vector<double>& point = program.notes.decision_point.value();
+    const std::vector<double>& velocity = program.notes.decision_velocity.value();
+    const std::optional<std::int64_t> i =
+        decision_index(guides, reached_anchor(search, program), GuidePoint{point.at(0), 0., point.at(1)});
+    if (!i) fail("A solved sibling has no guide left: only a program on the frame's goal has none");
+    const auto index = static_cast<std::size_t>(*i);
+    const GuidePoint free{point.at(0) + velocity.at(0), 0., point.at(1) + velocity.at(1)};
+    const GuidePoint target = nearest(guides.sets.at(index), free);
+    return {*i, guides.anchors.at(index), std::hypot(target[0] - free[0], target[2] - free[2])};
 }
 
 namespace {
