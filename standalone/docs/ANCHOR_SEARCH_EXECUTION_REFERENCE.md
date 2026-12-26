@@ -74,12 +74,11 @@ to a later move and is never one itself; an unsupported base has none. The moves
 hop back onto the base's face, a jump, step, slab boost or blip onto another face, and
 a walk-off, including a one-input crossing or step-up onto another face. The live
 search uses the same split (`forms_node`): every choice but a plain run forms a
-decision node in `link`, and only plain runs seed the take-off search's run-tick
-levels. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in a
+decision node in `link`, and only plain runs make the take-off search's run-tick
+bases. A base (the decision plus its plain runs) is checked only when its newest run tick holds the player in a
 rectangle its parent did not last hold them in (`last_held_rectangles`, `movement/generation`): only then can its own
 screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
-seeds nothing; one that stayed in its rectangle is linked unchecked. A base is checked at most once per decision: a
-restored take-off reserve keeps the results of the searches before it.
+seeds nothing; one that stayed in its rectangle is linked unchecked.
 `meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
 run tick, so the rule also compares the base's and the child's supports. Every choice
 from the ground lands (a ceiling hit, grind or corner jump cancel is one whole move to
@@ -100,9 +99,12 @@ keep type and choice order.
 These are raw physical proposals: nothing is screened, checked, linked, fitted or
 solved, and they may still fail search policy, feasibility or validation. The frontier
 does not call `complete_moves`. Its expansions name each child's landing face (`takeoff_launch`; every move from the
-ground lands whole), which sets that face's N for the take-off search. The take-off search's
-run-tick levels, `complete_moves` and `moves_after_runs` share one choice traversal
-(`for_each_forward_choice`: the frame's types in order, backward variants skipped).
+ground lands whole), which sets that face's N for the take-off search. The take-off search, `complete_moves` and
+`moves_after_runs` share one choice traversal (`for_each_forward_choice`: the frame's types in order, backward
+variants skipped). The take-off search asks generation only for what it tries (`GenerationContext::wanted_fn`, by how
+a transfer leaves, its landing face and its airtime): the run ticks alone to make the next bases, each (total, face,
+run count) it reaches only that face's transfers of that airtime, and, for walk-offs, whether a jump-now lands on the
+face. A move made for a transfer that leaves, lands or takes its ticks unlike it is an error, not skipped.
 
 ### Complete moves after plain runs
 
@@ -479,15 +481,10 @@ projection, the frame's screen and eligibility (incumbent, hard-latch and run bo
 anchor audit), acceptance and linking run in one call, with an ordinary decision's landing faces and launch-face
 hops' natural fit (O11), and the frontier applies its queued and held children, exclusions, take-off records and DFS
 state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
-exclusions, queues its children and holds each face's reserved next total as an alternative. A decision's reserves
-share what its take-off searches made (`SearchNotes::takeoff_programs`: the run-tick bases, the moves built after
-them and their checks), so a restored one makes only the run counts no earlier search made and checks only moves never
-checked. Those programs are never saved: a reserve loaded from a checkpoint makes them again from its decision. Only
-the restored copy keeps them (`Reserves::restore`), and they go when the decision's last reserve does.
+exclusions, queues its children and holds each face's reserved next total as an alternative. Nothing is kept between
+a decision's take-off searches: a restored reserve makes its run-tick bases and moves again from its decision.
 A batch stops where a ready program would be emitted and commits nothing when the budget stops it, so a resumed
-expansion redoes it from the saved cursor. A take-off search the budget stops keeps its checks in the made programs but
-loses their records, exclusions and held-back programs; that is safe only because a budget stop ends the solve, and a
-resumed solve loads its reserves without them.
+expansion redoes it from the saved cursor.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
 hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis

@@ -422,4 +422,12 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     return out;
 }
 
+StartClass start_class(StartKind kind) {
+    return kind == StartKind::walk_off ? StartClass::walk_off : StartClass::jumping;
+}
+
+StartClass start_class(GroundKind kind) {
+    return kind == GroundKind::slab_boost ? StartClass::jumping : StartClass::step;
+}
+
 }  // namespace pkc

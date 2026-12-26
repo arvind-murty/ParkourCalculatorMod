@@ -123,8 +123,9 @@ Per frame, against the saved generation continuation:
 
 `generated` does not count faster take-off candidates, while the accepted (`seen`) and excluded programs include them, so
 accepted plus excluded can exceed `generated`. A run-tick base never enters the accepted programs, and enters the
-excluded ones only when it was checked (its newest run tick switched rectangle) and failed. Its candidate event and
-exclusion are recorded once per decision, by the take-off search that built it; a restored reserve reuses its check.
+excluded ones only when it was checked (its newest run tick switched rectangle) and failed. A restored take-off
+reserve makes its bases again, so a checked base's event and exclusion are recorded again by each search that reaches
+it.
 
 ## Debug events
 

@@ -55,6 +55,12 @@ enum class EndingKind { land, blip, blip_up, corner_blip, corner_blip_up };
 // A move that rises from the launch onto a step neighbour with no airborne start: a slab boost or a normal step.
 enum class GroundKind { slab_boost, step };
 
+// How a transfer leaves its launch face after its run ticks: a jump (any jumping start, a slab boost included), a
+// walk-off (a fall, a one-input crossing or step-up included) or a walking step-up.
+enum class StartClass { jumping, walk_off, step };
+StartClass start_class(StartKind kind);
+StartClass start_class(GroundKind kind);
+
 // One variant of an ending: its rows (a landing rectangle; a blip family's lower rectangle, then its way into the
 // higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index in
 // ascending order: those whose rows hold together with its own (rows_bound_regions), each in its landing group, judged

@@ -519,7 +519,9 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
         const StartParts parts = start_parts(context, start);
         const bool judged = start.kind != StartKind::jump && start.kind != StartKind::walk_off;
         for (const FlightEnding& ending : start.endings) {
-            if (ending.kind != EndingKind::land) continue;
+            if (ending.kind != EndingKind::land ||
+                !context.wanted(start_class(start.kind), ending.target, ending.airtime))
+                continue;
             context.budget();
             const Face& face = context_geometry(context).face(ending.target.face);
             if (!context.feet_allowed(face.name) || ending.airtime > input_limit(context)) continue;
@@ -559,7 +561,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     std::optional<TransferTable> own;
     const TransferTable& table = transfers(context, own);
     ground_landings(context, table, {StartKind::jump, StartKind::walk_off}, out);
-    if (context.run_tick_choices) run_tick(context, table, out);
+    if (context.run_tick_choices && context.run_tick_wanted) run_tick(context, table, out);
     return out;
 }
 
@@ -571,6 +573,7 @@ void ground_steps(const GenerationContext& context, const TransferTable& table, 
     for (const GroundMove& move : table.ground) {
         const MovementCase c = move.kind == GroundKind::step ? MovementCase::normal_step : MovementCase::slab_boost;
         const bool jumping = c == MovementCase::slab_boost;
+        if (!context.wanted(start_class(move.kind), move.target, move.airtime)) continue;
         const Face& face = geometry.face(move.target.face);
         const std::string& name = face.name;
         if (!enabled(context, c) || !context.feet_allowed(name) || (!jumping && !context.run_tick_choices)) continue;
@@ -637,7 +640,9 @@ void ground_flight_cases(const GenerationContext& context, const TransferTable& 
         const bool jumping = parts.jumping;
         const bool judged = start->kind != StartKind::jump && start->kind != StartKind::walk_off;
         for (const FlightEnding& ending : start->endings) {
-            if (ending.kind == EndingKind::land) continue;
+            if (ending.kind == EndingKind::land ||
+                !context.wanted(start_class(start->kind), ending.target, ending.airtime))
+                continue;
             const MovementCase c = flight_case(ending.kind);
             const Face& lower = geometry.face(ending.via.value());
             const Face& higher = geometry.face(ending.higher.value());

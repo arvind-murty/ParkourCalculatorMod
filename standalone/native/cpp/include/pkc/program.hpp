@@ -20,7 +20,6 @@ namespace pkc {
 
 struct RepairState;  // search/repair.hpp
 struct ComparisonDecision;  // search/comparison.hpp
-struct TakeoffPrograms;  // search/node.cpp
 
 // Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
@@ -400,10 +399,6 @@ struct SearchNotes {
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
     std::optional<TakeoffSearch> takeoff_search;
-    // What the decision's take-off searches made (run-tick programs, the moves after them, their checks), shared by
-    // its reserves so a restore continues from it. Derived, so never saved: a loaded reserve makes them again from its
-    // decision. Extended in place, which is safe only while the search is single threaded.
-    std::shared_ptr<TakeoffPrograms> takeoff_programs;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
     // A held backward variant's verdict until the take screens it (search/frontier.cpp).

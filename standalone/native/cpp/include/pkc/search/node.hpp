@@ -233,7 +233,6 @@ struct TakeoffLog {
 struct HeldTakeoff {
     TakeoffSearch search;
     std::vector<std::optional<std::string>> watch;
-    std::shared_ptr<TakeoffPrograms> programs;  // what the decision's take-off searches made so far
 };
 
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
@@ -262,10 +261,6 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
 
 // A landing face's key: a supported face by name, a pretend face by name and height.
 EntryKey face_key(const Launch& launch);
-
-// How a transfer leaves its launch face after its run ticks: a jump (any jumping start, a slab boost included), a
-// walk-off (a fall, a one-input crossing or step-up included) or a walking step-up.
-enum class StartClass { jumping, walk_off, step };
 
 // The run counts a transfer of `start` may have before it (first > last: none). An ordinary decision's own expansion
 // builds the jumps at 0 run ticks, so a jumping transfer has 1 to max_takeoff_run_ticks(); a walk-off's walk-off

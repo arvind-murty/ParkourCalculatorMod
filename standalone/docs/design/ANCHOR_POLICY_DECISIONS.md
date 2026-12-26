@@ -394,11 +394,11 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   need to jump or walk-off immediately"), the jump-now being the expansion's own.
 - **The round.** Every pair (total = k + A, M, k) within the cap, in (total, M, k) order. For each M not yet kept,
   while the total is below N_M, the pair's transfers are built (P's children after k plain run ticks that land on M
-  at that total, of a start class that allows k) and checked; the first total whose transfers pass the frontier's
-  screens keeps M, and every other pair of M at that total is built too, so transfers of different kinds tied at a
-  face's fewest total are all kept, as siblings. A face with no transfer below its bound is logged `unreached`. No
-  transfer onto L is built after run ticks (L's fewest-total transfer is its jump-now hop, O11). The landing face's
-  own expansion then finds the moves after it.
+  at that total, of a start class that allows k; generation makes only those) and checked; the first total whose
+  transfers pass the frontier's screens keeps M, and every other pair of M at that total is built too, so transfers
+  of different kinds tied at a face's fewest total are all kept, as siblings. A face with no transfer below its
+  bound is logged `unreached`. No transfer onto L is built after run ticks (L's fewest-total transfer is its
+  jump-now hop, O11). The landing face's own expansion then finds the moves after it.
 - **Run-tick bases.** The plain runs a transfer is composed onto are checked only when a run tick switched rectangle
   ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md)); each transfer is checked whole.
 - **Walk-off ways.** A walk-off's player centre must be off its launch face at the
