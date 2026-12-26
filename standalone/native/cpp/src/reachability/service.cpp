@@ -13,7 +13,6 @@
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
 #include "pkc/heuristics/stepping.hpp"

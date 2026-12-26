@@ -1,4 +1,4 @@
-// Player-space contact faces and obstacle clusters.
+// Player-space contact faces: the scene's face table, its faces' properties and each launch's reachable faces.
 #pragma once
 
 #include <array>

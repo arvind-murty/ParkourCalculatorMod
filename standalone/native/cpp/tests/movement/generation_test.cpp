@@ -559,7 +559,7 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
     EXPECT_TRUE(disagreements.empty()) << disagreements.front();
 }
 
-// The ways off an L launch (walk_off_faces, WalkOffFaceTests.AnLLaunchLeavesByItsNotch) are variants of one move: the
+// The ways off an L launch (WalkOffFaceTests.AnLLaunchLeavesByItsNotch) are variants of one move: the
 // walk-off's programs that leave by different ways are siblings.
 TEST(WalkOffSideTests, TheWaysOffAnLLaunchAreSiblings) {
     // EachSideOfAWalkOffIsItsOwnProgram's scene with `ext` beside start along +x for z -2..0: start + ext is an L with a
@@ -901,13 +901,15 @@ TEST(OrdinaryJumpTests, TheOrdinaryJumpIsTheFreeJumpUntilItLandsOnTheTarget) {
     std::set<double> heights;
     for (int i = -160; i <= 160; ++i) heights.insert(i / 16.);
     for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
-                                   "normal_step", "slab_boost"})
-        for (const Face& f : scene_geometry(prepare_scene(key(test::stepping_fixture(name), "request"))).faces(1, 1))
-            heights.insert(f.plane);
+                                   "normal_step", "slab_boost"}) {
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));  // owns the faces
+        for (const Face& f : scene_geometry(scene).faces(1, 1)) heights.insert(f.plane);
+    }
     test::Random rng(20261224);
-    for (int i = 0; i < 20; ++i)
-        for (const Face& f : scene_geometry(prepare_scene(test::random_box_request(rng))).faces(1, 1))
-            heights.insert(f.plane);
+    for (int i = 0; i < 20; ++i) {
+        const Scene scene = prepare_scene(test::random_box_request(rng));
+        for (const Face& f : scene_geometry(scene).faces(1, 1)) heights.insert(f.plane);
+    }
     std::size_t landed = 0, missed = 0;
     for (const double s : heights) {
         const Trace free = pkc::replay(pkc::rest_state(s), 200, true, {}, {}, kVerticalThreshold);

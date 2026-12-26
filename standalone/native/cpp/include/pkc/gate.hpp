@@ -1,7 +1,6 @@
 // The interaction gate's model preparation for a program prefix (used by reachability/service.hpp).
 #pragma once
 
-#include <optional>
 #include <string>
 #include <vector>
 

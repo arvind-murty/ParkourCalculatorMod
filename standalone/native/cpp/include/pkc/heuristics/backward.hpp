@@ -1,5 +1,5 @@
-// O10's landing rules, which call a move's end region backward, and the guide leg's direction class they share with
-// O11 and O12.
+// O10's landing rules, which call a move's start or end region backward, and the guide leg's direction class, which the
+// side rule reads when the decision point faces no side (O12).
 // Pure judges; the generators decide what happens to what they call backward.
 // Index: docs/design/ANCHOR_POLICY_DECISIONS.md#heuristics-index.
 #pragma once

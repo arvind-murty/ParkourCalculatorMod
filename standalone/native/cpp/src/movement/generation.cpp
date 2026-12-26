@@ -22,7 +22,6 @@
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/transfer_table.hpp"
 #include "pkc/reachability/service.hpp"
-#include "pkc/vertical.hpp"
 
 namespace pkc {
 namespace {

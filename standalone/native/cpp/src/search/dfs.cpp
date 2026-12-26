@@ -209,7 +209,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         const Program source = program;
         auto branch_program = [&](const RouteBest& chosen) {
             // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its
-            // repair chose, as an arrival does: a clip past the jump the node ends in was deferred without a row.
+            // repair chose, as an arrival does; a deferred clip has none.
             Program kept = commit_arrival(source, chosen, nullptr);
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;

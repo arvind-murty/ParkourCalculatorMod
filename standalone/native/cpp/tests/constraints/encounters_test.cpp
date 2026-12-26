@@ -357,14 +357,6 @@ TEST(EncounterTests, AClipWaitsWhileItsWindowNeedsAJumpWithNoLanding) {
     EXPECT_TRUE(two_landings_window(side_face(0, 1, 0.5), 21, 22, positions).past_end);
     // Landing on B2's other rectangle (Z 3.7 to 4.0), in front of Z 4.0, whatever the path: it waits.
     EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 21, 22, positions, {-.3, 3.7, 1.3, 4.0}).past_end);
-    positions[22] = {0.5, 3.9999999};
-    // Cut at 20, the last jump has no landing: a clip in it waits, and so does one in the jump before whose window
-    // wants it. With nothing stood on yet, the start face is the last.
-    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 15, 20, positions).past_end);
-    EXPECT_TRUE(two_landings_window(wall, 10, 20, positions).past_end);
-    EXPECT_FALSE(two_landings_window(side_face(2, 1, 4.7), 10, 20, positions).past_end);  // the landing behind it
-    EXPECT_TRUE(two_landings_window(wall, 5, 10, positions).past_end);
-    EXPECT_EQ("start", two_landings_window(wall, 5, 10, positions).after);
 }
 
 using test::stepping_program;
@@ -643,34 +635,6 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
 }
 
 VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, Region>>& contacts);
-
-// A landing on `first` at state 4 (Z, X -1..1), then a jump cut short at state 7, the program's end, by a ceiling it
-// hits: stretches [0, 4) and [4, 7), nothing standing at 7.
-VariantProfile ceiling_program() {
-    VariantProfile p = landings({{3, "first", {Region{-1., -1., 1., 1.}}}});
-    p.contact_events.push_back(codec::from_value<ContactEvent>(
-        json(R"({"axis": "Y", "direction": 1, "offset": 6, "role": "ceiling", "face": "roof"})"), "contactEvent"));
-    p.grounded = {true, false, false, false, true, false, false, false};
-    return p;
-}
-
-TEST(EncounterTests, ACeilingHitProgramDefersUntilItLands) {
-    // The last jump [4, 7) has no landing by the program's end (user: "defer until we have a landing"): every side clip
-    // in it waits. In the jump before, a side face the landing lies in front of wants that jump and waits, one it lies
-    // behind is repaired now.
-    const SceneGeometry geometry(std::vector<Box>{}, std::vector<std::string>{});
-    const std::vector<Point> positions(8, Point{0., 0.});
-    const auto window = [&](const Face& face, std::int64_t tick) {
-        return switch_window(face, ceiling_program(), geometry, Envelopes{}, positions, 7, tick, {0., 1., 0.}, "start");
-    };
-    const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.);
-    EXPECT_TRUE(window(front, 5).past_end);
-    EXPECT_TRUE(window(behind, 5).past_end);
-    EXPECT_EQ("first", window(front, 5).after);  // the face the cut jump left
-    EXPECT_TRUE(window(front, 2).past_end);
-    EXPECT_FALSE(window(behind, 2).past_end);
-    EXPECT_EQ("first", window(front, 2).after);
-}
 
 TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
     // The wall's X- face (plane -0.3, Z -0.5..0.5 in player space at the hit's height) hit at tick 1 by a jump landing

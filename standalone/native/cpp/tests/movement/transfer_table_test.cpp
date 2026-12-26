@@ -741,7 +741,7 @@ TEST(TransferTableTests, EachVariantKeepsItsJudgedRectangleAndItsCrossing) {
 
 TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
     // The ticks generation builds its events from, against the approach replay from the grounded state
-    // (choice_approaches): a ceiling start's hit input is its first rise through the underside; an ending's landing
+    // (approach_replays): a ceiling start's hit input is its first rise through the underside; an ending's landing
     // tick (airtime - 1) is its first descent through the face it lands on (a blip family's lower face), and its
     // height the feet's there.
     // A ceiling hit's, grind's and corner jump cancel's ending against its start's own trace: the approach replay with
@@ -1575,7 +1575,7 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
             if (!g.path.target.supported && seen.insert(g.path.target).second) cases.push_back({s, g.end, true});
     }
     std::set<std::string> compared, from_pretend;
-    std::size_t contradicting = 0, formula = 0;  // generated paths the table leaves out, by why
+    std::size_t contradicting = 0;  // generated paths the table leaves out because their rows contradict
     for (const Case& c : cases) {
         InteractionGate gate(c.scene);
         const std::optional<Launch> launch = AnchorScene(c.scene).launch_of(c.root);
@@ -1639,7 +1639,6 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
                              within_reach(from, gate.geometry().face(path.target.face),
                                           walk_off ? Takeoff::walk_off : Takeoff::jump, airtime.at(path)))
                     << "a landing the formula lists, with rows that hold, is not in the table";
-                ++formula;
                 continue;
             }
             const AirborneStart* start = grouped(path);

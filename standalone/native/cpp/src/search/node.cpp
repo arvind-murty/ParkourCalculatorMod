@@ -7,11 +7,6 @@
 #include <cmath>
 #include <deque>
 
-#include "../program_records.hpp"
-#include "../screen_records.hpp"
-#include "anchors/guide_records.hpp"
-#include "comparison_records.hpp"
-#include "exclusion_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/heuristics/backward.hpp"
@@ -29,7 +24,6 @@
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/vertical_profiles.hpp"
-#include "pkc/vertical.hpp"
 
 namespace pkc {
 namespace {

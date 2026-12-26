@@ -107,13 +107,11 @@ public:
     const GateMetrics& metrics() const { return metrics_; }
     std::int64_t checked = 0;
     std::vector<GateExclusion> exclusions;
-    // Test seam: builds an approach's choice in place of the normal event choice from the context's state; empty
-    // calls event_choice.
+    // Test seam: builds an approach's choice from the context's state; empty takes the free trace's first inputs.
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
-    // Test seam: given a query_many or walk_off call's label and jumping flag, a verdict answers every box of it in
-    // place of the real check (for walk_off: ruled out, no way; else no launch face); empty, or nullopt, runs the
-    // real check.
+    // Test seam: given a query_many or rows_together call's label and jumping flag, a verdict answers the whole call in
+    // place of the real check; empty, or nullopt, runs the real check.
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
     // compile_coefficients.

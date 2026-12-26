@@ -11,7 +11,6 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
-#include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
@@ -39,8 +38,8 @@ std::vector<TransferVariant> listed(const std::vector<Variant>& variants) {
     return std::vector<TransferVariant>(variants.begin(), variants.end());
 }
 
-// Each variant once, in order: generation lists a choice whose rows equal another's once (its `made` sets). Two
-// launch rectangles leaving by one way write the same rows and stay two: generation takes one rectangle's.
+// Each variant once, in order, so generation makes no choice twice. Two launch rectangles leaving by one way
+// write the same rows and stay two: generation takes one rectangle's.
 std::vector<Variant> distinct(const std::vector<Variant>& all) {
     std::vector<Variant> out;
     for (const Variant& v : all)

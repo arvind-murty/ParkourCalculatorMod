@@ -482,14 +482,6 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
             step = &e;
             own = k + 1;
         }
-    // A jump ending at `through` with nothing standing there and no stepping case is cut in the air (a ceiling hit's):
-    // it has no landing by the program's end (user: "defer until we have a landing").
-    const auto cut = [&](std::int64_t e) {
-        return e == through && standing_at(e) == standing.end() &&
-               std::none_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) {
-                   return c.movement_case != MovementCase::ceiling_hit && c.input + 1 == e;
-               });
-    };
     const std::int64_t jump_end = step ? step->input + 1 : end;  // where the hit's jump ends
     SwitchWindow w{begin, end - 1, hit, false, false, start_face};
     if (step) {
@@ -505,13 +497,10 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
         // across the plane, the hit's stretch and the next one from the hit both ways. With nothing standing at the
         // end, the hit's stretch.
         const auto at_end = standing_at(end);
-        if (at_end == standing.end()) {
-            w.past_end = cut(end);
-            return w;
-        }
+        if (at_end == standing.end()) return w;
         const Placement p = placement(face, at_end->rectangle, span);
         const std::optional<std::int64_t> next = stretch_end(end);
-        w.past_end = p != Placement::beyond && (!next || cut(*next));
+        w.past_end = p != Placement::beyond && !next;
         if (p == Placement::before) {
             w.start = face.axis == 2 ? end - 1 : end;  // x(L + 1) for a z-facing face; x and z at L + 1 for an x-facing
             w.forward = true;
@@ -524,7 +513,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     }
     // A stepping case with input L ends the case's stretch [c, L + 1). Its two regions: where it starts (a flight
     // case's lower face at L; a ground case's launch face, the last face stood on by L, else the start face) and its
-    // position after at L + 1 (the higher top; the corner or underside its rows bound, a side no row bounds closed by
+    // position after at L + 1 (the higher top; the corner its rows bound, a side no row bounds closed by
     // the reach at L + 1). Both beyond the face: this jump (the jump before and the stepping move: a flight case's own
     // stretch, a ground case's stretch with the one before it), from the hit both ways. Both before it: the next jump
     // (the stepping move and the jump after it: from L for a flight case, from c for a ground case, to the end of the
@@ -550,7 +539,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     const std::int64_t this_lo = ground && own > 0 ? stretches[own - 1].first : c;
     const std::optional<std::int64_t> jump_after = stretch_end(L + 1);
     const std::int64_t next_lo = ground ? c : L, next_hi = jump_after ? *jump_after - 1 : L;
-    const bool past = !jump_after || cut(*jump_after);  // the next jump has no landing by the program's end
+    const bool past = !jump_after;  // the next jump is past the program's end
     if (a == Placement::beyond && b == Placement::beyond) return {this_lo, L, hit, false, false, w.after};
     if (a == Placement::before && b == Placement::before) return {next_lo, next_hi, next_lo, true, past, w.after};
     return {this_lo, next_hi, hit, false, past, w.after};

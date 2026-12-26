@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 
 #include "../schema.hpp"
 #include "pkc/movement/normal.hpp"
