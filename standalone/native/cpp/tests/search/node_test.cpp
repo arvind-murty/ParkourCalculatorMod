@@ -3614,7 +3614,7 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
         object(with(fields(cancel), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
     // Each scene's guide (none: start to the goal's middle; step_request takes the production guides) and paths
     // {fitting, held, case_end, others}. A move onto a face of several rectangles counts once per rectangle, but for
-    // duplicates (duplicate_moves).
+    // duplicates and those whose own places the screen rules out (duplicate_moves).
     using Guide = std::optional<std::vector<GuidePoint>>;
     std::vector<std::tuple<std::string, Scene, Guide, HoldPaths>> scenes{
         {"step_request", prepare_scene(step_request()), std::nullopt, {1, 0, 0, 0}},
@@ -3628,7 +3628,7 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
     // Each fixture's {fitting, held, case_end, others}. A grind's or corner jump cancel's whole move back onto start is
     // a hop too (the cancel's ends at its position after, on its jump tick).
     for (const auto& [name, paths] : std::vector<std::pair<std::string, HoldPaths>>{
-             {"blip", {1, 1, 0, 4}}, {"blip_up", {0, 1, 0, 15}}, {"corner_blip", {0, 1, 0, 12}},
+             {"blip", {1, 1, 0, 4}}, {"blip_up", {0, 1, 0, 13}}, {"corner_blip", {0, 1, 0, 12}},
              {"corner_blip_up", {0, 1, 0, 12}}, {"corner_jump_cancel", {1, 3, 1, 11}},
              {"grind", {0, 2, 0, 2}}, {"normal_step", {0, 1, 0, 4}}, {"slab_boost", {0, 1, 0, 4}}})
         scenes.emplace_back(name, stepping_scene(name), std::nullopt, paths);

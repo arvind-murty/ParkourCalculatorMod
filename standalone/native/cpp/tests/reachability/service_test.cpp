@@ -207,6 +207,50 @@ TEST(ProposalAnalysisTests, TheProgramCheckRejectsAPositionPastTheTravelBound) {
     EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, proof->reason);
 }
 
+// The program check holds a program in one piece of its own places; no key, solve or later decision knows them.
+TEST(ProposalAnalysisTests, TheProgramCheckHoldsAProgramInItsOwnPlaces) {
+    const Scene scene = test::flat_scene();
+    InteractionGate gate(scene);
+    const Program whole = program_from_value(test::flight(scene, 8));
+    const double x = scene.initial.position.at(0), z = scene.initial.position.at(2);
+    const Region near{x - .3, z - .3, x + .3, z + .3}, far{x + 5., z - .3, x + 6., z + .3};
+    const auto passes = [&](std::vector<OwnPlace> own) {
+        Program program = whole;
+        program.own_places = std::move(own);
+        EXPECT_EQ(program_key(whole), program_key(program));
+        return !gate.check_program(std::make_shared<const Program>(program));
+    };
+    const auto checks = [&] { return metric(gate.metrics().counts, "relaxationChecks"); };
+    EXPECT_TRUE(passes({}));
+    EXPECT_EQ(1, checks());
+    EXPECT_FALSE(passes({{2, {far}}}));  // the same rows, so the same preparation, checked on its own
+    EXPECT_EQ(2, checks());
+    EXPECT_TRUE(passes({{2, {near}}}));
+    EXPECT_TRUE(passes({{2, {far, near}}}));  // one piece is enough
+    EXPECT_FALSE(passes({{2, {near}}, {3, {far}}}));  // but one of every place
+    EXPECT_TRUE(passes({}));
+    EXPECT_EQ(6, checks());  // each asked once: far then near took two
+
+    // A child keeps the places of the moves since its decision, its own shifted to where it starts; a solved decision's
+    // are settled.
+    GenerationContext c = test::context(empty_program(scene.initial, kVerticalThreshold), gate);
+    std::vector<MovementChoice> choices = generate_choices(MovementType::normal, c);
+    const auto run = std::find_if(choices.begin(), choices.end(),
+                                  [](const MovementChoice& m) { return m.profile.duration == 1 && !m.profile.jump[0]; });
+    ASSERT_NE(choices.end(), run);
+    run->own_places = {{0, {near}}};
+    Program p = append_choice(*c.program, *run).value();
+    for (std::int64_t state = 1; state < 3; ++state) p = append_choice(p, *run).value();
+    std::vector<std::int64_t> states;
+    for (const OwnPlace& place : p.own_places) states.push_back(place.state);
+    EXPECT_EQ((std::vector<std::int64_t>{0, 1, 2}), states);
+    p.notes.decision_point_tick = 3;
+    const Program child = append_choice(p, *run).value();
+    ASSERT_EQ(1u, child.own_places.size());
+    EXPECT_EQ(3, child.own_places[0].state);
+    EXPECT_EQ((std::vector<Region>{near}), child.own_places[0].pieces);
+}
+
 // tests/support/proposal_analysis.Coefficients: compile(route, plan, seconds) gives magnitude 1, friction 0.9 and base 0
 // per tick, counting its calls; natively the gate's coefficient_compiler seam.
 struct CountingCompiler {

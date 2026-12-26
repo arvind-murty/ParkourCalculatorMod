@@ -202,6 +202,22 @@ void judge_move(MovementChoice& choice, const StartJudgement* start, const std::
 
 double area(const Region& r) { return (r[2] - r[0]) * (r[3] - r[1]); }
 
+// The pieces of rectangle `r` outside every rectangle of `taken` that are in reach at `state` (every one with no gate).
+std::vector<Region> own_pieces(const GenerationContext& context, const Region& r, const std::vector<Region>& taken,
+                               std::int64_t state, bool jumping) {
+    std::vector<Region> pieces{r};
+    for (const Region& other : taken) {
+        std::vector<Region> left;
+        for (const Region& piece : pieces)
+            for (const Region& p : outside(piece, other)) left.push_back(p);
+        pieces = std::move(left);
+    }
+    pieces.erase(std::remove_if(pieces.begin(), pieces.end(),
+                                [&](const Region& p) { return !reachable_part(context, p, state, jumping); }),
+                 pieces.end());
+    return pieces;
+}
+
 // The rectangles of a face the program held the player in: the one it last held them in and the state it held them at,
 // and every one it held them in since they arrived on the face (the current stay).
 struct HeldRectangles {
@@ -289,10 +305,9 @@ std::optional<std::vector<Region>> next_rectangles(const GenerationContext& cont
     out.push_back(*held->last);
     if (held->last_state + 1 != context.program->profile.duration) return out;
     const double run_tick = reach_radius(Takeoff::walk_off, 1);
-    const Rows staying = finite_rows(1, *held->last, 0);
     for (const Region& r : face.regions)
         if (r != *held->last && std::find(held->stay.begin(), held->stay.end(), r) == held->stay.end() &&
-            gap({*held->last}, {r}) <= run_tick && !covered(context, finite_rows(1, r, 0), staying, false))
+            gap({*held->last}, {r}) <= run_tick && !own_pieces(context, r, {*held->last}, 0, false).empty())
             out.push_back(r);
     return out;
 }
@@ -372,13 +387,6 @@ std::vector<std::size_t> taken_starts(const GenerationContext& context, const Ai
     return out;
 }
 
-// A run tick's rectangles: a no-jump landing on the top the player stands on (next_rectangles). None for every other
-// landing, which offers each reachable rectangle.
-std::optional<std::vector<Region>> run_rectangles(const GenerationContext& context, bool jumping, const Face& face) {
-    if (jumping) return std::nullopt;
-    return next_rectangles(context, face);
-}
-
 // A landing's parts: on `face` at tick `t` (its vertical contact on the next state is in the trace), with `rows`.
 ChoiceParts landing_parts(const Face& face, std::int64_t t, Rows rows) {
     ChoiceParts parts;
@@ -390,8 +398,9 @@ ChoiceParts landing_parts(const Face& face, std::int64_t t, Rows rows) {
 }
 
 // The run tick: a no-jump landing on the supported launch face the player stands on, along the table's run-tick trace.
-// It is no transfer, so it keeps its own rows: each rectangle reachable on its landing tick, held to run_rectangles',
-// when its rows reach together.
+// It is no transfer, so it keeps its own rows: each rectangle reachable on its landing tick, held to next_rectangles',
+// when its rows reach together. One into another rectangle than the player is in is only for its places outside that one
+// (owner, 2026-12-26: "we should actually use constraints for the region of rectangle B non-overlapping with A").
 void run_tick(const GenerationContext& context, const TransferTable& table, std::vector<MovementChoice>& out) {
     if (!context.launch->supported || !table.run_tick) return;
     const Face& face = context_geometry(context).face(context.launch->face);
@@ -399,7 +408,7 @@ void run_tick(const GenerationContext& context, const TransferTable& table, std:
     context.budget();
     const std::int64_t t = table.run_tick->ticks - 1;  // the landing tick
     const GateLabel landing_label = label(face.name, "landing");
-    const std::optional<std::vector<Region>> run = run_rectangles(context, false, face);
+    const std::optional<std::vector<Region>> run = next_rectangles(context, face);
     for (const ReachedOption& option : reachable_option(context, face, t, false, landing_label)) {
         if (run && std::find(run->begin(), run->end(), option.rectangle) == run->end()) continue;
         const ContactEvent event = contact_event(face, Axis::y, -1, t, ContactRole::landing);
@@ -408,6 +417,8 @@ void run_tick(const GenerationContext& context, const TransferTable& table, std:
                                         landing_parts(face, t, std::move(rows)));
             choice && choice_reachable(context, *choice, false, landing_label)) {
             judge_move(*choice, nullptr, option.backward, option.measures);
+            if (const std::int64_t state = contact_region_offset(event); run && option.rectangle != run->front())
+                choice->own_places = {{state, own_pieces(context, option.rectangle, {run->front()}, state, false)}};
             out.push_back(std::move(*choice));
         }
     }
@@ -471,8 +482,8 @@ struct Found {
 // Drops the duplicates among one ending's or ground move's finished choices (duplicate_moves).
 void drop_duplicates(const GenerationContext& context, bool jumping, std::vector<Found>& found) {
     if (found.size() < 2) return;
-    std::vector<const MovementChoice*> moves;
-    for (const Found& f : found) moves.push_back(&f.choice);
+    std::vector<MovementChoice*> moves;
+    for (Found& f : found) moves.push_back(&f.choice);
     const std::vector<bool> dropped = duplicate_moves(context, jumping, moves);
     std::vector<Found> kept;
     for (std::size_t i = 0; i < found.size(); ++i)
@@ -815,7 +826,8 @@ std::optional<Region> last_held_rectangle(const GenerationContext& context, cons
 }
 
 std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping,
-                                  const std::vector<const MovementChoice*>& moves) {
+                                  const std::vector<MovementChoice*>& moves) {
+    if (!context.gate) return std::vector<bool>(moves.size(), false);
     std::vector<RectangleSplit> parts;
     for (const MovementChoice* move : moves) parts.push_back(split_rectangles(move->profile));
     const auto backward = [&](std::size_t i) { return moves[i]->backward_verdict.has_value(); };
@@ -831,6 +843,27 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
         for (std::size_t j = 0; j < moves.size() && !dropped[i]; ++j)
             dropped[i] = i != j && !dropped[j] && parts[i].others == parts[j].others &&
                          (backward(i) || !backward(j)) && inside(i, j) && (before(j, i) || !inside(j, i));
+    std::vector<std::size_t> order;
+    for (std::size_t i = 0; i < moves.size(); ++i)
+        if (!dropped[i]) order.push_back(i);
+    std::sort(order.begin(), order.end(), before);
+    for (std::size_t n = 0; n < order.size(); ++n) {
+        const std::size_t i = order[n];
+        std::map<std::int64_t, std::vector<Region>> others;  // by the one state each differs at
+        for (std::size_t m = 0; m < n; ++m) {
+            const std::size_t j = order[m];
+            if (dropped[j] || parts[i].others != parts[j].others) continue;
+            std::vector<std::int64_t> differ;
+            for (const auto& [state, r] : parts[i].held)
+                if (parts[j].held.at(state) != r) differ.push_back(state);
+            if (differ.size() == 1) others[differ[0]].push_back(parts[j].held.at(differ[0]));
+        }
+        for (const auto& [state, taken] : others) {
+            std::vector<Region> pieces = own_pieces(context, parts[i].held.at(state), taken, state, jumping);
+            if (pieces.empty()) dropped[i] = true;
+            moves[i]->own_places.push_back({state, std::move(pieces)});
+        }
+    }
     return dropped;
 }
 

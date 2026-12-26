@@ -596,6 +596,10 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.turned = program.turned;
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
+    // A solved decision's rectangles are settled: only the moves since it are still checked.
+    for (const OwnPlace& place : program.own_places)
+        if (place.state >= program.notes.decision_point_tick.value_or(0)) result.own_places.push_back(place);
+    for (const OwnPlace& place : choice.own_places) result.own_places.push_back({cut + place.state, place.pieces});
     return result;
 }
 

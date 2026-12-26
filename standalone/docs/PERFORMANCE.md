@@ -25,7 +25,7 @@ On an Apple M1 Pro, one save at the end included:
 
 | Run | Result |
 | --- | --- |
-| `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783547, 94 solver calls, 24 of them frame-end solves; 1.7 s, 1.0 s of it CPU |
+| `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783547, 24 solver calls, 8 of them frame-end solves; 0.5 s, 0.25 s of it CPU |
 | `cases/real11/extended-anchors.json`, `--max-solver-calls 300` | 2.3 s CPU, peak memory footprint 0.25 GB |
 | `cases/real11/extended-anchors.json`, `--max-solver-calls 3261` | No finish; 35 s CPU; peak memory footprint 2.6 GB |
 

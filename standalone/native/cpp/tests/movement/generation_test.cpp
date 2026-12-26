@@ -1090,6 +1090,15 @@ TEST(OverlappingRectangleTests, ARunCrossesOnlyOnceTheOtherRectangleHasAPlaceOfI
         const bool offered = made.count(cross.along_z) > 0;
         const SpaceBox reach = approach_state(c, 0, false).value();
         EXPECT_EQ(runs > 0 && reach.z[1] > cross.along_x[3], offered) << runs;
+        // The crossing is only for the z arm past that edge; staying is for the whole rectangle.
+        EXPECT_TRUE(made.at(cross.along_x).own_places.empty());
+        if (offered) {
+            const std::vector<OwnPlace>& own = made.at(cross.along_z).own_places;
+            ASSERT_EQ(1u, own.size());
+            EXPECT_EQ(0, own[0].state);
+            EXPECT_EQ((std::vector<Region>{{cross.along_z[0], cross.along_x[3], cross.along_z[2], cross.along_z[3]}}),
+                      own[0].pieces);
+        }
         crosses.push_back(offered);
         c = test::context(append_choice(*c.program, made.at(cross.along_x)).value(), cross.gate);
     }
@@ -1151,19 +1160,31 @@ TEST(OverlappingRectangleTests, MovesOverDifferentEdgesAreNeverDuplicates) {
 }
 
 // Which of the hops back onto the cross from (x, z) are kept, the landing rules calling `backward` ones ("x", "z")
-// backward, whichever is made first.
+// backward, whichever is made first. One for its places outside the other only is marked "'".
 std::set<std::string> kept_hops(double x, double z, const std::set<std::string>& backward) {
     CrossFace cross(x, z);
     const std::map<Region, MovementChoice> all = jumps_onto(at_start(cross.gate, false), cross.face);
-    std::map<std::string, MovementChoice> hops{{"x", all.at(cross.along_x)}, {"z", all.at(cross.along_z)}};
-    for (const std::string& name : backward) hops.at(name).backward_verdict = BackwardVerdict{};
     std::optional<std::set<std::string>> out;
     for (const std::vector<std::string>& order : {std::vector<std::string>{"x", "z"}, {"z", "x"}}) {
+        std::map<std::string, MovementChoice> hops{{"x", all.at(cross.along_x)}, {"z", all.at(cross.along_z)}};
+        for (const std::string& name : backward) hops.at(name).backward_verdict = BackwardVerdict{};
         const std::vector<bool> dropped =
             duplicate_moves(at_start(cross.gate), true, {&hops.at(order[0]), &hops.at(order[1])});
         std::set<std::string> kept;
-        for (std::size_t i = 0; i < 2; ++i)
-            if (!dropped[i]) kept.insert(order[i]);
+        for (std::size_t i = 0; i < 2; ++i) {
+            if (dropped[i]) continue;
+            const MovementChoice& hop = hops.at(order[i]);
+            kept.insert(order[i] + (hop.own_places.empty() ? "" : "'"));
+            for (const OwnPlace& own : hop.own_places) {
+                EXPECT_EQ(contact_region_offset(hop.profile.contact_events.at(0)), own.state);
+                EXPECT_FALSE(own.pieces.empty());
+                const Region other = order[i] == "x" ? cross.along_z : cross.along_x;
+                for (const Region& piece : own.pieces) {
+                    EXPECT_EQ(piece, within(piece, rectangle_of(hop)));
+                    EXPECT_EQ((std::vector<Region>{piece}), outside(piece, other));
+                }
+            }
+        }
         EXPECT_TRUE(!out || *out == kept) << "the order made decides";
         out = kept;
     }
@@ -1184,21 +1205,64 @@ TEST(OverlappingRectangleTests, OneInsideAnotherIsDroppedUnlessTheOtherHasLowerP
     using Names = std::set<std::string>;
     EXPECT_EQ((Names{"z"}), kept_hops(0., 4., {}));
     EXPECT_EQ((Names{"z"}), kept_hops(0., 4., {"x"}));
-    EXPECT_EQ((Names{"x", "z"}), kept_hops(0., 4., {"z"}));  // z is held for its own places, x keeps its priority
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(0., 4., {"z"}));  // x keeps its priority, z is held for its own places
     EXPECT_EQ((Names{"z"}), kept_hops(0., 4., {"x", "z"}));
-    // Each with places of its own: no duplicates, whatever the priorities.
-    for (const Names& backward : {Names{}, Names{"x"}, Names{"z"}, Names{"x", "z"}})
-        EXPECT_EQ((Names{"x", "z"}), kept_hops(4., 4., backward));
+}
+
+TEST(OverlappingRectangleTests, OfTwoWithPlacesOfTheirOwnTheLowerPriorityOneIsForItsOwn) {
+    // Nearer both arms each has places the other lacks: both stay, and where both are the higher priority one is the
+    // move, else the larger.
+    using Names = std::set<std::string>;
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(4., 4., {}));
+    EXPECT_EQ((Names{"x'", "z"}), kept_hops(4., 4., {"x"}));
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(4., 4., {"z"}));
+    EXPECT_EQ((Names{"x", "z'"}), kept_hops(4., 4., {"x", "z"}));
+}
+
+TEST(OverlappingRectangleTests, OneInsideTwoOthersTogetherIsDroppedUnlessOneHasLowerPriority) {
+    // Two large rectangles, low x with low z and high x with high z, overlapping about the start. The face's other two
+    // rectangles, long along x and along z through the overlap, lie in reach within those two together, though in
+    // neither alone. With one of the two backward its places are no longer taken, so both long ones stay for them.
+    const Scene scene = standing_on({{"start", json("[-1, 0, -2, 1, 1, 2]")}, {"low_x", json("[-12, 0, -12, -1, 1, 2]")},
+                                     {"low_z", json("[-1, 0, -12, 1, 1, -2]")}, {"high_x", json("[1, 0, -2, 12, 1, 12]")},
+                                     {"high_z", json("[-1, 0, 2, 1, 1, 12]")}}, 0., 0.);
+    InteractionGate gate(scene);
+    const std::string face = gate.geometry().start_face(scene).name;
+    const std::map<Region, MovementChoice> all = jumps_onto(at_start(gate, false), face);
+    ASSERT_EQ(4u, all.size());
+    const auto name = [](const Region& r) {
+        return std::string(r[0] < -5. ? "-" : "") + (r[2] > 5. ? "+" : "") + "x" + (r[1] < -5. ? "-" : "") +
+               (r[3] > 5. ? "+" : "") + "z";
+    };
+    using Names = std::set<std::string>;
+    const auto kept = [&](const Names& backward) {
+        std::map<Region, MovementChoice> hops = all;
+        std::vector<MovementChoice*> moves;
+        std::vector<std::string> names;
+        for (auto& [r, hop] : hops) {
+            if (backward.count(name(r))) hop.backward_verdict = BackwardVerdict{};
+            moves.push_back(&hop);
+            names.push_back(name(r));
+        }
+        const std::vector<bool> dropped = duplicate_moves(at_start(gate), true, moves);
+        Names out;
+        for (std::size_t i = 0; i < moves.size(); ++i)
+            if (!dropped[i]) out.insert(names[i]);
+        return out;
+    };
+    EXPECT_EQ((Names{"-x-z", "+x+z"}), kept({}));
+    EXPECT_EQ((Names{"-x-z", "+x+z"}), kept({"-+xz", "x-+z"}));
+    EXPECT_EQ((Names{"-x-z", "+x+z", "-+xz", "x-+z"}), kept({"-x-z"}));
+    EXPECT_EQ((Names{"-x-z", "+x+z"}), kept({"-x-z", "+x+z", "-+xz", "x-+z"}));
 }
 
 TEST(OverlappingRectangleTests, AMoveInsideTwoOthersIsDroppedForTheOneOfItsPriority) {
     // x inside a backward z and a forward z: the forward one takes both of them, in any order.
     CrossFace cross(0., 4.);
     const std::map<Region, MovementChoice> all = jumps_onto(at_start(cross.gate, false), cross.face);
-    const MovementChoice inside = all.at(cross.along_x), forward = all.at(cross.along_z);
-    MovementChoice backward = forward;
+    MovementChoice inside = all.at(cross.along_x), forward = all.at(cross.along_z), backward = forward;
     backward.backward_verdict = BackwardVerdict{};
-    std::vector<const MovementChoice*> moves{&inside, &backward, &forward};
+    std::vector<MovementChoice*> moves{&inside, &backward, &forward};
     std::sort(moves.begin(), moves.end());
     do {
         const std::vector<bool> dropped = duplicate_moves(at_start(cross.gate), true, moves);
@@ -1257,6 +1321,8 @@ TEST(OverlappingRectangleTests, TheLandingRulesVerdictsDecideWhichLandingStays) 
         for (const auto& [r, choice] : made) {
             const std::string name = r == bar ? "bar" : "leg";
             kept.insert(name);
+            // Beside the leg the backward bar is only for its places past it.
+            EXPECT_EQ(name == "bar" && k.kept.size() == 2, !choice.own_places.empty());
             if (choice.backward_verdict) backward.insert(name);
         }
         EXPECT_EQ(k.kept, kept);
@@ -1267,8 +1333,8 @@ TEST(OverlappingRectangleTests, TheLandingRulesVerdictsDecideWhichLandingStays) 
 TEST(OverlappingRectangleTests, NoRunOrHopIsLost) {
     // Faces of two or three overlapping rectangles, simulated paths of random facings from a random start. A path that
     // stays on the face and, once out of a rectangle, never needs it again satisfies the rows of a generated run of its
-    // length; a hop landing on the face those of a generated hop. (A path that needs a rectangle again is the accepted
-    // loss: "we cant go back".)
+    // length, in its own places, and that run passes its check; a hop landing on the face likewise a generated hop. (A
+    // path that needs a rectangle again is the accepted loss: "we cant go back".)
     test::Random rng(20261226);
     const auto quarter = [&](std::int64_t lo, std::int64_t hi) { return .25 * static_cast<double>(rng.randint(lo, hi)); };
     int runs_checked = 0, crossings = 0, hops_checked = 0, faces = 0;
@@ -1311,13 +1377,20 @@ TEST(OverlappingRectangleTests, NoRunOrHopIsLost) {
         std::vector<Program> hops;
         for (const auto& [r, choice] : jumps_onto(first, face.name))
             hops.push_back(append_choice(*first.program, choice).value());
-        const auto satisfied = [](const Program& p, const std::vector<std::array<double, 2>>& path) {
+        const auto satisfied = [&](const Program& p, const std::vector<std::array<double, 2>>& path) {
             return std::all_of(p.profile.position_constraints.begin(), p.profile.position_constraints.end(),
                                [&](const ConstraintRow& r) {
                                    const double at = path.at(static_cast<std::size_t>(r.t1.value()))
                                                          .at(r.mode == ConstraintMode::x ? 0 : 1);
                                    return r.cmp == Comparison::greater_equal ? at >= r.rhs : at <= r.rhs;
-                               });
+                               }) &&
+                   std::all_of(p.own_places.begin(), p.own_places.end(),
+                               [&](const OwnPlace& own) {
+                                   return std::any_of(own.pieces.begin(), own.pieces.end(), [&](const Region& piece) {
+                                       return in(piece, path.at(static_cast<std::size_t>(own.state)));
+                                   });
+                               }) &&
+                   !gate.check_program(std::make_shared<const Program>(p));
         };
         const auto simulated = [&](const Program& p) {  // full-speed pushes along a wandering heading
             Problem problem;

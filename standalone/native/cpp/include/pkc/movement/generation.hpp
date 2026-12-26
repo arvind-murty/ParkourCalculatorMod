@@ -75,14 +75,17 @@ const SceneGeometry& context_geometry(const GenerationContext& context);
 // start point. None when the player does not stand on `face`, or starts in none of its rectangles.
 std::optional<Region> last_held_rectangle(const GenerationContext& context, const Face& face);
 
-// Which of one ending's or ground move's finished choices are duplicates generation drops. Choices whose only difference
-// is their rectangles (owner, 2026-12-26: "we should only consider cases where the only difference is rectangles") are
-// alternatives, first those the landing rules do not call backward, then the larger, then the first made. One whose
-// every path in reach another allows too (covered, movement/cases) is dropped, never for one of lower priority (owner:
-// "when we have a duplicate we should just keep the higher priority one"): of two that cover each other the first
-// stays, and one inside a backward one stays beside it, since the backward one has more places.
+// Which of one ending's or ground move's finished choices are duplicates generation drops, and the kept ones' own places
+// set. Choices whose only difference is their rectangles (owner, 2026-12-26: "we should only consider cases where the
+// only difference is rectangles") are alternatives, first those the landing rules do not call backward, then the
+// larger, then the first made. One whose every path in reach another allows too (covered, movement/cases) is dropped,
+// never for one of lower priority (owner: "when we have a duplicate we should just keep the higher priority one"): of
+// two that cover each other the first stays, and one inside a backward one stays beside it, since the backward one has
+// more places. Each kept one is then only for the places those before it lack: against the kept ones before it that
+// differ from it in one state's rectangle, its rectangle there outside theirs, in reach (OwnPlace); with none left it
+// is dropped too. No gate knows no reach, so nothing is dropped or set.
 std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping,
-                                  const std::vector<const MovementChoice*>& moves);
+                                  const std::vector<MovementChoice*>& moves);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context` that it asks for (`wanted`), in
 // generation order. A context checkBudget that throws stops it.

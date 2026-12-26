@@ -91,9 +91,10 @@ public:
 
     // The program's rejection proof, if any: its vertical schedule, then its disk relaxation. It builds no envelopes:
     // they bound the same model more loosely, so they reject nothing the relaxation passes.
+    // A program with own places (OwnPlace) must pass in one piece of each.
     std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program);
-    // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
-    std::optional<DiskScreen> relaxation(const GatePrepared& prepared);
+    // The disk screen's verdict (numerics/disk.hpp) with `extra` rows, or nullopt outside its class.
+    std::optional<DiskScreen> relaxation(const GatePrepared& prepared, const std::vector<ConstraintRow>& extra);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.

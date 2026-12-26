@@ -432,6 +432,14 @@ struct LastTick {
     bool hit = false;
 };
 
+// The places a move has for itself where rectangles overlap: at `state` its own program check holds the player in one of
+// `pieces`, its rectangle outside those of the moves it differs from in that alone (movement/generation). No solve does.
+// Derived, neither saved nor keyed: a program read back is checked on its whole rectangles.
+struct OwnPlace {
+    std::int64_t state = 0;
+    std::vector<Region> pieces;
+};
+
 struct Program {
     ScalarState initial;
     Profile profile;
@@ -448,6 +456,7 @@ struct Program {
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
     std::optional<ChainAnchor> prefix_chain;
+    std::vector<OwnPlace> own_places;  // of the moves since its decision (append_choice)
     SearchNotes notes;
     // The chains this program's children resume (prefix_chain), computed by its first child and shared by the rest.
     // Derived from the program's content, so neither saved nor keyed; a builder that copies a program and changes its
@@ -473,6 +482,7 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     // The vertical trace the profile was assembled from (derived, never saved): the transfer table's whole move, shared
     // by its variants, or a free trace's head.
     std::shared_ptr<const Trace> trace;
+    std::vector<OwnPlace> own_places;  // states from the move's start
 };
 
 // Throw std::invalid_argument naming the offending path.

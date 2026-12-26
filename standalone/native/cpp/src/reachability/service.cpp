@@ -289,7 +289,27 @@ bool InteractionGate::rows_together(const GenerationContext& context, const Move
     return false;
 }
 
-std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepared) {
+namespace {
+
+// The rows holding a program in its own places, one set per way to take a piece of each: one empty set without any.
+std::vector<std::vector<ConstraintRow>> own_place_rows(const Program& program) {
+    std::vector<std::vector<ConstraintRow>> out{{}};
+    for (const OwnPlace& place : program.own_places) {
+        std::vector<std::vector<ConstraintRow>> next;
+        for (const std::vector<ConstraintRow>& rows : out)
+            for (const Region& piece : place.pieces) {
+                next.push_back(rows);
+                for (ConstraintRow& row : finite_rows(1, piece, place.state)) next.back().push_back(std::move(row));
+            }
+        out = std::move(next);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepared,
+                                                      const std::vector<ConstraintRow>& extra) {
     Route route = prepared.result.route;
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     const std::vector<Region> footprints = route_footprints(route.faces);
@@ -297,19 +317,29 @@ std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepar
     Plan plan = schedule(route);
     plan.vertical = prepared.result.plan.vertical;
     const auto compiled_ticks = coefficients(prepared.result.route, prepared.result.plan);
-    return disk_screen(numerical_problem(route, plan, *compiled_ticks, nullptr), {});
+    return disk_screen(numerical_problem(route, plan, *compiled_ticks, nullptr), extra);
 }
 
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program) {
     const auto prepared = this->prepared(program);
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     using Verdict = std::optional<ProgramProof>;
-    auto verdict = cached<Verdict>("screen:" + prepared->key, "screen", [&]() -> std::shared_ptr<const Verdict> {
+    const std::vector<std::vector<ConstraintRow>> places = own_place_rows(*program);
+    std::string key = "screen:" + prepared->key;
+    if (!program->own_places.empty()) {  // the preparation is shared with programs of the same rows
+        Array held;
+        for (const std::vector<ConstraintRow>& rows : places) held.push_back(to_value(rows));
+        key += ":" + digest(array(std::move(held)));
+    }
+    auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
         if (wall_hits) return std::make_shared<const Verdict>();
-        // The disk relaxation's proof when the screen is infeasible.
-        count("relaxationChecks");
-        const std::optional<DiskScreen> screen = relaxation(*prepared);
-        if (!screen || !screen->proof) return std::make_shared<const Verdict>();
+        // The disk relaxation's proof when the screen is infeasible, in every piece of its own places.
+        std::optional<DiskScreen> screen;
+        for (const std::vector<ConstraintRow>& rows : places) {
+            count("relaxationChecks");
+            screen = relaxation(*prepared, rows);
+            if (!screen || !screen->proof) return std::make_shared<const Verdict>();
+        }
         ProgramProof proof;
         proof.reason = screen->proof->reason;
         proof.relaxation = screen->proof->relaxation;
