@@ -1,5 +1,7 @@
 #include "pkc/heuristics/sides.hpp"
 
+#include <algorithm>
+
 namespace pkc {
 
 bool forward_side(const ConstraintRow& row, const std::vector<double>& point) {
@@ -35,6 +37,14 @@ SideRole side_role(const ConstraintRow& entered, const std::vector<ConstraintRow
     if (faced.count({axis, sign})) return SideRole::held;  // another edge facing the same way is
     if (faced.count({axis, -sign})) return allowed ? SideRole::behind : SideRole::held;
     return SideRole::held;  // adjacent to a faced side
+}
+
+MoveRole move_role(const std::vector<SideRole>& roles) {
+    for (std::size_t i = 0; i < roles.size(); ++i)
+        if (roles[i] == SideRole::behind || roles[i] == SideRole::against_guide) return {roles[i], i};
+    const bool forward = !roles.empty() && std::all_of(roles.begin(), roles.end(),
+                                                       [](SideRole r) { return r == SideRole::forward; });
+    return {forward ? SideRole::forward : SideRole::held, 0};
 }
 
 }  // namespace pkc

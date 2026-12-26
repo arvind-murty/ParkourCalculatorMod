@@ -1,9 +1,10 @@
 # Scene surfaces
 
 [surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) holds `SceneGeometry`: the scene's collision solids
-expanded into player space (half the player's width on X and Z, the body height below), the faces of the face table
-below, the touching groups of blocks, and the free sides [avoidance](AVOIDANCE_PASSAGES.md) builds around a hit
-face's blocks. `build_scene_geometry(scene)` builds it
+expanded into player space (half the player's width on X and Z, the body height below), the face table
+below with each face's properties (edges, touching faces, step neighbours), and each launch's
+[reachable-faces table](OBSTACLE_RELEVANCE.md). `face_sides` gives the free sides around a face's cover, which
+[avoidance](AVOIDANCE_PASSAGES.md) builds on. `build_scene_geometry(scene)` builds it
 from a normalized scene's `collisionScene` solids, naming each solid by the block whose `solidIndex` it is (a scene
 block is one box, so one solid). Decoding a collision scene builds it once and stores it on the scene
 (`Scene::geometry`, shared by the scene's copies, never saved); everything reads it there through
@@ -18,7 +19,7 @@ landing uses a top, a ceiling hit an underside. Faces are built once per scene o
 as `contact_options` below. Each holds:
 
 - `name`, unique in the scene; `id`, `surface:<geometry key of axis, sign, plane, cover>`;
-- `axis`, `sign`, `plane` and the sorted member solids (building data: the table, block tops and reports read them);
+- `axis`, `sign`, `plane` and the sorted member solids (building data: only the table and block tops read them);
 - `cover`: the face's connected component, clipped by every solid that crosses the plane and not eroded, as its
   maximal rectangles `[u0, v0, u1, v1]` in tangent coordinates (X: Y, Z; Y: X, Z; Z: X, Y). They may overlap; a
   point strictly inside the face is strictly inside one of them (split into disjoint strips, a point on the line
@@ -71,10 +72,13 @@ The table stores each face's properties once, when it is built, and they point i
   face stands at its plane along the whole clipped edge, so a clipped edge is no way; a wall ends part-way along an edge
   only where a neighbour touches the face without clipping it. Other faces inside a way are not checked: a hit there is
   repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region the player
-  must reach next, `open_ways` keeps every way of the first set with one in reach, and `way_rows` gives a way's rows;
+  must reach next by each way's `way_class` (forward, side or backward, `leave_class` over the lines it crosses; the
+  transfer table's landing groups use `leave_class` over the lines a way crosses from the launch rectangle the player
+  leaves, the same classes on a face of one rectangle), `open_ways` keeps every way of the first set with one in
+  reach, and `way_rows` gives a way's rows;
   the run-off walk-off leaves its launch face this way, and the repair a hit top or underside (a low ceiling over a
   step's take-off included). Stepping entries (a step's, slab boost's, blip's, blip-up's and grind's) come in by a way
-  instead: each way that shares an edge exposed at the feet with the rectangle entered, that edge's row first.
+  instead: each way that shares an edge exposed at the feet with the rectangle entered (`borders`), that edge's row first.
 - `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
@@ -105,7 +109,7 @@ such top throws), then each top a move ends on (its last downward Y clip). A bli
 ends grounded on no top: its case contact names the pretend face it leaves (`retained_launch`, the face and retained
 height the search reads from the case event), whose table is measured from that height. A move whose own Y move lands on another top is redone with that top's reachable faces added: an
 air step in that move rises at most 0.6 above the landing tick's start, and when that is above the launch face's
-jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.30, so the lower top's reach
+jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.31, so the lower top's reach
 (its plane plus the jump rise) covers it. Without a launch face (an airborne start, and from a ladder tick to the next
 landing) a tick collides with every face. An airborne tick past the launch table's `flight` throws: no flight in its
 reach lasts longer. The start check and the sneak edge test read the same faces: every top or underside below a

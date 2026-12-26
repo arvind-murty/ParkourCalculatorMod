@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
@@ -22,10 +23,38 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 // The empty program at the scalar state.
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
+// A context's free replays as an oracle: the jump's and the no-jump's from its state over min(max_inputs, 200) inputs
+// (with `choices`, the no-jump only with run-tick choices).
+struct Replay {
+    bool jumping;
+    Trace trace;
+};
+std::vector<Replay> approach_replays(const GenerationContext& c, bool choices = false);
+// The replay-built choice as an oracle for the table-built ones (generation never simulates a move): its parts with
+// the vertical contacts the replay takes.
+struct ChoiceParts : pkc::ChoiceParts {
+    std::vector<VerticalContact> vertical;
+};
+// The choice of `kind` from `initial` over `duration` inputs, its trace replayed with the parts' vertical contacts and
+// finite contacts' hits; nullopt for an invalid trace.
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
+                                           const ScalarState& initial, std::int64_t duration, bool jumping,
+                                           ChoiceParts parts);
+// The vertical contact a case event makes: its case and heights, met at its input + 1.
+VerticalContact case_contact(const CaseEvent& event);
+// `event` as the choice's one case event (its type set to `kind`), contacted at input + 1; with `landing`, running on
+// to that landing's state (a slab boost's air tick onto its top).
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
+                                           const ScalarState& initial, CaseEvent event, bool jumping,
+                                           std::vector<ConstraintRow> constraints,
+                                           std::vector<ContactEvent> finite, std::optional<std::string> support,
+                                           std::optional<VerticalContact> landing = std::nullopt);
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
-// The fixture's stepping case appended to an empty program, as the stepping generators make it; `scene` is set to the
-// fixture's scene. Generation runs without a gate; `reachable` generates with the start face's gate and launch, as the
-// search does, keeping only variants each of whose states is in reach. Either way the first variant in_reach is kept.
+// The fixture's stepping case appended to an empty program, as the stepping generators make it (a grind or corner jump
+// cancel as its whole move: in the fixtures, a two-input landing on its jump tick, where its position after is);
+// `scene` is set to the fixture's scene. Generation runs
+// without a gate; `reachable` generates with the start face's gate and launch, as the search does, keeping only
+// variants each of whose states is in reach. Either way the first variant in_reach is kept.
 Program stepping_program(const std::string& name, Scene& scene, bool reachable = false);
 // Whether the screen's reach checks leave `program` (no reach contradiction, its required contacts reachable). Each
 // rectangle of a face is its own program and generation checks each state's rows alone, so some generated programs
@@ -42,6 +71,9 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
 
 // A scene of `solids` with one support per solid on its top, named b0, b1, ...
 Scene scene_of(const Value& solids);
+// The launch of a scalar context standing at `feet` in a scene with no start block (scene_of's): the first top face at
+// that height, else a pretend launch at `feet` over the highest top face below it (retained_launch's form).
+std::optional<Launch> launch_at(const Scene& scene, double feet = 1.);
 // Each `kind` stepping choice over `solids` appended to the scalar rest state's program (no gate), in generation order.
 std::vector<Program> stepping_case_programs(const Value& solids, MovementCase kind);
 

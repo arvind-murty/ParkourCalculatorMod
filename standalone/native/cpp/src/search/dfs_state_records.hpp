@@ -56,6 +56,9 @@ PKC_RECORD(ExpansionState);
 PKC_RECORD(HeldAlternative);
 PKC_RECORD(SideReserve);
 PKC_RECORD(NodeEntry);
+PKC_RECORD(SolvedSibling);
+PKC_RECORD(SiblingGroup);
+PKC_RECORD(MixedGuides);
 PKC_RECORD(Continuation);
 PKC_RECORD(GenerationReport);
 PKC_RECORD(InFlight);
@@ -104,7 +107,6 @@ void describe(R& e, V& v, ExpansionState*) {
     v.req("program", e.program);
     v.req("kind", e.kind);
     v.req("cursor", e.cursor);
-    v.opt("reached", e.reached);
     v.opt("landings", e.landings);
     v.opt("held", e.held);
     v.opt("sides", e.sides);
@@ -116,7 +118,7 @@ void describe(R& h, V& v, HeldAlternative*) {
     v.req("restored", h.restored);
     v.req("next", h.next);
     v.opt("watch", h.watch);
-    v.opt("side", h.side);
+    v.opt("behind", h.behind);
     v.opt("depth", h.depth);
     v.opt("backward", h.backward);
 }
@@ -125,9 +127,7 @@ template <class R, class V>
 void describe(R& r, V& v, SideVariantRecord*) {
     v.req("node", r.node);
     v.req("child", r.child);
-    v.req("case", r.movement_case);
-    v.req("face", r.face);
-    v.req("side", r.side);
+    v.req("crossings", r.crossings);
     v.req("forwards", r.forwards);
     v.opt("outcomes", r.outcomes);
     v.opt("alternative", r.alternative);
@@ -154,6 +154,26 @@ void describe(R& e, V& v, NodeEntry*) {
 }
 
 template <class R, class V>
+void describe(R& s, V& v, SolvedSibling*) {
+    v.req("program", s.program);
+    v.req("taken", s.taken);
+}
+
+template <class R, class V>
+void describe(R& g, V& v, SiblingGroup*) {
+    v.opt("sibling", g.sibling);
+    v.req("members", g.members);
+    v.req("solutions", g.solutions);
+    v.req("kept", g.kept);
+}
+
+template <class R, class V>
+void describe(R& m, V& v, MixedGuides*) {
+    v.req("sibling", m.sibling);
+    v.req("guides", m.guides);
+}
+
+template <class R, class V>
 void describe(R& c, V& v, Continuation*) {
     v.req("version", c.version);
     v.req("context", c.context);
@@ -173,9 +193,11 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("alternatives", c.alternatives);
     v.opt("succeededNodes", c.succeeded_nodes);
     v.opt("takeoffCandidates", c.takeoff_candidates);
+    v.opt("group", c.group);
     v.opt("nodeInFlight", c.node_in_flight);
     v.opt("sideReserves", c.side_reserves);
     v.opt("sideVariants", c.side_variants);
+    v.opt("mixedGuides", c.mixed_guides);
 }
 
 template <class R, class V>

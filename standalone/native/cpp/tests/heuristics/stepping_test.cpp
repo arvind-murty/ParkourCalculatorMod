@@ -27,8 +27,8 @@ bool has_row(const Program& program, const std::string& name, std::int64_t state
 
 TEST(SteppingTests, EachCaseHasItsLandingAndItsPositionAfter) {
     // The flight cases touch down on their lower face; the position after is where the case's own rows put the player
-    // at its contact, which ends the program its move builds, except a slab boost's: its one air tick lands on the top
-    // after it.
+    // at its contact, which ends the program its move builds, except a slab boost's (its one air tick lands on the top
+    // after it) and a grind's or corner jump cancel's (its whole move lands later, the case its start).
     const std::map<std::string, std::pair<bool, After>> cases{  // a landing, the position after
         {"normal_step", {false, After::top}},           {"slab_boost", {false, After::top}},
         {"blip", {true, After::top}},                   {"blip_up", {true, After::top}},
@@ -44,7 +44,12 @@ TEST(SteppingTests, EachCaseHasItsLandingAndItsPositionAfter) {
         const Stepping s = stepping(event);
         EXPECT_EQ(expected.second, s.after);
         EXPECT_EQ(event.face, s.face);
-        EXPECT_EQ(program.profile.duration - (name == "slab_boost" ? 1 : 0), s.state);
+        if (name == "grind" || name == "corner_jump_cancel") {
+            EXPECT_LT(s.state, program.profile.duration);
+            EXPECT_TRUE(program.profile.grounded.back());
+        } else {
+            EXPECT_EQ(program.profile.duration - (name == "slab_boost" ? 1 : 0), s.state);
+        }
         EXPECT_TRUE(has_row(program, after_rows.at(s.after), s.state));
         ASSERT_EQ(expected.first, s.landing.has_value());
         if (!s.landing) continue;
@@ -62,21 +67,33 @@ TEST(SteppingTests, EachCasesRowsBoundItsPositionAfter) {
     using Names = std::array<const char*, 4>;  // nullptr: no row bounds that side
     const Names top{"case:region", "case:region", "case:region", "case:region"};
     const Names corner{"case:finite", nullptr, "case:finite", "case:outside"};
-    // The cancel stepping_program keeps (the first in reach) passes its corner's Z edge toward +z: open on the far side.
-    const Names cancel{"case:finite", "case:outside", "case:finite", nullptr};
+    // A corner passing its Z edge toward +z instead: open on that far side.
+    const Names plus_z{"case:finite", "case:outside", "case:finite", nullptr};
     const std::map<std::string, Names> bounds{
         {"normal_step", top}, {"slab_boost", top}, {"blip", top}, {"blip_up", top}, {"corner_blip", corner},
-        {"corner_blip_up", corner}, {"corner_jump_cancel", cancel},
+        {"corner_blip_up", corner}, {"corner_jump_cancel", corner},
         {"grind", {"case:finite", "case:finite", "case:finite", "case:finite"}}};
     for (const auto& entry : bounds) {
         const std::string& name = entry.first;
-        const Names& names = entry.second;  // a structured binding can't be captured below before C++20
         SCOPED_TRACE(name);
         Scene scene;
         const Program program = test::stepping_program(name, scene);
         const std::int64_t state = stepping(program.profile.case_events.back()).state;
         const auto& rows = program.profile.position_constraints;
-        const Region r = rows_region(after_rows(program.profile.case_events.back(), rows));
+        // The corner jump cancel stepping_program keeps (its first whole move in reach) passes its corner's Z edge
+        // the way its own Z outside row says.
+        const bool toward_plus_z = name == "corner_jump_cancel" &&
+                                   std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow& c) {
+                                       return c.name == std::string("case:outside") && c.t1 == state &&
+                                              c.mode == ConstraintMode::z && c.cmp == Comparison::greater_equal;
+                                   });
+        const Names& names = toward_plus_z ? plus_z : entry.second;  // captured below: no structured binding
+        // A grind's or corner jump cancel's whole move lands on its jump tick in these fixtures, so its landing's
+        // `contact:region` rows share the state: the case's own rows bound its position after.
+        std::vector<ConstraintRow> own;
+        for (const ConstraintRow& c : after_rows(program.profile.case_events.back(), rows))
+            if (c.name && c.name->rfind("case:", 0) == 0) own.push_back(c);
+        const Region r = rows_region(own);
         for (std::size_t i = 0; i < 4; ++i) {
             SCOPED_TRACE(i);
             const ConstraintMode mode = i % 2 == 0 ? ConstraintMode::x : ConstraintMode::z;

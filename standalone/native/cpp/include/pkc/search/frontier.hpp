@@ -24,7 +24,7 @@ namespace pkc {
 
 enum class SideOutcome { failed, slack, tight };
 
-// A decision check's outcome (search/dfs.hpp): the program the search continues from, the other top points queued
+// A decision check's outcome (search/dfs.hpp): the program the search continues from, the other top points expanded
 // beside it (`siblings`) and the programs held until those branches died (`alternatives`).
 // For the search records: what a node solve optimized, and the kept witness's value when it found one.
 struct NodeSolveObjective {
@@ -41,9 +41,10 @@ struct NodeEvaluation {
     std::vector<Program> siblings;
 };
 
-using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
+// [decision node, its judged crossings' sides]
+using SideForward = std::tuple<std::optional<std::string>, std::vector<AxisSide>>;
 
-struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
+struct SideMove {  // one move's sides queued by this expansion (queue_child)
     std::string parent, move;  // the parent's program key and the side variants' move key
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
     std::vector<Program> held;    // the other sides' children
@@ -59,23 +60,24 @@ struct HeldSameFace {
 struct ExpansionState {  // one decision's expansion, a movement type at a time
     Program program;
     std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
-    // An ordinary decision's jump-now children for faster_takeoffs: advantageous key -> [[node, landed ticks]], and the
-    // landings on other faces.
-    std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>> reached;
+    // An ordinary decision's queued jump-now children's landings on other faces, which set each face's N for
+    // faster_takeoffs.
     std::optional<std::vector<ExpansionLanding>> landings;
     std::optional<std::vector<HeldSameFace>> held;
     std::optional<std::vector<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
-// Programs held until other branches die: a node's siblings (restored when it was solved), held sides, a held same-face
-// hop.
+// Programs held until other branches die: a node's runner-ups (restored when it was solved), a held side or sibling, a
+// held same-face hop.
 struct HeldAlternative {
     std::vector<Program> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
     // The nodes whose branches must die first (else the key).
     std::optional<std::vector<std::optional<std::string>>> watch;
-    std::optional<std::vector<std::string>> side;  // a held side variant's slack forward nodes (settle_sides)
+    // The nodes a program that is live work while it is held waits behind: a side's slack forwards (settle_sides), a
+    // sibling's expanded ones (rank_group).
+    std::optional<std::vector<std::string>> behind;
     // The depth of the decision it reserves for (restore goes deepest first), and whether it holds a backward variant
     // (restored after its decision's other reserves).
     std::optional<std::int64_t> depth;
@@ -88,13 +90,11 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
     OrderedMap<SideOutcome> outcomes;
 };
 
-// The solve report's record of a reserved side: the expanded node and the side's child, its case, face and side, the
+// The solve report's record of a reserved side: the expanded node and the side's child, its judged crossings, the
 // forward sides it waits for, their outcomes once all are solved, and the held alternative it then waits in.
 struct SideVariantRecord {
     std::optional<std::string> node, child;
-    MovementCase movement_case = MovementCase::normal_step;  // key "case"
-    std::string face;
-    AxisSide side = AxisSide::x_plus;
+    std::vector<SideCrossing> crossings;
     std::vector<SideForward> forwards;
     std::optional<OrderedMap<SideOutcome>> outcomes;
     std::optional<std::string> alternative;
@@ -112,6 +112,29 @@ struct NodeEntry {
     std::optional<Program> program;
     std::optional<SideOutcome> side_outcome;
     std::optional<std::vector<Program>> siblings;
+};
+
+// A checked sibling: its program, and its candidate id when it was taken, which its later events use (the node solve
+// adds repair rows, so its own id changes).
+struct SolvedSibling {
+    Program program;
+    std::string taken;
+};
+
+// The waiting programs with one sibling_key, taken together: all are checked before any is expanded. Each is in one
+// place at a time: `members` until checked (the one being solved is Continuation::node_in_flight), then `solutions`,
+// with its solve's runner-ups, then, once all are checked, held or in `kept` until its expansion starts, best first.
+struct SiblingGroup {
+    std::optional<std::string> sibling;  // null for a program taken alone
+    std::vector<Program> members;
+    std::vector<SolvedSibling> solutions, kept;
+};
+
+// A ranked group whose solutions had different guides, for the solve's state: only those with the furthest one were
+// ranked (rank_group).
+struct MixedGuides {
+    std::string sibling;
+    std::vector<std::tuple<std::string, std::string>> guides;  // each solution's node and its guide's face
 };
 
 // Programs waiting to be taken, the smallest key first and equal keys in the order they were added. A key is set once
@@ -134,9 +157,11 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
     std::optional<std::vector<TakeoffLog>> takeoff_candidates;
-    std::optional<Program> node_in_flight;
+    std::optional<SiblingGroup> group;      // the group being checked or expanded
+    std::optional<Program> node_in_flight;  // its member being solved
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
+    std::optional<std::vector<MixedGuides>> mixed_guides;
 };
 
 struct GenerationReport {  // the frontier's progress, rewritten at each update
@@ -202,7 +227,11 @@ private:
     bool complete(const Program& program) const;
     bool restore();
     void enqueue(const Program& program);  // the one way onto a queue
-    Program take(ProgramQueue& queue);     // its first program, whose node stays alive until the next restore
+    Program take_ready();  // the first ready program, whose node stays alive until the next restore
+    void take_group();     // the first waiting program and every other one with its sibling key
+    bool check_member();   // checks the group's next member; false when the search stops in its solve
+    void rank_group();     // keeps the group's competitive solutions, best first, and holds the others behind them
+    bool start_expansion();  // of the group's next kept program, every member checked; false when the filter refuses it
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
     void faster_takeoffs(ExpansionState& e);
@@ -218,6 +247,7 @@ private:
     std::optional<Program> run();
     // A search-records fate event of `program` (keyed by its candidate id as it is now) when records are on.
     void record(const Program& program, SearchEventKind fate, FateEvent event = {}) const;
+    void record(const std::string& candidate, const NodeId& node, SearchEventKind fate, FateEvent event = {}) const;
 
     GenerationReport* report_;
     Continuation* state_;

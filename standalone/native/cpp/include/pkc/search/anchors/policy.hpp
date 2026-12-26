@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -183,11 +182,10 @@ public:
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                                          const std::string& target, bool complete, bool until_arrival) const;
-    // Where the program ends, as a guide set toward `target`: when it ends airborne after a ceiling contact or a grind,
-    // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
-    // top, or a corner case's lower face), or the start's guide set (the exact start point); a terminal support
-    // always repeats the last visit's face. A case's face set is a
-    // landing's rule on every row at its tick. Every face set is clipped to `reach` at its state, accepting an interval
+    // Where the program ends, as a guide set toward `target`, read at its last visit: a landing contact's set, or a
+    // stepping case's face set (the higher top, or a corner case's lower face), or the start's guide set (the exact
+    // start point); a terminal support always repeats the last visit's face. A case's face set is a landing's rule on
+    // every row at its tick. Every face set is clipped to `reach` at its state, accepting an interval
     // the envelopes accept (kIntervalTolerance); empty only when the rows hold no rectangle there (an event that
     // carries its own regions). `route` is the gate's preparation of the program (its validated contact events) and
     // `reach` its envelopes, or null.
@@ -203,9 +201,6 @@ public:
     Objective program_objective(const Program& program, const GuidePlan& guides,
                                  const std::vector<std::string>& anchors, const Route& route,
                                  const Envelopes* reach) const;
-    // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
-    std::set<EntryKey> advantageous_targets(
-        const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:
     // Where a visit came from: a landing contact event (its index in the profile's contact events), or a case event
@@ -239,6 +234,9 @@ std::vector<Region> contact_regions(const Profile& profile, const ContactEvent& 
 // A stepping case's rectangle: the region its `rows` (after_rows or landing_rows) bound, which hold its one rectangle
 // there; empty when they leave none.
 std::vector<Region> case_regions(const std::vector<ConstraintRow>& rows);
+// The part of `region` within the envelope state `at`; where that leaves none, within `at` widened by
+// kIntervalTolerance, since the envelopes keep an interval inverted by that much without a contradiction.
+std::optional<Region> within_reach(const Region& region, const SpaceBox& at);
 // A contact event's guide set: the part of its rectangle (contact_regions) nearest `next`, first clipped to `reach` at
 // the contact's region state (contact_region_offset); empty when the clip leaves none, and an error when that state is
 // past `reach`. Only X and Z are bounded, so a wall's normal axis and the height follow `next`.

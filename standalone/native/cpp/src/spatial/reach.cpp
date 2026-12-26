@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 
 #include "../schema.hpp"
 #include "pkc/movement/normal.hpp"
@@ -27,16 +26,6 @@ std::vector<Region> horizontal(const Face& face, const std::vector<Rect>& rects)
     return out;
 }
 
-// The least horizontal distance between two sets of rectangles (infinite when either is empty).
-double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
-    double least = std::numeric_limits<double>::infinity();
-    for (const auto& p : a)
-        for (const auto& q : b)
-            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
-                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
-    return least;
-}
-
 // A face's lowest player-space point: a top or underside's plane, a side face's lowest cover height.
 double bottom(const Face& f) {
     if (f.axis == 1) return f.plane;
@@ -45,13 +34,16 @@ double bottom(const Face& f) {
     return low;
 }
 
-// The plain jump's (`jumping`) or the walk-off's vertical replay from rest at `feet`.
-Trace replay_from(double feet, bool jumping) {
-    const ScalarState state{true, feet, false, -kGravity * kYDrag};
-    return replay(state, 200, jumping, {}, {}, kVerticalThreshold);
-}
-
 }  // namespace
+
+double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
+    double least = std::numeric_limits<double>::infinity();
+    for (const auto& p : a)
+        for (const auto& q : b)
+            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
+                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
+    return least;
+}
 
 std::optional<Launch> retained_launch(MovementCase movement_case, const std::optional<std::string>& face,
                                       const std::optional<std::string>& lower_face, double plane) {
@@ -94,8 +86,18 @@ const FaceTable& SceneGeometry::reachable(const Launch& launch) const {
     const auto key = std::make_pair(launch.face, launch.feet);
     auto found = raised_.find(key);
     if (found == raised_.end())
-        found = raised_.emplace(key, table_at(top, launch.feet, replay_from(launch.feet, true),
-                                              replay_from(launch.feet, false)))
+        found = raised_.emplace(key, table_at(top, launch.feet, *free_trace(launch.feet, true),
+                                              *free_trace(launch.feet, false)))
+                    .first;
+    return found->second;
+}
+
+const std::shared_ptr<const Trace>& SceneGeometry::free_trace(double feet, bool jumping) const {
+    auto found = free_.find({feet, jumping});
+    if (found == free_.end())
+        found = free_.emplace(std::make_pair(feet, jumping),
+                              std::make_shared<const Trace>(replay(rest_state(feet), 200, jumping, {}, {},
+                                                                   kVerticalThreshold)))
                     .first;
     return found->second;
 }
@@ -111,13 +113,6 @@ void SceneGeometry::build_reach() {
         for (const Face& f : direction_faces) projected_.push_back({&f, horizontal(f, f.cover)});
     lowest_top_ = std::numeric_limits<double>::infinity();
     for (const Face& f : faces_[direction(1, 1)]) lowest_top_ = std::min(lowest_top_, f.plane);
-    // The plain jump's and the walk-off's vertical replays from each launch height (a function of the height alone).
-    std::map<std::pair<double, bool>, Trace> replays;
-    auto replayed = [&](double feet, bool jumping) -> const Trace& {
-        auto found = replays.find({feet, jumping});
-        if (found == replays.end()) found = replays.emplace(std::make_pair(feet, jumping), replay_from(feet, jumping)).first;
-        return found->second;
-    };
     for (Face& launch : faces_[direction(1, 1)]) {
         // Step neighbours: higher tops with regions, near enough for one step.
         const std::vector<Region> own = horizontal(launch, launch.cover);
@@ -125,7 +120,8 @@ void SceneGeometry::build_reach() {
             if (launch.plane < c->plane && c->plane <= launch.plane + kTerminalFall + kStepHeight &&
                 gap(own, horizontal(*c, c->cover)) <= kAirTick + kJumpTick)
                 launch.step_neighbours.push_back(c);
-        reach_[launch.name] = table_at(launch, launch.plane, replayed(launch.plane, true), replayed(launch.plane, false));
+        reach_[launch.name] =
+            table_at(launch, launch.plane, *free_trace(launch.plane, true), *free_trace(launch.plane, false));
     }
 }
 

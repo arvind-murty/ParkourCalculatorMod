@@ -30,9 +30,8 @@ struct EnumNames<ExclusionScope> {
 
 template <>
 struct EnumNames<TakeoffOutcome> {
-    inline static constexpr std::array<std::pair<TakeoffOutcome, std::string_view>, 4> values{{
+    inline static constexpr std::array<std::pair<TakeoffOutcome, std::string_view>, 3> values{{
         {TakeoffOutcome::kept, "kept"},
-        {TakeoffOutcome::dominated, "dominated"},
         {TakeoffOutcome::unreached, "unreached"},
         {TakeoffOutcome::held, "held"}}};
 };
@@ -107,6 +106,7 @@ void describe(R& f, V& v, NaturalFit*) {
     v.req("room", f.room);
     v.req("travel", f.travel);
     v.req("fits", f.fits);
+    v.opt("via", f.via);
 }
 
 template <class R, class V>
@@ -114,6 +114,7 @@ void describe(R& h, V& v, HopFit*) {
     describe(h.fit, v, static_cast<NaturalFit*>(nullptr));
     v.req("face", h.face);
     v.req("total", h.total);
+    v.opt("ceiling", h.ceiling);
 }
 
 template <class R, class V>
@@ -124,7 +125,6 @@ void describe(R& l, V& v, TakeoffLog*) {
     v.req("total", l.total);
     v.req("A", l.airtime);
     v.req("N", l.landing_limit);
-    v.req("lower", l.lower);
     v.req("round", l.round);
     v.req("outcome", l.outcome);
     v.req("nodes", l.nodes);

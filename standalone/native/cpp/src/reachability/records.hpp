@@ -2,7 +2,6 @@
 #pragma once
 
 #include "pkc/reachability/service.hpp"
-#include "pkc/reachability/viability.hpp"
 #include "../codec.hpp"
 #include "../envelope_records.hpp"
 #include "../program_records.hpp"
@@ -10,22 +9,8 @@
 
 namespace pkc::codec {
 
-template <>
-struct EnumNames<ViabilityReason> {
-    inline static constexpr std::array<std::pair<ViabilityReason, std::string_view>, 7> values{{
-        {ViabilityReason::descending_without_any_first_floor_contact, "descending_without_any_first_floor_contact"},
-        {ViabilityReason::grounded_or_rising_continuation, "grounded_or_rising_continuation"},
-        {ViabilityReason::mandatory_contacts_after_horizon, "mandatory_contacts_after_horizon"},
-        {ViabilityReason::no_outstanding_contact_requirement, "no_outstanding_contact_requirement"},
-        {ViabilityReason::possible_first_floor_contact, "possible_first_floor_contact"},
-        {ViabilityReason::unknown_scalar_continuation, "unknown_scalar_continuation"},
-        {ViabilityReason::unsupported_first_event_scope, "unsupported_first_event_scope"}}};
-};
-
 PKC_RECORD(GateMetrics);
 PKC_RECORD(GateExclusion);
-PKC_RECORD(FloorExclusion);
-PKC_RECORD(Viability);
 
 template <class R, class V>
 void describe(R& m, V& v, GateMetrics*) {
@@ -40,28 +25,6 @@ void describe(R& e, V& v, GateExclusion*) {
     v.req("horizontal", e.horizontal);
     v.req("input", e.input);
     v.req("proof", e.proof);
-}
-
-template <class R, class V>
-void describe(R& f, V& v, FloorExclusion*) {
-    v.req("face", f.face);
-    v.req("top", f.top);
-    v.req("checkedInputs", f.checked_inputs);
-    v.req("maxFeetY", f.max_feet_y);
-    v.req("firstExclusion", f.first_exclusion);
-}
-
-template <class R, class V>
-void describe(R& d, V& v, Viability*) {
-    v.req("dead", d.dead);
-    v.req("reason", d.reason);
-    v.opt("remaining", d.remaining);
-    v.opt("face", d.face);
-    v.opt("input", d.input);
-    v.opt("through", d.through);
-    v.opt("enabledTypes", d.enabled_types);
-    v.opt("floorExclusions", d.floor_exclusions);
-    v.opt("justification", d.justification);
 }
 
 }  // namespace pkc::codec

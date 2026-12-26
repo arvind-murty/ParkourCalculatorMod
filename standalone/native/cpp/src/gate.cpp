@@ -67,12 +67,13 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
     return route;
 }
 
-std::optional<Preparation> gate_prepare(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                        bool require_complete) {
+Preparation gate_prepare(const Scene& scene, const SceneGeometry& geometry, const Program& program,
+                         bool require_complete) {
     Route route = compile_program(scene, geometry, program, require_complete);
     Plan plan = schedule(route);
-    VerticalCheck vertical = validate_vertical_schedule(route, route.profile.profile, plan);
-    if (!vertical.feasible) return std::nullopt;
+    // The program's own trace holds its vertical schedule (one simulation per move, joined by composition), so the
+    // setup is read from it, not replayed; the final route's check replays it.
+    VerticalCheck vertical = scheduled_vertical(route, route.profile.profile, plan);
     plan.vertical = with_reference(vertical);
     return Preparation{"", std::move(route), std::move(plan), std::move(vertical)};
 }

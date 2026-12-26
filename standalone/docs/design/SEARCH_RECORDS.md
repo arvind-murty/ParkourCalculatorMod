@@ -46,13 +46,13 @@ final fate is its last event.
 | `sibling` | The checked program's sibling key (`sibling_key`): equal for candidates that differ only in variant and repair rows, the variants of one move; null exactly when `candidate` is. |
 | `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
-| `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
-| `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
+| `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, k[, entry]}`: `role` `base` (a run-tick base whose newest run tick switched rectangle, the only bases checked), or `move` (a transfer, `entry` its landing face's key); `k` counts the run ticks before the checked choice. |
+| `movement` | `{type, cases, ticks, runTicks, jump, support, target, sides}` of the appended choice; `sides` its side variant's judged crossings' sides in the move's order (empty when untagged). |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
-| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` for the rectangle the move ends in (a landing's or ceiling hit's, a stepping case's position after), each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
+| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): a list of `{closer, arrivesAway}`: for a ceiling hit, grind or corner jump cancel the region at its start first, then the region the move ends in (a landing's rectangle, a stepping case's position after), each value the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
 | `backward` | A backward variant's verdict ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve)): `{reason, side, need, margin, measures}`, `reason` one of `closer`, `arrives_away` (`need` and `margin` the rule's), `side_behind` ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)), `entry_against_guide` (O12 with no side faced). Absent otherwise. |
-| `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`). |
+| `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`, and `via`, where the room's path meets a ceiling it runs through), and `ceilingFit` a ceiling hit's held hop's fit to its ceiling (the same fields, none when its hit binds at the decision). |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
 `screened` (by the screen, among them a jump back onto its launch face with a position out of reach, O11: `proof.reason` `fit_position_unreachable`, its `input`
@@ -68,12 +68,13 @@ The frontier's events carry the program's `node`:
 | Fate | When |
 | --- | --- |
 | `emitted` | A complete program leaves the frontier for scoring. |
-| `policy_rejected_at_take` | The program filter refused it when taken from the queue (`proof`). |
+| `policy_rejected_at_take` | The program filter refused it when taken from the queue, or before its expansion (`proof`). |
 | `limit_drop` | Taken at the input limit (`limit`: `inputs`). |
-| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the siblings queued at once `{candidate, node}`; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
+| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` its runner-ups `{candidate, node}`, solved with it and expanded with its sibling group, with no `node_solved` of their own; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
+| `sibling_ranked` | Its sibling group was ranked ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)): `guide` the face of its guide, `guideDistance` its distance to it in blocks, `kept` whether it is expanded or held, and for a duplicate `sameEnd`, the node of the expanded sibling it ends like. Written for every solution of a group with two or more. `candidate` is the solved program's own id and `source` the id it was taken under, since a held one is later `released`, and expanded, under its own. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
-| `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
+| `side_settled` | A held side variant joined its forwards' sibling group or was queued (`queued`), or was held behind slack forwards (`held`), its `outcome`. |
 | `runs_reserved` | A take-off reserve of `decision` was held (a copy of the solved decision, so a new id). |
 
 The node-solve and expansion events use the id the program had when taken, before the node solve kept
@@ -89,7 +90,8 @@ saved exclusion only says `search_policy`.
 
 ## Quantities for research
 
-What the search already keeps in the report is not repeated in the records; join on the ids:
+What the search already keeps in the report is not repeated in the records; join on the ids. `frames[]` below holds the
+closed frames; a run stopped early keeps its open ones in `stack`, `suspended` or `goalQueue` beside it:
 
 | Quantity | Where |
 | --- | --- |
@@ -103,10 +105,11 @@ What the search already keeps in the report is not repeated in the records; join
 ## Physics and policy fates
 
 Only some fates say something about the move itself. A screen whose proof is reachability or a relaxed solve
-(`required_interaction_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
+(`required_interaction_unreachable`, `fit_position_unreachable`, `disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
 verdict are physics. Policy rejections, the latch, the reserves, holds never released, limit drops, time-bound
 exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
 frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
+A restored backward variant's `screened` event has none: read it from the frame's saved `exclusions` by candidate id.
 
 ## Record-to-counter map
 
@@ -115,19 +118,22 @@ Per frame, against the saved generation continuation:
 | Counter | Records |
 | --- | --- |
 | `generated` | `candidate` events with `source: expansion`, every fate. |
-| `screened` | `candidate` events with fate `screened`, both sources. |
+| `screened` | `candidate` events with fate `screened`, both sources, plus `screened` fate events (restored backward variants). |
 | `policyRejections` | `candidate` events `policy_rejected` plus `policy_rejected_at_take` events. |
 | `expanded` | `expanded` events. |
 | `emitted` | `emitted` events. |
-| `exclusions` (length) | `screened` plus `policy_rejected` candidates. |
+| `exclusions` (length) | The `screened` count plus the `policy_rejected` candidates. |
 
 `generated` does not count faster take-off candidates, while the accepted (`seen`) and excluded programs include them, so
-accepted plus excluded can exceed `generated`; run-tick bases enter neither.
+accepted plus excluded can exceed `generated`. A run-tick base never enters the accepted programs, and enters the
+excluded ones only when it was checked (its newest run tick switched rectangle) and failed. A restored take-off
+reserve makes its bases again, so a checked base's event and exclusion are recorded again by each search that reaches
+it.
 
 ## Debug events
 
 `pkc_solve --records PATH --debug` (or `tools.profiling.run --debug`) also writes what each repair saw and decided,
-for investigations: the saved state keeps a repair only for feasible nodes and keeps no rejected confirmation, so
+for investigations: the saved state keeps only the log of a feasible node's repair and no rejected confirmation's point, so
 these are otherwise lost. A debug run's report also keeps each feasible node's `repairState.context`,
 `acceptedResult` and `acceptedVariants` (whole routes and plans); a plain run drops them, since nothing solves the node
 again. Nothing else changes: the search, the rest of the report and the other records are identical
@@ -158,5 +164,5 @@ decimals with each row's slack, clips by face, tick and phase, and x, z, y per s
 
 `python -B -m tools.profiling.records RECORDS.jsonl REPORT.json.gz` checks every frame of a run: the counter map, that
 every fate event's candidate was introduced by an event (a checked candidate, a reserve, a frame root, a node solve's
-alternative, a held take-off search or a leg's queued alternative), and that each frame on the best route chose an
+alternative, a ranked sibling, a held take-off search or a leg's queued alternative), and that each frame on the best route chose an
 emitted arrival whose decision nodes were all queued, every node above it expanded, from an expanded frame root.

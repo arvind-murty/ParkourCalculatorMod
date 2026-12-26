@@ -11,6 +11,7 @@
 
 #include "pkc/io/store.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -58,7 +59,7 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     std::vector<Program> result;
     for (const Program& root : roots) {
         result.push_back(root);
-        for (const auto& kind : generated(root, gate, std::nullopt))
+        for (const auto& kind : generated(root, gate, AnchorScene(gate.scene()).launch_of(root)))
             for (std::size_t i = 0; i < std::min<std::size_t>(3, kind.size()); ++i) {
                 std::optional<Program> child = append_choice(root, kind[i]);
                 if (child) result.push_back(std::move(*child));

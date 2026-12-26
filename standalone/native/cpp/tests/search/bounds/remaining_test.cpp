@@ -18,11 +18,11 @@ Value guide() {
                     "covers": {"s": [[0, 1, 0, 2, 1, 2]], "e": [[6, 1, 0, 10, 1, 2]], "n": [[12, 1, 0, 16, 1, 2]]}})");
 }
 
-Program program(const std::string& support, bool ground = true) {
+Program program(const std::string& support) {
     Program p;
     p.terminal_support = support;
     p.profile.duration = 8;
-    p.profile.grounded = {ground};
+    p.profile.grounded = {true};
     return p;
 }
 
@@ -41,14 +41,6 @@ TEST(AnchorTimeBoundTests, CompletedAnchorExcludesItsApproachAndFinalIsZero) {
     const Value g = guide(), m = json(R"({"movementAfterSupportCheck": 1.0})");
     EXPECT_TRUE(json_eq(json("2"), key(bound(g, 0, program("e"), m), "remainingTicks")));
     EXPECT_TRUE(json_eq(json("0"), key(bound(g, 1, program("n"), m), "remainingTicks")));
-}
-
-TEST(AnchorTimeBoundTests, AirborneEndpointIsNotPinnedToPreviousSupport) {
-    const Value b = bound(guide(), 0, program("s", false), json(R"({"movementAfterSupportCheck": 1.0})"));
-    EXPECT_TRUE(json_eq(json("2"), key(b, "remainingTicks")));
-    Array sources;
-    for (const Value& s : items(key(b, "segments"))) sources.push_back(key(s, "source"));
-    EXPECT_TRUE(json_eq(json(R"(["e"])"), array(sources)));
 }
 
 TEST(AnchorTimeBoundTests, UnknownMotionFallsBackToZero) {

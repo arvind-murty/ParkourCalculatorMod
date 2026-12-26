@@ -5,6 +5,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "pkc/movement/normal.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -39,6 +40,17 @@ Scene scene_of(const Value& solids) {
     return scene;
 }
 
+std::optional<Launch> launch_at(const Scene& scene, double feet) {
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const Face* under = nullptr;
+    for (const Face& face : geometry.faces(1, 1)) {
+        if (face.plane == feet) return geometry.launch_on(face.name);
+        if (face.plane < feet && (!under || face.plane > under->plane)) under = &face;
+    }
+    if (!under) return std::nullopt;
+    return Launch{under->name, feet, false};
+}
+
 namespace {
 
 // The `kind` stepping context over `solids` from the scalar rest state (no gate).
@@ -50,6 +62,7 @@ GenerationContext rest_context(const Value& solids, MovementCase kind) {
     c.max_inputs = 10;
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene_of(solids));
+    c.launch = launch_at(c.scene->scene);
     return c;
 }
 
@@ -84,7 +97,59 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.state = boundary_state(program);
     c.max_inputs = 40;
     c.gate = &gate;
+    c.launch = AnchorScene(gate.scene()).launch_of(program);  // as the search sets it
     return c;
+}
+
+std::vector<Replay> approach_replays(const GenerationContext& c, bool choices) {
+    const std::int64_t horizon = std::min<std::int64_t>(c.max_inputs, 200);
+    std::vector<Replay> out;
+    for (const bool jumping : {true, false})
+        if (jumping || !choices || c.run_tick_choices)
+            out.push_back({jumping, replay(c.state, horizon, jumping, {}, {}, c.threshold)});
+    return out;
+}
+
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
+                                           const ScalarState& initial, std::int64_t duration, bool jumping,
+                                           ChoiceParts parts) {
+    return movement_choice(kind, initial,
+                           std::make_shared<const Trace>(
+                               replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold)),
+                           std::move(parts.finite), std::move(parts.cases), std::move(parts.constraints),
+                           std::move(parts.support), parts.landing_phase);
+}
+
+VerticalContact case_contact(const CaseEvent& event) {
+    VerticalContact contact;
+    contact.movement_case = event.movement_case;
+    contact.plane = event.plane;
+    contact.lower_height = event.lower_height;
+    contact.higher_height = event.higher_height;
+    contact.clearance = event.clearance;
+    contact.state = event.input + 1;
+    contact.direction = -1;
+    return contact;
+}
+
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
+                                           const ScalarState& initial, CaseEvent event, bool jumping,
+                                           std::vector<ConstraintRow> constraints,
+                                           std::vector<ContactEvent> finite, std::optional<std::string> support,
+                                           std::optional<VerticalContact> landing) {
+    event.type = kind;
+    const std::int64_t duration = landing ? landing->state : event.input + 1;
+    ChoiceParts parts;
+    parts.vertical = {case_contact(event)};
+    if (landing) {
+        parts.vertical.push_back(*landing);
+        parts.landing_phase = LandingPhase::pre;
+    }
+    parts.finite = std::move(finite);
+    parts.cases = {std::move(event)};
+    parts.constraints = std::move(constraints);
+    parts.support = std::move(support);
+    return event_choice(context, kind, initial, duration, jumping, std::move(parts));
 }
 
 Profile evidence_profile(const Value& profile) {
@@ -124,16 +189,16 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
     context.max_inputs = 40;
     context.cases = std::set<MovementCase>{kind};
     context.scene = std::make_shared<const GenerationScene>(scene);
-    if (gate) {
-        context.gate = &*gate;
-        context.launch = AnchorScene(scene).launch_of(program);
-    }
+    context.launch = AnchorScene(scene).launch_of(program);
+    if (gate) context.gate = &*gate;
     for (const MovementChoice& c :
-         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
-        if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
-                        [&](const CaseEvent& e) { return e.movement_case == kind; }))
-            if (std::optional<Program> appended = append_choice(program, c); appended && in_reach(scene, *appended))
-                return *appended;
+         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context)) {
+        if (std::none_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                         [&](const CaseEvent& e) { return e.movement_case == kind; }))
+            continue;
+        if (std::optional<Program> appended = append_choice(program, c); appended && in_reach(scene, *appended))
+            return *appended;
+    }
     throw std::out_of_range("no " + name + " choice");
 }
 
@@ -153,6 +218,7 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.state = boundary_state(program);
         c.max_inputs = 40;
         c.scene = generation_scene;
+        c.launch = AnchorScene(scene).launch_of(program);
         return c;
     };
     const auto landed = [&](const std::optional<Program>& p) {

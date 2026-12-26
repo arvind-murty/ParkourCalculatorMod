@@ -40,14 +40,6 @@ NumBox cover_bounds(const Face& top) {
     return out;
 }
 
-// The part of `region` within the reach box `at`; where that leaves none, within `at` widened by kIntervalTolerance,
-// since the envelopes keep an interval inverted by that much without a contradiction.
-std::optional<Region> within_reach(const Region& region, const SpaceBox& at) {
-    if (std::optional<Region> part = within(region, at)) return part;
-    constexpr double t = kIntervalTolerance;
-    return within(region, Region{at.x[0] - t, at.z[0] - t, at.x[1] + t, at.z[1] + t});
-}
-
 // The part of `regions` ([x0, z0, x1, z1], height unbounded) nearest `next`, each region first clipped to `reach` at
 // `tick` (within_reach); empty when the clip leaves none. A landing's, a ceiling's, a stepping case's and a terminal
 // support's face set.
@@ -230,26 +222,6 @@ std::string AnchorScene::next_anchor(const Program& program, const std::vector<s
     return reached < anchors.size() ? anchors[reached] : task;
 }
 
-std::set<EntryKey> AnchorScene::advantageous_targets(const Program& base, const Program& child,
-                                                     const std::string& next_owner) const {
-    const Profile& p = child.profile;
-    const std::int64_t start = base.profile.duration;
-    std::set<EntryKey> keys;
-    if (p.grounded.back() && child.terminal_support == next_owner)
-        keys.insert(EntryKey{EntryKind::anchor, next_owner});
-    if (!p.jump.at(start)) return keys;
-    for (const auto& e : p.contact_events)
-        if (e.role == ContactRole::ceiling && e.offset >= start) keys.insert(EntryKey{EntryKind::ceiling, e.face});
-    for (const auto& e : p.case_events)
-        if (e.input >= start) {
-            if (e.movement_case == MovementCase::grind) keys.insert(EntryKey{EntryKind::grind, e.face});
-            if (e.movement_case == MovementCase::slab_boost) keys.insert(EntryKey{EntryKind::slab_boost, e.face});
-            if (e.movement_case == MovementCase::corner_jump_cancel)
-                keys.insert(EntryKey{EntryKind::corner_jump_cancel, e.face});
-        }
-    return keys;
-}
-
 TransferStructure AnchorScene::transfer_structure(const Program& program, std::int64_t start,
                                                   const std::string& source, const std::string& target,
                                                   bool complete, bool until_arrival) const {
@@ -363,7 +335,7 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     std::vector<std::pair<Visit, VisitSource>> visited = sourced_visits(program);
     // The terminal support repeats the final landing's face; the landing's own event comes before it.
     if (program.terminal_support) visited.pop_back();
-    const auto& [last, source] = visited.back();
+    const VisitSource& source = visited.back().second;
     const auto on_contact = [&](std::size_t i) {
         const ContactEvent& e = route.profile.profile.contact_events.at(i);
         return EndSet{contact_set(profile, e, target, reach), contact_region_offset(e), e.face};
@@ -372,32 +344,6 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     const auto on_case = [&](const std::vector<ConstraintRow>& rows, std::int64_t state, const std::string& face) {
         return EndSet{case_set(rows, state, target, reach), state, face};
     };
-    if (!profile.grounded.back()) {
-        // The latest ceiling contact or grind since the last visit: the program ends under it.
-        std::optional<std::size_t> ceiling, grind;
-        std::int64_t latest = last.first;
-        for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
-            const ContactEvent& e = profile.contact_events[i];
-            if (e.axis == Axis::y && e.direction == 1 && e.offset + 1 >= latest) {
-                ceiling = i;
-                latest = e.offset + 1;
-            }
-        }
-        for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
-            const CaseEvent& e = profile.case_events[i];
-            if (e.movement_case == MovementCase::grind && stepping(e).state >= latest) {
-                grind = i;
-                ceiling.reset();
-                latest = stepping(e).state;
-            }
-        }
-        if (ceiling) return on_contact(*ceiling);
-        if (grind) {
-            const CaseEvent& e = profile.case_events[*grind];
-            const Stepping s = stepping(e);
-            return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
-        }
-    }
     if (source.contact) return on_contact(*source.contact);
     if (source.step) {
         const CaseEvent& e = profile.case_events[*source.step];
@@ -527,6 +473,12 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
 }  // namespace pkc
 
 namespace pkc {
+
+std::optional<Region> within_reach(const Region& region, const SpaceBox& at) {
+    if (std::optional<Region> part = within(region, at)) return part;
+    constexpr double t = kIntervalTolerance;
+    return within(region, Region{at.x[0] - t, at.z[0] - t, at.x[1] + t, at.z[1] + t});
+}
 
 std::vector<Region> contact_regions(const Profile& profile, const ContactEvent& event) {
     const std::optional<Region> r = contact_rectangle(profile.position_constraints, profile.case_events, event);

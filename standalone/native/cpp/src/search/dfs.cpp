@@ -108,7 +108,8 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
 NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options) {
     const std::string identity = program.notes.decision_node.value().value();
     const std::int64_t depth = program.notes.decision_depth.value();
-    // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
+    // A forward side variant reports whether any of its crossings' keep-outside rows is tight (sideOutcome); an
+    // unsolved one is.
     const std::optional<SideVariant> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
     const bool forward = side_variant && side_variant->forward;
     auto unchanged = [&](NodeStatus status) {
@@ -146,15 +147,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         };
     SolveResult result;
     std::optional<Objective> solved_objective;
-    if (hooks.solve_override && prepared) {
+    // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
+    if (!prepared) fail("A node solve needs its program's preparation");
+    if (hooks.solve_override) {
         result = hooks.solve_override(program);
-    } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
-        result.status = NumericalStatus::unknown;
-        result.termination = Termination::vertical_schedule;
-        result.attempts.emplace();
-        result.contact_attempts.emplace();
-        result.work.emplace().counts["solverCalls"] = 0;
     } else {
+        NodeSolve solve = hooks.begin_solve();
         Route route = prepared->route;
         if (solve.objective) {
             route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
@@ -199,13 +197,19 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     NodeHooks::Repair record_repair;
     std::optional<SideOutcome> side_outcome;
     if (status == NodeStatus::feasible) {
-        if (forward)  // the side outcome: within kSideSlack of binding is tight
-            side_outcome = row_slack(side_variant->row, best->candidate.positions) <= kSideSlack ? SideOutcome::tight
-                                                                                                : SideOutcome::slack;
+        if (forward) {  // the side outcome: any crossing's row within kSideSlack of binding is tight
+            const std::vector<SideCrossing>& crossings = side_variant->crossings;
+            side_outcome = std::any_of(crossings.begin(), crossings.end(),
+                                       [&](const SideCrossing& c) {
+                                           return row_slack(c.row, best->candidate.positions) <= kSideSlack;
+                                       })
+                               ? SideOutcome::tight
+                               : SideOutcome::slack;
+        }
         const Program source = program;
         auto branch_program = [&](const RouteBest& chosen) {
             // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its
-            // repair chose, as an arrival does: a clip past the jump the node ends in was deferred without a row.
+            // repair chose, as an arrival does; a deferred clip has none.
             Program kept = commit_arrival(source, chosen, nullptr);
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;

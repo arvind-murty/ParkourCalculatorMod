@@ -1,0 +1,137 @@
+// The transfer table: every way to leave a launch for another face, as a tree of starts and their endings.
+// Each airborne start (how the player leaves the ground) lists its endings (how its flight ends) with their fastest
+// airtimes; moves that rise from the launch without an airborne start are listed apart. It holds geometry and each
+// move's one vertical trace (from rest at the launch's feet: generation never simulates a move itself): it
+// takes the face reachability table's faces (SceneGeometry::reachable) and keeps each landing only where the face
+// table's reach formula (within_reach) reaches the face at the landing's own airtime; reach from an actual arrival is
+// generation's. Generation builds every choice from a grounded state from it (movement/generation), each start with its
+// ending as one whole move, and the faster take-off search reads it, through InteractionGate::transfers, which keeps
+// one table per launch.
+//
+// Every node lists its variants (a rectangle, a way off or into a face, a corner, or a combination of them), each as
+// that choice's rows, which generation copies (every row's part variant), with ticks counted from the transfer's state
+// 0 (the start's first input) and in generation's order: an entry's crossed edge's row first (side_variants reads it),
+// a corner's X edge's row first. A whole transfer's rows are a start variant's, then an ending variant's. A node
+// without rows has one empty variant (a jump; a pretend launch's walk-off); a node generation can build no variant of
+// is not listed. Expansion keeps everything that needs the arrival: reach, the walk-off's drop rule and the order
+// inside its leave sets, side tagging and backward verdicts.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
+#include "pkc/spatial/surfaces.hpp"
+
+namespace pkc {
+
+// One variant: its rows, the rectangle generation's landing rules and backward verdict judge (a landing's or ceiling
+// hit's rectangle, or the rectangle a grind, step, slab boost, blip or blip-up ends in; none for a walk-off way, a
+// corner, which corner_after judges from its rows, or an empty variant), the span [crossing_begin, crossing_end)
+// of its rows that is its way in or corner: side_variants reads the span's first row as the side's entry and every
+// other row as what the move's sides share (empty for a variant without a way in or corner), a walk-off way's
+// side off the launch face (its landing group's order reads its region) and the launch rectangle it leaves from (a
+// walk-off from a supported launch only: generation takes the variants of the rectangle the player last stood in).
+struct TransferVariant {
+    std::vector<ConstraintRow> rows;
+    std::optional<Region> judged;
+    std::size_t crossing_begin = 0, crossing_end = 0;
+    std::optional<FaceSide> way;
+    std::optional<Region> launch;
+};
+
+// How a transfer leaves the launch into the air: a normal jump; a jump hitting the underside `via` (ceiling) or
+// grinding it (grind); a corner jump cancel past the step neighbour `via`; a walk-off, with no jump.
+enum class StartKind { jump, ceiling, grind, corner_jump_cancel, walk_off };
+
+// How an airborne start's flight ends: landing on a top, or a blip, blip-up, corner blip or corner blip-up from a
+// lower face `via` onto (or past) its step neighbour `higher` on the landing's grounded tick.
+enum class EndingKind { land, blip, blip_up, corner_blip, corner_blip_up };
+
+// A move that rises from the launch onto a step neighbour with no airborne start: a slab boost or a normal step.
+enum class GroundKind { slab_boost, step };
+
+// How a transfer leaves its launch face after its run ticks: a jump (any jumping start, a slab boost included), a
+// walk-off (a fall, a one-input crossing or step-up included) or a walking step-up.
+enum class StartClass { jumping, walk_off, step };
+StartClass start_class(StartKind kind);
+StartClass start_class(GroundKind kind);
+
+// One variant of an ending: its rows (a landing rectangle; a blip family's lower rectangle, then its way into the
+// higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index in
+// ascending order: those whose rows hold together with its own (rows_bound_regions), each in its landing group, judged
+// against its first rectangle (the landing rectangle, a blip family's lower rectangle) by leave_class: a walk-off by
+// its way off the launch face, a grind entry by the underside edge it crosses inward, a corner jump cancel by the
+// corner's X edge, the launch face's far side for backward. Side is the default: a start with no crossing (a jump, a
+// ceiling hit, a pretend launch's walk-off) lists every variant as side. Forward and side are tried together, backward
+// only when neither has a variant the arrival reaches (the drop rule, at expansion). An ending variant no start variant
+// pairs with is left out, and so is an ending left with no variant.
+struct EndingVariant : TransferVariant {
+    std::vector<std::size_t> forward, side, backward;
+};
+
+// One ending of an airborne start: where the player ends (`target`, the launch its next move leaves from: a top's face
+// at its plane, standing on it, or a blip-up's or corner case's pretend face, retained_launch) and the fastest airtime
+// there: every input from the start's first input (the jump input, or a walk-off's walk-off input, grounded with its Y
+// phase already falling) through the landing input (reach_radius). A blip-family ending lands on its grounded tick as
+// a landing on `via` would, so it has that landing's airtime. `height` is the feet's height on the landing tick
+// (airtime - 1), where a blip-family case's event meets its faces. `vertical` is its own vertical contact (the landing,
+// or the blip-family case on the grounded tick's state) and `trace` the whole move's vertical trace, simulated once
+// here from rest at the launch's feet through `airtime` inputs with its start's contacts and its own: every variant
+// of every start variant shares it.
+struct FlightEnding {
+    EndingKind kind = EndingKind::land;
+    std::optional<std::string> via, higher;  // a blip-family ending's lower face and step neighbour
+    Launch target;
+    std::int64_t airtime = 0;
+    double height = 0;
+    std::vector<EndingVariant> variants;
+    std::vector<VerticalContact> vertical;
+    std::shared_ptr<const Trace> trace;
+};
+
+// One airborne start and its endings, ordered by kind, via, higher, then target. Its variants: a ceiling hit's
+// rectangle of the underside; a grind's way into the underside with the rectangle it borders; a corner jump cancel's
+// corner; a walk-off's way off the launch face. A ceiling hit's `hit` is the input it meets the underside on (its
+// contact on the next state). `vertical` is its own vertical contacts: a ceiling hit's contact, a grind's or corner
+// jump cancel's case on the jump input's state; none for a jump or walk-off.
+struct AirborneStart {
+    StartKind kind = StartKind::jump;
+    std::optional<std::string> via;
+    std::vector<FlightEnding> endings;
+    std::vector<TransferVariant> variants;
+    std::optional<std::int64_t> hit;
+    std::vector<VerticalContact> vertical;
+};
+
+// One ground move onto its target's face (a step neighbour of the launch's face), with its airtime: 2 for a slab boost,
+// 1 for a normal step (its one grounded input). Its variants: a way into the target with the top rectangle it borders.
+// `vertical` is its case's contact (and a slab boost's landing on the top) and `trace` its vertical trace from rest at
+// the launch's feet, which every variant shares.
+struct GroundMove {
+    GroundKind kind = GroundKind::slab_boost;
+    Launch target;
+    std::int64_t airtime = 0;
+    std::vector<TransferVariant> variants;
+    std::vector<VerticalContact> vertical;
+    std::shared_ptr<const Trace> trace;
+};
+
+// The starts, ordered by kind then via (a start with no ending is left out, and a start lists only the variants some
+// ending variant pairs with), and the ground moves, by kind then target. `run_tick` is a supported launch's run tick's
+// trace (no jump, landing back on the launch's own top on its first descent, the next state); null for a pretend face.
+struct TransferTable {
+    std::vector<AirborneStart> starts;
+    std::vector<GroundMove> ground;
+    std::shared_ptr<const Trace> run_tick;
+};
+
+// Every transfer from `launch` with its feet. Ceiling and grind starts only when the scene allows ceiling hits;
+// walk-offs onto faces other than a supported launch's own (a pretend face's player falls onto the face under it).
+TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, const Launch& launch);
+
+}  // namespace pkc

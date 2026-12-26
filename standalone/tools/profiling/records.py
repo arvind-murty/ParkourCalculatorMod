@@ -33,7 +33,7 @@ def introduced(events):
         if e['event'] == 'candidate':
             ids.update(i for i in (e['candidate'], e.get('reserve')) if i)
         elif e['event'] == 'fate':
-            if e['fate'] in ('frame_root', 'queued_alternative', 'runs_reserved'):
+            if e['fate'] in ('frame_root', 'queued_alternative', 'runs_reserved', 'sibling_ranked'):
                 ids.add(e['candidate'])
             for alternative in e.get('alternatives', []):
                 ids.add(alternative['candidate'])
@@ -45,13 +45,14 @@ def counters(frame_events):
     candidates = [e for e in frame_events if e['event'] == 'candidate']
     fates = Counter(e['fate'] for e in frame_events if e['event'] == 'fate')
     generation = Counter(e['fate'] for e in candidates)
+    screened = generation['screened'] + fates['screened']  # a restored backward variant's screen runs at its take
     return dict(
         generated=sum(e['source'] == 'expansion' for e in candidates),
-        screened=generation['screened'],
+        screened=screened,
         policyRejections=generation['policy_rejected'] + fates['policy_rejected_at_take'],
         expanded=fates['expanded'],
         emitted=fates['emitted'],
-        exclusions=generation['screened'] + generation['policy_rejected'])
+        exclusions=screened + generation['policy_rejected'])
 
 
 def route_frames(dfs):

@@ -13,7 +13,6 @@
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
 #include "pkc/heuristics/stepping.hpp"
@@ -81,15 +80,30 @@ void InteractionGate::remember_answer(const std::string& kind, const std::string
 
 // Keyed by physics, so the cached route's warmYaw is the seed of the program that built it; a caller that solves
 // from the route sets the asking program's own, as the search's gate session does.
+std::string InteractionGate::prepared_key(const Program& program, bool require_complete) const {
+    // complete, program, scene
+    return digest(array({boolean(require_complete), text(program_physics_key(program)), text(scene_digest_)}));
+}
+
+std::string InteractionGate::analysis_key(const GatePrepared& prepared, const Program& program) const {
+    // The proof policy, the preparation it models and the parent's ticks.
+    return digest(
+        array({integer_value(kProofPolicy), text(prepared.key), codec::encode(program.parent_ticks)}));
+}
+
+template <class T>
+std::shared_ptr<const T> InteractionGate::peek(const std::string& key) const {
+    const auto found = index_.find(key);
+    if (found == index_.end()) return nullptr;
+    return std::any_cast<std::shared_ptr<const T>>(found->second->second);
+}
+
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
-    const std::string physics = program_physics_key(*program);
-    const std::string key =
-        digest(array({boolean(require_complete), text(physics), text(scene_digest_)}));  // complete, program, scene
+    const std::string key = prepared_key(*program, require_complete);
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
-        auto result = gate_prepare(scene_, geometry_, *program, require_complete);
-        if (!result) return nullptr;
-        return std::make_shared<const GatePrepared>(GatePrepared{program, std::move(*result), key});
+        return std::make_shared<const GatePrepared>(
+            GatePrepared{program, gate_prepare(scene_, geometry_, *program, require_complete), key});
     });
 }
 
@@ -100,16 +114,24 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analysis(const std::shared_
 std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> InteractionGate::analyzed(
     const std::shared_ptr<const Program>& program) {
     auto prepared = this->prepared(program);
-    if (!prepared) return {nullptr, nullptr};
-    // The proof policy, the preparation it models and the parent's ticks.
-    const std::string key = digest(array({integer_value(kProofPolicy), text(prepared->key),
-                                          codec::encode(program->parent_ticks)}));
+    const std::string key = analysis_key(*prepared, *program);
     return {prepared, cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         const auto compiled_ticks = this->coefficients(prepared->result.route, prepared->result.plan);
         return std::make_shared<const GateAnalysis>(analyze_prepared(
             prepared->result, *compiled_ticks,
             program->parent_ticks ? std::optional<std::int64_t>(*program->parent_ticks) : std::nullopt, key));
     })};
+}
+
+std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> InteractionGate::cached_analysis(
+    const std::shared_ptr<const Program>& program) const {
+    const std::shared_ptr<const GatePrepared> prepared =
+        peek<GatePrepared>("prepared:" + prepared_key(*program, false));
+    if (!prepared) return {nullptr, nullptr};
+    const std::shared_ptr<const GateAnalysis> analysis =
+        peek<GateAnalysis>("analysis:" + analysis_key(*prepared, *program));
+    if (!analysis) return {nullptr, nullptr};
+    return {prepared, analysis};
 }
 
 std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& route, const Plan& plan) {
@@ -121,20 +143,15 @@ std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& r
 }
 
 std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<const Program>& program) {
-    auto analysis = this->analysis(program);
-    if (!analysis) {
-        ProgramProof out;
-        out.reason = ProofReason::vertical_schedule;
-        return out;
-    }
-    return required_proof(*analysis, *program, geometry_);
+    return required_proof(*this->analysis(program), *program, geometry_);
 }
 
-const std::vector<LaunchJump>& InteractionGate::airtimes(const std::optional<Launch>& launch) {
-    static const std::vector<LaunchJump> kNone;
+const TransferTable& InteractionGate::transfers(const std::optional<Launch>& launch) {
+    static const TransferTable kNone;
     if (!launch) return kNone;
-    auto found = airtimes_.find(*launch);
-    if (found == airtimes_.end()) found = airtimes_.emplace(*launch, launch_jumps(*this, *launch)).first;
+    auto found = transfers_.find(*launch);
+    if (found == transfers_.end())
+        found = transfers_.emplace(*launch, transfer_table(scene_, geometry_, *launch)).first;
     return found->second;
 }
 
@@ -167,36 +184,37 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
     auto approach_at = [&](std::int64_t inputs) {
         return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
+            // The free trace's first `inputs` inputs: the approach adds no rows or contacts.
             auto choice = approach_choice
                               ? approach_choice(context, inputs, jumping)
-                              : event_choice(context, MovementType::normal, context.state, inputs, jumping, {});
+                              : traced_choice(MovementType::normal, context.state,
+                                              std::make_shared<const Trace>(
+                                                  trace_head(*free_trace(context, jumping), inputs)),
+                                              {});
             if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
             if (!child) return nullptr;
             return this->analysis(std::make_shared<const Program>(std::move(*child)));
         });
     };
-    // Generation asks only about the faces of the approach's landing set (candidate_faces), so the approach runs until
-    // its trace falls through the lowest of them, plus a blip's grounded tick: the launch face's table, or the scene's tops
-    // after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is empty. The
-    // prefix (the program's physics key) fixes a pretend face's feet.
+    // Generation asks only about the faces of the approach's landing set (the transfer table's), so the approach runs
+    // until its trace falls through the lowest of them, plus a blip's grounded tick: the launch face's table, or the
+    // scene's tops after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is
+    // empty. The prefix (the program's physics key) fixes a pretend face's feet.
     const std::optional<Launch>& launch = context.launch;
     const std::int64_t horizon = remember<std::int64_t>(
         prefix + "horizon/" + (launch ? launch->face : "") + "/" + std::to_string(context.max_inputs), [&] {
             double lowest = std::numeric_limits<double>::infinity();
             if (launch) {
                 lowest = geometry_.face(launch->face).plane;
-                for (const std::string& name : geometry_.reachable(*launch).of(landing_kind(context, jumping)))
+                for (const std::string& name : geometry_.reachable(*launch).of(landing_kind(jumping)))
                     lowest = std::min(lowest, geometry_.face(name).plane);
             } else {
                 for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
             }
-            std::optional<std::int64_t> landing;
-            for (const auto& a : approaches(context))
-                if (a.jumping == jumping) {
-                    landing = first_descent(a.trace, lowest);
-                    break;
-                }
+            // Within the replay horizon (input_limit): a descent past it is no landing.
+            std::optional<std::int64_t> landing = first_descent(*free_trace(context, jumping), lowest);
+            if (landing && *landing >= std::min<std::int64_t>(context.max_inputs, 200)) landing.reset();
             return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
         });
     // A question past the approach's last state (state `horizon`), or an approach that can't be built, is a bug in what
@@ -295,31 +313,6 @@ bool InteractionGate::rows_together(const GenerationContext& context, const Move
     return false;
 }
 
-std::optional<std::vector<std::vector<ConstraintRow>>> InteractionGate::walk_off(const GenerationContext& context,
-                                                                                 const Region& landing,
-                                                                                 const GateLabel& label) {
-    if (answer_query)
-        if (std::optional<ReachVerdict> proof = answer_query(label, false)) {
-            if (proof->ruled_out) return std::vector<std::vector<ConstraintRow>>{};
-            return std::nullopt;
-        }
-    const std::shared_ptr<const Envelopes> envelope = approach(context, 1, false);  // the walk-off input's phases
-    const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing);
-    ++checked;
-    if (!faces) return std::nullopt;
-    if (!faces->options.empty()) return faces->options;
-    ReachVerdict proof;
-    proof.ruled_out = true;
-    proof.reason = ProofReason::launch_support_not_left;
-    proof.tick = cut;
-    proof.face = faces->face;
-    // Logged at the reach of the walk-off state: no way off the face meets it.
-    exclusions.push_back({label.owner, label.role, {context.frame_id},
-                          rows_region({}, envelope->states.at(static_cast<std::size_t>(cut))), cut, proof});
-    return std::vector<std::vector<ConstraintRow>>{};
-}
-
 std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
                                                       const GateAnalysis& analysis) {
     auto prepared = this->prepared(program);
@@ -334,11 +327,6 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
 
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program) {
     auto analysis = this->analysis(program);
-    if (!analysis) {
-        ProgramProof out;
-        out.reason = ProofReason::vertical_schedule;
-        return out;
-    }
     const std::string key = "screen:" + analysis->key;
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     using Verdict = std::optional<ProgramProof>;
@@ -358,19 +346,7 @@ std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr
     return *verdict;
 }
 
-std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
-    const std::vector<const Face*>& tops = context_top_faces(context);
-    if (!context.launch || !context.gate) return tops;
-    const std::set<std::string>& kept = context.gate->geometry().reachable(*context.launch).of(kind);
-    std::vector<const Face*> out;
-    for (const Face* f : tops)
-        if (kept.count(f->name)) out.push_back(f);
-    return out;
-}
-
-FaceTableKind landing_kind(const GenerationContext& context, bool jumping) {
-    return context.state.on_ground && !jumping ? FaceTableKind::walk_off : FaceTableKind::landing;
-}
+FaceTableKind landing_kind(bool jumping) { return jumping ? FaceTableKind::landing : FaceTableKind::walk_off; }
 
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind) {
     if (!context.launch || !context.gate) return true;
@@ -402,13 +378,6 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     const std::optional<SpaceBox> reach = approach_state(context, tick, jumping);
     if (!reach) return region;  // no gate
     return within(region, *reach);
-}
-
-std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
-                                                                      const Region& landing, const GateLabel& label) {
-    InteractionGate* gate = context.gate;
-    if (!gate) return std::nullopt;
-    return gate->walk_off(context, landing, label);
 }
 
 }  // namespace pkc

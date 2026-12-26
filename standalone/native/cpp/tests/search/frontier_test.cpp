@@ -106,10 +106,10 @@ Value value_of(const HeldAlternative& h) {
         for (const auto& w : *h.watch) watch.push_back(w ? text(*w) : kNull);
         out.emplace_back("watch", array(watch));
     }
-    if (h.side) {
-        Array side;
-        for (const std::string& s : *h.side) side.push_back(text(s));
-        out.emplace_back("side", array(side));
+    if (h.behind) {
+        Array behind;
+        for (const std::string& s : *h.behind) behind.push_back(text(s));
+        out.emplace_back("behind", array(behind));
     }
     return object(out);
 }
@@ -552,6 +552,7 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     context.max_inputs = 40;
     context.cases = std::set<MovementCase>{MovementCase::blip_up};
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(root);
     std::optional<MovementChoice> blip_up;
     for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
         if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == MovementCase::blip_up &&
@@ -583,6 +584,418 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     EXPECT_EQ(std::optional<std::int64_t>(0), p->parent_ticks);
 }
 
+using Names = std::vector<std::string>;
+
+// Marker programs on the flat scene's start, each its own variant row and expanding into nothing, so that only what the
+// frontier does with sibling groups runs: which programs it solves and expands, in order.
+struct GroupRun {
+    FrontierRun run;
+    Generation generation;
+    Names log;  // "solve a", "expand a"
+    std::set<std::string> infeasible;
+    std::map<std::string, Names> runner_ups;  // a solve's other top points, by its node
+    struct End { double x = 0, z = 0, vx = 0, vz = 0; };
+    std::map<std::string, End> ends;  // where a solve ends, by node; without one it is not ranked
+    std::map<std::string, Value> ranked;  // the last sibling_ranked event, by node
+    std::map<std::string, std::string> parents;  // decisions' parents, set when the frontier starts
+    std::map<std::string, HeldAlternative> reserves;  // held from the start, by key
+    int calls = 0, stop_at = 0;  // the program filter's calls, and the one the budget runs out in (0: none)
+    std::vector<Program> initial;
+
+    explicit GroupRun(const Scene& scene = test::flat_scene()) : run(scene) {
+        run.choices = [](MovementType, const GenerationContext&) { return std::vector<MovementChoice>{}; };
+        run.eligible = [this](Program&) {
+            if (++calls == stop_at) throw Timeout(Termination::deadline);
+            return true;
+        };
+        run.evaluate = [this](Program& p, OrderedMap<NodeEntry>&) {
+            const std::string name = p.notes.decision_node->value();
+            log.push_back("solve " + name);
+            if (infeasible.count(name)) return evaluation(NodeStatus::oracle_rejected, p);
+            NodeEvaluation out = feasible(p);
+            out.program = ended(with_row(p, RowPart::repair));  // a solve keeps its repair's rows
+            out.input_program = false;
+            for (const std::string& other : runner_ups[name]) {
+                Program h = with_row(p, RowPart::repair);
+                h.notes.decision_node = std::optional<std::string>{other};
+                h.notes.alternative_of = name;
+                out.siblings.push_back(ended(std::move(h)));
+            }
+            return out;
+        };
+        run.record = [this](const Value& event) {
+            const Value fate = get_or_null(fields(event), "fate"), node = get_or_null(fields(event), "node");
+            if (test::is(fate, "expanded")) log.push_back("expand " + as_text(node));
+            if (test::is(fate, "released")) log.push_back("release " + as_text(node));
+            if (test::is(fate, "sibling_ranked")) ranked[as_text(node)] = event;
+        };
+    }
+
+    Program ended(Program p) const {
+        const auto end = ends.find(p.notes.decision_node->value());
+        if (end == ends.end()) return p;
+        p.notes.decision_point = std::vector<double>{end->second.x, end->second.z};
+        p.notes.decision_velocity = std::vector<double>{end->second.vx, end->second.vz};
+        p.notes.decision_point_tick = p.profile.duration;
+        return p;
+    }
+
+    Program with_row(Program p, RowPart part) {  // each call's row is its own
+        ConstraintRow row{Comparison::greater_equal, ConstraintMode::x, "marker", -1000. - ++rows, 0};
+        row.part = part;
+        p.profile.position_constraints.push_back(row);
+        if (!p.profile.constraint_owners) p.profile.constraint_owners.emplace();
+        p.profile.constraint_owners->push_back(0);
+        return p;
+    }
+
+    Program& add(const char* name, const char* sibling, bool solve = true) {
+        Program p = with_row(root(run.scene), RowPart::variant);
+        p.notes.decision_node = std::optional<std::string>{name};
+        p.notes.sibling = sibling;
+        p.notes.decision_depth = 1;
+        p.notes.decision_point = std::vector<double>{.5, .5};  // its parent's, as a child not solved yet has
+        p.notes.decision_velocity = std::vector<double>{0., 0.};
+        if (solve) p.notes.needs_node_solve = true;
+        return initial.emplace_back(std::move(p));
+    }
+
+    // A marker held from the start until the watched nodes died, as a decision's own fallback at `depth` is.
+    void reserve(const char* name, const char* watched, std::int64_t depth) {
+        add(name, name, false);
+        HeldAlternative& fallback = reserves["reserve " + std::string(name)];
+        fallback = held({initial.back()}, Watch{named(watched)});
+        fallback.depth = depth;
+        initial.pop_back();
+    }
+
+    // Runs from the saved state when there is one, until an arrival (true) or the frontier's end.
+    bool next() {
+        const bool resumed = generation.report.has_value();
+        if (resumed) {
+            const Continuation saved = saved_and_resumed(*generation.continuation());
+            generation.report->continuation = saved;
+        }
+        Frontier frontier = run.frontier(generation, movement_settings(run.scene), initial);
+        if (!resumed) {
+            Continuation& started = *generation.continuation();
+            for (const auto& [node, parent] : parents) (*started.decision_parents)[node] = std::optional<std::string>{parent};
+            for (const auto& [key, fallback] : reserves) (*started.alternatives)[key] = fallback;
+        }
+        const bool arrived = frontier.next().has_value();
+        frontier.close();
+        if (arrived) log.push_back("arrive");
+        return arrived;
+    }
+
+    // To the frontier's end, which is built again after every arrival, as a frame's is.
+    Termination go() {
+        while (next()) {}
+        return generation.report->termination;
+    }
+
+    Continuation& state() { return *generation.continuation(); }
+
+private:
+    int rows = 0;
+};
+
+Names node_names(const std::vector<Program>& programs) {
+    Names out;
+    for (const Program& p : programs) out.push_back(p.notes.decision_node->value());
+    return out;
+}
+
+// Two siblings a and b around a program of another key, a feasible one with a runner-up, and one that fails.
+void two_groups(GroupRun& g) {
+    g.add("a", "A");
+    g.add("other", "B");
+    g.add("b", "A");
+    g.add("failed", "A");
+    g.runner_ups["a"] = {"a2"};
+    g.infeasible = {"failed"};
+}
+
+TEST(SiblingGroupTests, SiblingsAreAllSolvedBeforeAnyIsExpanded) {
+    // A solve's runner-up is expanded with the group, with no solve of its own.
+    GroupRun g;
+    two_groups(g);
+    EXPECT_EQ(Termination::exhausted, g.go());
+    EXPECT_EQ((Names{"solve a", "solve b", "solve failed", "expand a", "expand a2", "expand b", "solve other",
+                     "expand other"}),
+              g.log);
+    EXPECT_FALSE(g.state().group);
+}
+
+TEST(SiblingGroupTests, AGroupStoppedAnywhereContinuesAsIfItHadNotBeen) {
+    // Ranked: b's runner-up a2 leads, a competes and b is held until both died.
+    const auto ranked_groups = [](GroupRun& g) {
+        two_groups(g);
+        g.run.guide_points = {GuidePoint{0., 1., 0.}, GuidePoint{10., 1., 0.}};
+        g.ends = {{"a", {5.}}, {"a2", {5.2}}, {"b", {4.}}};
+    };
+    GroupRun whole;
+    ranked_groups(whole);
+    whole.go();
+    EXPECT_EQ((Names{"solve a", "solve b", "solve failed", "expand a2", "expand a", "release b", "solve other",
+                     "expand other", "expand b"}),
+              whole.log);
+    ASSERT_GT(whole.calls, 6);
+    for (int stop = 1; stop <= whole.calls; ++stop) {
+        SCOPED_TRACE(stop);
+        GroupRun g;
+        ranked_groups(g);
+        g.stop_at = stop;
+        EXPECT_EQ(Termination::deadline, g.go());
+        EXPECT_GT(g.generation.report->remaining_prefixes, 0);
+        EXPECT_EQ(Termination::exhausted, g.go());
+        EXPECT_EQ(whole.log, g.log);
+    }
+}
+
+TEST(SiblingGroupTests, AGroupIsEveryWaitingSiblingWhateverItsOrderingButNoTakeoffSearch) {
+    // A sibling in a turnaround counts another tick kind in its queue key. A held take-off search is a copy of its
+    // decision, sibling key included.
+    GroupRun g;
+    g.run.priority = [](const Program& p) {
+        return PriorityKey{p.profile.duration, 0, p.notes.priority_turnaround.value_or(false) ? 5 : 1, ""};
+    };
+    g.add("a", "A");
+    g.add("turn", "A").notes.priority_turnaround = true;
+    g.add("search", "A", false).notes.takeoff_search.emplace();
+    g.add("other", "B");
+    g.add("b", "A");
+    g.stop_at = 1;
+    EXPECT_EQ(Termination::deadline, g.go());
+    ASSERT_TRUE(g.state().group);
+    EXPECT_EQ((Names{"a", "b", "turn"}), node_names(g.state().group->members));
+    EXPECT_EQ((Names{"search", "other"}), node_names(waiting(g.state().pending)));
+}
+
+TEST(SiblingGroupTests, AnArrivalBetweenTwoExpansionsLeavesTheRestOfTheGroupOpen) {
+    // From start's far edge, where a jump at once reaches the goal.
+    GroupRun g(prepare_scene(test::replaced(object(test::flat_request()), {"initial", "position", "0"}, real(2.9))));
+    // Each sibling jumps onto the goal. A child of a program without ticks holds only its choice's rows, so each choice
+    // gets a row of its own, else the second jump would be the first's program again.
+    double row = -2000.;
+    g.run.choices = [&row](MovementType kind, const GenerationContext& context) {
+        std::vector<MovementChoice> kept;
+        for (MovementChoice& c : generate_choices(kind, context)) {
+            if (c.terminal_support != std::optional<std::string>("goal")) continue;
+            c.profile.position_constraints.push_back(
+                ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "marker", --row, 1});
+            c.profile.constraint_owners.value().push_back(c.profile.duration);
+            kept.push_back(std::move(c));
+        }
+        return kept;
+    };
+    g.add("a", "A");
+    g.add("b", "A");
+    ASSERT_TRUE(g.next());
+    EXPECT_EQ((Names{"solve a", "solve b", "expand a", "arrive"}), g.log);
+    ASSERT_TRUE(g.state().group);
+    ASSERT_EQ(1u, g.state().group->kept.size());
+    EXPECT_EQ("b", g.state().group->kept[0].program.notes.decision_node->value());
+    EXPECT_EQ(Termination::exhausted, g.go());
+    EXPECT_EQ((Names{"solve a", "solve b", "expand a", "arrive", "expand b", "arrive"}), g.log);
+}
+
+// A guide from start's side to a point far along x: a solve ending at x is 10 - x - vx from it (z and its speed 0).
+const std::vector<GuidePoint> kGuideAlongX{GuidePoint{0., 1., 0.}, GuidePoint{10., 1., 0.}};
+
+TEST(SiblingGroupTests, EverySiblingWithinTheGapIsExpandedBestFirstAndTheOthersAreHeldBehindThem) {
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"a", {5.72}}, {"far", {5.69}}, {"b", {6.}}, {"c", {5.9}}, {"d", {5.8}}};
+    for (const char* name : {"a", "far", "b", "c", "d"}) g.add(name, "A");
+    EXPECT_EQ(Termination::exhausted, g.go());
+    // Four within 0.3 of b, no limit on their number. The one 0.31 behind returns once they all died, solved already.
+    EXPECT_EQ((Names{"solve a", "solve far", "solve b", "solve c", "solve d", "expand b", "expand c", "expand d",
+                     "expand a", "release far", "expand far"}),
+              g.log);
+    ASSERT_EQ(5u, g.ranked.size());
+    for (const auto& [name, event] : g.ranked) {
+        EXPECT_NEAR(10. - g.ends.at(name).x, test::number(key(event, "guideDistance")), 1e-12) << name;
+        EXPECT_TRUE(test::is(key(event, "guide"), "goal"));
+        EXPECT_EQ(name != "far", is_truthy(key(event, "kept"))) << name;
+        // Named by its solved program, with the id it was taken under: a later release has only the solved id.
+        EXPECT_FALSE(json_eq(key(event, "candidate"), key(event, "source"))) << name;
+    }
+    EXPECT_FALSE(g.state().mixed_guides);
+    // It waits for every one of them, the last in rank too.
+    GroupRun live;
+    live.run.guide_points = kGuideAlongX;
+    live.ends = g.ends;
+    for (const char* name : {"a", "far", "b"}) live.add(name, "A");
+    live.run.live = [&] { return std::vector<Program>{live.initial.at(0)}; };
+    live.go();
+    EXPECT_EQ((Names{"solve a", "solve far", "solve b", "expand b", "expand a"}), live.log);
+}
+
+TEST(SiblingGroupTests, SiblingsRankByWhereOneFreeTickTakesThem) {
+    // Both held at one edge, as walking steps are: the faster one is ahead.
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"slow", {5., 0., .1}}, {"fast", {5., 0., .5}}};
+    g.add("slow", "A");
+    g.add("fast", "A");
+    g.go();
+    EXPECT_EQ((Names{"solve slow", "solve fast", "expand fast", "release slow", "expand slow"}), g.log);
+}
+
+TEST(SiblingGroupTests, OfSiblingsThatEndAlikeTheFirstIsExpandedAndTheOthersAreHeld) {
+    // Two overlapping rectangles solved to one point, a runner-up included, within the solver's precision.
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"a", {5., 0., .1, .1}}, {"b", {5. - 9e-4, 9e-4, .1 - 9e-4, .1 + 9e-4}}, {"b2", {5., 0., .1, .1}}};
+    g.runner_ups["b"] = {"b2"};
+    g.add("a", "A");
+    g.add("b", "A");
+    g.go();
+    // The held ones can still allow a path a's rows do not, so they come back once a died, and one of them stands for
+    // both again.
+    EXPECT_EQ((Names{"solve a", "solve b", "expand a", "release b", "release b2", "expand b2", "release b",
+                     "expand b"}),
+              g.log);
+    // The same score at different points, or one point at different speeds, is no duplicate.
+    for (const GroupRun::End& other : {GroupRun::End{5., .1, .1, -.1}, GroupRun::End{5. - 2e-3, 0., .1 + 2e-3, 0.},
+                                       GroupRun::End{5., 0., .1 - 2e-3, 0.}, GroupRun::End{5., 0., .1, 2e-3}}) {
+        GroupRun apart;
+        apart.run.guide_points = kGuideAlongX;
+        apart.ends = {{"a", {5., 0., .1, 0.}}, {"b", other}};
+        apart.add("a", "A");
+        apart.add("b", "A");
+        apart.go();
+        ASSERT_EQ(4u, apart.log.size());  // no release
+        EXPECT_EQ((std::set<std::string>{"expand a", "expand b"}),
+                  (std::set<std::string>{apart.log[2], apart.log[3]}));  // in either order: the scores tie
+        EXPECT_TRUE(is_null(get_or_null(fields(apart.ranked.at("b")), "sameEnd")));
+    }
+}
+
+TEST(SiblingGroupTests, AHeldSiblingReturnsAfterTheExpandedOnesFallbacksAndBeforeItsDecisions) {
+    // k is expanded and h held, both under P. P's fallback waits for h; k's own comes back before h, though its queue
+    // key is later.
+    const auto fallbacks = [](GroupRun& g) {
+        g.run.guide_points = kGuideAlongX;
+        g.run.priority = [](const Program& p) {
+            return PriorityKey{p.profile.duration, 0, p.notes.priority_turnaround.value_or(false) ? 5 : 1, ""};
+        };
+        g.ends = {{"k", {6.}}, {"h", {5.}}};
+        g.parents = {{"k", "P"}, {"h", "P"}, {"of k", "k"}, {"of P", "P"}};
+        g.add("k", "A");
+        g.add("h", "A");
+        g.reserve("of k", "k", 1);
+        g.reserves.at("reserve of k").programs[0].notes.priority_turnaround = true;
+        g.reserve("of P", "P", 0);
+    };
+    GroupRun g;
+    fallbacks(g);
+    g.go();
+    EXPECT_EQ((Names{"solve k", "solve h", "expand k", "release of k", "expand of k", "release h", "expand h",
+                     "release of P", "expand of P"}),
+              g.log);
+    // Nothing returns while the frame still works on something below k.
+    GroupRun live;
+    fallbacks(live);
+    live.run.live = [&] { return std::vector<Program>{live.initial.at(0)}; };
+    live.go();
+    EXPECT_EQ((Names{"solve k", "solve h", "expand k"}), live.log);
+    // An arrival below k was validated: h never returns, and neither do the fallbacks of k and P.
+    live.run.live = nullptr;
+    for (const char* node : {"k", "P", kFrameStart}) live.state().succeeded_nodes->push_back(node);
+    live.state().exhausted = false;
+    live.go();
+    EXPECT_EQ((Names{"solve k", "solve h", "expand k"}), live.log);
+}
+
+TEST(SiblingGroupTests, ADecisionWhoseSiblingIsHeldBehindAnothersDoesNotWaitForItAfterAnArrival) {
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"k", {6.}}, {"h", {5.}}};
+    g.parents = {{"k", "A"}, {"h", "B"}, {"of B", "B"}};
+    g.add("k", "group");
+    g.add("h", "group");
+    g.reserve("of B", "B", 0);
+    g.run.live = [&] { return std::vector<Program>{g.initial.at(0)}; };  // the frame still scores an arrival below k
+    g.go();
+    EXPECT_EQ((Names{"solve k", "solve h", "expand k"}), g.log);
+    g.run.live = nullptr;
+    for (const char* node : {"k", "A", kFrameStart}) g.state().succeeded_nodes->push_back(node);
+    g.go();
+    EXPECT_EQ((Names{"solve k", "solve h", "expand k", "release of B", "expand of B"}), g.log);
+}
+
+// A guide plan start, turn, goal whose anchor `turn` (an edge x 4 to 6 at z 0) turns players back: from x 3 on they are
+// inside its turn and head for the goal behind them.
+GuidePlan turning_guides() {
+    GuidePlan out;
+    out.anchors = {"start", "turn", "goal"};
+    out.points = {GuidePoint{0., 1., 0.}, GuidePoint{4., 1., 0.}, GuidePoint{-5., 1., 0.}};
+    out.sets = {{{0., 1., 0., 0., 1., 0.}}, {{4., 1., 0., 6., 1., 0.}}, {{-5., 1., 0., -5., 1., 0.}}};
+    GuideTurn turn;
+    turn.index = 1;
+    turn.anchor = "turn";
+    turn.id = "turn";
+    turn.normal = {1., 0.};
+    turn.offset = 3.3;
+    turn.margin = .3;
+    turn.spans = {0, 1};
+    out.turns = {turn};
+    return out;
+}
+
+TEST(SiblingGroupTests, OnlySiblingsWithTheFurthestGuideAreRanked) {
+    // b and c are inside the turn, their guide the goal, though a is far nearer to its own.
+    GroupRun g;
+    g.run.guides = turning_guides();
+    g.ends = {{"a", {2.9}}, {"b", {3.2}}, {"c", {3.1}}, {"a2", {2.}}};
+    g.add("a", "A");
+    g.add("b", "A");
+    g.add("c", "A");
+    g.add("a2", "A");
+    g.go();
+    // The others are held, however near, and are a group of their own once b and c died.
+    EXPECT_EQ((Names{"solve a", "solve b", "solve c", "solve a2", "expand c", "expand b", "release a", "release a2",
+                     "expand a", "release a2", "expand a2"}),
+              g.log);
+    ASSERT_TRUE(g.state().mixed_guides);
+    ASSERT_EQ(1u, g.state().mixed_guides->size());  // the second group's guides are alike
+    const MixedGuides& mixed = g.state().mixed_guides->at(0);
+    EXPECT_EQ("A", mixed.sibling);
+    EXPECT_EQ((std::vector<std::tuple<std::string, std::string>>{
+                  {"a", "turn"}, {"b", "goal"}, {"c", "goal"}, {"a2", "turn"}}),
+              mixed.guides);
+}
+
+TEST(SiblingGroupTests, TheGuideDistanceIsToTheNearestPartOfTheSet) {
+    FrontierRun run(test::flat_scene());
+    run.guides = turning_guides();
+    const auto at = [&](double x, double z, double vx, double vz) {
+        Program p = root(run.scene);
+        p.notes.decision_point = std::vector<double>{x, z};
+        p.notes.decision_velocity = std::vector<double>{vx, vz};
+        const GuideDistance d = guide_distance(run.node_search(), p);
+        return std::tuple(d.index, d.face, d.blocks);
+    };
+    const auto turn = [](double blocks) { return std::tuple(std::int64_t{1}, std::string("turn"), blocks); };
+    EXPECT_EQ(turn(std::hypot(1.5, 3.)), at(2., 4., .5, -1.));  // to the edge's end
+    // Which guide it is, is judged at the solved position (x 2.9, outside the turn), not at the free tick (x 5, inside
+    // it), which faces the middle of the edge.
+    EXPECT_EQ(turn(4.), at(2.9, 4., 2.1, 0.));
+    EXPECT_EQ(std::tuple(std::int64_t{2}, std::string("goal"), 8.), at(3.1, 0., -.1, 0.));
+    run.guides->points.resize(1);  // no guide left
+    EXPECT_THROW(at(2., 4., 0., 0.), std::invalid_argument);
+}
+
+TEST(SiblingGroupTests, AProgramWithoutANodeSolveIsExpandedUnsolved) {  // a run tick at a turnaround
+    GroupRun g;
+    g.add("run", "A", false);
+    g.add("run2", "A", false);
+    g.go();
+    EXPECT_EQ((Names{"expand run", "expand run2"}), g.log);
+}
+
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
 std::optional<std::string> side(const Program& p) {
     const ConstraintRow* last = nullptr;
@@ -596,8 +1009,8 @@ std::optional<std::string> side(const Program& p) {
 Value held_sides(const Continuation& state) {
     std::vector<std::string> out;
     for (const auto& [node, h] : state.alternatives.value().items)
-        if (h.side && !h.next)
-            out.emplace_back(codec::enum_name(h.programs.at(0).notes.side_variant.value().side));
+        if (h.behind && !h.next)
+            out.emplace_back(codec::enum_name(h.programs.at(0).notes.side_variant.value().crossings.at(0).side));
     std::sort(out.begin(), out.end());
     Array list;
     for (const std::string& s : out) list.push_back(text(s));
@@ -637,6 +1050,8 @@ struct SideRun {
     Array log;
     Continuation state;
     std::vector<Program> emitted;
+    int expanded_alternatives = 0;
+    std::optional<std::size_t> solved_before_expansion;  // the solves before the first solved program was expanded
     Termination termination = Termination::running;
 };
 
@@ -667,12 +1082,21 @@ SideRun side_frontier(const SideOptions& o) {
     context.state = boundary_state(start);
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(start);
     std::optional<Program> root;
+    // The run tick that stays in a rectangle holding the start point (a run may also cross into one meeting it).
+    const auto stays = [&](const Program& child) {
+        const Region r = contact_rectangle(child.profile.position_constraints, child.profile.case_events,
+                                           child.profile.contact_events.back())
+                             .value();
+        const double x = s.initial.position[0], z = s.initial.position[2];
+        return r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3];
+    };
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
         std::optional<Program> child = append_choice(start, choice, 40);
-        if (child && child->terminal_support == start_block) {
+        if (child && child->terminal_support == start_block && stays(*child)) {
             root = std::move(child);
             break;
         }
@@ -713,15 +1137,15 @@ SideRun side_frontier(const SideOptions& o) {
     };
     run.eligible = [&keep](Program& p) { return keep(p); };
     run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
-        const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
-        const Value tag_side = p.notes.side_variant ? codec::encode(p.notes.side_variant->side) : kNull;
+        EXPECT_FALSE(p.notes.alternative_of);  // a solve's runner-ups are solved already
+        const Value tag_side =
+            p.notes.side_variant ? codec::encode(p.notes.side_variant->crossings.at(0).side) : kNull;
         // An untagged side is a backward variant (O10), restored after the decision's sides.
         const Value logged = !is_null(tag_side) || !side(p) ? tag_side : text("backward " + *side(p));
-        out.log.push_back(alternative ? text("alternative") : logged);
+        out.log.push_back(logged);
         // The evaluated program comes back without its tag, as branch_program returns it.
         Program program = p;
         program.notes.side_variant.reset();
-        if (alternative) alternatives.push_back(program);
         std::string status = "slack";
         if (!is_null(tag_side))
             if (auto found = o.outcomes.find(as_text(tag_side)); found != o.outcomes.end()) status = found->second;
@@ -729,10 +1153,11 @@ SideRun side_frontier(const SideOptions& o) {
         const bool forward = tag && tag->forward;
         if (forward) {
             // The tag carries the forward's own keep-outside row, shifted onto the child's take-off.
+            const ConstraintRow& row = tag->crossings.at(0).row;
             bool found = false;
             for (const ConstraintRow& r : p.profile.position_constraints)
-                found = found || (r.t1 == 1 && json_eq(to_value(tag->row), to_value(r)));
-            EXPECT_TRUE(found) << dumps(to_value(tag->row), false, true);
+                found = found || (r.t1 == 1 && json_eq(to_value(row), to_value(r)));
+            EXPECT_TRUE(found) << dumps(to_value(row), false, true);
             forwards.push_back(program);
         }
         auto side_of = [](const std::string& s) { return s == "tight" ? SideOutcome::tight : SideOutcome::slack; };
@@ -749,6 +1174,7 @@ SideRun side_frontier(const SideOptions& o) {
                 std::optional<std::string>{digest(array({text(node), text("alternative"), integer_value(0)}))};
             h.notes.alternative_of = node;
             h.notes.needs_node_solve = true;
+            alternatives.push_back(h);
             result.siblings.push_back(std::move(h));
         }
         if (forward) result.side_outcome = side_of(status);
@@ -765,6 +1191,13 @@ SideRun side_frontier(const SideOptions& o) {
                         GuidePoint{x + number(leg.at(0)), y, z + number(leg.at(1))}};
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
+    run.record = [&](const Value& event) {
+        if (!test::is(get_or_null(fields(event), "fate"), "expanded")) return;
+        const Value node = get_or_null(fields(event), "node");
+        for (const Program& h : alternatives)
+            if (test::is(node, h.notes.decision_node->value().c_str())) ++out.expanded_alternatives;
+        if (!is_null(node) && !out.solved_before_expansion) out.solved_before_expansion = out.log.size();
+    };
     MovementSettings cfg = movement_settings(s);
     cfg.max_prefixes = o.max_prefixes;
     Generation generation;
@@ -792,19 +1225,21 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
     for (const SideVariantRecord& v : *r.state.side_variants)
-        record[std::string(codec::enum_name(v.side))] = codec::encode(v);
+        record[std::string(codec::enum_name(v.crossings.at(0).side))] = codec::encode(v);
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), array(names)));
     ASSERT_TRUE(record.count("X-"));
     const Value minus = record.at("X-");
     const Value forwards = key(minus, "forwards");
-    ASSERT_EQ(1u, items(forwards).size());  // (forward, side), = ...
+    ASSERT_EQ(1u, items(forwards).size());  // (forward, its crossings' sides), = ...
     const Value pair = items(forwards).at(0);
     ASSERT_EQ(2u, items(pair).size());
-    const Value forward = items(pair).at(0), forward_side = items(pair).at(1);
-    EXPECT_TRUE(json_eq(array({text("Z-"), object({{as_text(forward), text("slack")}}), text("slab_boost"), text("target")}),
-                      array({forward_side, key(minus, "outcomes"), key(minus, "case"), key(minus, "face")})));
+    const Value forward = items(pair).at(0), forward_sides = items(pair).at(1);
+    const Value crossing = items(key(minus, "crossings")).at(0);
+    EXPECT_TRUE(json_eq(array({json(R"(["Z-"])"), object({{as_text(forward), text("slack")}}), text("slab_boost"),
+                               text("target")}),
+                        array({forward_sides, key(minus, "outcomes"), key(crossing, "case"), key(crossing, "face")})));
     // Once the forward's branch died, both are restored, then the decision's backward Z+ side (O10).
     r = side_frontier(corridor_long());
     ASSERT_FALSE(r.log.empty());
@@ -825,6 +1260,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
+        EXPECT_EQ(std::optional<std::size_t>(3), r.solved_before_expansion);  // the sides join the forward's group
         // The live forward keeps the decision alive, so its backward Z+ side (O12) stays held. (No blip enters across
         // Z+: it would land on the corridor beyond the target's Z+ side, past the corridor's end.)
         std::size_t held_backward = 0;
@@ -845,17 +1281,18 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
 }
 
 TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
-    // The forward's node sibling sits beside it under the decision, not below it.
+    // The forward's node sibling sits beside it under the decision, not below it. It is expanded with the forward's
+    // group, with no check of its own.
     SideOptions o = corridor_long();
     o.alternative = true;
     o.live = Live::alternatives;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_EQ(1, r.expanded_alternatives);
     o.live = Live::none;
     r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"], "backward Z+"])"),
-                      array({slice(r.log, 0, 2), sorted_texts(items(slice(r.log, 2, r.log.size() - 1))),
-                             r.log.back()})));
+    EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], "backward Z+"])"),
+                      array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size() - 1))), r.log.back()})));
 }
 
 TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFails) {
@@ -907,7 +1344,9 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
         for (const SideForward& f : v.forwards) nodes.insert(std::get<0>(f).value());
     ASSERT_EQ(1u, nodes.size());  // forward, = {...}
     ASSERT_TRUE(saved.succeeded_nodes.has_value());
+    // As the search records an arrival: its node and every ancestor, here the frame's start.
     saved.succeeded_nodes->push_back(*nodes.begin());
+    saved.succeeded_nodes->push_back(kFrameStart);
     again.continuation = saved;
     const SideRun r = side_frontier(again);
     EXPECT_TRUE(json_eq(json(R"([[], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
@@ -992,7 +1431,7 @@ Continuation side_state() {
     OrderedMap<HeldAlternative> alternatives;
     alternatives["run"] = held({decision("run", "P")}, Watch{named("forward"), named("side")});
     HeldAlternative side_held = held({decision("side", "P")}, Watch{named("forward")});
-    side_held.side = std::vector<std::string>{"forward"};
+    side_held.behind = std::vector<std::string>{"forward"};
     alternatives["held"] = std::move(side_held);
     Continuation s = state(parents({{"forward", "P"}, {"side", "P"}, {"run", "P"}, {"child", "forward"}}), std::move(alternatives));
     s.side_reserves.emplace();
@@ -1017,7 +1456,7 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     s = side_state();
     SideReserve reserve;
     reserve.programs = {decision("side", "P")};
-    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, AxisSide::z_minus}};
+    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, {AxisSide::z_minus}}};
     s.side_reserves = std::vector<SideReserve>{reserve};
     std::vector<std::pair<std::string, HeldAlternative>>& entries = s.alternatives->items;
     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.first == "held"; }), entries.end());

@@ -18,9 +18,9 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/result.hpp"
-#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/transfer_table.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
@@ -58,8 +58,8 @@ public:
     const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
     const std::vector<const Face*>& top_faces() const { return geometry_.contact_faces(1, 1); }
-    // The airtime table from `launch` (movement/airtimes.hpp), built once per launch; empty for none.
-    const std::vector<LaunchJump>& airtimes(const std::optional<Launch>& launch);
+    // The transfer table from `launch` (movement/transfer_table.hpp), built once per launch; empty for none.
+    const TransferTable& transfers(const std::optional<Launch>& launch);
 
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
@@ -72,6 +72,10 @@ public:
     // the program's node and leg solves share it: a leg's goal face and terminal check leave the model unchanged.
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
+    // What analyzed() cached for `program`, built by an earlier call (the screen's); both null when either is not in
+    // the cache. Never builds, counts or refreshes.
+    std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> cached_analysis(
+        const std::shared_ptr<const Program>& program) const;
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
     // The approach envelopes holding approach state `state` (the question's last: a motion phase of input t needs t + 1).
     // A state past the horizon, the approach's last state, or an approach that can't be built, is an error.
@@ -95,12 +99,6 @@ public:
     // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis);
 
-    // The ways a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), each as its
-    // rows at the context's end state: walk_off_faces' options; nullopt without a launch face. None logs the exclusion,
-    // its region the reach at that state.
-    std::optional<std::vector<std::vector<ConstraintRow>>> walk_off(const GenerationContext& context,
-                                                                    const Region& landing, const GateLabel& label);
-
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
     const NumericalResult* answer(const std::string& kind, const std::string& fingerprint) const;
@@ -109,13 +107,11 @@ public:
     const GateMetrics& metrics() const { return metrics_; }
     std::int64_t checked = 0;
     std::vector<GateExclusion> exclusions;
-    // Test seam: builds an approach's choice in place of the normal event choice from the context's state; empty
-    // calls event_choice.
+    // Test seam: builds an approach's choice from the context's state; empty takes the free trace's first inputs.
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
-    // Test seam: given a query_many or walk_off call's label and jumping flag, a verdict answers every box of it in
-    // place of the real check (for walk_off: ruled out, no way; else no launch face); empty, or nullopt, runs the
-    // real check.
+    // Test seam: given a query_many or rows_together call's label and jumping flag, a verdict answers the whole call in
+    // place of the real check; empty, or nullopt, runs the real check.
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
     // compile_coefficients.
@@ -127,6 +123,12 @@ private:
                                     const std::function<std::shared_ptr<const T>()>& build);
     template <class T>
     const T& remember(const std::string& key, const std::function<T()>& build);
+    // The cache's entry under `key`, null when absent; never builds, counts or refreshes.
+    template <class T>
+    std::shared_ptr<const T> peek(const std::string& key) const;
+    // The cache keys prepared() and analyzed() file `program` under.
+    std::string prepared_key(const Program& program, bool require_complete) const;
+    std::string analysis_key(const GatePrepared& prepared, const Program& program) const;
 
     Scene scene_;
     std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys
@@ -138,17 +140,15 @@ private:
     // approaches and horizons: insertion order, at most 512 (a hit does not refresh).
     std::list<std::pair<std::string, std::any>> approaches_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> approach_index_;
-    // One airtime table per launch (top, feet height, supported): a scene's few tops, never evicted.
-    std::map<Launch, std::vector<LaunchJump>> airtimes_;
+    // One transfer table per launch (top, feet height, supported): a scene's few tops, never evicted.
+    std::map<Launch, TransferTable> transfers_;
 };
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-// The contact tops in the launch face's table of `kind`, in table order; every contact top without a launch face.
-std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind);
-// The landing set an approach from the decision reads: a grounded decision's no-jump approach walks off the launch
-// face; a jump, or an airborne decision's continuing flight, reads the jump's.
-FaceTableKind landing_kind(const GenerationContext& context, bool jumping);
+// The landing set an approach from the decision reads: a no-jump approach walks off the launch face; a jump reads the
+// jump's. Every decision is grounded.
+FaceTableKind landing_kind(bool jumping);
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
@@ -159,8 +159,5 @@ std::optional<SpaceBox> approach_state(const GenerationContext& context, std::in
 // known reach, none when it is out of reach. heuristics/backward.hpp measures this part.
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping);
-// The gate's walk_off; nullopt without a gate.
-std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
-                                                                      const Region& landing, const GateLabel& label);
 
 }  // namespace pkc

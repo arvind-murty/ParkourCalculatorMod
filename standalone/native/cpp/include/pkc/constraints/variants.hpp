@@ -25,7 +25,7 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 38;  // the variants' generation policy version
+inline constexpr std::int64_t kGenerationPolicy = 47;  // the variants' generation policy version
 inline constexpr std::int64_t kVariantStateVersion = 24;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
@@ -188,11 +188,10 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 struct SwitchWindow {
     std::int64_t lo = 0, hi = -1, start = 0;
     bool forward = false;
-    // The window's last jump has no landing by `through`: the jump after the hit's is wanted and missing or cut in the
-    // air at `through` (a ceiling hit's), or the hit's own jump is cut there.
+    // The jump after the hit's is wanted and starts at the program's end (`through`): every program ends grounded.
     bool past_end = false;
     // A side face's: the last face the program stands on at or before the end of the hit's jump: its landing, or the
-    // stepping case's face; for a jump cut in the air the face it left, else the start face.
+    // stepping case's face; the start face with nothing stood on yet.
     std::string after;
 };
 // The switch window of a hit on `face` at movement `tick` stopped at `at`, against the path `positions` (states

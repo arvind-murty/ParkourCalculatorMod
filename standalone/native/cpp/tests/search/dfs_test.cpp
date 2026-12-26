@@ -610,6 +610,7 @@ Value setup_arrival(const Scene& prepared) {
         context.state = boundary_state(parent);
         context.max_inputs = 30;
         context.scene = scene;
+        context.launch = AnchorScene(scene->scene).launch_of(parent);
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
                 c.profile.jump[0]) {
@@ -1115,8 +1116,8 @@ std::function<Value(std::int64_t)> best_at(const char* point) {
     };
 }
 
-// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the take-off log of a real-frontier run, and `targets`,
-// `next`, `face` and `candidates` are their public parts on the frame root.
+// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the take-off
+// log of a real-frontier run, and `next`, `face` and `candidates` are their public parts on the frame root.
 TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     Tree t;
     t.request = anchor_tree_request();
@@ -1126,7 +1127,8 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
     // The take-off search ran for the root's decision.
     const std::vector<Value> frame0 = takeoff_entries(a, 0);
-    EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
+    EXPECT_TRUE(
+        has_entry_for_node(entries_keyed(frame0, R"(["face", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
     // gets no take-off search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
@@ -1152,16 +1154,12 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     ASSERT_TRUE(rp.terminal_support.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
     const std::string face = *rp.terminal_support;
-    const EntryKey mid{EntryKind::anchor, "mid"};
-    EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
-                 std::set<EntryKey>{mid}));
-    EXPECT_TRUE(anchors.advantageous_targets(rp, program_from_value(extend(s, root, "goal", 10)), next).empty());
+    const EntryKey mid{EntryKind::face, "mid", std::nullopt};
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
-    for (const TakeoffEntry& e :
-         faster_takeoff_entries(gate, Launch{face, rp.profile.position.back(), true}, next, types))
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{face, rp.profile.position.back(), true}, types))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1173,6 +1171,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     context.state = boundary_state(rp);
     context.max_inputs = 20;
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(rp);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         auto child = append_choice(rp, choice, 20);
@@ -1212,7 +1211,9 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     Tree t;
     t.request = anchor_tree_request({json(R"({"id": "pad", "boxes": [[2, 0, 0, 3, 1, 1]]})"),
                                      json(R"({"id": "rest", "boxes": [[3, 0, 0, 4, 1, 1]]})")});
-    t.anchor_search = mid_anchor_search();
+    // pad is the first anchor, so the search stands on pad+rest: from start, mid (no jump-now reaches it) has its own
+    // run-up jump, which would reach it past pad+rest.
+    t.anchor_search = json(R"({"anchors": ["pad", "mid"], "observability": true, "solveEveryDecisionLevels": 1})");
     t.calls = 1000;
     t.node_best = best_at("[2.5, 0.5]");
     const TreeRun r = run_tree(t);
@@ -1655,29 +1656,42 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
     };
     const Scene s = scene();
     const Value p = extend(s, empty_history(s), "mid", 10);
-    const auto variant = [&](const std::string& node, bool forward, std::int64_t t1, const std::string& cmp, double rhs) {
+    using Row = std::tuple<std::int64_t, std::string, double>;  // t1, cmp, rhs
+    auto crossing = [](const Row& r) {
+        const auto& [t1, cmp, rhs] = r;
+        return object({{"row", object({{"mode", text("Z")}, {"t1", integer_value(t1)}, {"cmp", text(cmp)},
+                                       {"rhs", real(rhs)}, {"name", text("case:outside")}})},
+                       {"case", text("normal_step")},
+                       {"face", text("mid")},
+                       {"side", text(cmp == "LE" ? "Z-" : "Z+")}});
+    };
+    // A tag judged at each of `rows`, in order.
+    const auto variant = [&](const std::string& node, bool forward, const std::vector<Row>& rows) {
         Object q = fields(p);
         put(q, "decisionNode", text(node));
+        Array crossings;
+        for (const Row& r : rows) crossings.push_back(crossing(r));
         put(q, "sideVariant", object({{"key", text("0123456789abcdef")},
                                       {"forward", boolean(forward)},
-                                      {"row", object({{"mode", text("Z")}, {"t1", integer_value(t1)}, {"cmp", text(cmp)},
-                                                      {"rhs", real(rhs)}, {"name", text("case:outside")}})},
-                                      {"case", text("normal_step")},
-                                      {"face", text("mid")},
-                                      {"side", text(cmp == "LE" ? "Z-" : "Z+")}}));
+                                      {"crossings", array(std::move(crossings))}}));
         return object(std::move(q));
     };
     Object outcomes;
     Value q;
-    for (const auto& [t1, cmp, rhs] : std::vector<std::tuple<std::int64_t, std::string, double>>{
-             {3, "LE", 1.}, {4, "LE", 1.}, {5, "LE", 1.}, {4, "GE", .9992}}) {
-        q = variant("node:" + std::to_string(t1) + cmp, true, t1, cmp, rhs);
-        outcomes.emplace_back(std::to_string(t1) + cmp, key(check(q), "sideOutcome"));
+    for (const Row& r : std::vector<Row>{{3, "LE", 1.}, {4, "LE", 1.}, {5, "LE", 1.}, {4, "GE", .9992}}) {
+        q = variant("node:" + std::to_string(std::get<0>(r)) + std::get<1>(r), true, {r});
+        outcomes.emplace_back(std::to_string(std::get<0>(r)) + std::get<1>(r), key(check(q), "sideOutcome"));
     }
     outcomes.emplace_back("again", key(check(q), "sideOutcome"));
-    const Value held = check(variant("node:held", false, 4, "LE", 1.));
-    EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight"})"),
-                      object(outcomes)));
+    // Judged at two crossings: tight when either row binds (here the second alone), slack when neither does.
+    outcomes.emplace_back("3LE,4LE", key(check(variant("node:two", true, {{3, "LE", 1.}, {4, "LE", 1.}})),
+                                         "sideOutcome"));
+    outcomes.emplace_back("3LE,5LE", key(check(variant("node:none", true, {{3, "LE", 1.}, {5, "LE", 1.}})),
+                                         "sideOutcome"));
+    const Value held = check(variant("node:held", false, {{4, "LE", 1.}}));
+    EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight",
+                                 "3LE,4LE": "tight", "3LE,5LE": "slack"})"),
+                        object(outcomes)));
     const NodeEntry* saved = check.nodes.find("node:4GE");
     ASSERT_NE(nullptr, saved);
     EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), saved->side_outcome);
@@ -1691,9 +1705,9 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     const Value p = extend(s, empty_history(s), "mid", 10);
     Object q = fields(p);
     put(q, "decisionNode", text("node:forward"));
-    put(q, "sideVariant", json(R"({"key": "0123456789abcdef", "forward": true,
-        "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"},
-        "case": "normal_step", "face": "mid", "side": "Z-"})"));
+    put(q, "sideVariant", json(R"({"key": "0123456789abcdef", "forward": true, "crossings": [
+        {"row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"},
+         "case": "normal_step", "face": "mid", "side": "Z-"}]})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     Scene mid = s;
@@ -2155,6 +2169,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         c.state = boundary_state(p);
         c.max_inputs = 40;
         c.scene = generation_scene;
+        c.launch = AnchorScene(generation_scene->scene).launch_of(p);
         c.decision_point = decision_point;
         return c;
     };
@@ -2186,7 +2201,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
             if (const Value* v = get(fields(root_value), f)) put(child, f, *v);
         SideVariant tag = *boosts[0].side_variant;
-        tag.row.t1 = p.profile.duration;
+        tag.crossings.at(0).row.t1 = p.profile.duration;
         put(child, "decisionNode", text("forward:" + std::to_string(k)));
         put(child, "decisionParent", get_or_null(fields(root_value), "decisionNode"));
         put(child, "decisionDepth", integer_value(1));

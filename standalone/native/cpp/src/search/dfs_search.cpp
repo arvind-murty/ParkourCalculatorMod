@@ -357,10 +357,8 @@ std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
 }
 
 Objective DfsSearch::program_objective(const Program& program) {
-    // The objective the program's creation screen built (search/node.cpp), from the same cached preparation and
-    // analysis, so its node solve's first relaxed call reuses the screen's.
+    // The node solve's objective, from the preparation and analysis the program's screen cached (search/node.cpp).
     const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
-    if (!prepared) return options_.scene.objective;  // the solve stops at its vertical schedule first
     // Its screen excluded a program whose envelopes contradict; a frame-end program drops only repair rows, so its
     // envelopes are at least as wide.
     return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
@@ -489,8 +487,6 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& c
         // A frame with a validated finish never reopens reserved work (commit_finish).
         if (f.validated_finish.value_or(false)) retire_reserve(f, state_.minimum_run_exclusions.back());
     }
-    viability_checked_ += effects.viability_checked;
-    viability_excluded_ += effects.viability_excluded;
 }
 
 // ---- bounds and eligibility
@@ -659,9 +655,7 @@ void DfsSearch::generate(Frame& f) {
     h.apply = [this, &f](const NodeEffects& effects, const std::string& context_id) {
         apply(effects, f, context_id);
     };
-    h.ordinary = [](const Program& p) {
-        return boundary_state(p).on_ground && !p.notes.decision_turnaround.value_or(false);
-    };
+    h.ordinary = [](const Program& p) { return !p.notes.decision_turnaround.value_or(false); };
     h.termination = [this] { return hooks_.termination(); };
     if (options_.records)
         h.record = [this, &f](SearchEvent event) {
@@ -747,15 +741,8 @@ QueryService DfsSearch::node_service(const Program& program, std::int64_t span, 
 SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args) {
     const double started = hooks_.monotonic();
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, args.landing);
-    if (!prepared) {
-        SolveResult unscheduled;
-        unscheduled.status = NumericalStatus::unknown;
-        unscheduled.termination = Termination::vertical_schedule;
-        unscheduled.attempts.emplace();
-        unscheduled.contact_attempts.emplace();
-        unscheduled.work.emplace().counts["solverCalls"] = 0;
-        return unscheduled;
-    }
+    // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
+    if (!prepared) fail("A leg solve needs its program's preparation");
     Route route = prepared->route;
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
@@ -1083,6 +1070,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
         } else {
             if (Continuation* continuation = f.generation.continuation()) {
                 Program linked = p;
+                if (!linked.notes.sibling) linked.notes.sibling = sibling_key(linked);  // reserved before it was linked
                 if (!p.notes.decision_node) {
                     // Screened before it was linked: its subtree keeps the node that reserved it from being exhausted.
                     const std::string node =

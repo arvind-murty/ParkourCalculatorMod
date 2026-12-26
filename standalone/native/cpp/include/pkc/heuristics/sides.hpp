@@ -2,6 +2,7 @@
 // Index: docs/design/ANCHOR_POLICY_DECISIONS.md#heuristics-index.
 #pragma once
 
+#include <cstddef>
 #include <set>
 #include <vector>
 
@@ -30,5 +31,14 @@ enum class SideRole { forward, held, behind, against_guide };
 SideRole side_role(const ConstraintRow& entered, const std::vector<ConstraintRow>& edges,
                    const std::vector<double>& point, const std::set<Move>* allowed,
                    const std::vector<ConstraintRow>& hit = {});
+
+// A move's role from its judged crossings' roles, in the move's order (one or two; a grind's or corner jump cancel's
+// crossing first): the first backward one (behind or against_guide) with its index, which makes the move backward;
+// else forward when every crossing is forward; else held. One crossing gives its own role.
+struct MoveRole {
+    SideRole role = SideRole::held;
+    std::size_t crossing = 0;  // the crossing that decided a backward role
+};
+MoveRole move_role(const std::vector<SideRole>& roles);
 
 }  // namespace pkc

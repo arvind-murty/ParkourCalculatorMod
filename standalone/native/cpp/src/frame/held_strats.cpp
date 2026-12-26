@@ -40,6 +40,7 @@ std::vector<MovementChoice> choices_from(const GenerationContext& base, const Pr
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
     context.max_inputs = base.max_inputs - program.profile.duration;
+    context.launch = AnchorScene(context_scene(context)).launch_of(program);  // as the search sets it
     std::vector<MovementChoice> out;
     for (const MovementType kind : kinds)
         for (MovementChoice& choice : generate_choices(kind, context)) out.push_back(std::move(choice));
@@ -139,13 +140,14 @@ std::vector<HeldStrat> landings_on(const GenerationContext& unconfined, const He
             keep(appended(from, *child, choice), *onto);
             continue;
         }
-        const HeldStrat airborne = appended(from, *child, choice);
-        // From the air a landing is free flight or a stepping case (the ceiling generator starts from the ground).
+        const HeldStrat unsupported = appended(from, *child, choice);
+        // A move ending grounded with no support of its own (a blip-up or corner case, on a pretend face): a landing
+        // is the move after it, free flight or a stepping case.
         for (const MovementChoice& landing : choices_from(base, *child, {MovementType::normal, MovementType::stepping})) {
             const std::string* there = lands_on(landing);
             if (!there || !faces.count(*there) || jumps(landing)) continue;
             if (const std::optional<Program> landed = append_screened(base, *child, landing))
-                keep(appended(airborne, *landed, landing), *there);
+                keep(appended(unsupported, *landed, landing), *there);
         }
     }
     std::stable_sort(out.begin(), out.end(),

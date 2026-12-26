@@ -590,6 +590,7 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
     context.max_inputs = 30;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
+    context.launch = AnchorScene(scene).launch_of(start);
     std::optional<Program> program;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context))
         if (!program && choice.profile.jump.front() && choice.terminal_support == goal)
@@ -875,6 +876,7 @@ Program stepped(const Scene& scene, const Program& parent, MovementCase kind, co
     context.max_inputs = 30;
     context.program = std::make_shared<const Program>(parent);
     context.state = boundary_state(parent);
+    context.launch = AnchorScene(scene).launch_of(parent);
     context.cases = std::set<MovementCase>{kind};
     for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
         for (const CaseEvent& e : c.profile.case_events)
@@ -925,7 +927,10 @@ TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired
     REQUIRE_WORKER();
     for (const char* bottom : {"3", "3.25"}) {
         SCOPED_TRACE(bottom);
+        // A pit's floor (top -3) lies far below, so the cancel past goal's corner still lands (a start with no landing
+        // is no transfer).
         const std::string blocks = std::string(R"([{"id": "goal", "boxes": [[3.7, 0, -0.5, 5.7, 1.5, 0.5]]},
+                                                   {"id": "pit", "boxes": [[-6, -4, -6, 9, -3, 6]]},
                                                    {"id": "ceiling", "boxes": [[2.3, )") +
                                    bottom + ", 0.85, 3.1, 4, 1]]}]";
         const Scene scene = unplanned_scene(blocks.c_str(), "[2.1, 1, 0.5]");

@@ -55,7 +55,7 @@ replays the returned acceleration vectors through the same scalar checks as
 rejects a vector outside its disk by more than `kReplayTolerance`. `deficits` reports each
 tick's relative acceleration shortfall.
 
-`RelaxedDispatch` in `solve` mode has the numerical solve's result
+`relaxed_dispatch` in `solve` mode has the numerical solve's result
 shape and is what the anchor search hands `find_route`. A feasible relaxed point
 that passes `validate_controls` returns `status: feasible` with the candidate
 (`model: relaxed_disk`, `controls`, derived facings as a seed), `backend:
@@ -184,7 +184,7 @@ The problem field `warmYaw` is a hint: validated by `prepare`, left out of
 
 ### Frame-end re-solves
 
-`RelaxedDispatch` in `full_strength` mode answers a request at full strength for the
+`relaxed_dispatch` in `full_strength` mode answers a request at full strength for the
 search's [frame-end re-solve](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)
 of a chosen witness, alarmed or not ([evidence](../../research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves)).
 After the request's disk solve (an unsupported request goes to IPOPT, and an

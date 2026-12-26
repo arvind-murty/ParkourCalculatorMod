@@ -10,16 +10,8 @@ namespace pkc::codec {
 
 template <>
 struct EnumNames<EntryKind> {
-    inline static constexpr std::array<std::pair<EntryKind, std::string_view>, 9> values{{
-        {EntryKind::anchor, "anchor"},
-        {EntryKind::ceiling, "ceiling"},
-        {EntryKind::corner_jump_cancel, "corner_jump_cancel"},
-        {EntryKind::grind, "grind"},
-        {EntryKind::landing, "landing"},
-        {EntryKind::same_face, "same_face"},
-        {EntryKind::scan, "scan"},
-        {EntryKind::slab_boost, "slab_boost"},
-        {EntryKind::step, "step"}}};
+    inline static constexpr std::array<std::pair<EntryKind, std::string_view>, 3> values{{
+        {EntryKind::face, "face"}, {EntryKind::pretend_face, "pretend_face"}, {EntryKind::same_face, "same_face"}}};
 };
 
 PKC_TEXT_CODED(EntryKey);
@@ -27,17 +19,22 @@ PKC_TEXT_CODED(EntryKey);
 template <>
 struct TextCodec<EntryKey> {
     static std::string to_text(const EntryKey& key) {
-        return dumps(array({encode(key.kind), key.name ? text(*key.name) : Value{nullptr}}), false, false);
+        Array parts{encode(key.kind), key.name ? text(*key.name) : Value{nullptr}};
+        if (key.feet) parts.push_back(real(*key.feet));
+        return dumps(array(parts), false, false);
     }
     static EntryKey from_text(const std::string& saved) {
         const Value list = loads(saved);
         const Array& parts = items(list);
-        if (parts.size() != 2) throw std::invalid_argument("an entry key is a [kind, name] list");
+        if (parts.size() != 2 && parts.size() != 3)
+            throw std::invalid_argument("an entry key is a [kind, name] or [kind, name, feet] list");
         const EntryKind kind = from_value<EntryKind>(parts[0], "kind");
-        return {kind, is_null(parts[1]) ? std::nullopt : std::optional<std::string>(as_text(parts[1]))};
+        return {kind, is_null(parts[1]) ? std::nullopt : std::optional<std::string>(as_text(parts[1])),
+                parts.size() == 3 ? std::optional<double>(from_value<double>(parts[2], "feet")) : std::nullopt};
     }
 };
 
+PKC_RECORD(SideCrossing);
 PKC_RECORD(SideVariant);
 PKC_RECORD(BackwardMeasures);
 PKC_RECORD(BackwardVerdict);
@@ -180,15 +177,8 @@ struct EnumNames<LadderTerminal> {
 
 template <>
 struct EnumNames<TakeoffSearchKind> {
-    inline static constexpr std::array<std::pair<TakeoffSearchKind, std::string_view>, 4> values{{
-        {TakeoffSearchKind::dominated, "dominated"}, {TakeoffSearchKind::next, "next"},
-        {TakeoffSearchKind::scan, "scan"}, {TakeoffSearchKind::widen, "widen"}}};
-};
-
-template <>
-struct EnumNames<ScanTarget> {
-    inline static constexpr std::array<std::pair<ScanTarget, std::string_view>, 2> values{
-        {{ScanTarget::block, "block"}, {ScanTarget::next, "next"}}};
+    inline static constexpr std::array<std::pair<TakeoffSearchKind, std::string_view>, 1> values{
+        {{TakeoffSearchKind::next, "next"}}};
 };
 PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
@@ -216,11 +206,7 @@ PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
 PKC_RECORD(LastTick);
-PKC_RECORD(TakeoffEntry);
-PKC_RECORD(KeptRun);
-PKC_RECORD(LandedOwner);
 PKC_RECORD(ExpansionLanding);
-PKC_RECORD(HeldEntry);
 PKC_RECORD(TakeoffSearch);
 PKC_RECORD(Program);
 PKC_RECORD(MovementChoice);
@@ -230,13 +216,18 @@ PKC_MEMOIZED(Profile);
 PKC_MEMOIZED(Program);
 
 template <class R, class V>
-void describe(R& s, V& v, SideVariant*) {
-    v.req("key", s.key);
-    v.req("forward", s.forward);
+void describe(R& s, V& v, SideCrossing*) {
     v.req("row", s.row);
     v.req("case", s.movement_case);
     v.req("face", s.face);
     v.req("side", s.side);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, SideVariant*) {
+    v.req("key", s.key);
+    v.req("forward", s.forward);
+    v.req("crossings", s.crossings);
 }
 
 template <class R, class V>
@@ -255,54 +246,20 @@ void describe(R& p, V& v, BackwardVerdict*) {
 }
 
 template <class R, class V>
-void describe(R& e, V& v, TakeoffEntry*) {
-    v.req("key", e.key);
-    v.req("A", e.airtime);
-    v.req("via", e.via);
-    v.opt("limit", e.limit);
-}
-
-template <class R, class V>
-void describe(R& k, V& v, KeptRun*) {
-    v.req("key", k.key);
-    v.req("total", k.total);
-    v.req("A", k.airtime);
-    v.req("nodes", k.nodes);
-}
-
-template <class R, class V>
-void describe(R& l, V& v, LandedOwner*) {
-    v.req("owner", l.owner);
-    v.req("node", l.node);
-}
-
-template <class R, class V>
 void describe(R& l, V& v, ExpansionLanding*) {
     v.req("ticks", l.ticks);
-    v.req("owner", l.owner);
+    v.req("face", l.face);
     v.opt("node", l.node);
-}
-
-template <class R, class V>
-void describe(R& h, V& v, HeldEntry*) {
-    v.req("entry", h.entry);
-    v.req("start", h.start);
 }
 
 template <class R, class V>
 void describe(R& s, V& v, TakeoffSearch*) {
     v.req("node", s.node);
     v.req("kind", s.kind);
-    v.opt("entry", s.entry);
-    v.opt("entries", s.entries);
-    v.opt("target", s.target);
-    v.opt("dead", s.dead);
+    v.opt("key", s.key);
     v.opt("landings", s.landings);
     v.opt("start", s.start);
     v.opt("N", s.landing_limit);
-    v.opt("lower", s.lower);
-    v.opt("kept", s.kept);
-    v.opt("landed", s.landed);
     v.req("round", s.round);
 }
 
@@ -532,6 +489,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionParent", n.decision_parent);
     v.opt("decisionNode", n.decision_node);
     v.opt("needsNodeSolve", n.needs_node_solve);
+    v.opt("sibling", n.sibling);
     v.opt("searchParent", n.search_parent);
     v.opt("takeoffSearch", n.takeoff_search);
     v.opt("sideVariant", n.side_variant);

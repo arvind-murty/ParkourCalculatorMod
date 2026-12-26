@@ -14,18 +14,19 @@ repeated jumps on the current face are generated.
 ## The three layers
 
 1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene, once, when the scene is
-   decoded, and the scene holds it: the face table (every merged player-space face, uniquely named), free rectangles
-   and obstacle clusters
+   decoded, and the scene holds it: the face table (every merged player-space face, uniquely named) with each
+   face's edges, touching faces and step neighbours
    ([scene surfaces](design/SCENE_SURFACES.md)). The anchor adapter (`search/anchors/adapter`) turns the anchor faces
    into one frame goal at a time (a landing on a face) and builds the guide plan with its encounter groups
    (`search/anchors/policy`). An anchor guide point is a soft objective and turn cue, not a solver wall; the geometry
    alone does not decide dynamics, contact schedule or travel time.
-2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators compose grounded,
-   air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
-   history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
+2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators build each move
+   whole, from the ground to its landing, out of the launch's transfer table (`movement/transfer_table`, which
+   simulates each move once); `program` appends a choice to an original-state program by joining its trace. The
+   interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
    screens. Before generation it skips the faces out of one flight's reach, by the launch face's reachable-faces
    table, and steps skip the tops out of one step's reach, by step neighbours; the scene's face table built both up
-   front.
+   front (a pretend face's table and each launch's transfer table are built on first use).
    The gate builds a typed one-program route directly from the scene and program, using the shared start-support,
    contact-event and movement-unit checks; JSON is used only when serializing the preparation. A plan's support
    checks carry `SupportKind`: the initial support, then each landing.
@@ -54,8 +55,9 @@ budget, compiler, gate, node solves, transfer-time bounds, final replay), and ru
 
 1. the frame's movement frontier (`search/frontier`) expands each movement type's proposals (`search/node`):
    generate, screen, accept and link;
-2. each meaningful decision gets a decision check (`search/dfs`): one node solve, compared with its peers
-   (`search/comparison`) and keyed for the queue;
+2. waiting siblings are taken together: each gets a decision check (`search/dfs`, one node solve), then the
+   competitive ones are expanded, best first; arrivals at a group's end are compared with their peers
+   (`search/comparison`);
 3. once the frame's whole queue is examined, it chooses by fewest ticks, then objective, and re-solves the chosen
    witness at full strength before committing to it
    ([frame-end re-solves](ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)).

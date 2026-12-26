@@ -43,7 +43,7 @@ enum class ClimbWallMode { fall_only };
 enum class LadderEntryFamily { front, side };
 enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
-enum class TakeoffSearchKind { dominated, next, scan, widen };
+enum class TakeoffSearchKind { next };
 
 
 using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
@@ -307,86 +307,58 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// The kind of a faster take-off's target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
-// cancel), a run-off landing or step-up, a same-face jump, or a scan.
-enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
+// The kind of a take-off search's landing face: a face that supports the player, a pretend face (a stepping case's
+// higher top at its retained height, with nothing under the feet), or a same-face hop (O11's held one).
+enum class EntryKind { face, pretend_face, same_face };
 
-// A faster take-off's target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
-// on no face). Saved as the JSON list text ["kind", "name"] (null name when absent).
+// A take-off search's landing face: its kind, the face's name and, for a pretend face, its height, so two pretend
+// faces of one top at different heights are distinct. Saved as the JSON list text ["kind", "name"] or, with a height,
+// ["kind", "name", feet].
 struct EntryKey {
-    EntryKind kind = EntryKind::anchor;
+    EntryKind kind = EntryKind::face;
     std::optional<std::string> name;
+    std::optional<double> feet;
 };
 bool operator==(const EntryKey& a, const EntryKey& b);
 bool operator!=(const EntryKey& a, const EntryKey& b);
 bool operator<(const EntryKey& a, const EntryKey& b);
 
-// A faster take-off from a launch toward the next owner (search/node.hpp faster_takeoff_entries): its key, its
-// fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.
-struct TakeoffEntry {
-    EntryKey key;
-    std::int64_t airtime = 0;  // key "A"
-    std::optional<std::string> via;
-    std::optional<std::int64_t> limit;
-};
-
-// A run that reached an advantageous target: its key, its total ticks and airtime, and the decision nodes reaching it.
-struct KeptRun {
-    EntryKey key;
-    std::int64_t total = 0, airtime = 0;
-    std::vector<std::optional<std::string>> nodes;
-};
-
-// A face a queued child lands on later, by the child's decision node.
-struct LandedOwner {
-    std::string owner;
-    std::optional<std::string> node;
-};
-
-// An ordinary decision's landing on another face: its ticks after the decision and its owner, with the child's
-// decision node once it is queued.
+// An ordinary decision's jump-now landing on another face: its ticks after the decision and its face, with the
+// child's decision node once it is queued.
 struct ExpansionLanding {
     std::int64_t ticks = 0;
-    std::string owner;
+    EntryKey face;
     std::optional<std::string> node;
 };
 
-// A dominated take-off entry held for later, and the run count it resumes from.
-struct HeldEntry {
-    TakeoffEntry entry;
-    std::int64_t start = 0;
-};
-
-// A held take-off search at a decision node, and the state its kind resumes from: the next run count of an entry
-// (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
-// the blocking owner (widen).
-// What a scan looks for: the next owner, or any other block past the dead owners.
-enum class ScanTarget { block, next };
-
+// A held take-off search at a decision node: a landing face's next-fewest total transfer (`key`), the total it
+// resumes from (`start`), the face's N (its fastest jump-now landing, absent without one) and those jump-now
+// landings, which a reserve at or past N watches.
 struct TakeoffSearch {
     std::optional<std::string> node;
     TakeoffSearchKind kind = TakeoffSearchKind::next;
-    std::optional<TakeoffEntry> entry;
-    std::optional<std::vector<HeldEntry>> entries;
-    std::optional<ScanTarget> target;
-    std::optional<std::vector<std::string>> dead;
+    std::optional<EntryKey> key;
     std::optional<std::vector<ExpansionLanding>> landings;
-    std::optional<std::int64_t> start, landing_limit, lower;  // landing_limit: key "N"
-    std::optional<std::vector<KeptRun>> kept;
-    std::optional<std::vector<LandedOwner>> landed;
+    std::optional<std::int64_t> start, landing_limit;  // landing_limit: key "N"
     std::int64_t round = 0;
 };
 
-// A side of a normal step or slab boost move entered from several sides: the move's key (the first 16 hex digits of
-// its rows' hash), whether this side is forward at the decision point, its keep-outside row, the movement case and
-// face, and the side (the row's axis and sign).
-struct SideVariant {
-    std::string key;
-    bool forward = false;
+// One crossing the side release judges: its keep-outside row, the movement case and face it enters (or passes the
+// corner of), and the side (the row's axis and sign).
+struct SideCrossing {
     ConstraintRow row;
     MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::string face;
     AxisSide side = AxisSide::x_plus;
+};
+
+// A side of a move entered from several sides: the move's key (the first 16 hex digits of the hash of its cases and the
+// rows its sides share), whether this side is forward at the decision point (every crossing forward), and its judged
+// crossings in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's).
+struct SideVariant {
+    std::string key;
+    bool forward = false;
+    std::vector<SideCrossing> crossings;
 };
 
 // The landing rules measured on one landing region, in blocks (heuristics/backward.hpp backward_measures); a rule
@@ -425,6 +397,7 @@ struct SearchNotes {
     std::optional<std::int64_t> decision_depth, last_solved_depth;
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
+    std::optional<std::string> sibling;  // the program's sibling_key, set when it is linked to its decision
     std::optional<std::string> search_parent, alternative_of;
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
@@ -490,6 +463,9 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     std::vector<BackwardMeasures> backward;
     // Set on a backward variant (heuristics/backward.hpp): the search holds it in reserve; append_choice ignores it.
     std::optional<BackwardVerdict> backward_verdict;
+    // The vertical trace the profile was assembled from (derived, never saved): the transfer table's whole move, shared
+    // by its variants, or a free trace's head.
+    std::shared_ptr<const Trace> trace;
 };
 
 // Throw std::invalid_argument naming the offending path.
@@ -528,12 +504,18 @@ std::string program_physics_key(const Program& program);
 
 // The program key's shared part: everything about the program from tick 0 but its variant and repair rows and its
 // corner turns. Two programs share it exactly when they differ only in those, so siblings (variants and repairs of one
-// move) share it, and so do their children that append the same move. Read only by search records until siblings are
-// scheduled together.
+// move) share it, and so do their children that append the same move. The frontier takes the siblings waiting in its
+// queue together (SiblingGroup).
 std::string sibling_key(const Program& program);
 
 // The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0.
 std::string program_key(const Program& program);
+
+// Both keys from one walk of the program's chains.
+struct ProgramKeys {
+    std::string program, sibling;
+};
+ProgramKeys program_keys(const Program& program);
 
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact
 // events, and the position rows it adds. Variants of one move (a step entering a face from different sides) differ only
@@ -550,9 +532,10 @@ Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts,
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
-// A movement choice without given units or ladder events (the open generators' form): nullopt for an invalid
-// trace.
-std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
+// A movement choice without given units or ladder events (the open generators' form), carrying `trace`: nullopt for
+// an invalid trace.
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial,
+                                              std::shared_ptr<const Trace> trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, LandingPhase landing_phase);

@@ -1,7 +1,6 @@
 // The interaction gate's model preparation for a program prefix (used by reachability/service.hpp).
 #pragma once
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,11 +22,12 @@ struct Preparation {
     VerticalCheck vertical;
 };
 
-// The preparation of an open or complete program prefix: compile_program, schedule and validate_vertical_schedule.
-// nullopt when the vertical schedule is infeasible. Supports the routes compile_program builds on a collision_boxes
-// scene without ladder events (production never builds those); anything else throws std::invalid_argument.
-std::optional<Preparation> gate_prepare(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                        bool require_complete);
+// The preparation of an open or complete program prefix: compile_program, schedule and the program's own vertical
+// schedule (scheduled_vertical: the profile already holds each move's one simulation, so nothing is replayed here).
+// Supports the routes compile_program builds on a collision_boxes scene without ladder events (production never builds
+// those); anything else throws std::invalid_argument.
+Preparation gate_prepare(const Scene& scene, const SceneGeometry& geometry, const Program& program,
+                         bool require_complete);
 
 // {key?, route, plan, vertical}; the key only when set.
 Value to_value(const Preparation& preparation);

@@ -9,7 +9,6 @@
 
 #include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/program.hpp"
-#include "pkc/reachability/viability.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/search/comparison.hpp"
@@ -24,14 +23,14 @@ enum class SearchEventKind {
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
     held_backward, held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
-    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
+    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, sibling_ranked, side_settled
 };
-enum class TakeoffRole { base, move, scan };
+enum class TakeoffRole { base, move };
 enum class RecordLimit { inputs };
 enum class SideSettlement { held, queued };
 
-// The gate's program proof, a bound's exclusion proof, or a dead airborne prefix.
-using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
+// The gate's program proof or a bound's exclusion proof.
+using ScreenProof = std::variant<ProgramProof, ExclusionProof>;
 
 struct ExpansionRule {
     MovementType type = MovementType::normal;
@@ -39,7 +38,7 @@ struct ExpansionRule {
 };
 struct TakeoffRule {
     TakeoffRole role = TakeoffRole::base;
-    std::int64_t level = 0;
+    std::int64_t k = 0;  // the run ticks before the checked choice
     std::optional<EntryKey> entry;
 };
 using CandidateRule = std::variant<ExpansionRule, TakeoffRule>;
@@ -50,7 +49,7 @@ struct RecordedMovement {
     std::int64_t ticks = 0, run_ticks = 0;
     bool jump = false;
     std::optional<std::string> support, target;
-    std::optional<AxisSide> side;
+    std::vector<AxisSide> sides;  // a side variant's judged crossings' sides; none untagged
 };
 
 struct CandidateEvent {
@@ -66,6 +65,7 @@ struct CandidateEvent {
     std::optional<ScreenProof> proof;
     std::optional<std::string> reserve;
     std::optional<std::optional<NaturalFit>> fit;  // a reserved hop's (held_same_face)
+    std::optional<NaturalFit> ceiling_fit;          // that hop's fit to its ceiling, for a ceiling hit's hop
     std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
     // The landing rules' measures on each landing region the move keeps; none with every rule off.
     std::optional<std::vector<BackwardMeasures>> backward_rules;
@@ -119,6 +119,11 @@ struct FateEvent : TransitionDetails {
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;
     std::optional<Objective> solved_objective;  // what a node solve optimized; `objective` is the kept witness's value
+    // A ranked sibling's guide face, its distance to it (GuideDistance) and whether it is expanded or held; for one held
+    // only because an expanded sibling ends at the same point with the same speed, that sibling's node.
+    std::optional<std::string> guide, same_end;
+    std::optional<double> guide_distance;
+    std::optional<bool> kept;
 };
 
 using SearchEvent = std::variant<CandidateEvent, FateEvent>;

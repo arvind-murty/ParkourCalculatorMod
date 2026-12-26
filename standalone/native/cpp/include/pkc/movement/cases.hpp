@@ -37,18 +37,25 @@ struct TopChoice {
 };
 // The rows holding the player within `rectangle` of a top or underside at `state`, named `name`.
 std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t state, const std::string& name);
-// A TopChoice per reachable rectangle of `face` (a top, or a grind's underside) at `state` (reachable_option), its rows
-// named `name`. `rules` as reachable_option's.
-std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
-                                   const std::string& name, bool jumping, bool rules = false);
-// The reachable rectangles of a stepping case's position after (heuristics/stepping): its top's or underside's at the
-// case's state, judged with R1 and R3 unless on the launch face (its hops are the take-off search's) or the decision's
-// anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged by
-// corner_after.
-std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
+// The entries into `rectangle` (one of `face`'s regions) from off the face: per way off it (ways_off) sharing with the
+// rectangle an edge whose side is exposed at feet height `y`, the way's rows at `state` named `name`, the shared edge's
+// row first (the side entered, which side_variants reads). The edge and the rectangle are chosen together (user): a
+// way and a rectangle sharing no edge are no entry. A rectangle shares at most one edge line with a way (it is convex).
+// Each entry carries that shared edge (the line it crosses, at the face's own coordinate).
+struct EdgeEntry {
+    Edge edge;
+    std::vector<ConstraintRow> rows;
+};
+std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
+                               const std::string& name);
+// Whether the landing rules judge a region over `face`, the face a move's landing or position after lies over: never
+// the launch face (hops back onto it are the hop hold's, O11) nor the decision's target face (any reachable part of it
+// reaches the anchor).
+bool judged_face(const GenerationContext& context, const std::string& face);
 // A corner case's position after, judged at an ordinary decision: the region its `rows` bound at the case's state
 // (after_rows: past the corner, beside the Z edge along its run), its far Z side closed by the approach reach there.
-// Only the verdict and measures are set; nothing is judged without a known reach (the region is unbounded).
+// Only the verdict and measures are set; nothing is judged without a known reach (the region is unbounded), nor for a
+// corner blip or corner blip-up ending over a face judged_face skips (its lower face, retained_launch).
 TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                        bool jumping);
 
@@ -68,9 +75,20 @@ struct ReachedOption {
 // or the anchor's face); without, every reachable rectangle passes.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules = false);
+// One of them: `rectangle` when reachable at `tick` (its finite rows' reach, under `label`), judged as above.
+std::optional<ReachedOption> reachable_rectangle(const GenerationContext& context, const Region& rectangle,
+                                                 std::int64_t tick, bool jumping, const GateLabel& label, bool rules);
+// One rectangle of a stepping case's position after (heuristics/stepping; not a corner's, which corner_after judges
+// from its rows): its top's or underside's at the case's state, reachable, judged with R1 and R3 unless over a face
+// judged_face skips.
+std::optional<ReachedOption> after_rectangle(const GenerationContext& context, const CaseEvent& event,
+                                             const Region& rectangle, bool jumping);
+// Whether `rows` can all hold: at every state, the horizontal rows held there alone bound a region, not an inverted
+// box. Geometry only; travel between states is the reach's.
+bool rows_bound_regions(const std::vector<ConstraintRow>& rows);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
-// horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows bounding no
-// region at a state never do. A face rectangle's check is this on its region's rows. True without a gate.
+// horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows that fail
+// rows_bound_regions never do. A face rectangle's check is this on its region's rows. True without a gate.
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
                     const GateLabel& label);
 // Whether a built move's rows reach together, its constrained states within reach of each other with its own push and

@@ -333,7 +333,8 @@ def node_trace(state, scene=None):
                 program = alternative['programs'][0]
                 held_backward.setdefault(solved(alternative['watch'][0]),[]).append(dict(
                     held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
-        for _, program in source.get('pending',[]):  # [queue key, program]
+        group = source.get('group') or {}  # the siblings taken together: its members are not solved yet
+        for program in [p for _, p in source.get('pending',[])]+group.get('members',[]):  # [queue key, program]
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
         ends = {key:node['program']['profile']['duration'] for key,node in source['nodes'].items()}
         nodes = []
@@ -362,7 +363,7 @@ def node_trace(state, scene=None):
             generated=generation.get('generated'),screened=generation.get('screenedPrefixes'),
             policyRejections=generation.get('policyRejections'),expanded=generation.get('totalExpandedPrefixes'),
             generatedPolicyRejections=sum(r.get('search_policy',0) for r in pruned.values()),
-            unexpanded=len(source.get('pending',[])))
+            unexpanded=len(source.get('pending',[]))+sum(len(group.get(k,[])) for k in ('members','solutions','kept')))
     return trees
 
 
@@ -660,19 +661,16 @@ def repair_lines(repair, goal, request_index):
     return lines
 
 
-RUN_CANDIDATES = dict(anchor='jump onto anchor', ceiling='ceiling jump under', grind='grind under',
-                      slab_boost='slab boost onto', corner_jump_cancel='corner jump cancel past', landing='run-off onto',
-                      step='step-up onto', scan='run-tick scan', same_face='jump back onto')
-RUN_OUTCOMES = dict(dominated='beaten by a kept candidate', unreached='no run count below the bound passed the screens',
-                    held='held (does not fit its face)')
+RUN_CANDIDATES = dict(face='onto', pretend_face='onto the pretend face of', same_face='jump back onto')
+RUN_OUTCOMES = dict(unreached='no run count below the bound passed the screens', held='held (does not fit its face)')
 
 
 def takeoff_text(candidates, numbers):
-    """A decision's faster take-off candidates: each kept one with its run ticks and children, the others grouped."""
+    """A decision's faster take-off candidates, by landing face: each kept one with its run ticks and children, the
+    others grouped."""
     def label(c):
-        kind, *target = json.loads(c['key'])
-        target = [dict(next='to the next anchor',block='to another block').get(t) or face_text(t) for t in target
-                  if t is not None]
+        kind, name, *height = json.loads(c['key'])
+        target = ([face_text(name)] if name is not None else [])+[f'at height {h:g}' for h in height]
         fit = [f'(room {c["room"]:.2f} ≤ {NATURAL_FIT_FACTOR:g} × travel {c["travel"]:.2f})'] if 'room' in c else []
         return ' '.join([RUN_CANDIDATES.get(kind,kind)]+target+fit)
     kept = [f'{label(c)} after {plural(c["k"],"run tick")}, landing after {c["total"] if c["total"] is not None else "-"} '
@@ -687,24 +685,29 @@ def takeoff_text(candidates, numbers):
 
 
 def side_variant_lines(records, numbers):
-    """A decision's held side variants of a step or slab boost: the forward sides they waited for and how each
-    decided. A side whose forward is not solved yet is left out."""
+    """A decision's held side variants: the forward sides they waited for and how each decided. A side whose forward is
+    not solved yet is left out. A move judged at two crossings (a corner jump cancel, then a blip-family ending) names
+    both, in the move's order."""
     def node(n):
         return f'node {numbers[n]}' if n in numbers else 'an unsolved node'
+    def rows(sides, state):
+        return f'{" and ".join(sides)} side row' + (f's were {state}' if len(sides) > 1 else f' was {state}')
     lines = []
     for r in records:
         outcomes = r.get('outcomes')
         if outcomes is None:
             continue
-        slack = [(n,side) for n,side in r['forwards'] if outcomes[n] == 'slack']
+        slack = [(n,sides) for n,sides in r['forwards'] if outcomes[n] == 'slack']
         if slack:
-            text = 'reserved behind '+', '.join(f'{node(n)} (its {side} side row was slack)' for n,side in slack)
+            text = 'reserved behind '+', '.join(f'{node(n)} (its {rows(sides,"slack")})' for n,sides in slack)
             if r['restored']:
                 text += '; restored: '+', '.join(f"{node(n)}'s branch died" for n,_ in slack)
         else:
-            text = 'promoted: '+', '.join(f"{node(n)}'s {side} side row was tight" if outcomes[n] == 'tight' else
-                                          f'{node(n)} failed' for n,side in r['forwards'])
-        lines.append(f'- {r["case"].replace("_"," ")} onto {face_text(r["face"])} from its {r["side"]} side: {text}.')
+            text = 'promoted: '+', '.join(f"{node(n)}'s {rows(sides,'tight')}" if outcomes[n] == 'tight' else
+                                          f'{node(n)} failed' for n,sides in r['forwards'])
+        crossed = ', then '.join(f'{c["case"].replace("_"," ")} onto {face_text(c["face"])} from its {c["side"]} side'
+                                 for c in r['crossings'])
+        lines.append(f'- {crossed}: {text}.')
     return ['Side variants:','',*lines,''] if lines else []
 
 

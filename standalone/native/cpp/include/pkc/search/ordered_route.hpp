@@ -284,4 +284,10 @@ bool rank_less(const CandidateRank& a, const CandidateRank& b);
 // Whether `rank` takes the ticks of `top` with an objective at most `gap` behind it.
 bool within_gap(const CandidateRank& rank, const CandidateRank& top, double gap);
 
+// How far behind the best (same ticks, in blocks) a point still competes: inside the repair its tree's expansion and
+// drops and the confirmation walk's stop, and in the frontier which solved siblings are expanded.
+inline constexpr double kCompetitiveGap = 0.3;
+// Whether a point competes with `best`: one ranking at least as well, or with its ticks and a value within `gap`.
+bool competitive(const CandidateRank& point, const CandidateRank& best, double gap = kCompetitiveGap);
+
 }  // namespace pkc

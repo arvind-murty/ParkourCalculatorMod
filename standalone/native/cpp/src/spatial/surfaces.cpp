@@ -676,6 +676,14 @@ std::vector<const Edge*> touched_edges(const Face& face, const Rect& region) {
     return out;
 }
 
+bool borders(const Edge& edge, const Rect& rectangle, const Rect& region) {
+    const std::size_t k = edge.axis == 0 ? 0 : 1, along = 1 - k;
+    if (std::fabs(rectangle[edge.sign > 0 ? k + 2 : k] - edge.coordinate) > kEdgeTolerance) return false;
+    const double lo = std::max({edge.lo, region[along], rectangle[along]}),
+                 hi = std::min({edge.hi, region[along + 2], rectangle[along + 2]});
+    return hi - lo > kEdgeTolerance;
+}
+
 std::vector<FaceSide> ways_off(const Face& face) {
     if (face.axis != 1) fail("Only a top or underside has ways off");
     std::vector<Rect> ways;

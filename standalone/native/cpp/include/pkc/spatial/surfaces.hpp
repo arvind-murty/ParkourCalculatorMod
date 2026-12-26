@@ -1,4 +1,4 @@
-// Player-space contact faces and obstacle clusters.
+// Player-space contact faces: the scene's face table, its faces' properties and each launch's reachable faces.
 #pragma once
 
 #include <array>
@@ -104,8 +104,11 @@ enum class Takeoff { jump, walk_off };
 // air tick it stands for is the landing that ended the prefix. Airtime counts every input from the jump input or the
 // walk-off input (grounded, so it moves as a run tick, but already falling) through the landing input.
 double reach_radius(Takeoff takeoff, std::int64_t airtime);
+// The least horizontal distance between two sets of horizontal rectangles [x0, z0, x1, z1] (infinite when either is
+// empty): the face table's measure of reach between faces.
+double gap(const std::vector<Region>& a, const std::vector<Region>& b);
 // Whether `face`'s cover lies within reach_radius(takeoff, airtime) of the `launch` top's regions (never for a launch
-// too narrow to stand in): the face table's test, which the airtime table applies to each of its entries.
+// too narrow to stand in): the face table's test, which the transfer table applies to each of its landings.
 bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::int64_t airtime);
 
 // The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. Each face of `landing`,
@@ -176,6 +179,9 @@ std::size_t cover_rectangle(const Face& face, double u, double v);
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover);
 // The edges of a top or underside on whose line `region` [x0, z0, x1, z1] lies outside the face, overlapping them.
 std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
+// Whether `rectangle` (one of the face's rectangles) borders `edge` where `region` lies beyond it: the rectangle's side
+// facing the edge's way lies on the edge's line, and the three overlap along it.
+bool borders(const Edge& edge, const Rect& rectangle, const Rect& region);
 // The ways off a top or underside: its free sides (face_sides of its whole cover) that touch an edge where it is open
 // at the face's plane (its edges are there), each cut back along that edge where its open part ends at a wall; a notch
 // is one way.
@@ -203,6 +209,10 @@ public:
     // whatever feet a supported launch carries); a pretend face off the plane builds one from its feet on first use.
     const FaceTable& reachable(const Launch& launch) const;
     Launch launch_on(const std::string& top) const;  // standing on a top at its plane; fails on a name that is no top
+    // The plain jump's (`jumping`) or the walk-off's free vertical trace from rest at `feet` (no contacts, 200 inputs,
+    // the vertical threshold): simulated once per height, and every reader (the reach tables, the transfer table, the
+    // approach, the run tick) reads this one.
+    const std::shared_ptr<const Trace>& free_trace(double feet, bool jumping) const;
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
@@ -245,6 +255,7 @@ private:
     double lowest_top_ = 0.;                                       // the lowest top's plane, for table_at
     // Pretend faces' tables by (face, feet), built on first use (the search is single-threaded; nodes stay put).
     mutable std::map<std::pair<std::string, double>, FaceTable> raised_;
+    mutable std::map<std::pair<double, bool>, std::shared_ptr<const Trace>> free_;  // free_trace's, by (feet, jumping)
 };
 
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.

@@ -89,6 +89,10 @@ bool within_gap(const CandidateRank& rank, const CandidateRank& top, double gap)
     return std::get<0>(rank) == std::get<0>(top) && std::get<1>(rank) - std::get<1>(top) <= gap;
 }
 
+bool competitive(const CandidateRank& point, const CandidateRank& best, double gap) {
+    return !rank_less(best, point) || within_gap(point, best, gap);
+}
+
 SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& search) {
     const double started = monotonic();
     if (search.seconds <= 0) fail("Search seconds must be positive");

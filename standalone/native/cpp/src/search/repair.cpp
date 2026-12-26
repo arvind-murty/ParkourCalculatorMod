@@ -44,9 +44,6 @@ bool operator==(const HitPathEntry& a, const HitPathEntry& b) {
 
 namespace {
 
-// How far behind the best (same ticks, objective in blocks) a point still competes inside the repair: its tree's
-// expansion and drops and the confirmation walk's stop.
-constexpr double kCompetitiveGap = 0.3;
 // How far behind the best a top point is still queued beside it by a decision node or leg (node_alternatives). At most
 // kCompetitiveGap: the repair confirms and keeps nothing farther behind.
 constexpr double kQueuedGap = 0.3;
@@ -348,11 +345,6 @@ std::vector<AcceptedVariant> usable(const std::vector<AcceptedVariant>& accepted
 
 bool point_less(const RouteBest& a, const RouteBest& b, ObjectiveSense sense) {
     return rank_less(candidate_rank(a, sense), candidate_rank(b, sense));
-}
-
-// Whether a point competes with `best`: one ranking at least as well, or with its ticks and an objective within `gap`.
-bool competitive(const CandidateRank& point, const CandidateRank& best, double gap = kCompetitiveGap) {
-    return !rank_less(best, point) || within_gap(point, best, gap);
 }
 
 // The top points (indices into `points`, best first): the best and up to kKept in all competitive with it within `gap`.

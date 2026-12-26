@@ -43,7 +43,7 @@ void SearchRecords::write(const SearchEvent& event) {
             } else {
                 const TakeoffRule& r = std::get<TakeoffRule>(e.rule);
                 rule.req("role", r.role);
-                rule.req("level", r.level);
+                rule.req("k", r.k);
                 rule.opt("entry", r.entry);
             }
             v.req("rule", rule.done());
@@ -55,13 +55,14 @@ void SearchRecords::write(const SearchEvent& event) {
             movement.req("jump", e.movement.jump);
             movement.req("support", e.movement.support);
             movement.req("target", e.movement.target);
-            movement.req("side", e.movement.side);
+            movement.req("sides", e.movement.sides);
             v.req("movement", movement.done());
             v.req("fate", e.fate);
             v.req("moveKey", e.move_key);
             v.opt("proof", e.proof);
             v.opt("reserve", e.reserve);
             v.opt("fit", e.fit);
+            v.opt("ceilingFit", e.ceiling_fit);
             v.opt("backwardRules", e.backward_rules);
             v.opt("backward", e.backward);
             if (e.label) {
@@ -105,6 +106,10 @@ void SearchRecords::write(const SearchEvent& event) {
                 v.req("alternatives", array(std::move(alternatives)));
             }
             v.opt("solvedObjective", e.solved_objective);
+            v.opt("guide", e.guide);
+            v.opt("guideDistance", e.guide_distance);
+            v.opt("kept", e.kept);
+            v.opt("sameEnd", e.same_end);
         }
         write(v.done());
     }, event);

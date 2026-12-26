@@ -36,12 +36,6 @@ Program program_from_value(const Value& value) {
     return program;
 }
 
-MovementChoice choice_from_value(const Value& value) {
-    MovementChoice choice;
-    decode(value, choice, Path{nullptr, "choice"});
-    return choice;
-}
-
 Value to_value(const Program& program) { return encode(program); }
 Value to_value(const MovementChoice& choice) { return encode(choice); }
 Value to_value(const Profile& profile) { return encode(profile); }
@@ -123,24 +117,29 @@ void append_all(std::vector<T>& into, const std::vector<T>& from, std::size_t sk
     into.insert(into.end(), from.begin() + static_cast<std::ptrdiff_t>(skip), from.end());
 }
 
-// Initial append has no prior ticks to extend: trace the tail whole from the initial state (equal to an empty
+// The choice's own trace, which must start where the program ends, at its threshold: composition reads it and never
+// simulates (a choice's trace is the transfer table's or a free trace's head, or a decoded choice's replay).
+const Trace& choice_trace(const Program& program, const MovementChoice& choice) {
+    if (!choice.trace) pkc::fail("A choice to append needs its trace");
+    const Trace& trace = *choice.trace;
+    const ScalarState end = boundary_state(program, false);
+    const VerticalTrace& from = trace.vertical;
+    if (from.on_ground != end.on_ground || from.position != end.position || from.velocity != end.velocity ||
+        from.previous_horizontal_collision != end.previous_horizontal_collision ||
+        from.threshold != program.threshold.value_or(kDefaultThreshold) ||
+        trace.ticks != choice.profile.duration)
+        pkc::fail("A choice must start where its program ends: it starts at " + float_text(from.position) +
+                  " moving " + float_text(from.velocity) + ", the program ends at " + float_text(end.position) +
+                  " moving " + float_text(end.velocity));
+    return trace;
+}
+
+// Initial append has no prior trace to extend: the tail's own trace from the initial state (equal to an empty
 // program's boundary state); ladder compilation runs only with ladder events.
 std::optional<std::pair<Profile, LastTick>> first_append(const Program& program, const MovementChoice& choice) {
-    const Profile &old = program.profile, &tail = choice.profile;
-    const std::int64_t size = tail.duration;
+    const Profile& tail = choice.profile;
     std::vector<ContactEvent> contacts = merge_events(tail.contact_events);
-    std::vector<bool> hit(size, false);
-    for (const auto& c : contacts)
-        if (c.axis != Axis::y && c.offset >= 0 && c.offset < size) hit[c.offset] = true;
-    Trace trace = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
-                                        jump_impulses(tail.jump), tail.contacts,
-                                        program.threshold.value_or(kDefaultThreshold));
-    if (trace.status == TraceStatus::invalid || trace.ticks != size) return std::nullopt;
-    if (!same_numbers({trace.position.front()}, old.position) || trace.on_ground.front() != old.grounded.front())
-        pkc::fail("Appending a choice rewrote a prior position or ground state");
-    if (!same_numbers(trace.position, tail.position) || !same_numbers(trace.velocity, tail.velocity) ||
-        trace.on_ground != tail.grounded)
-        return std::nullopt;
+    const Trace& trace = choice_trace(program, choice);
     try {
         contacts = own_ceiling_contacts(std::move(contacts), tail.generated_units).first;
     } catch (const std::invalid_argument&) {
@@ -350,16 +349,7 @@ std::optional<std::pair<Profile, LastTick>> extend(const Program& program, const
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
     std::vector<ContactEvent> contacts = merge_events(tail.contact_events);
-    std::vector<bool> hit(size, false);
-    for (const auto& c : contacts)
-        if (c.axis != Axis::y && c.offset >= 0 && c.offset < size) hit[c.offset] = true;
-    Trace piece = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
-                                        jump_impulses(tail.jump), tail.contacts,
-                                        program.threshold.value_or(kDefaultThreshold));
-    if (piece.status == TraceStatus::invalid || piece.ticks != size) return std::nullopt;
-    if (!same_numbers(piece.position, tail.position) || !same_numbers(piece.velocity, tail.velocity) ||
-        piece.on_ground != tail.grounded)
-        return std::nullopt;
+    const Trace& piece = choice_trace(program, choice);
     try {
         contacts = own_ceiling_contacts(std::move(contacts), tail.generated_units).first;
     } catch (const std::invalid_argument&) {
@@ -613,6 +603,21 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
 
 }  // namespace
 
+MovementChoice choice_from_value(const Value& value) {
+    MovementChoice choice;
+    decode(value, choice, Path{nullptr, "choice"});
+    // Its trace is derived and never saved: the replay from its start as its profile schedules it (production never
+    // decodes a choice; tests and fixtures do).
+    const Profile& p = choice.profile;
+    std::vector<bool> hit(static_cast<std::size_t>(p.duration), false);
+    for (const ContactEvent& c : merge_events(p.contact_events))
+        if (c.axis != Axis::y && c.offset >= 0 && c.offset < p.duration) hit[static_cast<std::size_t>(c.offset)] = true;
+    choice.trace = std::make_shared<const Trace>(trace_ladder_schedule(choice.initial, p.ladder_ticks, p.sneak, hit,
+                                                                       jump_impulses(p.jump), p.contacts,
+                                                                       p.threshold.value_or(kDefaultThreshold)));
+    return choice;
+}
+
 std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, std::int64_t max_inputs) {
     return append(program, choice, max_inputs, false);
 }
@@ -663,17 +668,20 @@ std::vector<MovementUnit> profile_units(const Profile& profile) {
                             profile.grounded, profile.sneak});
 }
 
-std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial,
+                                              std::shared_ptr<const Trace> trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, LandingPhase landing_phase) {
-    if (trace.status == TraceStatus::invalid) return std::nullopt;
+    if (!trace) fail("A movement choice needs its trace");
+    if (trace->status == TraceStatus::invalid) return std::nullopt;
     std::int64_t owner = 0;
     for (const auto& c : contacts) owner = std::max(owner, c.offset + 1);
     for (const auto& c : cases) owner = std::max(owner, c.input + 1);
     const std::size_t rows = constraints.size();
     MovementChoice choice;
-    choice.profile = assemble_profile(trace, std::move(contacts), std::move(cases), std::move(constraints), {},
+    choice.trace = trace;
+    choice.profile = assemble_profile(*trace, std::move(contacts), std::move(cases), std::move(constraints), {},
                                       landing_phase);
     choice.profile.generated_units = profile_units(choice.profile);
     choice.profile.constraint_owners = std::vector<std::int64_t>(rows, owner);
@@ -726,15 +734,18 @@ std::string sibling_key(const Program& program) {
     return hex_of(sibling_of(program, whole_chain(program, ChainSet{false, true, false, false})));
 }
 
-std::string program_key(const Program& program) {
+ProgramKeys program_keys(const Program& program) {
     const Chains chains = whole_chain(program, ChainSet{false, true, true, true});
+    const std::string sibling = sibling_of(program, chains);
     KeyBytes key;
-    key.append(sibling_of(program, chains));
+    key.append(sibling);
     key.append(chains.variant);
     key.append(chains.repair);
     key.add(program.turned);
-    return sha256_hex(key.bytes);
+    return {sha256_hex(key.bytes), hex_of(sibling)};
 }
+
+std::string program_key(const Program& program) { return program_keys(program).program; }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
     return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) ==
@@ -751,10 +762,14 @@ std::vector<ConstraintRow> with_part(std::vector<ConstraintRow> rows, RowPart pa
     return rows;
 }
 
-bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
+bool operator==(const EntryKey& a, const EntryKey& b) {
+    return a.kind == b.kind && a.name == b.name && a.feet == b.feet;
+}
 bool operator!=(const EntryKey& a, const EntryKey& b) { return !(a == b); }
 
-bool operator<(const EntryKey& a, const EntryKey& b) { return std::tie(a.kind, a.name) < std::tie(b.kind, b.name); }
+bool operator<(const EntryKey& a, const EntryKey& b) {
+    return std::tie(a.kind, a.name, a.feet) < std::tie(b.kind, b.name, b.feet);
+}
 
 std::string move_key(const Program& parent, const Program& child) {
     std::string out;

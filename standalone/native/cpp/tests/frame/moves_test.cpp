@@ -32,6 +32,7 @@ TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLanding) {
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
+    context.launch = AnchorScene(scene).launch_of(start);
     bool ran = false, boosted = false;
     for (const MovementType kind : {MovementType::normal, MovementType::stepping})
         for (const MovementChoice& choice : generate_choices(kind, context)) {

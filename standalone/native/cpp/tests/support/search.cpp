@@ -91,6 +91,7 @@ NodeSearch FrontierRun::node_search() {
     f.guide_plan.anchors = {gate.geometry().start_face(scene).name, f.goal_face};
     f.guide_plan.points = guide_points;
     for (const GuidePoint& p : guide_points) f.guide_plan.sets.push_back({{p[0], p[1], p[2], p[0], p[1], p[2]}});
+    if (guides) f.guide_plan = *guides;
     f.motion = MotionBound{};
     f.caps = caps;
     const MovementDomain domain = movement_settings(scene).domain;
@@ -101,10 +102,13 @@ NodeSearch FrontierRun::node_search() {
     search.anchors = &anchors;
     search.choices_fn = choices;
     const auto given = screen;
-    search.screen_fn = [given](Program& p, NodeEffects&) -> std::optional<ScreenProof> {
+    InteractionGate* const analyses = &gate;
+    search.screen_fn = [given, analyses](Program& p, NodeEffects&) -> std::optional<ScreenProof> {
         const Value proof = given ? given(p) : kNull;
-        if (is_null(proof)) return std::nullopt;
-        return codec::from_value<ScreenProof>(proof, "proof");
+        if (!is_null(proof)) return codec::from_value<ScreenProof>(proof, "proof");
+        // As the real screen does before passing a program: the natural fit reads the analysis it leaves cached.
+        analyses->analyzed(std::make_shared<const Program>(p));
+        return std::nullopt;
     };
     return search;
 }
@@ -127,7 +131,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.budget = [deadline] {
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout(Termination::deadline);
     };
-    hooks.priority = [](const Program& p) {
+    hooks.priority = priority ? priority : [](const Program& p) {
         return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [this](Program& p) {
@@ -169,6 +173,7 @@ std::vector<Program> children(const Scene& base, const Program& parent, bool jum
     context.max_inputs = max_inputs;
     context.gate = gate;
     if (!gate) context.scene = std::make_shared<const GenerationScene>(base);
+    context.launch = AnchorScene(base).launch_of(parent);
     std::vector<Program> out;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support && *c.terminal_support == support)
@@ -297,6 +302,9 @@ std::vector<std::string> key_disagreements(const std::vector<Program>& programs)
         const Program& p = programs[i];
         keys.push_back({sibling_key(p), program_key(p), program_physics_key(p), canonical_json(key_content(p, true)),
                         canonical_json(key_content(p, false))});
+        const ProgramKeys both = program_keys(p);
+        if (both.sibling != keys.back().sibling || both.program != keys.back().program)
+            out.push_back("program " + std::to_string(i) + ": program_keys differs from the single keys");
         Program fresh = p;
         fresh.prefix_chain.reset();
         if (sibling_key(fresh) != keys.back().sibling || program_key(fresh) != keys.back().program ||

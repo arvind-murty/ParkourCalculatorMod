@@ -124,8 +124,6 @@ public:
     const DfsState& state() const { return state_; }  // the state as published
     // The state as a frozen snapshot with these repair targets (none for the result's).
     Snapshot snapshot(RepairTargets repair = {}) const;
-    std::int64_t viability_checked() const { return viability_checked_; }
-    std::int64_t viability_excluded() const { return viability_excluded_; }
     void score_progress(const NodeHooks::Repair& repair);  // an anchor-leg or finish solve's progress
 
 private:
@@ -216,7 +214,6 @@ private:
     std::vector<std::string> anchor_names_;  // the anchor policy's anchors
     std::map<std::int64_t, Stage> stages_;
     std::set<std::pair<std::int64_t, std::string>> excluded_runs_;
-    std::int64_t viability_checked_ = 0, viability_excluded_ = 0;
     Frame* scoring_ = nullptr;  // the frame whose anchor-leg or finish solve is running
     // The saver's base: the last full save's repair targets, and the program they follow (null for none, the
     // decision check's flag for a node program).

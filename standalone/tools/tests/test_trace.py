@@ -166,17 +166,29 @@ class TraceTests(unittest.TestCase):
                      c=node('reserve', 'exhausted', 9, {3, 7}, ground+[land(8, 'b2')], grind, outside))
         # A node built from a held reserve belongs to the node holding it, as does a child queued from the reserve.
         continuation = dict(nodes=nodes, decisionParents=dict(reserve='b'),
-                            pending=[[[], dict(needsNodeSolve=True, decisionParent='reserve')]], exclusions=[
+                            pending=[[[], dict(needsNodeSolve=True, decisionParent='reserve')]],
+                            # An open sibling group under node c: one to solve, two solved and not expanded.
+                            group=dict(members=[dict(needsNodeSolve=True, decisionParent='c')],
+                                       solutions=[dict(program=dict(decisionNode='x'), taken='x')],
+                                       kept=[dict(program=dict(decisionNode='y'), taken='y')]), exclusions=[
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
-            takeoffCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
-                                  dict(node='a', key='["step", "b2"]', k=None, total=None, N=None, outcome='unreached', nodes=[])],
-            # Node a's held side variants: one restored behind its slack forward b, one promoted, one still waiting.
-            sideVariants=[dict(node='a', child='s1', case='slab_boost', face='b2', side='X-', forwards=[['b', 'Z-']],
-                               outcomes=dict(b='slack'), alternative='held'),
-                          dict(node='a', child='s2', case='normal_step', face='b2', side='X+', forwards=[['b', 'Z-'], ['x', 'X-']],
-                               outcomes=dict(b='tight', x='failed')),
-                          dict(node='a', child='s3', case='slab_boost', face='b2', side='X+', forwards=[['b', 'Z-']])],
-            alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], side=['b'])))
+            takeoffCandidates=[dict(node='root', key='["face", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
+                               dict(node='a', key='["face", "b2"]', k=None, total=None, N=None, outcome='unreached',
+                                    nodes=[]),
+                               dict(node='a', key='["pretend_face", "b4", 1.25]', k=None, total=None, N=None,
+                                    outcome='unreached', nodes=[])],
+            # Node a's held side variants: one restored behind its slack forward b, one promoted, one judged at two
+            # crossings (a corner jump cancel, then a corner blip) promoted, one still waiting.
+            sideVariants=[dict(node='a', child='s1', crossings=[dict(case='slab_boost', face='b2', side='X-')],
+                               forwards=[['b', ['Z-']]], outcomes=dict(b='slack'), alternative='held'),
+                          dict(node='a', child='s2', crossings=[dict(case='normal_step', face='b2', side='X+')],
+                               forwards=[['b', ['Z-']], ['x', ['X-']]], outcomes=dict(b='tight', x='failed')),
+                          dict(node='a', child='s4', crossings=[dict(case='corner_jump_cancel', face='b2', side='X-'),
+                                                                dict(case='corner_blip', face='b4', side='Z+')],
+                               forwards=[['b', ['X+', 'Z-']]], outcomes=dict(b='tight')),
+                          dict(node='a', child='s3', crossings=[dict(case='slab_boost', face='b2', side='X+')],
+                               forwards=[['b', ['Z-']]])],
+            alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], behind=['b'])))
         frame = dict(id=3, goal=dict(kind='landing', face='b2'), parents=[dict(decisionNode='root')], goalRequest=dict(afterTick=0), records=[],
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
                                      continuation=continuation))
@@ -192,22 +204,25 @@ class TraceTests(unittest.TestCase):
                       '| B2 | [2, 3] | [0, 1] | [0, 1] |\n| B3 | [0, 1] | [3, 4] | [0, 1] |\n| B4 | [0, 1] | [4, 5] | [0, 1] |', markdown)
         self.assertIn('Decision nodes solved: 3 (2 feasible, 1 no alternative survived (backtracks)). Prefixes generated: 9; '
                       'ruled out by the screens: 1; rejected by the search policy: 2 (1 when generated, 1 when taken from the '
-                      'queue); expanded: 2; left unexpanded: 1.', markdown)
+                      'queue); expanded: 2; left unexpanded: 4.', markdown)
+        self.assertEqual([0, 1, 1], [n['queued'] for n in trees[3]['nodes']])
         # t6 follows t5's landing input, so it is a run tick; node 3.3 starts on the grind's landing input.
         self.assertIn('- node 3.1 (feasible, t0-5): runs 3 ticks on B1 (t0-2), jumps t3, lands on B2 t5\n'
                       '  - node 3.2 (feasible, t6-7): runs 1 tick on B2 (t6), jumps t7, grinds under B3 t7 from its X- '
                       'side\n    - node 3.3 (exhausted, t8-8): lands on B2 t8', markdown)
         self.assertIn('Solved children: node 3.1.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 disk '
-                      'control relaxation.\nFaster take-offs: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
+                      'control relaxation.\nFaster take-offs: onto B3 after 1 run tick, landing after 9 inputs '
                       '(bound 12) → node 3.1.', markdown)
         self.assertIn('Solved children: node 3.3.\nChildren queued but not yet solved: 1.', markdown)
         self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, tick solver Solved, 0.01 s |', markdown)
         self.assertIn('Solved children: node 3.2.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 '
                       'search policy (time, hard-anchor latch '
-                      'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: step-up '
-                      'onto B2.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
+                      'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: onto '
+                      'B2, onto the pretend face of B4 at height 1.25.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
-                      "node 3.2's Z- side row was tight, an unsolved node failed.\n\n", markdown)
+                      "node 3.2's Z- side row was tight, an unsolved node failed.\n- corner jump cancel onto B2 "
+                      "from its X- side, then corner blip onto B4 from its Z+ side: promoted: node 3.2's X+ and Z- "
+                      "side rows were tight.\n\n", markdown)
 
     def test_a_kept_over_or_under_side_is_named_by_its_passage_face(self):
         # Every side of a passage avoids its one hit face, which names it: the under side and the X side alike.

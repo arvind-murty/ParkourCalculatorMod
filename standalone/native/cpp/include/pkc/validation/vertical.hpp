@@ -18,6 +18,11 @@ struct VerticalCheck {
 };
 
 VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan);
+// The plan's vertical schedule as the program's profile already holds it, without the replay: the setup
+// validate_vertical_schedule checks, with the profile's heights, vertical speeds and ground flags. For a generated
+// program (every state the transfer table's or a free trace's, appended by composition) it equals the check's; the
+// final route, the repair and the ordered route still check theirs.
+VerticalCheck scheduled_vertical(const Route& route, const Profile& profile, const Plan& plan);
 Value to_value(const VerticalCheck& check);
 
 // The check's setup with its heights and vertical speeds as the reference a solve uses.

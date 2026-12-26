@@ -43,12 +43,18 @@
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
+#include "program_records.hpp"
 #include "tools/executable.hpp"
 #include "work_records.hpp"
 
 namespace pkc {
 namespace {
 
+using test::case_contact;
+using test::ChoiceParts;
+using test::event_choice;
+using test::named_choice;
 using test::json;
 using test::key;
 using test::json_eq;
@@ -249,6 +255,7 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
         context.max_inputs = 40;
         context.cases = std::set<MovementCase>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
+        context.launch = AnchorScene(scene).launch_of(program);
         std::optional<MovementChoice> choice;
         for (const MovementChoice& c :
              generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context)) {
@@ -263,15 +270,19 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
         const Value profile = to_value(choice->profile);
         const Value events = key(profile, "caseEvents");
         const Value event = items(events).at(0);
-        EXPECT_EQ(as_int(key(event, "input")) + (name == "slab_boost" ? 2 : 1), choice->profile.duration);
+        // A grind or corner jump cancel is built whole: it ends at its landing after the case (here, on its jump
+        // tick over a face at the take-off height: two inputs).
+        const bool whole = name == "grind" || name == "corner_jump_cancel";
+        if (!whole) EXPECT_EQ(as_int(key(event, "input")) + (name == "slab_boost" ? 2 : 1), choice->profile.duration);
         EXPECT_TRUE(append_choice(program, *choice).has_value());
         if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
             EXPECT_TRUE(choice->profile.grounded.back());
             EXPECT_FALSE(choice->terminal_support.has_value());
         }
-        if (name == "grind" || name == "corner_jump_cancel") {
-            EXPECT_EQ(1, choice->profile.duration);
-            EXPECT_FALSE(choice->profile.grounded.back());
+        if (whole) {
+            EXPECT_LE(as_int(key(event, "input")) + 1, choice->profile.duration);  // its case, then its landing
+            EXPECT_TRUE(choice->profile.grounded.back());
+            EXPECT_TRUE(choice->terminal_support.has_value());
         }
         if (name == "slab_boost") {
             EXPECT_TRUE(choice->profile.grounded.back());
@@ -281,7 +292,7 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
 }
 
 TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
-    // At its input limit a program has no next move, on the ground or in the air after a grind.
+    // At its input limit a program has no next move: on the ground, and on the ground after a grind's whole move.
     const Scene scene = prepare_scene(key(stepping_fixture("grind"), "request"));
     const Program grounded = default_program(scene);
     GenerationContext context;  // no gate: the context's own scene
@@ -290,13 +301,15 @@ TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = max_inputs;
+        context.launch = AnchorScene(scene).launch_of(program);
         return context;
     };
-    std::optional<Program> airborne;
+    std::optional<Program> ground;
     for (const MovementChoice& c : generate_choices(MovementType::ceiling, at(grounded, 40)))
-        if (!airborne && !c.profile.grounded.back()) airborne = append_choice(grounded, c);
-    ASSERT_TRUE(airborne.has_value());
-    for (const Program& program : {grounded, *airborne})
+        if (!ground && !c.profile.case_events.empty()) ground = append_choice(grounded, c);
+    ASSERT_TRUE(ground.has_value());
+    EXPECT_TRUE(ground->profile.grounded.back());
+    for (const Program& program : {grounded, *ground})
         for (const std::int64_t left : {0, -1})
             for (const MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
                 SCOPED_TRACE(std::to_string(program.profile.duration) + " ticks, " + std::to_string(left) + " left, " +
@@ -442,8 +455,9 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
                 contacts.push_back(VerticalContact{t + 1, -1, 1., std::nullopt, std::nullopt, std::nullopt,
                                                    std::nullopt});
             const Trace trace = replay(context.state, duration, false, contacts, {}, .005);
-            const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
-                                                                         LandingPhase::post);
+            const std::optional<MovementChoice> choice =
+                movement_choice(kind, context.state, std::make_shared<const Trace>(trace), {}, {}, {}, goal,
+                                LandingPhase::post);
             if (choice) out.push_back(*choice);
         }
         return out;
@@ -507,6 +521,7 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
     context.state = boundary_state(program);
     context.max_inputs = 100 - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.launch = AnchorScene(scene).launch_of(program);
     for (const MovementChoice& choice : generate_choices(kind, context)) {
         if (!predicate(to_value(choice))) continue;
         const std::optional<Program> combined = append_choice(program, choice);
@@ -552,14 +567,12 @@ Value case_events(const Value& choice) { return key(key(choice, "profile"), "cas
 TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
-    Program program = select(default_program(scene), scene, MovementType::ceiling, [](const Value& c) {
-        for (const Value& e : items(case_events(c)))
-            if (json_equal(key(e, "case"), text("grind"))) return true;
-        return false;
-    });
-    program = select(program, scene, MovementType::stepping, [&](const Value& c) {
-        return json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block)) &&
-               json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+    // The grind and its blip onto the goal are one whole move.
+    const Program program = select(default_program(scene), scene, MovementType::ceiling, [&](const Value& c) {
+        const Array& cases = items(case_events(c));
+        return cases.size() == 2 && json_equal(key(cases.at(0), "case"), text("grind")) &&
+               json_equal(key(cases.at(1), "case"), text("blip")) &&
+               json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block));
     });
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
@@ -602,14 +615,13 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
+    // The grind under the ceiling and its blip onto the raised floor are one whole move.
     program = select(program, scene, MovementType::ceiling, [](const Value& c) {
-        for (const Value& e : items(case_events(c)))
-            if (json_equal(key(e, "case"), text("grind")) && json_equal(key(e, "face"), text("ceiling under"))) return true;
-        return false;
-    });
-    program = select(program, scene, MovementType::stepping, [](const Value& c) {
-        return json_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
-               json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+        const Array& cases = items(case_events(c));
+        return cases.size() == 2 && json_equal(key(cases.at(0), "case"), text("grind")) &&
+               json_equal(key(cases.at(0), "face"), text("ceiling under")) &&
+               json_equal(key(cases.at(1), "case"), text("blip")) &&
+               json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
     });
     for (int i = 0; i < 3; ++i)
         program = select(program, scene, MovementType::normal, [](const Value& c) {
@@ -617,14 +629,12 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
             return json_equal(key(profile, "duration"), integer_value(1)) && !is_truthy(items(key(profile, "jump")).at(0)) &&
                    json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
+    // The ceiling hit and its landing on the goal are one whole move.
     program = select(program, scene, MovementType::ceiling, [](const Value& c) {
+        bool hit = false;
         for (const Value& e : items(key(key(c, "profile"), "contactEvents")))
-            if (json_equal(key(e, "face"), text("second_ceiling under"))) return true;
-        return false;
-    });
-    program = select(program, scene, MovementType::normal, [&](const Value& c) {
-        return !is_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
-               json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
+            hit = hit || json_equal(key(e, "face"), text("second_ceiling under"));
+        return hit && json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
     });
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
@@ -645,6 +655,29 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
 // test_two_airborne_ladders_continue_into_blip_without_a_support_reset and
 // test_five_airborne_ladders_share_the_same_generic_route_compilation were deleted with the deprecated ladder-event
 // route evaluation (docs/design/ROUTE_EVENT_EVALUATION.md).
+
+TEST(FreeTraceTests, EachHeightsFreeTraceIsSimulatedOnceAndItsHeadIsAShorterReplay) {
+    // The geometry's free trace at a height is the simulator's replay from rest there, one object per height and jump
+    // flag; its first n inputs are exactly what a replay of n inputs gives (the approach's move reads them).
+    const Scene scene = prepare_scene(key(test::stepping_fixture("blip_up"), "request"));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    std::size_t heads = 0;
+    for (const Face& top : geometry.faces(1, 1))
+        for (const bool jumping : {true, false}) {
+            SCOPED_TRACE(top.name + (jumping ? " jump" : " fall"));
+            const std::shared_ptr<const Trace>& free = geometry.free_trace(top.plane, jumping);
+            EXPECT_EQ(free.get(), geometry.free_trace(top.plane, jumping).get());
+            const ScalarState rest = rest_state(top.plane);
+            EXPECT_TRUE(json_eq(codec::encode(replay(rest, 200, jumping, {}, {}, kVerticalThreshold)),
+                                codec::encode(*free)));
+            for (std::int64_t n = 1; n <= 200; ++n, ++heads)
+                ASSERT_TRUE(json_eq(codec::encode(replay(rest, n, jumping, {}, {}, kVerticalThreshold)),
+                                    codec::encode(trace_head(*free, n))))
+                    << n;
+        }
+    EXPECT_GT(heads, 0u);
+    EXPECT_THROW(trace_head(*geometry.free_trace(1., true), 201), std::invalid_argument);
+}
 
 }  // namespace
 }  // namespace pkc

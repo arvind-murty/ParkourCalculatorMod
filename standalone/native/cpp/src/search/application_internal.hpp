@@ -146,12 +146,10 @@ public:
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));
         const auto prepared = cached<Preparation>("prepared\x1f" + key, "preparation", [&] {
-            std::optional<Preparation> result = gate_prepare(scene, core->geometry(), typed, require_complete);
-            if (!result) return std::shared_ptr<const Preparation>();
-            result->key = key;
-            return std::make_shared<const Preparation>(std::move(*result));
+            Preparation result = gate_prepare(scene, core->geometry(), typed, require_complete);
+            result.key = key;
+            return std::make_shared<const Preparation>(std::move(result));
         });
-        if (!prepared) return prepared;
         auto own = std::make_shared<Preparation>(*prepared);
         own->route.warm_yaw = typed.guide_seed_yaw;
         return own;
@@ -271,7 +269,6 @@ struct SessionSummary {
     Ending ending;
     std::int64_t expanded = 0;  // prefixes this session expanded
     GateSummary interaction_gate;
-    std::int64_t viability_checked = 0, viability_excluded = 0;
 };
 
 struct EventTotals {

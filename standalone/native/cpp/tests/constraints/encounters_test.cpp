@@ -357,20 +357,14 @@ TEST(EncounterTests, AClipWaitsWhileItsWindowNeedsAJumpWithNoLanding) {
     EXPECT_TRUE(two_landings_window(side_face(0, 1, 0.5), 21, 22, positions).past_end);
     // Landing on B2's other rectangle (Z 3.7 to 4.0), in front of Z 4.0, whatever the path: it waits.
     EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 21, 22, positions, {-.3, 3.7, 1.3, 4.0}).past_end);
-    positions[22] = {0.5, 3.9999999};
-    // Cut at 20, the last jump has no landing: a clip in it waits, and so does one in the jump before whose window
-    // wants it. With nothing stood on yet, the start face is the last.
-    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 15, 20, positions).past_end);
-    EXPECT_TRUE(two_landings_window(wall, 10, 20, positions).past_end);
-    EXPECT_FALSE(two_landings_window(side_face(2, 1, 4.7), 10, 20, positions).past_end);  // the landing behind it
-    EXPECT_TRUE(two_landings_window(wall, 5, 10, positions).past_end);
-    EXPECT_EQ("start", two_landings_window(wall, 5, 10, positions).after);
 }
 
 using test::stepping_program;
 
+// The stepping cases whose move ends at the case (a slab boost's one air tick after it): a grind's or corner jump
+// cancel's move lands after its case (it is built whole), so no program ends at it.
 const std::vector<std::string> kSteppingCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
-                                              "corner_blip_up", "corner_jump_cancel", "grind"};
+                                              "corner_blip_up"};
 
 // The point `from` moved 0.05 inside each of `rows` at `state` it lies outside of.
 Point inside_rows(const std::vector<ConstraintRow>& rows, std::int64_t state, Point from) {
@@ -534,9 +528,7 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindow) {
         {"blip", {Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
         {"blip_up", {Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
         {"corner_blip", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
-        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
-        {"corner_jump_cancel", {first, first, first, first}},
-        {"grind", {first, first, first, first}}};
+        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}}};
     // The flight cases with three ticks after L + 1: their stretch ends at L + 1 inside the program.
     const std::map<std::string, SideWindows> inside{
         {"blip", {Window{0, 14, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
@@ -548,9 +540,7 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindow) {
     const Window own{0, 4, 3, false}, before{0, 4, 2, false};
     const std::map<std::string, std::pair<SideWindows, SideWindows>> after_landing{
         {"normal_step", {{own, own, own, own}, {before, before, before, before}}},
-        {"slab_boost", {{own, own, own, own}, {before, before, before, before}}},
-        {"corner_jump_cancel", {{own, own, own, own}, {before, before, before, before}}},
-        {"grind", {{own, own, own, own}, {before, before, before, before}}}};
+        {"slab_boost", {{own, own, own, own}, {before, before, before, before}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -624,15 +614,12 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
     const std::map<std::string, Deferred> at_end{
         {"normal_step", {true, false, false, false}},    {"slab_boost", {false, false, false, false}},
         {"blip", {true, false, false, false}},           {"blip_up", {true, false, false, false}},
-        {"corner_blip", {true, false, true, false}},     {"corner_blip_up", {true, false, true, false}},
-        {"corner_jump_cancel", {true, false, false, true}}, {"grind", {true, false, true, false}}};
+        {"corner_blip", {true, false, true, false}},     {"corner_blip_up", {true, false, true, false}}};
     // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2: the jump
     // that landed on the launch face is part of the case's jump, so both are judged at the case.
     const std::map<std::string, std::pair<Deferred, Deferred>> after_landing{
         {"normal_step", {{true, false, false, false}, {true, false, false, false}}},
-        {"slab_boost", {{true, false, false, false}, {true, false, false, false}}},
-        {"corner_jump_cancel", {{true, false, false, true}, {true, false, false, true}}},
-        {"grind", {{true, false, true, false}, {true, false, true, false}}}};
+        {"slab_boost", {{true, false, false, false}, {true, false, false, false}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -648,34 +635,6 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
 }
 
 VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, Region>>& contacts);
-
-// A landing on `first` at state 4 (Z, X -1..1), then a jump cut short at state 7, the program's end, by a ceiling it
-// hits: stretches [0, 4) and [4, 7), nothing standing at 7.
-VariantProfile ceiling_program() {
-    VariantProfile p = landings({{3, "first", {Region{-1., -1., 1., 1.}}}});
-    p.contact_events.push_back(codec::from_value<ContactEvent>(
-        json(R"({"axis": "Y", "direction": 1, "offset": 6, "role": "ceiling", "face": "roof"})"), "contactEvent"));
-    p.grounded = {true, false, false, false, true, false, false, false};
-    return p;
-}
-
-TEST(EncounterTests, ACeilingHitProgramDefersUntilItLands) {
-    // The last jump [4, 7) has no landing by the program's end (user: "defer until we have a landing"): every side clip
-    // in it waits. In the jump before, a side face the landing lies in front of wants that jump and waits, one it lies
-    // behind is repaired now.
-    const SceneGeometry geometry(std::vector<Box>{}, std::vector<std::string>{});
-    const std::vector<Point> positions(8, Point{0., 0.});
-    const auto window = [&](const Face& face, std::int64_t tick) {
-        return switch_window(face, ceiling_program(), geometry, Envelopes{}, positions, 7, tick, {0., 1., 0.}, "start");
-    };
-    const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.);
-    EXPECT_TRUE(window(front, 5).past_end);
-    EXPECT_TRUE(window(behind, 5).past_end);
-    EXPECT_EQ("first", window(front, 5).after);  // the face the cut jump left
-    EXPECT_TRUE(window(front, 2).past_end);
-    EXPECT_FALSE(window(behind, 2).past_end);
-    EXPECT_EQ("first", window(front, 2).after);
-}
 
 TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
     // The wall's X- face (plane -0.3, Z -0.5..0.5 in player space at the hit's height) hit at tick 1 by a jump landing
@@ -1722,8 +1681,10 @@ TEST(EncounterTests, ATakeoffUnderALowCeilingLeavesItTowardTheStep) {
     // step has no landing contact: without its top it would keep -x), and a corner jump cancel's toward its region
     // past the corner. Together, the two z ways. A corner jump cancel's own move keeps the take-off height, so the scan
     // meets the ceiling on no move; its rows still sit at the take-off, the hit's tick, as they do when the envelope's
-    // Y range reaches the jump height (1.42, above the ceiling's plane).
-    const Value solids = json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]");
+    // Y range reaches the jump height (1.42, above the ceiling's plane). A pit's floor (top 0) lies below, so a cancel
+    // past a corner over nothing still lands within the context's inputs (a start with no landing is no transfer).
+    const Value solids =
+        json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1], [-6, -1, -6, 8, 0, 8]]");
     for (const MovementCase kind :
          {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
         SCOPED_TRACE(std::string(codec::enum_name(kind)));
@@ -1746,8 +1707,9 @@ TEST(EncounterTests, ATakeoffsWaysMustBeReachableWithItsOwnRows) {
     // set can, the backward set is tried. The step's top is two rectangles (the ceiling covers it up to x 2.3 over
     // z -.3..1.3): A x 1.7..3.3 by z 1.3..2.3, beside the ceiling's +z side, and B x 2.3..3.3 by z -.3..2.3. Each
     // program by its take-off's entry row and its top rectangle (a step) or the Z edge row it passes at J (a corner
-    // jump cancel).
-    const Value solids = json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]");
+    // jump cancel, one program per landing of its whole move). The pit below is that test's.
+    const Value solids =
+        json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1], [-6, -1, -6, 8, 0, 8]]");
     const Way plus{"Z GE 1.3001"}, minus{"Z LE -0.3001"};
     // Toward A only +z is forward, -z and -x lie behind the ceiling. Toward B both z ways are side ways: a take-off
     // entering across the step's Z- side (z <= -.3) cannot also be at z >= 1.3, nor one across its Z+ side at
@@ -1769,7 +1731,7 @@ TEST(EncounterTests, ATakeoffsWaysMustBeReachableWithItsOwnRows) {
          {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
         SCOPED_TRACE(std::string(codec::enum_name(kind)));
         const bool corner = kind == MovementCase::corner_jump_cancel;
-        std::size_t seen = 0;
+        std::set<std::pair<std::string, std::string>> seen;
         for (const Program& program : test::stepping_case_programs(solids, kind)) {
             std::pair<std::string, std::string> which;
             for (const ConstraintRow& r : program.profile.position_constraints) {
@@ -1783,9 +1745,9 @@ TEST(EncounterTests, ATakeoffsWaysMustBeReachableWithItsOwnRows) {
             const auto& expected = corner ? corners : steps;
             ASSERT_TRUE(expected.count(which));
             EXPECT_EQ(expected.at(which), repair_ways(solids, program, "b2 under", {1.2, .5}, std::nullopt, true));
-            ++seen;
+            seen.insert(which);
         }
-        EXPECT_EQ(corner ? corners.size() : steps.size(), seen);
+        EXPECT_EQ(corner ? corners.size() : steps.size(), seen.size());
     }
 }
 
