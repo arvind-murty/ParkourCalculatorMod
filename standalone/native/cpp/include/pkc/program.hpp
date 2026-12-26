@@ -397,6 +397,7 @@ struct SearchNotes {
     std::optional<std::int64_t> decision_depth, last_solved_depth;
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
+    std::optional<std::string> sibling;  // the program's sibling_key, set when it is linked to its decision
     std::optional<std::string> search_parent, alternative_of;
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
@@ -509,6 +510,12 @@ std::string sibling_key(const Program& program);
 
 // The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0.
 std::string program_key(const Program& program);
+
+// Both keys from one walk of the program's chains.
+struct ProgramKeys {
+    std::string program, sibling;
+};
+ProgramKeys program_keys(const Program& program);
 
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact
 // events, and the position rows it adds. Variants of one move (a step entering a face from different sides) differ only

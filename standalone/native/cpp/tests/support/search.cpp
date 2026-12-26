@@ -301,6 +301,9 @@ std::vector<std::string> key_disagreements(const std::vector<Program>& programs)
         const Program& p = programs[i];
         keys.push_back({sibling_key(p), program_key(p), program_physics_key(p), canonical_json(key_content(p, true)),
                         canonical_json(key_content(p, false))});
+        const ProgramKeys both = program_keys(p);
+        if (both.sibling != keys.back().sibling || both.program != keys.back().program)
+            out.push_back("program " + std::to_string(i) + ": program_keys differs from the single keys");
         Program fresh = p;
         fresh.prefix_chain.reset();
         if (sibling_key(fresh) != keys.back().sibling || program_key(fresh) != keys.back().program ||

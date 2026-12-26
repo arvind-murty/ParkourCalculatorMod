@@ -489,6 +489,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionParent", n.decision_parent);
     v.opt("decisionNode", n.decision_node);
     v.opt("needsNodeSolve", n.needs_node_solve);
+    v.opt("sibling", n.sibling);
     v.opt("searchParent", n.search_parent);
     v.opt("takeoffSearch", n.takeoff_search);
     v.opt("sideVariant", n.side_variant);

@@ -559,7 +559,10 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
             if (!is_null(key(event, "candidate")))
                 siblings[as_text(key(event, "candidate"))] = as_text(key(event, "sibling"));
         }
-    for (const Program& p : waiting(on.state.pending)) EXPECT_EQ(sibling_key(p), siblings[program_key(p)]);
+    for (const Program& p : waiting(on.state.pending)) {
+        EXPECT_EQ(sibling_key(p), siblings[program_key(p)]);
+        EXPECT_EQ(std::optional<std::string>(sibling_key(p)), p.notes.sibling);  // every queued child carries it
+    }
 }
 
 TEST(FasterTakeoffTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {

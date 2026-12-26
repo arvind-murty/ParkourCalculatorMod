@@ -734,15 +734,18 @@ std::string sibling_key(const Program& program) {
     return hex_of(sibling_of(program, whole_chain(program, ChainSet{false, true, false, false})));
 }
 
-std::string program_key(const Program& program) {
+ProgramKeys program_keys(const Program& program) {
     const Chains chains = whole_chain(program, ChainSet{false, true, true, true});
+    const std::string sibling = sibling_of(program, chains);
     KeyBytes key;
-    key.append(sibling_of(program, chains));
+    key.append(sibling);
     key.append(chains.variant);
     key.append(chains.repair);
     key.add(program.turned);
-    return sha256_hex(key.bytes);
+    return {sha256_hex(key.bytes), hex_of(sibling)};
 }
+
+std::string program_key(const Program& program) { return program_keys(program).program; }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
     return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) ==

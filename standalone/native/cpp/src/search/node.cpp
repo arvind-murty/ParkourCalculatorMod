@@ -606,9 +606,9 @@ struct Checked {  // check_child: both screens and acceptance, without frontier 
     // of a program the check reserved.
     std::optional<ScreenProof> proof;
     std::optional<std::string> reserve;
-    // The program's key, once it passes the screens (accepted or seen). Linking the child changes only its search notes,
-    // which the key leaves out, so whoever queues, holds or records it reads the key here.
-    std::optional<std::string> identity;
+    // The program's keys, once it passes the screens (accepted or seen). Linking the child changes only its search
+    // notes, which the keys leave out, so whoever queues, holds or records it reads them here.
+    std::optional<ProgramKeys> keys;
 };
 
 // `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later, and policy
@@ -646,9 +646,10 @@ Checked check(const NodeSearch& search, std::optional<Program>& proposal, const 
         out.outcome = CheckedOutcome::rejected;
         out.proof = std::move(*refused);
     } else {
-        out.identity = program_key(*proposal);
-        out.outcome = seen.count(*out.identity) || (queued && queued->count(*out.identity)) ? CheckedOutcome::seen
-                                                                                            : CheckedOutcome::accepted;
+        out.keys = program_keys(*proposal);
+        const std::string& identity = out.keys->program;
+        out.outcome = seen.count(identity) || (queued && queued->count(identity)) ? CheckedOutcome::seen
+                                                                                  : CheckedOutcome::accepted;
     }
     note_reserve();
     return out;
@@ -692,8 +693,9 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
             event.movement.sides.push_back(crossing.side);
     if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
-        event.candidate = checked.identity ? *checked.identity : program_key(*program);
-        event.sibling = sibling_key(*program);
+        const ProgramKeys keys = checked.keys ? *checked.keys : program_keys(*program);
+        event.candidate = keys.program;
+        event.sibling = keys.sibling;
         event.node = node(*program);
         event.movement.target = program->terminal_support;
         event.move_key = move_key(parent, *program);
@@ -708,18 +710,20 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
 }
 
 
-// Links the child, whose program key is `identity`, to its decision: its decision fields (set only when absent).
-void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, const std::string& identity,
+// Links the child, whose keys are `keys`, to its decision: its sibling key and its decision fields (set only when
+// absent).
+void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, const ProgramKeys& keys,
           bool complete) {
     const SearchNotes& from = parent.notes;
     SearchNotes& notes = child.notes;
+    notes.sibling = keys.sibling;
     // A parent note not yet set counts as none.
     if (!notes.decision_depth) notes.decision_depth = from.decision_depth.value_or(0) + (meaningful ? 1 : 0);
     if (!notes.last_solved_depth) notes.last_solved_depth = from.last_solved_depth.value_or(0);
     if (!notes.decision_parent) notes.decision_parent = present(meaningful ? from.decision_node : from.decision_parent);
     if (!notes.decision_node)
         notes.decision_node = meaningful
-                                  ? std::optional<std::string>{node_identity(identity, search.frame.policy_context)}
+                                  ? std::optional<std::string>{node_identity(keys.program, search.frame.policy_context)}
                                   : present(from.decision_node);
     if (meaningful && !complete) notes.needs_node_solve = true;
 }
@@ -761,8 +765,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             // screened when taken (search/frontier.cpp): it has no landings, sets no face's N and makes nothing ready.
             Program child = std::move(*proposal);
             record.meaningful = forms_node(*parent, choices[ordinal], child);
-            record.identity = checked.identity.value();
-            link(search, *parent, record.meaningful, child, record.identity, complete(child));
+            record.identity = checked.keys.value().program;
+            link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
             child.notes.held_backward = backward;
             added.insert(record.identity);
             record.outcome = ProposalOutcome::held_backward;
@@ -815,8 +819,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             } else {
                 record.meaningful = forms_node(*parent, choices[ordinal], child);
                 record.side_variant = choices[ordinal].side_variant;
-                record.identity = checked.identity.value();
-                link(search, *parent, record.meaningful, child, record.identity, complete(child));
+                record.identity = checked.keys.value().program;
+                link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
                 record.outcome = proposal_outcome(checked.outcome, held);
@@ -1112,9 +1116,9 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
             if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
-                item.identity = c.identity.value();
-                link(search, program, forms_node(*item.base, item.choice, *item.proposal), *item.proposal,
-                     item.identity, complete(*item.proposal));
+                item.identity = c.keys.value().program;
+                link(search, program, forms_node(*item.base, item.choice, *item.proposal), *item.proposal, *c.keys,
+                     complete(*item.proposal));
             }
             item.outcome = c.outcome;
             item.checked = true;
@@ -1209,8 +1213,9 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                         check_item(item, TakeoffRole::base, bases.size() - 1);
                     } else {
                         // Unchecked: each transfer built after it is checked whole, its run ticks included.
-                        item.identity = program_key(*item.proposal);
-                        link(search, program, false, *item.proposal, item.identity, complete(*item.proposal));
+                        const ProgramKeys keys = program_keys(*item.proposal);
+                        item.identity = keys.program;
+                        link(search, program, false, *item.proposal, keys, complete(*item.proposal));
                         item.has_child = true;
                     }
                     if (item.has_child && ids.insert(item.identity).second)
