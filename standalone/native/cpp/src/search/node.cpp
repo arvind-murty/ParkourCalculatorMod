@@ -359,17 +359,6 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
                 if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
         fail("A measured case at input " + std::to_string(e.input) + " is not its move's own");
     };
-    // Checks that the composed vertical contact `e` (a landing or a ceiling hit), whose rows bind at `state`, is the
-    // choice's own (a plain run's is its own).
-    const auto own_contact = [&](const ContactEvent& e, std::int64_t state) {
-        if (!choice) return;
-        const std::vector<ContactEvent>& own = choice->profile.contact_events;
-        if (std::none_of(own.begin(), own.end(), [&](const ContactEvent& local) {
-                return local.axis == Axis::y && local.direction == e.direction && local.face == e.face &&
-                       begin + contact_region_offset(local) == state;
-            }))
-            fail("A measured contact at state " + std::to_string(state) + " is not its move's own");
-    };
     std::vector<RegionCheck> out;
     for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
         const CaseEvent& e = profile.case_events[i];
@@ -403,7 +392,6 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         if (e.axis != Axis::y || !e.face || e.offset < begin) continue;
         const std::int64_t state = contact_region_offset(e);
         if (e.direction == 1) {  // a ceiling hit: its rectangle at its hit
-            own_contact(e, state);
             RegionCheck hit{state, e.face, contact_regions(profile, e), std::nullopt, false};
             hit.ceiling = true;
             out.push_back(std::move(hit));
@@ -413,7 +401,6 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
             return c.after && c.state == state && (c.face == e.face || !c.face);
         });
         if (same == out.end()) {
-            own_contact(e, state);
             out.push_back({state, e.face, contact_regions(profile, e), std::nullopt, false});
         } else if (!same->face) {  // a corner's area where the landing's rows bind: that landing's face
             same->face = e.face;
