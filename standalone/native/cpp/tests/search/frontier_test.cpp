@@ -835,6 +835,35 @@ TEST(SiblingGroupTests, SiblingsRankByWhereOneFreeTickTakesThem) {
     EXPECT_EQ((Names{"solve slow", "solve fast", "expand fast", "release slow", "expand slow"}), g.log);
 }
 
+TEST(SiblingGroupTests, OfSiblingsThatEndAlikeTheFirstIsExpandedAndTheOthersAreHeld) {
+    // Two overlapping rectangles solved to one point, a runner-up included, within the solver's precision.
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"a", {5., 0., .1, .1}}, {"b", {5. - 9e-4, 9e-4, .1 - 9e-4, .1 + 9e-4}}, {"b2", {5., 0., .1, .1}}};
+    g.runner_ups["b"] = {"b2"};
+    g.add("a", "A");
+    g.add("b", "A");
+    g.go();
+    // The held ones can still allow a path a's rows do not, so they come back once a died, and one of them stands for
+    // both again.
+    EXPECT_EQ((Names{"solve a", "solve b", "expand a", "release b", "release b2", "expand b2", "release b",
+                     "expand b"}),
+              g.log);
+    // The same score at different points, or one point at different speeds, is no duplicate.
+    for (const GroupRun::End& other : {GroupRun::End{5., .1, .1, -.1}, GroupRun::End{5. - 2e-3, 0., .1 + 2e-3, 0.}}) {
+        GroupRun apart;
+        apart.run.guide_points = kGuideAlongX;
+        apart.ends = {{"a", {5., 0., .1, 0.}}, {"b", other}};
+        apart.add("a", "A");
+        apart.add("b", "A");
+        apart.go();
+        ASSERT_EQ(4u, apart.log.size());  // no release
+        EXPECT_EQ((std::set<std::string>{"expand a", "expand b"}),
+                  (std::set<std::string>{apart.log[2], apart.log[3]}));  // in either order: the scores tie
+        EXPECT_TRUE(is_null(get_or_null(fields(apart.ranked.at("b")), "sameEnd")));
+    }
+}
+
 TEST(SiblingGroupTests, AHeldSiblingReturnsAfterTheExpandedOnesFallbacksAndBeforeItsDecisions) {
     // k is expanded and h held, both under P. P's fallback waits for h; k's own comes back before h, though its queue
     // key is later.

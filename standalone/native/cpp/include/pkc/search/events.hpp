@@ -119,8 +119,9 @@ struct FateEvent : TransitionDetails {
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;
     std::optional<Objective> solved_objective;  // what a node solve optimized; `objective` is the kept witness's value
-    // A ranked sibling's guide face, its distance to it (GuideDistance) and whether it is expanded or held.
-    std::optional<std::string> guide;
+    // A ranked sibling's guide face, its distance to it (GuideDistance) and whether it is expanded or held; for one held
+    // only because an expanded sibling ends at the same point with the same speed, that sibling's node.
+    std::optional<std::string> guide, same_end;
     std::optional<double> guide_distance;
     std::optional<bool> kept;
 };

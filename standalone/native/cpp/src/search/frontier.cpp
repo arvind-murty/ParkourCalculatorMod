@@ -1,6 +1,8 @@
 #include "pkc/search/frontier.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -32,6 +34,25 @@ std::optional<std::string> parent_of(const Program& program) {
 }
 
 bool takeoff_search(const Program& program) { return program.notes.takeoff_search.has_value(); }
+
+// Two solved siblings end alike when their X, Z and both speeds are this close, in blocks (and per tick): overlapping
+// rectangles solved to one point. Solved duplicates differ by the solver's precision, under 1e-3; the closest pair of
+// different ends measured (Real11) by 8.6e-3 in position or 2.8e-3 in speed.
+constexpr double kSameEnd = 1e-3;
+
+bool solved(const Program& program) {  // only a node's own solve stamps its end
+    return program.notes.decision_point_tick == program.profile.duration;
+}
+
+bool ends_alike(const Program& a, const Program& b) {
+    if (!solved(a) || !solved(b)) return false;
+    const SearchNotes &p = a.notes, &q = b.notes;
+    for (const std::size_t axis : {0, 1})
+        if (std::abs(p.decision_point->at(axis) - q.decision_point->at(axis)) > kSameEnd ||
+            std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
+            return false;
+    return true;
+}
 
 }  // namespace
 
@@ -582,12 +603,8 @@ void Frontier::rank_group() {
     Continuation& s = *state_;
     SiblingGroup& group = *s.group;
     std::vector<SolvedSibling> ranked;
-    for (SolvedSibling& solution : std::exchange(group.solutions, {})) {
-        // Only a node's own solve stamps its end; a program without one (a turnaround's run tick) is always expanded.
-        const Program& program = solution.program;
-        const bool solved = program.notes.decision_point_tick == program.profile.duration;
-        (solved ? ranked : group.kept).push_back(std::move(solution));
-    }
+    for (SolvedSibling& solution : std::exchange(group.solutions, {}))  // one never solved is always expanded
+        (solved(solution.program) ? ranked : group.kept).push_back(std::move(solution));
     if (ranked.size() < 2) {
         group.kept.insert(group.kept.end(), ranked.begin(), ranked.end());
         return;
@@ -615,8 +632,16 @@ void Frontier::rank_group() {
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank_less(ranks[a], ranks[b]); });
     std::vector<bool> kept(ranked.size());
     std::vector<std::string> kept_nodes;
+    std::map<std::size_t, std::string> same_end;  // a competitive one held as a duplicate, and the kept node it equals
     for (const std::size_t i : order) {
         if (!competitive(ranks[i], ranks[order[0]])) break;
+        const auto duplicate = std::find_if(group.kept.begin(), group.kept.end(), [&](const SolvedSibling& k) {
+            return ends_alike(k.program, ranked[i].program);
+        });
+        if (duplicate != group.kept.end()) {
+            same_end[i] = node_id(duplicate->program).value();
+            continue;
+        }
         kept[i] = true;
         kept_nodes.push_back(node_id(ranked[i].program).value());
         group.kept.push_back(ranked[i]);
@@ -628,6 +653,7 @@ void Frontier::rank_group() {
         event.guide = distances[i].face;
         event.guide_distance = distances[i].blocks;
         event.kept = kept[i];
+        if (const auto same = same_end.find(i); same != same_end.end()) event.same_end = same->second;
         record(program, SearchEventKind::sibling_ranked, std::move(event));
         if (kept[i]) continue;
         HeldAlternative alternative;

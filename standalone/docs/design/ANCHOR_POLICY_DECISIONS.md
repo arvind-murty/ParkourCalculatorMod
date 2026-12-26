@@ -667,6 +667,9 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Cut**: every solution within `kCompetitiveGap` (0.3 blocks, the repair's gap) of the best is expanded, best first,
   with no limit on their number. A group with one solution is not ranked, and a program with no solve of its own (a
   turnaround's run tick) is always expanded.
+- **Duplicates**: of competitive solutions that end alike (`ends_alike`: X, Z and both speeds within 1e-3, as two
+  overlapping rectangles solved to one point do), the first in rank is expanded and the others are held like a miss, not
+  dropped: their rows can allow a later path the first one's do not.
 - **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`). They come back together once
   those branches died, are not solved again, and are ranked again among themselves. An expanded sibling's own fallbacks
   come back before them, and they before their decision's fallbacks (slower take-offs, unfit hops, backward moves): a
@@ -688,7 +691,7 @@ the search keeps what needs the guide plan or the frontier.
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
-| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, or with a nearer guide than another's | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround |
+| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround |
 
 ## Future work
 
