@@ -30,7 +30,6 @@
 namespace pkc {
 namespace {
 
-using test::event_choice;
 using test::json;
 using test::key;
 using test::json_eq;
@@ -109,29 +108,6 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
     p.terminal_support = "b4";
     p.profile.position = {7.5};
     EXPECT_EQ(24, remaining_bound(r.g, 2, p, m, r.table, r.latches()).vertical_ticks);
-}
-
-TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
-    const Real11 r = real11();
-    const Program parent = test::real11_onto_b3(r.s);
-    GenerationContext ctx;  // maxInputs 3, threshold 0 (event_choice reads it)
-    ctx.program = std::make_shared<const Program>(parent);
-    ctx.state = boundary_state(parent);
-    ctx.max_inputs = 3;
-    const auto flight = event_choice(ctx, MovementType::normal, boundary_state(parent), 3, true, {});
-    ASSERT_TRUE(flight.has_value());
-    std::optional<Program> p = append_choice(parent, *flight);
-    ASSERT_TRUE(p.has_value());
-    const MotionBound& motion = r.motion;
-    const RemainingBound b = remaining_bound(r.g, 2, *p, motion, r.table, r.latches());
-    EXPECT_EQ(31, p->profile.duration);
-    EXPECT_EQ(31, b.vertical_ticks);  // 7 paid-flight residual + 15 + 9.
-    CaseEvent grind;
-    grind.input = 28;
-    grind.type = MovementType::ceiling;
-    grind.movement_case = MovementCase::grind;
-    p->profile.case_events.push_back(grind);
-    EXPECT_EQ(24, remaining_bound(r.g, 2, *p, motion, r.table, r.latches()).vertical_ticks);
 }
 
 TEST(TransferTimeBoundTests, PreLandingEnclosureIncludesTheLastHorizontalMove) {

@@ -655,9 +655,7 @@ void DfsSearch::generate(Frame& f) {
     h.apply = [this, &f](const NodeEffects& effects, const std::string& context_id) {
         apply(effects, f, context_id);
     };
-    h.ordinary = [](const Program& p) {
-        return boundary_state(p).on_ground && !p.notes.decision_turnaround.value_or(false);
-    };
+    h.ordinary = [](const Program& p) { return !p.notes.decision_turnaround.value_or(false); };
     h.termination = [this] { return hooks_.termination(); };
     if (options_.records)
         h.record = [this, &f](SearchEvent event) {

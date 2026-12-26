@@ -34,10 +34,9 @@ struct EnumNames<TransferBoundReason> {
 
 template <>
 struct EnumNames<TransferTermReason> {
-    inline static constexpr std::array<std::pair<TransferTermReason, std::string_view>, 3> values{{
+    inline static constexpr std::array<std::pair<TransferTermReason, std::string_view>, 2> values{{
         {TransferTermReason::future_transfer, "future_transfer"},
-        {TransferTermReason::grounded_source, "grounded_source"},
-        {TransferTermReason::paid_transfer_inputs, "paid_transfer_inputs"}}};
+        {TransferTermReason::grounded_source, "grounded_source"}}};
 };
 
 template <>

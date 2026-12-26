@@ -501,11 +501,6 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     const Program landed = history(s, {"start", "mid"});
     EXPECT_TRUE(
         json_eq(coasting(onward_objective(adapter.guide_plan, 0, s.objective)), adapter.program_objective(landed)));
-    // Ending airborne with no ceiling contact aims from the block it took off from.
-    Program airborne = history(s, {"start", "mid"});
-    airborne.terminal_support.reset();
-    airborne.profile.grounded.back() = false;
-    EXPECT_TRUE(json_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
     // The end point is placed toward the next anchor; inside that anchor's turnaround it is placed again toward the
     // goal's edge, and aims at that edge's point nearest it.
     const Array toward_mid = items(cover_point(s, "optional", points[1]));
@@ -618,24 +613,6 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     EXPECT_TRUE(missed.boxes.empty());
     EXPECT_EQ(1, missed.state);
     EXPECT_EQ(top_face(s, "mid"), missed.face);
-    // Ending airborne after a grind: the underside's rows at its state.
-    Program grind = history(s, {"start"});
-    grind.profile.grounded.back() = false;
-    grind.profile.case_events.push_back(case_event(0, MovementType::ceiling, MovementCase::grind, top_face(s, "mid")));
-    grind.profile.position_constraints = rect("case:finite", 1, 4., .2, 4.5, .4);
-    EXPECT_EQ((GuidePoint{4., 3., .4}), end(grind, contact_route(s, grind)));
-    // Ending airborne after a ceiling contact: the ceiling's point.
-    Program bonk = history(s, {"start"});
-    bonk.terminal_support.reset();
-    bonk.profile.grounded.back() = false;
-    ContactEvent ceiling;
-    ceiling.axis = Axis::y;
-    ceiling.direction = 1;
-    ceiling.face = top_face(s, "mid");  // contact_route reads a face; the region below is the ceiling's
-    bonk.profile.contact_events.push_back(ceiling);
-    set_rectangle(bonk, 1, {4., .2, 4.5, .4});
-    route = contact_route(s, bonk);
-    EXPECT_EQ((GuidePoint{4., 3., .4}), end(bonk, route));
 }
 
 TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {

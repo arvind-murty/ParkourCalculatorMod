@@ -148,9 +148,9 @@ private:
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-// The landing set an approach from the decision reads: a grounded decision's no-jump approach walks off the launch
-// face; a jump, or an airborne decision's continuing flight, reads the jump's.
-FaceTableKind landing_kind(const GenerationContext& context, bool jumping);
+// The landing set an approach from the decision reads: a no-jump approach walks off the launch face; a jump reads the
+// jump's. Every decision is grounded.
+FaceTableKind landing_kind(bool jumping);
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,

@@ -335,7 +335,7 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     std::vector<std::pair<Visit, VisitSource>> visited = sourced_visits(program);
     // The terminal support repeats the final landing's face; the landing's own event comes before it.
     if (program.terminal_support) visited.pop_back();
-    const auto& [last, source] = visited.back();
+    const VisitSource& source = visited.back().second;
     const auto on_contact = [&](std::size_t i) {
         const ContactEvent& e = route.profile.profile.contact_events.at(i);
         return EndSet{contact_set(profile, e, target, reach), contact_region_offset(e), e.face};
@@ -344,32 +344,6 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     const auto on_case = [&](const std::vector<ConstraintRow>& rows, std::int64_t state, const std::string& face) {
         return EndSet{case_set(rows, state, target, reach), state, face};
     };
-    if (!profile.grounded.back()) {
-        // The latest ceiling contact or grind since the last visit: the program ends under it.
-        std::optional<std::size_t> ceiling, grind;
-        std::int64_t latest = last.first;
-        for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
-            const ContactEvent& e = profile.contact_events[i];
-            if (e.axis == Axis::y && e.direction == 1 && e.offset + 1 >= latest) {
-                ceiling = i;
-                latest = e.offset + 1;
-            }
-        }
-        for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
-            const CaseEvent& e = profile.case_events[i];
-            if (e.movement_case == MovementCase::grind && stepping(e).state >= latest) {
-                grind = i;
-                ceiling.reset();
-                latest = stepping(e).state;
-            }
-        }
-        if (ceiling) return on_contact(*ceiling);
-        if (grind) {
-            const CaseEvent& e = profile.case_events[*grind];
-            const Stepping s = stepping(e);
-            return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
-        }
-    }
     if (source.contact) return on_contact(*source.contact);
     if (source.step) {
         const CaseEvent& e = profile.case_events[*source.step];

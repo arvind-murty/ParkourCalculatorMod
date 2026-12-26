@@ -41,7 +41,7 @@ enum class TransferBoundReason {
     unknown_launch_enclosure,
     unknown_scalar_approach
 };
-enum class TransferTermReason { future_transfer, grounded_source, paid_transfer_inputs };
+enum class TransferTermReason { future_transfer, grounded_source };
 // What a hard-transfer record assumes: one transfer jump without stepping.
 enum class TransferAssumption { hard_transfer_without_stepping };
 // Why a transfer bound has no ceiling domain: ceilings are off.
@@ -69,8 +69,7 @@ struct TransferBound {
 
 using TransferBounds = OrderedMap<TransferBound>;  // by "source→target"
 
-// A latched transfer's ticks the remaining time still pays, and why: a future transfer, a grounded source or the
-// launch inputs already paid in the air.
+// A latched transfer's ticks the remaining time still pays, and why: a future transfer or a grounded source.
 struct TransferTerm {
     std::string source, target;
     std::int64_t ticks = 0;

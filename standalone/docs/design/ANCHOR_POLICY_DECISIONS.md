@@ -126,13 +126,12 @@ own objective (`AnchorScene::program_objective`). It aims from the program's end
 anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
 toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's rectangle (its
 program's rows there) nearest the target, first clipped to the program's reach at the contact's tick. That contact is
-the ceiling contact when the program ends airborne after one, else its last landing contact. A stepping case is placed
+its last landing contact (every program ends grounded). A stepping case is placed
 by the same rule on the face it puts the player on, over the rectangle every row at that tick holds
 (`case_set` over `after_rows` or `landing_rows`; [stepping cases](STEPPING_CASES.md#where-a-case-puts-the-player)): a
 case visiting its higher top uses that top at the state after its input, a corner blip or corner blip-up its lower
 face at its landing input, in front of the X face where its own rows hold it (an anchor is a face, never the corner's
-open region), and a program ending airborne after a grind uses the underside at the state after its input, like a
-ceiling contact. A terminal support always repeats the last visit's face: every choice that names one lands or
+open region). A terminal support always repeats the last visit's face: every choice that names one lands or
 steps onto it at its own tick. No set falls back to an unclipped one. The clip accepts a reach interval inverted by up
 to the envelopes' own tolerance (`kIntervalTolerance`), so a program whose envelopes don't contradict always keeps
 part of its rectangle: an empty set is an error (an event without rectangle rows). A corner
@@ -184,8 +183,7 @@ Solving every 2 or 4 decision levels is not implemented; measuring it is deferre
 
 One validated full incumbent bounds new/selected candidates. Compute optimistic
 finish `T+max(H,V)` from phase-correct landing-state covers and applicable latched
-ceiling-aware flight minima, subtracting already-paid ordinary flight inputs.
-Exclude only if strictly later than the incumbent. Equality remains eligible,
+ceiling-aware flight minima. Exclude only if strictly later than the incumbent. Equality remains eligible,
 including unfinished work; a separately justified positive remaining bound can
 then exclude it. Guide distances are estimates, not these pruning enclosures.
 This bound overrides local count protection. Incumbent updates do not rescan

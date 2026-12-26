@@ -183,11 +183,10 @@ public:
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                                          const std::string& target, bool complete, bool until_arrival) const;
-    // Where the program ends, as a guide set toward `target`: when it ends airborne after a ceiling contact or a grind,
-    // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
-    // top, or a corner case's lower face), or the start's guide set (the exact start point); a terminal support
-    // always repeats the last visit's face. A case's face set is a
-    // landing's rule on every row at its tick. Every face set is clipped to `reach` at its state, accepting an interval
+    // Where the program ends, as a guide set toward `target`, read at its last visit: a landing contact's set, or a
+    // stepping case's face set (the higher top, or a corner case's lower face), or the start's guide set (the exact
+    // start point); a terminal support always repeats the last visit's face. A case's face set is a landing's rule on
+    // every row at its tick. Every face set is clipped to `reach` at its state, accepting an interval
     // the envelopes accept (kIntervalTolerance); empty only when the rows hold no rectangle there (an event that
     // carries its own regions). `route` is the gate's preparation of the program (its validated contact events) and
     // `reach` its envelopes, or null.

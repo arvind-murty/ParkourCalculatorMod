@@ -57,9 +57,9 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         const std::optional<std::string>& support = program.terminal_support;
         return support && *support == names.at(static_cast<std::size_t>(i));
     };
-    const bool reached = supported_by(target) && p.grounded.back();
+    const bool reached = supported_by(target);
     std::int64_t first = reached ? target : target - 1;
-    if (!reached && (!p.grounded.back() || !supported_by(first))) first = target;
+    if (!reached && !supported_by(first)) first = target;
     std::vector<CoverSegment> segments;
     bool unknown = false;
     std::vector<double> distances;
@@ -81,7 +81,6 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         std::isfinite(s) && s > 0 ? std::max<std::int64_t>(0, static_cast<std::int64_t>(std::ceil((gap - 1e-7) / s)))
                                   : 0;
     // The latched transfers' ticks still to pay.
-    const std::int64_t n_ticks = p.duration;
     const bool vertical_reached = reached;
     std::vector<TransferTerm> terms;
     std::int64_t vertical = 0;
@@ -89,37 +88,14 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         const std::string key = names[static_cast<std::size_t>(i)] + "→" + names[static_cast<std::size_t>(i + 1)];
         const TransferBound* r = transfers.find(key);
         if (!hard_latches.count(key) || !r || r->ticks == 0) continue;
-        std::int64_t ticks = r->ticks;
+        const std::int64_t ticks = r->ticks;
         TransferTermReason reason = TransferTermReason::future_transfer;
         if (i == span && !vertical_reached) {
-            if (p.position.empty() || p.velocity.empty()) continue;
-            if (p.grounded.back() && supported_by(i)) {
-                if (std::fabs(p.position.back() - r->source_plane) > 1e-7 ||
-                    std::fabs(p.velocity.back() - (-kGravity * kYDrag)) > 1e-7)
-                    continue;
-                reason = TransferTermReason::grounded_source;
-            } else if (!p.grounded.back()) {
-                std::int64_t boundary = 0;  // after the last landing on the source face
-                for (const auto& e : p.contact_events)
-                    if (e.axis == Axis::y && e.direction == -1 && e.face == r->source)
-                        boundary = std::max(boundary, e.offset + 1);
-                std::vector<std::int64_t> launches;
-                for (std::int64_t t = boundary; t < n_ticks; ++t)
-                    if (p.grounded[t] && p.jump[t]) launches.push_back(t);
-                if (launches.size() != 1) continue;
-                const std::int64_t launch = launches[0];
-                if (std::fabs(p.position[launch] - r->source_plane) > 1e-7) continue;
-                if (std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input >= launch; }))
-                    continue;
-                if (std::any_of(p.contact_events.begin(), p.contact_events.end(), [&](const ContactEvent& e) {
-                        return e.offset >= launch && e.axis == Axis::y && e.direction == 1;
-                    }))
-                    continue;
-                ticks = std::max<std::int64_t>(0, ticks - (n_ticks - launch));
-                reason = TransferTermReason::paid_transfer_inputs;
-            } else {
+            if (p.position.empty() || p.velocity.empty() || !supported_by(i)) continue;
+            if (std::fabs(p.position.back() - r->source_plane) > 1e-7 ||
+                std::fabs(p.velocity.back() - (-kGravity * kYDrag)) > 1e-7)
                 continue;
-            }
+            reason = TransferTermReason::grounded_source;
         }
         vertical += ticks;
         terms.push_back(

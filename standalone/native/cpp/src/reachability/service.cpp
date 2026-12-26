@@ -208,7 +208,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const Gen
             double lowest = std::numeric_limits<double>::infinity();
             if (launch) {
                 lowest = geometry_.face(launch->face).plane;
-                for (const std::string& name : geometry_.reachable(*launch).of(landing_kind(context, jumping)))
+                for (const std::string& name : geometry_.reachable(*launch).of(landing_kind(jumping)))
                     lowest = std::min(lowest, geometry_.face(name).plane);
             } else {
                 for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
@@ -347,9 +347,7 @@ std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr
     return *verdict;
 }
 
-FaceTableKind landing_kind(const GenerationContext& context, bool jumping) {
-    return context.state.on_ground && !jumping ? FaceTableKind::walk_off : FaceTableKind::landing;
-}
+FaceTableKind landing_kind(bool jumping) { return jumping ? FaceTableKind::landing : FaceTableKind::walk_off; }
 
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind) {
     if (!context.launch || !context.gate) return true;
