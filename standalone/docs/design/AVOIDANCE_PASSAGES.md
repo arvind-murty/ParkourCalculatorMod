@@ -84,8 +84,8 @@ Z face, Y for a top or underside). The options (`build_options`):
   closed and no opening; a gap is closed only when both its walls are, since one open
   wall leaves room beside it. The corner moves (`prepare_encounter`) are the
   window's A moves that can cross the face's plane while the face is at the player's
-  height; an opening is not offered on a move whose previous A move is already wholly
-  inside it and inside an opening at its own height (a corner there is staying back).
+  height, each with every opening there: also one the player was already beside on the
+  move before, since that does not keep them beside it on this one.
   H's and E's bounds hold on
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
@@ -166,7 +166,9 @@ solid there, so a closed end never puts a standing past it. It lies before the f
 wholly in front of the plane and not past an end.
 
 **The switch window** decides where corners sit (`switch_window`; a top or underside's
-is the hit's stretch). At a landing ending the hit's stretch (the standing at the
+is the hit's stretch). A stretch is one jump (`landing_segments`): from the first grounded
+tick on the face it leaves, landed or stepped onto, its run ticks there included (a step
+over a notch of that face is one), through its own landing tick. At a landing ending the hit's stretch (the standing at the
 stretch's end): its rectangle beyond the face, the hit's stretch, corners starting at
 the hit tick and climbing both ways; in front of it (before), the next stretch, starting
 at the landing tick (z-facing) or the one after it (x-facing) and climbing forward only;
@@ -175,8 +177,8 @@ With nothing standing at the stretch's end, or the next stretch past the horizon
 the hit's stretch alone.
 
 At a [stepping case](STEPPING_CASES.md#where-a-case-puts-the-player) with input L
-ending the hit's stretch `[c, L + 1)` (a normal step or flight case at a program's end; inside a program
-only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch; a
+ending the hit's stretch `[c, L + 1)` (a normal step or a flight case: blip, blip-up,
+corner blip and corner blip-up; a
 slab boost's, corner jump cancel's or grind's move goes on to its landing, which ends its stretch, so its hit
 is judged as that landing's),
 or a normal step ending the next
@@ -330,7 +332,11 @@ path adds the index of the face's cover rectangle holding that point (the lowest
 shared edge), `[begin, face, tick, rectangle]`. Every clip makes the branch a **hit
 point** (`repair_hit`), a face the path already repaired included: an option holds one
 position, so the player can meet the face again, and that meeting gets its own repair.
-Only the same key again in one path (the repair did not move the hit) is pruned
+The same key again in one path means the repair did not move the hit. When the path keeps
+a corner of that face that can still be held on through the hit's move
+(`ConstraintVariants::extends_corner`, [a re-hit](#stay-back-or-go-past)), it is repaired so:
+a corner on an earlier tick, a run tick's say, can be one the path already met. Otherwise,
+and once the corner is held that far, it is pruned
 (termination `enumerated_obstacle_hit`) and logged in the repair state's `repeatedHits`
 (face, tick, rectangle, path, branch) and the `repeatedHits` metric, a sentinel for
 investigation. Going on round a block's second corner is a hit on its next face. The

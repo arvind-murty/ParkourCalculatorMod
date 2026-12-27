@@ -204,6 +204,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
 // The next encounter option of a prepared item at `cursor`.
 std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const VariantItem& item,
                                               VariantCursor& cursor, const Envelopes& envelopes);
+// Whether `hit` is a re-hit of a corner the owner's path keeps, which its one option would hold on through the hit's move.
+bool rehits_corner(const ConstraintVariants& owner, const Obstacle& hit);
 // Rows in canonical form, and whether one row set entails another (up to the row widening).
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows);
 bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>& selected,

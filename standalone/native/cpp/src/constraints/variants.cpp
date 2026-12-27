@@ -104,7 +104,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
     // Temporal order is a traversal preference: all items share the original model.
     // Each hit face is one item over its stretch (a parent's rows carry over, but a re-solve can still hit a face they
     // never covered).
-    for (const auto& [begin, end] : landing_segments(profile, through_))
+    for (const auto& [begin, end] : landing_segments(profile, through_, inputs_.start_face))
         for (const Obstacle& o : obstacles_)
             if (o.begin == begin) {
                 VariantItem item;
@@ -134,15 +134,20 @@ bool ConstraintVariants::exhausted() const { return state_->exhausted; }
 const ConstraintVariants::State& ConstraintVariants::state() const { return *state_; }
 
 Obstacle obstacle_key(const VariantProfile& profile, std::int64_t through, const std::string& face, std::int64_t tick,
-                      const std::array<double, 3>& position) {
-    for (const auto& [begin, end] : landing_segments(profile, through))
+                      const std::array<double, 3>& position, const std::string& start_face) {
+    for (const auto& [begin, end] : landing_segments(profile, through, start_face))
         if (begin <= tick && tick < end) return {begin, face, tick, position};
     fail("No stretch holds movement " + std::to_string(tick));
 }
 
 Obstacle ConstraintVariants::obstacle_key(const std::string& face, std::int64_t tick,
                                           const std::array<double, 3>& position) const {
-    return pkc::obstacle_key(profile(), through_, face, tick, position);
+    return pkc::obstacle_key(profile(), through_, face, tick, position, inputs_.start_face);
+}
+
+bool ConstraintVariants::extends_corner(const Obstacle& hit, std::vector<ConstraintRow> fixed,
+                                        std::vector<TurnedSide> turned) const {
+    return rehits_corner(*child(hit, std::move(fixed), std::move(turned), {}, nullptr), hit);
 }
 
 std::unique_ptr<ConstraintVariants> ConstraintVariants::child(const Obstacle& hit, std::vector<ConstraintRow> fixed,

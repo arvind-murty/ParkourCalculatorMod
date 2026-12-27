@@ -483,14 +483,38 @@ double violation(const ConstraintVariants& owner, const std::vector<ConstraintRo
 
 }  // namespace
 
-std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
-                                                                     std::int64_t through) {
+std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile, std::int64_t through,
+                                                                     const std::string& start_face) {
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
-    for (const ContactEvent& e : profile.contact_events) {
-        if (!ends_stretch(e)) continue;
-        const std::int64_t cut = e.offset + 1;
-        if (0 < cut && cut < through) cuts.insert(cut);
+    // Every way onto a face, by the state after it. A step on the ground cuts like a landing; the other cases that end
+    // grounded are cut below. A case that ends above a face, with nothing under the feet, stands on none.
+    struct Arrival {
+        std::int64_t state;
+        std::string face;
+        bool lands;
+    };
+    std::vector<Arrival> arrivals;
+    for (const ContactEvent& e : profile.contact_events)
+        if (ends_stretch(e)) arrivals.push_back({e.offset + 1, e.face.value_or(""), true});
+    for (const CaseEvent& c : profile.case_events) {
+        const Stepping s = stepping(c);
+        const bool over = c.movement_case == MovementCase::step_over;
+        const bool above = over || c.movement_case == MovementCase::blip_up || c.movement_case == MovementCase::corner_blip ||
+                           c.movement_case == MovementCase::corner_blip_up;
+        if (above) arrivals.push_back({s.state, "", over});
+        else if (s.after == After::top && s.face)
+            arrivals.push_back({s.state, *s.face, c.movement_case == MovementCase::normal_step});
+    }
+    std::stable_sort(arrivals.begin(), arrivals.end(), [](const Arrival& a, const Arrival& b) { return a.state < b.state; });
+    std::string stood = start_face;  // the face the player stands on
+    for (const Arrival& a : arrivals) {
+        // A run tick, over a notch too, arrives on the face the player already stands on: it belongs to the jump it runs
+        // up to.
+        const auto from = static_cast<std::size_t>(a.state - 1);
+        const bool run = from < profile.grounded.size() && profile.grounded[from] && !a.face.empty() && a.face == stood;
+        stood = a.face;
+        if (a.lands && !run && 0 < a.state && a.state < through) cuts.insert(a.state);
     }
     const auto end = std::min<std::int64_t>(through, static_cast<std::int64_t>(profile.grounded.size()));
     for (std::int64_t t = 1; t < end; ++t)
@@ -508,7 +532,7 @@ VariantProfile variant_profile(const Profile& profile) {
 SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
                            const Envelopes& envelopes, const std::vector<std::array<double, 2>>& positions,
                            std::int64_t through, std::int64_t hit, const std::string& start_face) {
-    const std::vector<std::pair<std::int64_t, std::int64_t>> stretches = landing_segments(profile, through);
+    const std::vector<std::pair<std::int64_t, std::int64_t>> stretches = landing_segments(profile, through, start_face);
     std::size_t k = 0;  // the hit's stretch
     while (k + 1 < stretches.size() && stretches[k].second <= hit) ++k;
     const std::int64_t begin = stretches.at(k).first, end = stretches.at(k).second;
@@ -523,7 +547,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
         return std::find_if(standing.begin(), standing.end(), [&](const Standing& s) { return s.state == state; });
     };
     // The stepping case ending the hit's stretch, else a ground case ending the next one (the hit is in its jump
-    // before; only at a program's end does a ground case end a stretch).
+    // before): a normal step, or at a program's end any ground case.
     const CaseEvent* step = nullptr;
     std::size_t own = k;  // the case's stretch
     for (const CaseEvent& e : profile.case_events)
@@ -812,8 +836,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     }
     // The moves a corner may sit on: each window move along the face's axis that can cross its plane, with the face's
     // openings at that move's height. They are the openings of the whole face, not of the part the move can reach, so
-    // overshooting an end counts as past it. An opening is left out of a move whose previous one was already wholly
-    // inside it, through an opening at its own height: a corner there is staying back.
+    // overshooting an end counts as past it. A move is offered them also when the player was already beside the face's end
+    // on the move before: being beside it there does not keep the player beside it here.
     std::vector<CornerMove> corner_moves;
     if (face.axis != 1) {
         const auto along_move = [&](std::int64_t tick) -> const SpaceBox& {
@@ -824,23 +848,17 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             return openings(face, y_lo, y_hi);
         };
         GapNumbers numbers;
-        std::vector<FaceSide> before;  // the previous tick's
-        if (lo > 0) before = openings_at(lo - 1);
         for (std::int64_t tick = lo; tick <= hi; ++tick) {
             owner.check();
-            std::vector<FaceSide> now = openings_at(tick);
+            const std::vector<FaceSide> now = openings_at(tick);
             const std::vector<std::int64_t> ordinals = numbers.next(now);
-            const auto was_inside = [&](const FaceSide& s) { return satisfied(s.bounds, along_move(tick - 1)); };
-            const bool inside = tick > 0 && std::any_of(before.begin(), before.end(), was_inside);
             const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
             if (a_lo <= face.plane && face.plane <= a_hi) {
                 CornerMove move{3 * tick + along, {}};
                 for (std::size_t n = 0; n < now.size(); ++n)
-                    if (!inside || !was_inside(now[n]))
-                        move.openings.push_back({index(encounter_side(now[n])), end_direction(now[n]), ordinals[n]});
+                    move.openings.push_back({index(encounter_side(now[n])), end_direction(now[n]), ordinals[n]});
                 corner_moves.push_back(std::move(move));
             }
-            before = std::move(now);
         }
     }
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible;
@@ -1263,6 +1281,11 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
 }
 
 }  // namespace
+
+bool rehits_corner(const ConstraintVariants& owner, const Obstacle& hit) {
+    const Face& face = owner.geometry().face(hit.face);
+    return face.axis != 1 && rehit_of(owner, face, hit.tick, hit.position).has_value();
+}
 
 std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const VariantItem& unprepared,
                                               VariantCursor& cursor, const Envelopes& envelopes) {
