@@ -351,7 +351,9 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 - **Landing faces** (`face_key` of `AnchorScene::takeoff_launch`): a supported face by name; a pretend face (a
   retained height with nothing under the feet, over a blip-up's higher top or a corner blip's or corner blip-up's lower
   face) by name and height, so two pretend
-  faces of one top at different heights are two faces, and a pretend face of L's own top is not L.
+  faces of one top at different heights are two faces, and a pretend face of L's own top is not L. The frame's goal
+  (an anchor or the final goal) is one face at every height: ending on a pretend face above it arrives on it (user,
+  2026-12-27), so such a landing sets its N and its transfers are the goal's.
 - **Airtime** counts the jump input and the air inputs after it through the
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
   the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face
@@ -368,8 +370,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 - **Candidates** come from `faster_takeoff_entries` (`search/node`) without building anything: the gate's transfer
   table (`movement/transfer_table`, built once per launch face from vertical replays) gives every start's endings of
   every kind (land and the blip family) and the ground moves onto each face other than L, with their airtimes A, one
-  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is stepping after
-  a jump, corner jump cancel or walk-off and ceiling after a ceiling hit or grind; a ground move's stepping. The table
+  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is ceiling
+  after a ceiling hit or grind and stepping after any other start; a ground move's stepping. The table
   keeps an airborne or slab boost entry only where the face table's formula reaches its face at the entry's own airtime,
   and a ceiling's or grind's underside at its hit (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound, since it
   ignores where the decision's player can be, so an entry can name a landing no built move makes; the round only
@@ -377,16 +379,19 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   1. **Jumping** (a jump, ceiling hit, grind, corner jump cancel or slab boost): k = 1 to `max_takeoff_run_ticks()` =
      11 run ticks (a flat jump lasts 12 ticks), on top of the time bound; k = 0 is the
      expansion's own jump-now.
-  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face): k = 0 to 10, its walk-off input
+  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face, or a step onto a face as high as the
+     launch: up to 9 run ticks on the launch, one that leaves it, and the step): k = 0 to 10, its walk-off input
      (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.
      Built only onto a face a jump-now proposal lands on, before its screens (user: "walk-offs onto faces no jump-now
-     reaches should not be built simply due to reachability"). It must leave its launch rectangle: see walk-off
-     ways below.
+     reaches should not be built simply due to reachability"). A step over a slightly lower face ends on a pretend
+     face at the launch's height, which no jump lands on, so there the jump must land on the face under it. It must
+     leave its launch rectangle: see walk-off ways below.
   3. **Walking step-up**: its step input is the first input of its airtime of 1 (the transfer table's normal step),
-     so k = 0 or 1; more run-up than that is a slab boost.
+     so k = 0 or 1 for a rise above 0.42; more run-up than that is a slab boost. A lower rise has no slab boost, so
+     k = 0 to 10 as for a walk-off, onto any face (user, 2026-12-26).
 
-  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip or
-  corner blip-up, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
+  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip,
+  corner blip-up or step over, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
   need to jump or walk-off immediately"), the jump-now being the expansion's own.
 - **The round.** Every pair (total = k + A, M, k) within the cap, in (total, M, k) order. For each M not yet kept,
   while the total is below N_M, the pair's transfers are built (P's children after k plain run ticks that land on M
@@ -736,7 +741,7 @@ A dropped landing never comes back (`droppedNodes`).
   frame-end re-solve. A frame tries its arrivals by fewest ticks, so by then every faster one was tried, and it counts
   only once its own frame started: one the latch or its re-solve refused beats nothing. On a half-block anchor the
   walk-up arrives before the jump and the latch then refuses it; had it dropped the jump, both would be gone. An
-  arrival by a blip-up is compared as the next frame starts from it, on its pretend face. The siblings held behind a
+  arrival above the anchor's top is compared as the next frame starts from it, on its pretend face. The siblings held behind a
   dropped arrival go with it, even when another one they wait behind stays (`droppedBy`). A dropped arrival still
   counts as a success for the landings before it: it shows the anchor can be reached.
 - **The final frame** drops nothing: no anchor is left after its finishes.

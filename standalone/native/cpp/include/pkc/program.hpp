@@ -36,6 +36,7 @@ enum class MovementCase {
     grind,
     normal_step,
     slab_boost,
+    step_over,
 };
 enum class TraceStatus { invalid, landed, simulated };
 enum class ClimbWallMode { fall_only };
@@ -359,7 +360,7 @@ struct SideCrossing {
 
 // A side of a move entered from several sides: the move's key (the first 16 hex digits of the hash of its cases and the
 // rows its sides share), whether this side is forward at the decision point (every crossing forward), and its judged
-// crossings in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's).
+// crossings in the move's order (a grind's, corner jump cancel's or slab boost's, then a blip-family ending's).
 struct SideVariant {
     std::string key;
     bool forward = false;

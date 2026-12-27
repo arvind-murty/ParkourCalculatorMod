@@ -32,10 +32,12 @@ std::string goal_key(const Scene& scene, const FaceGoal& goal, const EventCorrid
 
 namespace {
 
-// Whether a blip-up onto the goal face ends at state `tick`: grounded there above the goal's top.
-bool blip_up_onto(const Profile& p, const std::string& goal, std::int64_t tick) {
+// Whether a case ending at state `tick` leaves the player on a pretend face over the goal's top.
+bool ends_above(const Profile& p, const std::string& goal, std::int64_t tick) {
     return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
-        return e.movement_case == MovementCase::blip_up && e.face == goal && e.input + 1 == tick;
+        if (e.input + 1 != tick) return false;
+        const std::optional<Launch> over = retained_launch(e.movement_case, e.face, e.lower_face, e.plane);
+        return over && over->face == goal;
     });
 }
 
@@ -43,28 +45,27 @@ bool blip_up_onto(const Profile& p, const std::string& goal, std::int64_t tick) 
 
 bool landing_satisfied(const Face& goal, const Program& program, const VerticalCheck& vertical) {
     return vertical.on_ground.back() && (std::fabs(vertical.y.back() - goal.plane) <= 1e-7 ||
-                                         blip_up_onto(program.profile, goal.name, program.profile.duration));
+                                         ends_above(program.profile, goal.name, program.profile.duration));
 }
 
 bool goal_arrival(const Program& program, const Face& goal) {
     const Profile& p = program.profile;
     const std::int64_t end = p.duration;
-    if (end <= 0 || !p.grounded[end] ||
-        (std::fabs(p.position[end] - goal.plane) > 1e-7 && !blip_up_onto(p, goal.name, end)))
-        return false;
+    if (end <= 0 || !p.grounded[end]) return false;
+    if (ends_above(p, goal.name, end)) return true;
+    if (std::fabs(p.position[end] - goal.plane) > 1e-7) return false;
     if (program.terminal_support == goal.name) return true;
     for (const auto& e : p.contact_events)
         if (e.face == goal.name && e.axis == Axis::y && e.direction == -1 && e.offset + 1 == end) return true;
     return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
         return e.face == goal.name && e.input + 1 == end &&
-               (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip ||
-                e.movement_case == MovementCase::blip_up);
+               (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip);
     });
 }
 
 Program leg_start(Program arrival) {
     const Profile& p = arrival.profile;
-    if (arrival.terminal_support && blip_up_onto(p, *arrival.terminal_support, p.duration))
+    if (arrival.terminal_support && ends_above(p, *arrival.terminal_support, p.duration))
         arrival.terminal_support.reset();
     return arrival;
 }

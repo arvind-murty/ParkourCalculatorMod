@@ -31,6 +31,7 @@
 #include "search/application_records.hpp"
 #include "search/result_records.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/numerics.hpp"
 #include "support/process.hpp"
 #include "support/search.hpp"
@@ -518,6 +519,126 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
     EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
+}
+
+// A stair of `blocks` running +z, entered at `position` with the horizontal `velocity` (x, z).
+Value stair(const char* blocks, const char* position, const char* velocity) {
+    Object request = fields(boxes(R"(["normal", "stepping"])", blocks));
+    put(request, "geometryBounds", json("[720, 0, -1100, 740, 15, -1080]"));
+    const Value v = json(velocity);
+    put(request, "initial", object({{"position", json(position)},
+                                    {"velocity", array({items(v).at(0), real(-0.0784000015258789), items(v).at(1)})},
+                                    {"yaw", integer_value(0)}}));
+    return object(request);
+}
+
+// The cases of a route's planned contacts, in order (null for a landing or ceiling hit).
+std::vector<std::string> planned_cases(const Value& best) {
+    std::vector<std::string> out;
+    for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts")))
+        if (const Value* name = get(fields(c), "case"); name && !is_null(*name)) out.push_back(as_text(*name));
+    return out;
+}
+
+// Real11's b11 and b13a, tops at 6.5 with 0.4 between them in player space over the lower b12: a run tick off b11, then
+// a step onto b13a from over b12 with no landing there. Upstream's 1.8.9 simulation stands on b13a after these 2 ticks.
+TEST(RelaxedAutomaticSearchTests, AGapBetweenTwoLevelTopsIsCrossedByAStepInTwoTicks) {
+    REQUIRE_WORKER();
+    const auto solve = [](const std::string& more) {
+        const std::string blocks = R"([{"id": "start", "boxes": [[730, 6, -1094, 731, 6.5, -1092]]},
+                                       {"id": "b12", "boxes": [[730, 5, -1092, 731, 6, -1091]]}, )" + more + "]";
+        return solve_relaxed(stair(blocks.c_str(), "[730.2569, 6.5, -1091.7846]", "[0.0917, 0.2740]"));
+    };
+    {
+        // Under a ceiling with 1.8 of room all along: nothing rises, so it is never met.
+        SCOPED_TRACE("ceiling");
+        const Value best = solve(R"({"id": "goal", "boxes": [[730, 6, -1091, 731, 6.5, -1090.5]]},
+                                    {"id": "lid", "boxes": [[728, 8.3, -1095, 733, 9, -1089]]})");
+        ASSERT_FALSE(is_null(best));
+        EXPECT_EQ(2, as_int(key(key(best, "plan"), "ticks")));
+        EXPECT_EQ(std::vector<std::string>{"normal_step"}, planned_cases(best));
+    }
+    {
+        // In the open, on the way to a goal past it. (Were b13a the goal, the one jump onto it would latch the pair and
+        // leave the step out: O1.)
+        SCOPED_TRACE("open");
+        const Value best = solve(R"({"id": "b13a", "boxes": [[730, 6, -1091, 731, 6.5, -1090.5]]},
+                                    {"id": "goal", "boxes": [[730, 6, -1087, 731, 6.5, -1086]]})");
+        ASSERT_FALSE(is_null(best));
+        EXPECT_EQ(std::vector<std::string>{"normal_step"}, planned_cases(best));
+        const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
+        const auto step = std::find_if(items(contacts).begin(), items(contacts).end(), [](const Value& c) {
+            const Value* name = get(fields(c), "case");
+            return name && !is_null(*name);
+        });
+        ASSERT_NE(items(contacts).end(), step);
+        EXPECT_EQ(2, as_int(key(*step, "state")));
+    }
+}
+
+// The same gap onto a face 0.0625 lower: the step ends over it at the start's height, left on the next input by a jump
+// from there or, to a goal a quarter block farther, by a walk-off that lands on the lower face, and then a jump.
+TEST(RelaxedAutomaticSearchTests, AGapOntoASlightlyLowerTopIsCrossedAtTheOldHeight) {
+    REQUIRE_WORKER();
+    for (const auto& [goal, input] : {std::pair{"-1087.25", 2}, {"-1087", 3}}) {
+        SCOPED_TRACE(goal);
+        const std::string blocks = R"([{"id": "start", "boxes": [[730, 6, -1094, 731, 6.5, -1092]]},
+                                       {"id": "b12", "boxes": [[730, 5, -1092, 731, 6, -1091]]},
+                                       {"id": "mid", "boxes": [[730, 6, -1091, 731, 6.4375, -1090.5]]},
+                                       {"id": "goal", "boxes": [[730, 6, )" +
+                                   std::string(goal) + ", 731, 6.5, -1086]]}]";
+        const Value best = solve_relaxed(stair(blocks.c_str(), "[730.2569, 6.5, -1091.7846]", "[0.0917, 0.2740]"));
+        ASSERT_FALSE(is_null(best));
+        EXPECT_EQ(std::vector<std::string>{"step_over"}, planned_cases(best));
+        const Array& jump = items(key(key(best, "plan"), "jump"));
+        const auto first = std::find_if(jump.begin(), jump.end(), [](const Value& j) { return is_truthy(j); });
+        EXPECT_EQ(input, first - jump.begin());
+        for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts")))
+            if (const Value* name = get(fields(c), "case"); name && !is_null(*name))
+                EXPECT_EQ(6.5, number(key(c, "plane")));  // the start's height
+    }
+}
+
+// The blip-up fixture with the higher face as the goal: an arrival above the goal stands on the pretend face over it,
+// where the take-off search looks for it after run ticks.
+TEST(RelaxedAutomaticSearchTests, ABlipUpOntoTheGoalIsFoundAfterRunTicksToo) {
+    REQUIRE_WORKER();
+    const Value request = test::replaced(key(test::stepping_fixture("blip_up"), "request"), {"goalBlock"}, text("higher"));
+    EXPECT_FALSE(is_null(solve_relaxed(request)));
+}
+
+// A U-shaped start, 0.4 of notch between its arms in player space, with the goal past the far arm: the run-up crosses
+// the notch by a step between two rectangles of the one face, then jumps.
+TEST(RelaxedAutomaticSearchTests, ARunCrossesANotchOfItsFaceByAStep) {
+    REQUIRE_WORKER();
+    const Value best = solve_relaxed(boxes(R"(["normal", "stepping"])",
+                                           R"([{"id": "start", "boxes": [[0, 0, 0, 1, 1, 4]]},
+                                               {"id": "bar", "boxes": [[1, 0, 3, 2, 1, 4]]},
+                                               {"id": "arm", "boxes": [[2, 0, 0, 3, 1, 4]]},
+                                               {"id": "goal", "boxes": [[7, 0, 0, 8, 1, 1]]}])"));
+    ASSERT_FALSE(is_null(best));
+    EXPECT_EQ(std::vector<std::string>{"normal_step"}, planned_cases(best));
+    std::int64_t jumps = 0;
+    for (const Value& j : items(key(key(best, "plan"), "jump"))) jumps += is_truthy(j);
+    EXPECT_EQ(1, jumps);
+}
+
+// Real11's b12, b13a and b13b, tops at 6, 6.5 and 7: a slab boost onto b13a that steps up onto b13b on its landing tick
+// there. Upstream's 1.8.9 simulation stands on b13b after these 2 ticks; without that step it takes 3. The goal is past
+// the stair, as one jump onto b13b would latch the pair (O1).
+TEST(RelaxedAutomaticSearchTests, AStairOfTwoHalfBlocksIsClimbedInTwoTicks) {
+    REQUIRE_WORKER();
+    const Value best = solve_relaxed(stair(R"([{"id": "start", "boxes": [[730, 5, -1092, 731, 6, -1091]]},
+                                               {"id": "b13a", "boxes": [[730, 6, -1091, 731, 6.5, -1090.5]]},
+                                               {"id": "b13b", "boxes": [[730, 6, -1090.5, 731, 7, -1090]]},
+                                               {"id": "goal", "boxes": [[730, 6.5, -1086.8, 731, 7, -1086]]}])",
+                                           "[730.0319, 6, -1091.3192]", "[0.0186, 0.0495]"));
+    ASSERT_FALSE(is_null(best));
+    EXPECT_EQ((std::vector<std::string>{"slab_boost", "blip"}), planned_cases(best));
+    // Boosted on the first input, stepped up on the second, off b13b by a jump on the third.
+    const Array& jump = items(key(key(best, "plan"), "jump"));
+    ASSERT_LE(3u, jump.size());
+    EXPECT_TRUE(is_truthy(jump[0]) && !is_truthy(jump[1]) && is_truthy(jump[2]));
 }
 
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeading) {

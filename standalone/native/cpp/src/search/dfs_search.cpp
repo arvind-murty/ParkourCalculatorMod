@@ -1327,7 +1327,7 @@ void DfsSearch::rank_arrivals(Frame& f) {
 bool DfsSearch::drop_beaten(Frame& f, Record& arrival) {
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped
     const NodeSearch search = node_search(f);
-    // As the next frame would start from it: an arrival by a blip-up stands on its pretend face.
+    // As the next frame would start from it: an arrival above the goal's top stands on its pretend face.
     const std::optional<SolvedLanding> landing = solved_landing(search, leg_start(**arrival.child));
     const SolvedLanding* const by = landing ? beaten_by(search, *landing) : nullptr;
     if (!by) return false;

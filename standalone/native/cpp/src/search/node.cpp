@@ -286,10 +286,10 @@ struct RegionCheck {
 // it (its top's region rows, or the area past a corner), each landing contact's region rows, and a ceiling hit's
 // rectangle at its hit. A grind's underside binds none. A landing on a case's top, or where a corner's area is, at
 // that case's position after is that position, counted once (a slab boost's; a corner jump cancel's flush landing).
-// `choice` is the move's one choice, appended at `begin` (null for a plain run, which has no case): every case and
-// contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is then held
-// within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the player
-// reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
+// `choice` is the move's one choice, appended at `begin` (null for a plain run, whose only case is a level step): every
+// case and contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is
+// then held within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the
+// player reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
 std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
                                        const std::optional<std::string>& support, const Route& route,
                                        const MovementChoice* choice) {
@@ -297,9 +297,8 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     const std::vector<ConstraintRow>& rows = profile.position_constraints;
     // The choice's own event for the composed case `e`, matched by shifted input and case.
     const auto own_case = [&](const CaseEvent& e) -> const CaseEvent& {
-        if (choice)
-            for (const CaseEvent& local : choice->profile.case_events)
-                if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
+        for (const CaseEvent& local : choice->profile.case_events)
+            if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
         fail("A measured case at input " + std::to_string(e.input) + " is not its move's own");
     };
     std::vector<RegionCheck> out;
@@ -307,6 +306,10 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         const CaseEvent& e = profile.case_events[i];
         const Stepping s = stepping(e);
         if (e.input < begin || s.after == After::underside) continue;
+        if (!choice) {  // a run's level step: like any run tick, only the rectangle it stands in
+            out.push_back({s.state, s.face, case_regions(after_rows(e, rows)), std::nullopt, false});
+            continue;
+        }
         const CaseEvent& local = own_case(e);
         const std::vector<ConstraintRow>& own = choice->profile.position_constraints;
         RegionCheck before{e.input, std::nullopt, {}, i, false};
@@ -474,11 +477,11 @@ void for_each_forward_choice(const NodeSearch& search, const GenerationContext& 
             if (!choice.backward_verdict) visit(choice);
 }
 
-// A plain run: one grounded input with no jump, case or other contact (meaningful_choice false) that stays on the base's
-// named support. meaningful_choice sees only the choice, so it cannot tell a run from a one-input crossing onto another
-// face, which stands on that face at its first input; only the supports do. An unsupported base has no plain run.
+// A plain run: one grounded input with no jump that stays on the base's named support, a level step back onto it from a
+// notch or gap included. The supports tell it from a one-input crossing onto another face, which stands on that face at
+// its first input. An unsupported base has no plain run.
 bool plain_run(const Program& base, const MovementChoice& choice, const Program& child) {
-    return choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
+    return choice.profile.duration == 1 && !choice.profile.jump.at(0) && base.terminal_support &&
            child.terminal_support == base.terminal_support;
 }
 
@@ -489,7 +492,7 @@ bool forms_node(const Program& base, const MovementChoice& choice, const Program
 }
 
 // The face `program` stands on at its end, as the take-off search names landing faces (face_key of
-// AnchorScene::takeoff_launch): none on no face.
+// AnchorScene::takeoff_launch): none on no face. The goal for every arrival on it, above its top too (compose names it).
 std::optional<EntryKey> landing_face(const NodeSearch& search, const Program& program) {
     const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
     return launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
@@ -502,7 +505,8 @@ MovementType start_generator(StartKind kind) {
     case StartKind::walk_off: return MovementType::normal;
     case StartKind::ceiling:
     case StartKind::grind: return MovementType::ceiling;
-    case StartKind::corner_jump_cancel: return MovementType::stepping;
+    case StartKind::corner_jump_cancel:
+    case StartKind::slab_boost: return MovementType::stepping;
     }
     return MovementType::normal;
 }
@@ -512,7 +516,7 @@ FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::opti
 }
 
 // The proposal of `choice` on `parent`, with the decision notes it inherits. Every move ends at its arrival, and one on
-// the frame's goal names the goal as its support (a blip-up names none of its own).
+// the frame's goal names the goal as its support (one that ends on a pretend face above it names none of its own).
 std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice) {
     std::optional<Program> out = append_choice(parent, choice);
     if (!out) return out;
@@ -1037,7 +1041,7 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
         const Program& base = *group.base;
         const std::int64_t start = base.profile.duration;
         if (start > decision.profile.duration) {
-            // The last plain run's support contact on L: the only region its input's rows bind.
+            // The last plain run's support contact on L, or its level step's rectangle: the only region its rows bind.
             budget();
             const std::shared_ptr<const GatePrepared> prepared = search.gate->prepared(group.base);
             const Route& route = prepared->result.route;
@@ -1074,7 +1078,8 @@ std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool preten
     if (pretend) return start == StartClass::jumping ? Runs{1, 0} : Runs{0, 0};
     switch (start) {
     case StartClass::jumping: return {1, cap};
-    case StartClass::walk_off: return {0, cap - 1};
+    case StartClass::walk_off:
+    case StartClass::low_step: return {0, cap - 1};
     case StartClass::step: return {0, 1};
     }
     return {1, 0};
@@ -1094,8 +1099,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     const TransferTable& table = gate.transfers(launch);
     for (const AirborneStart& start : table.starts) {
         const StartClass leaves = start_class(start.kind);
-        // A blip family ending is stepping's after a jump, corner jump cancel or walk-off, ceiling's after a ceiling
-        // hit or grind (as generation calls ground_flight_cases).
+        // A blip family ending is ceiling's after a ceiling hit or grind, stepping's after any other start (as
+        // generation calls ground_flight_cases).
         const bool under = start.kind == StartKind::ceiling || start.kind == StartKind::grind;
         const MovementType blips = under ? MovementType::ceiling : MovementType::stepping;
         for (const FlightEnding& ending : start.endings)
@@ -1105,7 +1110,7 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     // Slab boosts jump; step-ups walk (a walking step onto a step neighbour: its step input is its airtime 1).
     if (enabled(MovementType::stepping))
         for (const GroundMove& move : table.ground)
-            add(move.target, start_class(move.kind), move.airtime);
+            add(move.target, start_class(move), move.airtime);
     std::vector<TakeoffEntry> out;
     for (const auto& [key, start, airtime] : found) {
         const auto [first, last] = takeoff_runs(start, pretend);
@@ -1270,12 +1275,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         return bases[k];
     };
     auto decision_node = [](const Item& item) { return present(item.proposal->notes.decision_node); };
-    // How a choice leaves the face it starts on: a jump at its first input, a walking step-up's normal_step case
-    // there, anything else a walk-off.
+    // How a choice leaves the face it starts on: a jump at its first input, a normal_step case there by its rise,
+    // anything else a walk-off.
     auto leaves_by = [](const MovementChoice& choice) {
         if (choice.profile.jump.at(0)) return StartClass::jumping;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.input == 0 && e.movement_case == MovementCase::normal_step) return StartClass::step;
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step)
+                return step_class(e.plane - choice.profile.position.at(0));
         return StartClass::walk_off;
     };
     auto enqueue = [&](Item& item) {
@@ -1303,6 +1309,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             (total && child.profile.duration - program.profile.duration != *total))
             fail("A take-off move does not land where its transfer does: " + program_key(child));
     };
+    // The face a transfer lands on: the goal for one ending on a pretend face above it, which arrives on it like one on
+    // its top (owner, 2026-12-27: "landing on a pretend face above the goal counts").
+    const auto arrival_face = [&](const EntryKey& key) {
+        return key.kind == EntryKind::pretend_face && key.name == f.goal_face
+                   ? EntryKey{EntryKind::face, key.name, std::nullopt}
+                   : key;
+    };
     std::map<EntryKey, bool> jumped;
     auto jumped_onto = [&](const EntryKey& face) {
         const auto [at, asked] = jumped.try_emplace(face, false);
@@ -1310,7 +1323,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             for (Item* item : make(
                      bases[0][0],
                      [&](StartClass leaves, const Launch& target, std::int64_t) {
-                         return leaves == StartClass::jumping && face_key(target) == face;
+                         return leaves == StartClass::jumping && arrival_face(face_key(target)) == face;
                      },
                      false)) {
                 require_onto(*item, face, std::nullopt);
@@ -1352,11 +1365,19 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         bool operator<(const Pair& o) const { return std::tie(total, key, k) < std::tie(o.total, o.key, o.k); }
         bool operator==(const Pair& o) const { return total == o.total && key == o.key && k == o.k; }
     };
+    // The face a jump must land on for a walk-off onto `key`: its own, but the face under a step over's end, which is at
+    // the launch's height, where no jump lands.
+    const auto jumped_face = [&](const EntryKey& key) {
+        return key.kind == EntryKind::pretend_face && key.feet == launch.value().feet
+                   ? EntryKey{EntryKind::face, key.name, std::nullopt}
+                   : key;
+    };
     std::vector<Pair> pairs;
     for (const TakeoffEntry& entry : faster_takeoff_entries(*search.gate, launch, f.types)) {
-        if (held && entry.key != *held->key) continue;
-        if (entry.start == StartClass::walk_off && !jumped_onto(entry.key)) continue;
-        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, entry.key, k});
+        const EntryKey key = arrival_face(entry.key);
+        if (held && key != *held->key) continue;
+        if (entry.start == StartClass::walk_off && !jumped_onto(jumped_face(key))) continue;
+        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, key, k});
     }
     std::sort(pairs.begin(), pairs.end());
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
@@ -1367,12 +1388,12 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         if (pair.total < r.start || !bounded(r, pair.total) || (r.kept && pair.total != *r.kept)) continue;
         // The transfers at this run count onto the face with this total, of any kind its run count allows: only these
         // are made.
-        const auto jumps = jumped.find(pair.key);  // asked above for each face a walk-off reaches
+        const auto jumps = jumped.find(jumped_face(pair.key));  // asked above for each face a walk-off reaches
         const bool walk_offs = jumps != jumped.end() && jumps->second;
         const auto asked = [&](StartClass leaves, const Launch& target, std::int64_t airtime) {
             const auto [first, last] = takeoff_runs(leaves, pretend);
             return airtime == pair.total - pair.k && pair.k >= first && pair.k <= last &&
-                   face_key(target) == pair.key && (leaves != StartClass::walk_off || walk_offs);
+                   arrival_face(face_key(target)) == pair.key && (leaves != StartClass::walk_off || walk_offs);
         };
         std::vector<Item*> found;
         for (const std::shared_ptr<const Program>& base : bases_at(static_cast<std::size_t>(pair.k)))

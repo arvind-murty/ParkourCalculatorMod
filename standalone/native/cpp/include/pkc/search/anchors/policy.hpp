@@ -173,7 +173,7 @@ public:
     std::optional<Visit> launch(const Program& program, std::optional<std::int64_t> begin = std::nullopt,
                                 std::optional<std::int64_t> end = std::nullopt) const;
     // launch(program) as the flight's launch: the visited top at its plane, or the pretend face a retained-height case
-    // (blip-up, corner blip, corner blip-up) left as its last visit (retained_launch).
+    // (blip-up, corner blip, corner blip-up, step over) left as its last visit (retained_launch).
     std::optional<Launch> launch_of(const Program& program) const;
     // What the program's next input leaves from: its terminal support at its last height, or the pretend face it ends
     // on (its retained-height case's grounded state is its last); none otherwise.

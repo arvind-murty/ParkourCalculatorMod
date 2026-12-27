@@ -79,16 +79,16 @@ bases. A base (the decision plus its plain runs) is checked only when its newest
 rectangle than its parent last held them in (`last_held_rectangle`, `movement/generation`): only then can its own
 screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
 seeds nothing; one that stayed in its rectangle is linked unchecked.
-`meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
-run tick, so the rule also compares the base's and the child's supports. Every choice
+A one-input crossing stands on its new face at offset 0 like a run tick, so the rule (`plain_run`) compares the base's
+and the child's supports. A step back onto the base's own face from over a notch or gap of it is a run tick too. Every choice
 from the ground lands (a ceiling hit, grind or corner jump cancel is one whole move to
 its landing), so a move is one choice appended to its base, with the actual inputs
 through its landing.
 
-A move's `terminal_support` alone names its destination face. A blip-up, corner blip
-or corner blip-up ends grounded without one; that end is a new decision of its own,
-which the next call expands from its boundary state (a walk-off onto the face below
-is one of its moves). A blip-up that completes a frame's goal gets the goal as its
+A move's `terminal_support` alone names its destination face. A blip-up, corner blip,
+corner blip-up or step over ends grounded without one; that end is a new decision of
+its own, which the next call expands from its boundary state (a walk-off onto the face
+below is one of its moves). One that ends above a frame's goal gets the goal as its
 support on the completion record, and the next frame's root drops it again
 (`leg_start`, `search/goals`). `last_visited_face` (the
 `AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
@@ -131,7 +131,7 @@ continues past the corner), so the transfer table's formula estimate does not se
 
 - p stays within `max_takeoff_run_ticks()` (11) and below H; without a generated return
   only the 11 applies, and without a named face p is 0 (a pretend face after a blip-up,
-  corner blip or corner blip-up is left on its next input).
+  corner blip, corner blip-up or step over is left on its next input).
 - A prepared jump back onto L (p > 0, a jumping first choice ending on L's support)
   stays only when its edge is below 2H, the cost of two shortest hops in succession.
   It is compared per landing, so a sibling landing elsewhere from the same flight
@@ -237,7 +237,7 @@ the destination's and, for a ceiling hit, its ceiling's.
 | --- | --- | --- | --- |
 | Domain / ownership | Enabled movement types, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. | No. |
 | Early producer prerequisite | Shared `InteractionGate` approach checks. Required contact absent means reject that proposal; unwanted contact absent means omit its avoidance alternatives. Top and underside contacts are checked per rectangle, so an unreachable rectangle is never a walk decision. A built move whose own states cannot be reached together is dropped in generation too (`choice_reachable`). | Retain unknowns; budget/timeout does not become absence. | No; coefficient compilation and interval/disk-relaxation work are analytical preparation. |
-| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. An interrupted movement type is redone on resume. | No. |
+| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; one that ends on a pretend face above it names none of its own). | The composed program is the one screened and queued. An interrupted movement type is redone on resume. | No. |
 | Fixed-model screen | The program's vertical schedule read from its own trace (`scheduled_vertical`: each move simulated once by the transfer table, never replayed here; the final route's check replays it) and disk-relaxation exclusion, held in its [own places](design/OBSTACLE_RELEVANCE.md#overlapping-rectangles) where its rectangles overlap others'; no envelopes, which reject nothing the relaxation passes. Accumulated obstacle rows are screened before downstream generation and again when more rows are added. | Reject only the checked proposal/model. Changed rows/projections need their own analysis; separate passes do not establish joint feasibility. | No. The disk relaxation is not the full-strength problem. |
 | Global finish bound | Compare current `T + max(H,V)` with the one best validated full finish. | Exclude only if strictly greater; equality remains eligible. No queue-wide bound refresh. | No. |
 | Final-frame best finish | In the final frame, the earliest arrival among its scored finishes that are not excluded and did not fail their frame-end re-solve (`best_arrival`). | A node whose elapsed ticks are at least that arrival is a restorable reserve (`frame_best_reached`), not solved: ticks are the objective. | No. |
