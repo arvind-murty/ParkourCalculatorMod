@@ -591,6 +591,8 @@ struct GroupRun {
     struct End { double x = 0, z = 0, vx = 0, vz = 0; };
     std::map<std::string, End> ends;  // where a solve ends, by node; without one it is not ranked
     std::map<std::string, Value> ranked;  // the last sibling_ranked event, by node
+    std::map<std::string, Value> drops;   // the dropped event, by node
+    std::set<std::pair<std::string, std::string>> beats;  // (faster, slower): it can land there at least as fast
     std::map<std::string, std::string> parents;  // decisions' parents, set when the frontier starts
     std::map<std::string, HeldAlternative> reserves;  // held from the start, by key
     int calls = 0, stop_at = 0;  // the program filter's calls, and the one the budget runs out in (0: none)
@@ -622,6 +624,13 @@ struct GroupRun {
             if (test::is(fate, "expanded")) log.push_back("expand " + as_text(node));
             if (test::is(fate, "released")) log.push_back("release " + as_text(node));
             if (test::is(fate, "sibling_ranked")) ranked[as_text(node)] = event;
+            if (test::is(fate, "dropped")) {
+                log.push_back("drop " + as_text(node));
+                drops[as_text(node)] = event;
+            }
+        };
+        run.lands = [this](const Program& faster, const Program& slower) {
+            return beats.count({faster.notes.decision_node->value(), slower.notes.decision_node->value()}) > 0;
         };
     }
 
@@ -643,8 +652,10 @@ struct GroupRun {
         return p;
     }
 
-    Program& add(const char* name, const char* sibling, bool solve = true) {
-        Program p = with_row(root(run.scene), RowPart::variant);
+    // `ticks` run ticks on start; one without any is the start itself, which is not compared with faster landings.
+    Program& add(const char* name, const char* sibling, bool solve = true, std::size_t ticks = 0) {
+        const std::vector<test::GeneratedMove> runs(ticks, {false, "start"});
+        Program p = with_row(ticks ? test::generated(run.scene, runs) : root(run.scene), RowPart::variant);
         p.notes.decision_node = std::optional<std::string>{name};
         p.notes.sibling = sibling;
         p.notes.decision_depth = 1;
@@ -980,6 +991,111 @@ TEST(SiblingGroupTests, TheGuideDistanceIsToTheNearestPartOfTheSet) {
     EXPECT_EQ(std::tuple(std::int64_t{2}, std::string("goal"), 8.), at(3.1, 0., -.1, 0.));
     run.guides->points.resize(1);  // no guide left
     EXPECT_THROW(at(2., 4., 0., 0.), std::invalid_argument);
+}
+
+TEST(BeatenLandingTests, ALandingAFasterOneBeatsIsDropped) {
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"fast", {5.}}, {"tied", {5.}}, {"slow", {5.}}, {"free", {6.}}};
+    g.beats = {{"fast", "tied"}, {"fast", "slow"}, {"slow", "free"}};
+    g.add("fast", "A", true, 1);
+    g.add("tied", "B", true, 1);  // as many ticks: not compared
+    g.add("slow", "C", true, 3);
+    g.add("free", "D", true, 4);  // only a dropped one could beat it
+    g.reserve("of slow", "slow", 1);
+    EXPECT_EQ(Termination::exhausted, g.go());
+    EXPECT_EQ((Names{"solve fast", "expand fast", "solve tied", "expand tied", "solve slow", "drop slow",
+                     "drop of slow", "solve free", "expand free"}),
+              g.log);
+    EXPECT_EQ(3u, g.run.landings.size());
+    EXPECT_TRUE(json_eq(json(R"({"frame": 0, "node": "fast"})"), key(g.drops.at("slow"), "beatenBy")));
+    EXPECT_TRUE(test::is(key(g.drops.at("of slow"), "waitedOn"), "slow"));
+    EXPECT_TRUE(g.ranked.empty());
+}
+
+TEST(BeatenLandingTests, WhatWouldBeHeldGoesWithABeatenSibling) {
+    // Of the group, a and b compete, twin ends like a and far is behind: both would be held behind a and b.
+    const auto group = [](GroupRun& g) {
+        g.run.guide_points = kGuideAlongX;
+        g.ends = {{"fast", {5.}}, {"a", {6.}}, {"b", {5.9}}, {"twin", {6.}}, {"far", {5.}}, {"later", {5.}}};
+        g.parents = {{"a", "P"}, {"b", "P"}, {"twin", "P"}, {"far", "P"}, {"of P", "P"}};
+        g.add("fast", "F", true, 1);
+        for (const char* name : {"a", "b", "twin", "far"}) g.add(name, "A", true, 2);
+        g.add("later", "L", true, 3);
+        g.reserve("of P", "P", 0);
+    };
+    GroupRun none;
+    group(none);
+    none.go();
+    EXPECT_EQ((Names{"solve fast", "expand fast", "solve a", "solve b", "solve twin", "solve far", "expand a", "expand b",
+                     "release twin", "release far", "expand twin", "release far", "expand far", "release of P",
+                     "expand of P", "solve later", "expand later"}),
+              none.log);
+    GroupRun one;
+    group(one);
+    one.beats = {{"fast", "a"}};
+    one.go();
+    EXPECT_EQ((Names{"solve fast", "expand fast", "solve a", "solve b", "solve twin", "solve far", "drop a", "drop twin",
+                     "drop far", "expand b", "release of P", "expand of P", "solve later", "expand later"}),
+              one.log);
+    EXPECT_FALSE(is_truthy(key(one.ranked.at("a"), "kept")));
+    EXPECT_TRUE(is_truthy(key(one.ranked.at("b"), "kept")));
+    EXPECT_TRUE(test::is(key(one.drops.at("far"), "waitedOn"), "a"));
+    // With every competitive one beaten the group closes and the search goes on. The decision before was not dropped, so
+    // what waits on it comes back.
+    GroupRun both;
+    group(both);
+    both.beats = {{"fast", "a"}, {"fast", "b"}};
+    both.go();
+    EXPECT_EQ((Names{"solve fast", "expand fast", "solve a", "solve b", "solve twin", "solve far", "drop a", "drop b",
+                     "drop twin", "drop far", "release of P", "expand of P", "solve later", "expand later"}),
+              both.log);
+}
+
+TEST(BeatenLandingTests, ALandingIsComparedWithThoseOfEveryFrame) {
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.ends = {{"slow", {5.}}};
+    g.beats = {{"other frame's", "slow"}, {"other frame's", "arrival"}};
+    Program faster = g.add("other frame's", "A", true, 1);
+    g.initial.clear();
+    faster.notes.decision_point_tick = 1;
+    SolvedLanding landing = solved_landing(g.run.node_search(), faster).value();
+    landing.frame = 7;
+    g.run.landings = {landing};
+    // The arrival a frame starts from was compared in the frame before, but later ones are compared with it.
+    Program& arrival = g.add("arrival", "S", false, 2);
+    arrival.notes.decision_point_tick = 2;
+    arrival.notes.decision_point_source = "validated_anchor";
+    g.add("slow", "B", true, 3);
+    g.go();
+    EXPECT_EQ((Names{"expand arrival", "solve slow", "drop slow"}), g.log);
+    EXPECT_TRUE(json_eq(json(R"({"frame": 7, "node": "other frame's"})"), key(g.drops.at("slow"), "beatenBy")));
+    ASSERT_EQ(2u, g.run.landings.size());
+    EXPECT_EQ("arrival", g.run.landings[1].node);
+}
+
+TEST(BeatenLandingTests, AStoppedSearchDropsTheSameLandings) {
+    const auto group = [](GroupRun& g) {
+        g.run.guide_points = kGuideAlongX;
+        g.ends = {{"fast", {5.}}, {"a", {6.}}, {"b", {5.9}}, {"far", {5.}}};
+        g.beats = {{"fast", "a"}};
+        g.add("fast", "F", true, 1);
+        for (const char* name : {"a", "b", "far"}) g.add(name, "A", true, 2);
+    };
+    GroupRun whole;
+    group(whole);
+    whole.go();
+    ASSERT_GT(whole.calls, 4);
+    for (int stop = 1; stop <= whole.calls; ++stop) {
+        SCOPED_TRACE(stop);
+        GroupRun g;
+        group(g);
+        g.stop_at = stop;
+        EXPECT_EQ(Termination::deadline, g.go());
+        EXPECT_EQ(Termination::exhausted, g.go());
+        EXPECT_EQ(whole.log, g.log);
+    }
 }
 
 TEST(SiblingGroupTests, AProgramWithoutANodeSolveIsExpandedUnsolved) {  // a run tick at a turnaround

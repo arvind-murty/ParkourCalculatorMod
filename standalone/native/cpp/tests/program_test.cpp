@@ -123,7 +123,6 @@ TEST(ProgramModelTests, AChildKeepsTheFacesItsParentsCornersTurnedOnto) {
 TEST(ProgramModelTests, AbsentKeysAndAnnotationsSurvive) {
     Object annotated = fields(to_value(base_program()));
     put(annotated, "decisionNode", text("n1"));
-    put(annotated, "comparisonCacheToken", json(R"([3, 0, 0, "x", "ordinary"])"));
     const Value program = object(std::move(annotated));
     EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
 }

@@ -15,6 +15,7 @@ NodeId node_id(const Program& program) { return program.notes.decision_node.valu
 }  // namespace
 
 Reserves::Reserves(Continuation& state) : state_(&state) {
+    if (state.dropped_nodes) dropped_.insert(state.dropped_nodes->begin(), state.dropped_nodes->end());
     if (state.decision_parents)
         for (const auto& [id, parent] : state.decision_parents->items) {
             Node& child = node(id);
@@ -94,9 +95,39 @@ void Reserves::hold(const std::string& key, HeldAlternative reserve) {
     found->second = std::move(reserve);
 }
 
+std::vector<Reserves::Gone> Reserves::drop(const std::string& node) {
+    std::vector<Gone> gone;
+    if (!state_->dropped_nodes) state_->dropped_nodes.emplace();
+    std::vector<std::string> left{node};
+    while (!left.empty()) {
+        const std::string id = std::move(left.back());
+        left.pop_back();
+        if (dropped_.count(id)) continue;
+        if (state_->alternatives)
+            for (const auto& [key, reserve] : state_->alternatives->items) {
+                if (!reserve.watch || !returnable(reserve, key) ||
+                    std::find(reserve.watch->begin(), reserve.watch->end(), NodeId{id}) == reserve.watch->end())
+                    continue;
+                const Program& next = reserve.programs.at(static_cast<std::size_t>(reserve.next));
+                if (held_live(reserve, key)) finish_at_restore(node_id(next));
+                gone.push_back({&next, id});
+                if (const NodeId below = node_id(next)) left.push_back(*below);
+            }
+        dropped_.insert(id);
+        state_->dropped_nodes->push_back(id);
+    }
+    finish_at_restore(node);
+    return gone;
+}
+
+bool Reserves::dropped(const NodeId& node) const { return node && dropped_.count(*node); }
+
 bool Reserves::returnable(const HeldAlternative& reserve, const std::string& key) const {
     // A reserve is for when everything it waits on failed.
     if (reserve.next >= static_cast<std::int64_t>(reserve.programs.size())) return false;
+    if (reserve.watch && std::any_of(reserve.watch->begin(), reserve.watch->end(),
+                                     [&](const NodeId& id) { return dropped(id); }))
+        return false;
     if (!state_->succeeded_nodes) return true;
     const std::vector<std::string>& succeeded = *state_->succeeded_nodes;
     const auto won = [&](const std::string& id) {

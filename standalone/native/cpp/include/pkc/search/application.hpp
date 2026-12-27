@@ -132,7 +132,7 @@ WitnessProblem witness_problem(const Scene& scene, const RouteBest& best);
 // One decision check of `program` (which names its decision node and depth) with the anchor search's node machinery:
 // the gate's preparation, the relaxed pipeline and the repair loop over contact and obstacle-side variants, within
 // `seconds`. Unlike a search node it has no guide plan or prior anchors (its candidate check accepts every witness),
-// and it optimizes `objective` when given (the search's node objective, as AnchorScene::program_objective computes
+// and it optimizes `objective` when given (the search's node objective, as AnchorScene::program_aim computes
 // it), else the route's own objective. A feasible check's repair_state->accepted_result->best is its witness.
 struct ProgramSolve {
     NodeEvaluation evaluation;

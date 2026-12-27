@@ -25,9 +25,8 @@ bool same(const ObservationQuery& a, const ObservationQuery& b) {
     const QueryService &s = a.service, &t = b.service;
     return a.model == b.model && a.status == b.status && a.elapsed_seconds == b.elapsed_seconds &&
            same(a.metrics, b.metrics) &&
-           std::tie(s.latch_revision, s.hard_latched, s.run_deferral_enabled, s.tick_deferral_enabled,
-                    s.comparison_policy) == std::tie(t.latch_revision, t.hard_latched, t.run_deferral_enabled,
-                                                     t.tick_deferral_enabled, t.comparison_policy);
+           std::tie(s.latch_revision, s.hard_latched, s.comparison_policy) ==
+               std::tie(t.latch_revision, t.hard_latched, t.comparison_policy);
 }
 
 bool same(const ObservationReplay& a, const ObservationReplay& b) {

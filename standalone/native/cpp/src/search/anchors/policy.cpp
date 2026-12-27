@@ -405,15 +405,21 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
-                                          const std::vector<std::string>& anchors, const Route& route,
-                                          const Envelopes* reach) const {
+ProgramAim AnchorScene::program_aim(const Program& program, const GuidePlan& guides,
+                                    const std::vector<std::string>& anchors, const Route& route,
+                                    const Envelopes* reach) const {
     const Objective& fallback = scene_.objective;
     const std::int64_t reached = audit(program, anchors).reached, first = reached + 1;
-    if (first >= static_cast<std::int64_t>(guides.points.size())) return fallback;
+    const auto last = static_cast<std::int64_t>(guides.points.size()) - 1;
+    if (first > last) return {fallback};
+    const auto at_anchor = [&](Objective objective, std::int64_t aimed) {
+        const bool past = std::any_of(guides.turns.begin(), guides.turns.end(), [&](const GuideTurn& t) {
+            return reached <= t.index && t.index < aimed;
+        });
+        return ProgramAim{std::move(objective), past};
+    };
     // A program on the goal keeps its aim as is: a route ranks on its position at its own final tick.
-    const bool on_goal = first + 1 == static_cast<std::int64_t>(guides.points.size()) &&
-                         program.terminal_support == guides.anchors.back();
+    const bool on_goal = first == last && program.terminal_support == guides.anchors.back();
     const auto coast = [&](const Objective& objective) { return on_goal ? objective : coasting(objective); };
     // An end edge's tie is broken at the solved position the program carries (its parent's, until its own solve).
     const std::vector<double>& decision = program.notes.decision_point.value();
@@ -427,13 +433,14 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
                                 std::to_string(end.state));
     GuidePoint point = nearest(end.boxes, from);
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
-    if (!i) return coast(fallback);
+    if (!i) return {coast(fallback)};
     if (*i != first) point = nearest(place(*i).boxes, from);  // inside first's turn: aim past it
     // Every point of the end set is nearest the target set, so this is a nearest pair whichever point was placed.
     const GuidePoint target = nearest(guides.sets[static_cast<std::size_t>(*i)], point);
     const double dx = target[0] - point[0], dz = target[2] - point[2];
-    if (std::hypot(dx, dz) <= 1e-12) return coast(onward_objective(guides, *i - 1, fallback));
-    return coast(toward(dx, dz, fallback));
+    if (std::hypot(dx, dz) <= 1e-12)
+        return at_anchor(coast(onward_objective(guides, *i - 1, fallback)), std::min(*i + 1, last));
+    return at_anchor(coast(toward(dx, dz, fallback)), *i);
 }
 
 }  // namespace pkc

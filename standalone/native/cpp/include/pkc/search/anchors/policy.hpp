@@ -26,7 +26,7 @@
 namespace pkc {
 
 inline constexpr std::int64_t kHardJumpPolicyVersion = 5;  // the hard jump policy version
-inline constexpr std::int64_t kSearchPolicyVersion = 23;   // semantic_settings' searchPolicyVersion
+inline constexpr std::int64_t kSearchPolicyVersion = 24;   // semantic_settings' searchPolicyVersion
 
 using Visit = std::pair<std::int64_t, std::string>;  // (tick, face name)
 
@@ -158,6 +158,13 @@ struct GuideClassification {
     std::vector<TurnDistance> distances;
 };
 
+// What a program's solve optimizes, and whether it aims past a turnaround: at an anchor beyond a turn's, from the turn's
+// anchor or before it.
+struct ProgramAim {
+    Objective objective;
+    bool past_turn = false;
+};
+
 class AnchorScene {
 public:
     explicit AnchorScene(Scene scene);
@@ -166,7 +173,7 @@ public:
     std::optional<Visit> launch(const Program& program, std::optional<std::int64_t> begin = std::nullopt,
                                 std::optional<std::int64_t> end = std::nullopt) const;
     // launch(program) as the flight's launch: the visited top at its plane, or the pretend face a retained-height case
-    // (blip-up, corner blip, corner blip-up) left as its last visit (retained_launch).
+    // (blip-up, corner blip, corner blip-up, step over) left as its last visit (retained_launch).
     std::optional<Launch> launch_of(const Program& program) const;
     // What the program's next input leaves from: its terminal support at its last height, or the pretend face it ends
     // on (its retained-height case's grounded state is its last); none otherwise.
@@ -190,16 +197,15 @@ public:
     // `reach` its envelopes, or null.
     EndSet end_set(const Program& program, const GuidePlan& guides, const Route& route, const Envelopes* reach,
                    const std::vector<NumBox>& target) const;
-    // The objective toward the next required anchor, from the program's end set: placed toward that anchor's guide
-    // set, then toward the one after it when the end set's point nearest the program's decision point is inside the
-    // anchor's turn. It aims along a nearest pair of the two sets (across lined-up edges, along their normal). A
+    // What the program's solve aims at: the next required anchor, from the program's end set: placed toward that
+    // anchor's guide set, then toward the one after it when the end set's point nearest the program's decision point is
+    // inside the anchor's turn. It aims along a nearest pair of the two sets (across lined-up edges, along their normal). A
     // zero-length aim aims onward from the target (onward_objective); none left keeps the scene objective. Away from
     // the goal (every anchor reached, standing on the goal face) it also scores one free tick past the end (coast 1).
     // An error when the end set is empty: only a program whose envelopes contradict (which aims nowhere) or an event
     // without rectangle rows leaves none.
-    Objective program_objective(const Program& program, const GuidePlan& guides,
-                                 const std::vector<std::string>& anchors, const Route& route,
-                                 const Envelopes* reach) const;
+    ProgramAim program_aim(const Program& program, const GuidePlan& guides, const std::vector<std::string>& anchors,
+                           const Route& route, const Envelopes* reach) const;
 
 private:
     // Where a visit came from: a landing contact event (its index in the profile's contact events), or a case event

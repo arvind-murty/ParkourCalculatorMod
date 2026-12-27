@@ -132,7 +132,7 @@ struct EnumNames<ContactEffect> {
 
 template <>
 struct EnumNames<MovementCase> {
-    inline static constexpr std::array<std::pair<MovementCase, std::string_view>, 9> values{{
+    inline static constexpr std::array<std::pair<MovementCase, std::string_view>, 10> values{{
         {MovementCase::blip, "blip"},
         {MovementCase::blip_up, "blip_up"},
         {MovementCase::ceiling_hit, "ceiling_hit"},
@@ -141,7 +141,8 @@ struct EnumNames<MovementCase> {
         {MovementCase::corner_jump_cancel, "corner_jump_cancel"},
         {MovementCase::grind, "grind"},
         {MovementCase::normal_step, "normal_step"},
-        {MovementCase::slab_boost, "slab_boost"}}};
+        {MovementCase::slab_boost, "slab_boost"},
+        {MovementCase::step_over, "step_over"}}};
 };
 
 template <>
@@ -486,11 +487,11 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionVelocity", n.decision_velocity);
     v.opt("decisionPointSource", n.decision_point_source);
     v.opt("decisionPointTick", n.decision_point_tick);
+    v.opt("lastMove", n.last_move);
     v.opt("deferredSide", n.deferred_side);
     v.opt("decisionTurnaround", n.decision_turnaround);
     v.opt("priorityTurnaround", n.priority_turnaround);
-    v.opt("comparisonCacheToken", n.comparison_cache_token);
-    v.opt("comparisonDecision", n.comparison_decision);
+    v.opt("aimsPastTurn", n.aims_past_turn);
     v.opt("decisionDepth", n.decision_depth);
     v.opt("lastSolvedDepth", n.last_solved_depth);
     v.opt("decisionParent", n.decision_parent);

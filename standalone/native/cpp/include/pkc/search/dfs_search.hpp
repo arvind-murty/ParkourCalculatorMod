@@ -82,9 +82,10 @@ struct DfsHooks {
     // `args` is null for a decision check.
     std::function<SolveResult(std::int64_t frame, const Program& program, const LegArgs* args, bool node)>
         solve_override;
-    // Tests only, unset in production: a frame's program source in place of the Frontier. Called once per generation batch with the target scene, the frame's parents, its
-    // generation (the source keeps its cursor in the continuation, which the DFS state saves) and the frame's node
-    // evaluator; the returned function yields the next program, nullopt once the batch or source is done. The source
+    // Tests only, unset in production: a frame's program source in place of the Frontier. Called once per generation
+    // batch with the target scene, the frame's parents, its generation (the source keeps its cursor in the
+    // continuation, which the DFS state saves) and the frame's node evaluator; the returned function yields the next
+    // program, nullopt once the batch or source is done, and an empty one leaves the frame to the Frontier. The source
     // sets generation.continuation's exhausted itself (that is how the frame ends), and the generation and evaluator
     // references are valid only during that batch.
     using ProgramSource = std::function<std::optional<Program>()>;
@@ -104,7 +105,6 @@ struct DfsOptions {
     std::vector<Program> roots;    // the first frame's parents
     std::string task_face;
     SearchCaps caps;  // the admitted programs' restriction
-    bool minimum_run_pruning = false;
     double deadline = 0, started = 0, candidate_seconds = 0, score_seconds = 0;
     NumericalBackend numerical_backend = NumericalBackend::ipopt;
     std::int64_t prior_calls = 0;
@@ -147,8 +147,8 @@ private:
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);
     std::optional<Objective> guide_objective(Frame& f);
-    // The program's own objective (AnchorScene::program_objective) over the gate's preparation and analysis of it.
-    Objective program_objective(const Program& program);
+    // What the program's own solve aims at (AnchorScene::program_aim), over the gate's preparation and analysis of it.
+    ProgramAim program_aim(const Program& program);
     std::pair<std::int64_t, std::int64_t> span_info(Frame& f);
     std::tuple<std::int64_t, std::int64_t, std::int64_t> group_span(Frame& f);
     PriorityKey priority(const Program& program, Frame& f, const std::string& identity = "");
@@ -156,18 +156,15 @@ private:
     std::string pair_key(std::int64_t k) const;
     Audit visited(const Program& program) const;
     std::int64_t pair_of(const Program& program, Frame& f);
-    bool group_latched(Frame& f);
     TransferStructure pair_transfer(const Program& program, Frame& f, std::int64_t k, const Audit& arrivals,
                                     bool complete);
     std::optional<ExclusionProof> hard_bound(const Program& program, Frame& f);
     std::string score_key(const Program& program, Frame& f);
     std::optional<ExclusionProof> time_bound(const Program& program, Frame& f);
-    ComparisonLabel tick_label(const Program& program, Frame& f, const std::string& identity, bool validated);
-    std::optional<ExclusionProof> run_bound(const SharedProgram& program, Frame& f);
     std::optional<std::int64_t> best_arrival(const Frame& f) const;
     std::optional<ExclusionProof> reserve_slower(const SharedProgram& program, Frame& f);
     bool restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Recovery>& recovery);
-    void retire_reserve(Frame& f, MinimumRunExclusion& reserve);
+    void retire_reserve(Frame& f, FinishReserve& reserve);
     // The program filter's proof, else none.
     std::optional<ExclusionProof> ineligibility(const SharedProgram& program, Frame& f);
     std::optional<ExclusionProof> reject_time(const Program& program, Frame& f);
@@ -175,7 +172,8 @@ private:
     bool final_frame(const Frame& f) const;
     void generate(Frame& f);
     LegArgs evaluation_args(Frame& f);
-    SolveResult evaluate_leg(Frame& f, const Program& program, const LegArgs& args);  // see DfsHooks::evaluate
+    // See DfsHooks::evaluate. `aims_past_turn`, when given, is set for a leg that aims at its own guide.
+    SolveResult evaluate_leg(Frame& f, const Program& program, const LegArgs& args, bool* aims_past_turn = nullptr);
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);
@@ -184,14 +182,15 @@ private:
     CandidateRank witness_rank(const Record& record, Frame& f);
     bool improves(const Record& record) const;
     void rank_arrivals(Frame& f);
+    // Drops the arrival, and the siblings held behind it, when a faster landing beats it (O14); whether it did.
+    bool drop_beaten(Frame& f, Record& arrival);
     void commit_finish(Frame& f, Record& chosen);
     void confirm_at_budget_end();
     void succeed(Frame& f, const Program& program);
     bool restore_alternatives(Frame& f);
-    NodeSearch node_search(Frame& f, std::string* context_id,
-                           const std::optional<DecisionPolicy>& policy_context = std::nullopt);
+    NodeSearch node_search(Frame& f, const std::optional<DecisionPolicy>& policy_context = std::nullopt);
     NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
-    QueryService node_service(const Program& program, std::int64_t span, Frame& f);
+    QueryService node_service(std::int64_t span) const;
     void replay_ancestors(const Program& program, const std::vector<std::array<double, 2>>& positions,
                           const std::string& model);
     void publish();
@@ -202,7 +201,7 @@ private:
     std::vector<CheckpointPath> program_paths(const SharedProgram& program) const;
     RepairTargets active_targets();
     std::vector<NodeId> live_work(const Frame& f) const;
-    void apply(const NodeEffects& effects, Frame& f, const std::string& context_id);
+    void apply(const NodeEffects& effects, Frame& f);
     Frame& current();
 
     DfsState state_;
@@ -213,7 +212,7 @@ private:
     std::shared_ptr<AnchorAdapter> adapter_;
     std::vector<std::string> anchor_names_;  // the anchor policy's anchors
     std::map<std::int64_t, Stage> stages_;
-    std::set<std::pair<std::int64_t, std::string>> excluded_runs_;
+    std::set<std::pair<std::int64_t, std::string>> reserved_finishes_;
     Frame* scoring_ = nullptr;  // the frame whose anchor-leg or finish solve is running
     // The saver's base: the last full save's repair targets, and the program they follow (null for none, the
     // decision check's flag for a node program).

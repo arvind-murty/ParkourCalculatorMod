@@ -1,4 +1,4 @@
-// Solve policies, node identity, choice classification and solve outcomes.
+// Solve policies, node identity and solve outcomes.
 #pragma once
 
 #include <cstdint>
@@ -13,7 +13,6 @@ namespace pkc {
 
 // The decision node of the program with this key (program_key) under a policy.
 std::string node_identity(const std::string& program_key, const std::optional<DecisionPolicy>& context);
-bool meaningful_choice(const MovementChoice& choice);
 NodeFeasibility outcome(const SolveResult& result, const std::string& model, const SolvePolicy& policy);
 // The solve policy a partial policy `value` names over the defaults (null: the defaults). An invalid policy throws
 // std::invalid_argument.

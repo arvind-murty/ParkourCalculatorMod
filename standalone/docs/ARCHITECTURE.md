@@ -56,8 +56,8 @@ budget, compiler, gate, node solves, transfer-time bounds, final replay), and ru
 1. the frame's movement frontier (`search/frontier`) expands each movement type's proposals (`search/node`):
    generate, screen, accept and link;
 2. waiting siblings are taken together: each gets a decision check (`search/dfs`, one node solve), then the
-   competitive ones are expanded, best first; arrivals at a group's end are compared with their peers
-   (`search/comparison`);
+   competitive ones are expanded, best first; a landing or arrival a faster path can match is
+   dropped (`beaten_by`, `search/node`);
 3. once the frame's whole queue is examined, it chooses by fewest ticks, then objective, and re-solves the chosen
    witness at full strength before committing to it
    ([frame-end re-solves](ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)).

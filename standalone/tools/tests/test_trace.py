@@ -216,8 +216,8 @@ class TraceTests(unittest.TestCase):
         self.assertIn('Solved children: node 3.3.\nChildren queued but not yet solved: 1.', markdown)
         self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, tick solver Solved, 0.01 s |', markdown)
         self.assertIn('Solved children: node 3.2.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 '
-                      'search policy (time, hard-anchor latch '
-                      'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: onto '
+                      "search policy (time, hard-anchor latch, held hops or the frame's best finish)"
+                      '.\nFaster take-offs: no run count below the bound passed the screens: onto '
                       'B2, onto the pretend face of B4 at height 1.25.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
                       "node 3.2's Z- side row was tight, an unsolved node failed.\n- corner jump cancel onto B2 "

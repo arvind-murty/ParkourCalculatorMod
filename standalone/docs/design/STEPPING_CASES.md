@@ -2,7 +2,7 @@
 
 ## Contract
 
-- The stepping type generates normal step, slab/stair boost, blip, blip-up, corner jump cancel, corner blip and corner
+- The stepping type generates normal step, step over, slab/stair boost, blip, blip-up, corner jump cancel, corner blip and corner
   blip-up; the ceiling type generates ceiling hits and grind. No other step branch is a movement type.
 - Case geometry follows the exposed scene surfaces: sides only where exposed at the feet height, corners only at
   convex corners, regions on merged top faces.
@@ -24,7 +24,7 @@ This section is the reference for movement timing. Read it before reasoning abou
 - **Jump tick J:** the position tick after applying the jump impulse. Usually feet Y is about 0.42 above the jumping block; step/ceiling cases can change that result.
 - **Jump input:** the input applying the impulse. With the existing pre-input indexing, input t produces position state t+1, so J = t+1.
 - **J can be L.** When a case cancels or spends the jump's rise at J and J is over a face at that height, J is the landing tick and J + 1 the grounded tick: two-input airtime.
-  - A slab boost's J is over the higher top at its height, so the one air input after it lands.
+  - A slab boost's J is over the higher top at its height, so the one air input after it lands. On that landing tick the player can step up again, a blip-family ending: up a stair of two half blocks in two ticks.
   - A grind's or corner jump cancel's J keeps the take-off height. It lands on the next input only where a face at that height lies under J: under the underside for a grind, past the corner for a corner jump cancel. Nowhere else can that face be reached, since the next input's Y move starts at J's X/Z and the feet are below that height after it. Otherwise J is an ordinary mid-air state, and the fall that follows is a separate landing.
 - **What movement is legal** comes from the code, never from a recollection of Minecraft: the movement simulation (`replay`, `movement/normal`; `trace_ladder_schedule`, `vertical`), each case's validity conditions (`vertical_step`, `vertical`), the case rows the generators build (`movement/generation`, `movement/cases`), and the collision replay (`scene/static_collision`). Each vertical path is simulated once: a free jump or fall from rest at a height by `SceneGeometry::free_trace` (which the face table, the transfer table and the approach read), and each whole move by the transfer table from rest on the launch's feet (`FlightEnding::trace`, `GroundMove::trace`, `TransferTable::run_tick`), which every variant of the move shares; generation never simulates a move, and a decision not at rest on its launch is an error (`require_rest`).
 
@@ -47,6 +47,19 @@ Let a be the lower block's height, b the higher block's height, yL the landing-t
 ### Normal stepping
 
 Grounded movement rises by at most 0.6. All inputs in this movement are run inputs; there is no invented air tick or jump impulse. Use the appropriate before/after block constraints. The take-off is outside every low ceiling (below), by the repair.
+
+**A step onto a top as high as the feet** (`GroundKind::level_step`, the same case with no rise) crosses a gap in two
+ticks: a run tick carries the player off the launch face, still grounded, and on the next one the Y phase drops the feet
+just below the target's top, so its side is met and the step ends on the top at the old height. The state before the step
+is over neither face. Over the target already, the move is a walk-off that lands on its first input instead; over the
+launch, the player only walks on. A ceiling never stops it, as nothing rises. Between two rectangles of one face, over a
+notch or gap of it, the same step is a run tick, not a move to another face.
+
+**A step over a slightly lower top** (`step_over`): the same move onto a top lower than the feet by less than the drop of
+the tick off the edge (0.0784, `kRestFall`). The side is still met, and the step comes back down to where it rose from:
+the player ends grounded at the old height, over the lower top with nothing under the feet, a pretend face as after a
+blip-up. They leave it on the next input, by a jump from that height or a walk-off that lands on the lower top at once.
+Lower than that drop, the feet pass over the top's edge and the move is a walk-off.
 
 ### Slab boost / stair boost
 
@@ -96,7 +109,7 @@ Both retain yG=yL and become grounded, because G is outside the higher block's f
 
 ## Supported family
 
-The catalogue contains normal stepping, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.
+The catalogue contains normal stepping, the step over a slightly lower top, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.
 
 A partial-rise jump cancel (1 -> 1.25) is not supported: a synthetic collision probe did not establish a realizable route with the game's block geometry and this movement policy. For the ordinary lower obstacle case, the nominal jump clears an obstacle below its jump rise. Do not add a partial-rise type.
 
@@ -104,7 +117,7 @@ Probe boxes/displacements are low-level collision inputs, not evidence for an ar
 
 ## Ceiling classification
 
-The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, slab/stair boost, blip, blip-up and the three corner cases. A blip-family ending belongs to its start's type: ceiling after a ceiling hit or grind, stepping after a jump, corner jump cancel or walk-off. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
+The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, step over, slab/stair boost, blip, blip-up and the three corner cases. A blip-family ending belongs to its start's type: ceiling after a ceiling hit or grind, stepping after a jump, corner jump cancel, walk-off or slab boost. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
 
 Inside a ladder, `ladder_ceiling` is local handling within ladder climbing, with the shared primitive helpers. Do not turn a ladder-owned input into a normal ceiling unit. Normal air before, between and after ladders can use the ceiling type. Keep the actual pre/post occupancy masks at entry/exit boundaries and preserve inherited ladder-local contact combinations.
 
@@ -114,13 +127,14 @@ Repeated steps, axis directions, multiple boxes and compatible contact combinati
 
 A case has a landing, the lower face it touches down on during its input L, and a position after, at the state
 after its input, where its own rows hold the player. A normal step's or blip-family case's program ends there; a slab
-boost goes on one air tick and lands on the top (an ordinary landing, not the case's), and a grind or corner jump
+boost goes on one air tick and lands on the top (an ordinary landing, not the case's) or takes a blip-family ending
+from that landing, and a grind or corner jump
 cancel goes on to its landing or blip-family ending. The position after is never called a
 landing. `stepping` (`heuristics/stepping`) gives both per case event:
 
 | Case | Landing | Position after |
 | --- | --- | --- |
-| normal step, slab boost | none | on or over the higher top (`case:region`) |
+| normal step, step over, slab boost | none | on or over the top stepped onto (`case:region`) |
 | blip, blip-up | the lower face, input L | on or over the higher top (`case:region`) |
 | corner blip, corner blip-up | the lower face, input L | past the higher face's corner (`case:cross_x`, the Z edge's `case:outside` and its tangent `case:finite` rows) |
 | corner jump cancel | none | past the higher face's corner |
@@ -150,8 +164,8 @@ landing tick generation itself sets), the repair tree's standings and switch win
 case starts and its position after, [avoidance passages](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)), the
 anchor policy's visits (the landing, then the higher top when the position after is on or over it), feet touches and
 the objective's end set (the face's rectangles those rows bound: the higher top, or a corner blip's or corner blip-up's
-lower face; [anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or a blip-up
-above it: `goal_arrival` and the frame solve's final `landing_satisfied`, `search/goals`) and a run-off's first
+lower face; [anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or any
+case ending on a pretend face above it: `goal_arrival` and the frame solve's final `landing_satisfied`, `search/goals`) and a run-off's first
 landing ([obstacle relevance](OBSTACLE_RELEVANCE.md)).
 
 ## Implementation
@@ -164,7 +178,8 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 
 | Type | Named case | Input producing the named state | Result |
 | --- | --- | --- | --- |
-| stepping | normal_step | Ground/run | One-input rise through 0.6, grounded |
+| stepping | normal_step | Ground/run | One-input rise of 0 (from over neither face) through 0.6, grounded |
+| stepping | step_over | Ground/run | From over neither face, onto a top lower by less than 0.0784: stays at the take-off height, grounded without a fabricated support |
 | stepping | slab_boost | Ground/jump | Rise above jump impulse through 0.6, not grounded; the one air input after it lands on the higher top, grounded |
 | stepping | blip | Air into G | G at higher top, grounded |
 | stepping | blip_up | Air into G | G retains yL, grounded without a fabricated support |
@@ -221,8 +236,8 @@ the move ([obstacle relevance](OBSTACLE_RELEVANCE.md#procedure)), and the avoida
 ([stay back or go past](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)).
 
 Every stepping case's sides of one move (same faces and shared rows; a corner case's corners)
-are judged by the side rule, on the row of the edge each entry crosses (a grind's or corner jump cancel's whole move
-with a blip-family ending crosses two, each judged against its own face, the move forward only when both are): a side
+are judged by the side rule, on the row of the edge each entry crosses (a grind's, corner jump cancel's or slab
+boost's whole move with a blip-family ending crosses two, each judged against its own face, the move forward only when both are): a side
 whose entry row the decision point already satisfies (within 0.001) is forward, the sides adjacent to it wait for it
 in the frontier, and the side opposite it is a backward variant (at a turnaround it waits like the others); a side the decision's witness hit and deferred is
 the one faced; with no side faced (a grind under its ceiling), the heading decides

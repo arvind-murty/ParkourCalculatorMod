@@ -18,6 +18,7 @@
 #include "pkc/heuristics/sides.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/program.hpp"
@@ -168,7 +169,8 @@ TEST(TransferTableTests, EachStartIsListedOnceWithItsEndings) {
         case StartKind::walk_off: EXPECT_FALSE(start.via.has_value()); break;
         case StartKind::ceiling:
         case StartKind::grind: EXPECT_TRUE(start.via && is_underside(*start.via)); break;
-        case StartKind::corner_jump_cancel: EXPECT_TRUE(start.via && is_step_neighbour(*start.via)); break;
+        case StartKind::corner_jump_cancel:
+        case StartKind::slab_boost: EXPECT_TRUE(start.via && is_step_neighbour(*start.via)); break;
         }
         std::set<std::tuple<EndingKind, std::optional<std::string>, std::optional<std::string>, Launch>> endings;
         std::map<std::string, std::int64_t> landed;  // each landing face's airtime
@@ -197,8 +199,11 @@ TEST(TransferTableTests, EachStartIsListedOnceWithItsEndings) {
                 EXPECT_EQ((Launch{e.kind == EndingKind::blip_up ? *e.higher : *e.via, e.target.feet, false}), e.target);
         }
     }
-    // Slab, 0.5 above start: a normal step (one input) and a slab boost (two).
-    ASSERT_EQ(2u, table.ground.size());
+    // Slab, 0.5 above start: a normal step (one input) and a slab boost (two). Ledge, as high as start: a level step.
+    ASSERT_EQ(3u, table.ground.size());
+    EXPECT_EQ(GroundKind::level_step, table.ground[2].kind);
+    EXPECT_EQ((Launch{"ledge", start_face.plane, true}), table.ground[2].target);
+    EXPECT_EQ(1, table.ground[2].airtime);
     EXPECT_EQ(GroundKind::slab_boost, table.ground[0].kind);
     EXPECT_EQ((Launch{"slab", geometry.face("slab").plane, true}), table.ground[0].target);
     EXPECT_EQ(2, table.ground[0].airtime);
@@ -268,6 +273,17 @@ std::string start_name(StartKind kind) {
     case StartKind::grind: return "grind";
     case StartKind::corner_jump_cancel: return "corner_jump_cancel";
     case StartKind::walk_off: return "walk_off";
+    case StartKind::slab_boost: return "slab_boost";
+    }
+    return "";
+}
+
+std::string ground_name(GroundKind kind) {
+    switch (kind) {
+    case GroundKind::slab_boost: return "slab_boost";
+    case GroundKind::step: return "step";
+    case GroundKind::level_step: return "level_step";
+    case GroundKind::step_over: return "step_over";
     }
     return "";
 }
@@ -299,8 +315,8 @@ std::map<Path, std::set<Rows>> table_rows(const TransferTable& table, bool endin
                         rows.insert(endings_only ? variant.rows : joined(start.variants.at(i).rows, variant.rows));
         }
     for (const GroundMove& move : table.ground) {
-        std::set<Rows>& rows = out[Path{move.kind == GroundKind::step ? "step" : "slab_boost", std::nullopt, "",
-                                        std::nullopt, std::nullopt, move.target}];
+        std::set<Rows>& rows =
+            out[Path{ground_name(move.kind), std::nullopt, "", std::nullopt, std::nullopt, move.target}];
         for (const TransferVariant& v : move.variants) rows.insert(v.rows);
     }
     return out;
@@ -342,7 +358,8 @@ void expect_well_formed(const TransferTable& table) {
                 const bool crossing =
                     start.kind == StartKind::walk_off
                         ? rows_of(start.variants) != std::vector<Rows>{Rows{}}
-                        : start.kind == StartKind::grind || start.kind == StartKind::corner_jump_cancel;
+                        : start.kind == StartKind::grind || start.kind == StartKind::corner_jump_cancel ||
+                              start.kind == StartKind::slab_boost;
                 if (!crossing) EXPECT_EQ(holding, variant.side);
                 paired.insert(holding.begin(), holding.end());
             }
@@ -363,15 +380,14 @@ std::map<Path, std::int64_t> table_paths(const TransferTable& table) {
         for (const FlightEnding& e : start.endings)
             out[Path{start_name(start.kind), start.via, ending_name(e.kind), e.via, e.higher, e.target}] = e.airtime;
     for (const GroundMove& move : table.ground)
-        out[Path{move.kind == GroundKind::step ? "step" : "slab_boost", std::nullopt, "", std::nullopt, std::nullopt,
-                 move.target}] = move.airtime;
+        out[Path{ground_name(move.kind), std::nullopt, "", std::nullopt, std::nullopt, move.target}] = move.airtime;
     return out;
 }
 
 // The path and airtime of each move generation builds with the gate, as production runs it (the gate, each program's
 // launch), from `root` and after each of up to `runs` plain runs, as the take-off search builds its levels: the move's
-// own ending, or, when it ends in the air, its children's. A plain run (one input, no meaningful choice, ending on the
-// face it started on: node.cpp's plain_run) is not a transfer; it is the next level's base. Each with the program it
+// own ending, or, when it ends in the air, its children's. A plain run (one input, no jump, ending on the face it
+// started on: node.cpp's plain_run) is not a transfer; it is the next level's base. Each with the program it
 // ends, the rows the move added past its base (ticks from the move's state 0) and its base's sibling key. With `gated`
 // false, generation runs with no gate (no reach check: every face, rectangle, way and corner).
 struct Generated {
@@ -403,18 +419,24 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
     // The start of a move from its first choice: its take-off case, its ceiling contact, or its jump input.
     auto start_of = [](const MovementChoice& choice) {
         std::optional<MovementCase> taking_off;
+        bool rises = false;  // the case's top is above the feet
         std::optional<std::string> case_face, ceiling;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::slab_boost ||
-                e.movement_case == MovementCase::grind || e.movement_case == MovementCase::corner_jump_cancel) {
+            if (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::step_over ||
+                e.movement_case == MovementCase::slab_boost || e.movement_case == MovementCase::grind ||
+                e.movement_case == MovementCase::corner_jump_cancel) {
                 taking_off = e.movement_case;
                 case_face = e.face;
+                rises = e.plane > choice.profile.position.at(0);
             }
         for (const ContactEvent& e : choice.profile.contact_events)
             if (e.role == ContactRole::ceiling) ceiling = e.face;
         Path path;
         if (!choice.profile.jump.at(0)) {
-            path.start = taking_off == MovementCase::normal_step ? "step" : "walk_off";
+            path.start = taking_off == MovementCase::step_over     ? "step_over"
+                         : taking_off != MovementCase::normal_step ? "walk_off"
+                         : rises                                   ? "step"
+                                                                   : "level_step";
         } else if (taking_off == MovementCase::slab_boost) {
             path.start = "slab_boost";
         } else if (taking_off) {
@@ -426,7 +448,8 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
         } else {
             path.start = "jump";
         }
-        path.ending = path.start == "step" || path.start == "slab_boost" ? "" : "land";
+        const std::set<std::string> ground{"step", "level_step", "step_over", "slab_boost"};
+        path.ending = ground.count(path.start) ? "" : "land";
         return path;
     };
     std::vector<Generated> out;
@@ -435,7 +458,7 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
         std::vector<Program> next;
         for (const Program& base : bases)
             for (const auto& [choice, move] : children(base)) {
-                if (choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
+                if (choice.profile.duration == 1 && !choice.profile.jump.at(0) && base.terminal_support &&
                     move.terminal_support == base.terminal_support) {
                     next.push_back(move);
                     continue;
@@ -454,6 +477,7 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
                             path.ending = *blip;
                             path.lower = e.lower_face;
                             path.higher = e.face;
+                            if (path.start == "slab_boost") path.via = e.lower_face;  // a start, not the ground move
                         }
                     }
                     Rows rows(end.profile.position_constraints.begin() +
@@ -528,7 +552,7 @@ TEST(TransferTableTests, EveryMoveGeneratedWithTheGateHasItsEntry) {
     const Program root = program_from_value(
         object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
     const std::set<std::string> compared = expect_generated_in_table(s, root, 8);
-    for (const char* kind : {"ceiling", "grind", "jump", "slab_boost", "step", "walk_off", "land"})
+    for (const char* kind : {"ceiling", "grind", "jump", "slab_boost", "step", "level_step", "walk_off", "land"})
         EXPECT_TRUE(compared.count(kind)) << kind;
 }
 
@@ -578,6 +602,17 @@ Scene cancel_course(double high_top, double low_end) {
                               R"(, 3]]}]})"));
 }
 
+// A stair of half blocks along +x: start (top 2), slab (2.5, z 0..`slab_z`) and high (3, z 0..1), 0.5 deep each.
+Scene stair_course(double slab_z) {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.4, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "high", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 3]]},
+                   {"id": "slab", "boxes": [[1, 1, 0, 1.5, 2.5, )" + std::to_string(slab_z) + R"(]]},
+                   {"id": "high", "boxes": [[1.5, 1, 0, 2, 3, 1]]}]})"));
+}
+
 // The scene's start program, standing on start.
 Program on_start(const Scene& s) {
     return program_from_value(
@@ -603,6 +638,7 @@ TEST(TransferTableTests, EveryAirborneStartTakesEveryBlipFamilyEnding) {
                     blip_course(1.9, 2, kLowLid)})
         cases.push_back({s, on_start(s), 8});
     for (Scene s : {cancel_course(0.7, 2), cancel_course(0.85, 2)}) cases.push_back({s, on_start(s), 0});
+    for (Scene s : {stair_course(1), stair_course(3)}) cases.push_back({s, on_start(s), 4});
     Scene fixture;
     test::stepping_program("blip_up", fixture, true);  // reads the fixture's scene
     Program fixture_root = empty_program(fixture.initial, kVerticalThreshold);
@@ -614,6 +650,43 @@ TEST(TransferTableTests, EveryAirborneStartTakesEveryBlipFamilyEnding) {
     for (const char* start : {"jump", "ceiling", "grind", "corner_jump_cancel", "walk_off"})
         for (const char* ending : {"blip", "blip_up", "corner_blip", "corner_blip_up"})
             EXPECT_TRUE(compared.count(std::string(start) + "/" + ending)) << start << " then " << ending;
+    // A slab boost stands at its top's height on its landing tick, so every higher top is above it: no blip-up.
+    for (const char* ending : {"blip", "corner_blip"})
+        EXPECT_TRUE(compared.count(std::string("slab_boost/") + ending)) << "slab_boost then " << ending;
+    for (const char* ending : {"blip_up", "corner_blip_up"})
+        EXPECT_FALSE(compared.count(std::string("slab_boost/") + ending)) << "slab_boost then " << ending;
+}
+
+TEST(TransferTableTests, ASlabBoostStepsUpAgainOnItsLandingTick) {
+    // Up a stair of half blocks: the boost onto slab goes on to high in the same two ticks. Its plain landing on slab
+    // is the ground move, not an ending, and with nothing higher beside slab the start is left out.
+    const Scene s = stair_course(1);
+    InteractionGate gate(s);
+    const TransferTable& table = gate.transfers(Launch{"start", 2., true});
+    const auto boost = std::find_if(table.starts.begin(), table.starts.end(),
+                                    [](const AirborneStart& start) { return start.kind == StartKind::slab_boost; });
+    ASSERT_NE(table.starts.end(), boost);
+    EXPECT_EQ(std::optional<std::string>("slab"), boost->via);
+    const FlightEnding* blip = nullptr;
+    for (const FlightEnding& e : boost->endings) {
+        EXPECT_NE(EndingKind::land, e.kind);
+        if (e.kind == EndingKind::blip) blip = &e;
+    }
+    ASSERT_NE(nullptr, blip);
+    EXPECT_EQ(2, blip->airtime);
+    EXPECT_EQ((Launch{"high", 3., true}), blip->target);
+    EXPECT_EQ((std::vector<double>{2., 2.5, 3.}), blip->trace->position);
+    const auto plain = [](const TransferTable& t) {
+        return std::count_if(t.ground.begin(), t.ground.end(), [](const GroundMove& m) {
+            return m.kind == GroundKind::slab_boost && m.target.face == "slab" && m.airtime == 2;
+        });
+    };
+    EXPECT_EQ(1, plain(table));
+    const Scene flat = course();
+    InteractionGate flat_gate(flat);
+    const TransferTable& alone = flat_gate.transfers(Launch{"start", 2., true});
+    EXPECT_EQ(1, plain(alone));
+    for (const AirborneStart& start : alone.starts) EXPECT_NE(StartKind::slab_boost, start.kind);
 }
 
 TEST(TransferTableTests, EachVariantKeepsItsJudgedRectangleAndItsCrossing) {
@@ -624,7 +697,8 @@ TEST(TransferTableTests, EachVariantKeepsItsJudgedRectangleAndItsCrossing) {
     // trace's height, which the table does not keep, so there the rows around the span are checked.
     std::set<std::string> seen;
     for (const Scene& s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, ""), blip_course(1.7, 2, kLowLid),
-                           blip_course(1.9, 2, kLowLid), cancel_course(0.7, 2), cancel_course(0.85, 2)}) {
+                           blip_course(1.9, 2, kLowLid), cancel_course(0.7, 2), cancel_course(0.85, 2),
+                           stair_course(3)}) {
         InteractionGate gate(s);
         const SceneGeometry& geometry = gate.geometry();
         const Launch launch = geometry.launch_on("start");
@@ -679,6 +753,15 @@ TEST(TransferTableTests, EachVariantKeepsItsJudgedRectangleAndItsCrossing) {
                     EXPECT_EQ(part(rectangle_rows(*v.judged, 1, region_rows(After::underside))), after_span(v));
                     break;
                 }
+                case StartKind::slab_boost: {
+                    const Face& onto = geometry.face(*start.via);
+                    ASSERT_TRUE(face_rectangle(onto, v.judged));
+                    EXPECT_EQ(0u, v.crossing_begin);
+                    EXPECT_TRUE(an_entry(onto, v, launch.feet, 0, "case:outside"));
+                    EXPECT_EQ(part(rectangle_rows(*v.judged, 1, region_rows(After::top))), after_span(v));
+                    seen.insert("slab_boost start");
+                    break;
+                }
                 case StartKind::corner_jump_cancel:
                     EXPECT_FALSE(v.judged);
                     EXPECT_EQ(0u, v.crossing_begin);
@@ -725,16 +808,25 @@ TEST(TransferTableTests, EachVariantKeepsItsJudgedRectangleAndItsCrossing) {
             SCOPED_TRACE("ground onto " + move.target.face);
             const Face& higher = geometry.face(move.target.face);
             for (const TransferVariant& v : move.variants) {
-                seen.insert(move.kind == GroundKind::step ? "step" : "slab_boost");
+                seen.insert(ground_name(move.kind));
                 ASSERT_TRUE(face_rectangle(higher, v.judged));
                 EXPECT_EQ(0u, v.crossing_begin);
                 EXPECT_TRUE(an_entry(higher, v, launch.feet, 0, "case:outside"));
-                EXPECT_EQ(part(rectangle_rows(*v.judged, 1, region_rows(After::top))), after_span(v));
+                const Rows top = part(rectangle_rows(*v.judged, 1, region_rows(After::top)));
+                if (move.kind != GroundKind::level_step) {
+                    EXPECT_EQ(top, after_span(v));
+                    continue;
+                }
+                // Then a way off start on the entry's own state.
+                const std::vector<FaceSide> ways = ways_off(geometry.face("start"));
+                EXPECT_TRUE(std::any_of(ways.begin(), ways.end(), [&](const FaceSide& way) {
+                    return joined(top, part(way_rows(way, 0, "walk_off:start"))) == after_span(v);
+                }));
             }
         }
     }
     for (const char* kind : {"jump", "walk_off", "ceiling", "grind", "corner_jump_cancel", "land", "blip", "blip_up",
-                             "corner_blip", "corner_blip_up", "step", "slab_boost"})
+                             "corner_blip", "corner_blip_up", "step", "slab_boost", "level_step", "slab_boost start"})
         EXPECT_TRUE(seen.count(kind)) << kind;
 }
 
@@ -747,7 +839,8 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
     // the start's vertical contact (its whole move's schedule).
     std::map<StartKind, std::size_t> endings;
     std::size_t hits = 0, flights = 0, landings = 0;
-    for (const Scene& s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, ""), cancel_course(0.7, 2)}) {
+    for (const Scene& s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, ""), cancel_course(0.7, 2),
+                           stair_course(1)}) {
         InteractionGate gate(s);
         const GenerationContext c = test::context(on_start(s), gate);
         std::map<bool, Trace> approach;
@@ -770,6 +863,12 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
                 if (start.kind == StartKind::grind) event.clearance = via.plane - feet;
                 else event.higher_height = via.plane;
                 own = replay(c.state, 200, true, {case_contact(event)}, {}, c.threshold);
+            } else if (start.kind == StartKind::slab_boost) {
+                CaseEvent event;
+                event.movement_case = MovementCase::slab_boost;
+                event.input = 0;
+                event.plane = gate.geometry().face(start.via.value()).plane;
+                own = replay(c.state, 200, true, {case_contact(event)}, {}, c.threshold);
             }
             const Trace& trace = own ? *own : approach.at(start.kind != StartKind::walk_off);
             for (const FlightEnding& ending : start.endings) {
@@ -789,6 +888,7 @@ TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
     EXPECT_GT(landings, 0u);
     EXPECT_GT(endings[StartKind::ceiling], 0u);
     EXPECT_GT(endings[StartKind::corner_jump_cancel], 0u);
+    EXPECT_GT(endings[StartKind::slab_boost], 0u);
 }
 
 Scene scene_of(const std::string& position, const std::string& goal, const std::string& blocks);  // below
@@ -829,7 +929,8 @@ TEST(TransferTableTests, EveryStartsLandEndingIsBuiltWhole) {
                            p.case_events.front().movement_case == (start.kind == StartKind::grind
                                                                        ? MovementCase::grind
                                                                        : MovementCase::corner_jump_cancel);
-                case StartKind::walk_off: return false;
+                case StartKind::walk_off:
+                case StartKind::slab_boost: return false;  // its plain landing is a ground move
                 }
                 return false;
             };
@@ -1018,6 +1119,11 @@ Scene ell_course() {
 }
 const char* const kEll = "arm+ell";
 
+Program on_start_face(const Scene& s);
+
+// The rectangle a one-input case holds the player in at its end.
+std::optional<Region> rectangle_after(const Rows& rows) { return named_rectangle(rows, 1, region_rows(After::top)); }
+
 // Whether `rows` hold every row of `part`.
 bool holds(const Rows& rows, const Rows& part) {
     return std::all_of(part.begin(), part.end(),
@@ -1068,6 +1174,144 @@ TEST(TransferTableTests, AFlushCrossingIsAWalkOffWithItsWays) {
             EXPECT_FALSE(r.name && r.name->rfind("walk_off:", 0) == 0) << *r.name;
     }
     EXPECT_GT(runs, 0u);
+}
+
+TEST(TransferTableTests, ALevelStepStartsOverNeitherFace) {
+    // Start and far, tops at 2 with 0.4 between them in player space: one ground move, far's level step of airtime 1,
+    // its variants each a way off start with a way into far on the same state. Generation builds it with those rows.
+    const std::string start = R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]}, )";
+    const Scene s = scene_of("[0.5, 2, 0.5]", "far", start + R"({"id": "far", "boxes": [[2, 1, 0, 3, 2, 1]]})");
+    InteractionGate gate(s);
+    const TransferTable& table = gate.transfers(Launch{"start", 2., true});
+    ASSERT_EQ(1u, table.ground.size());
+    const GroundMove& step = table.ground[0];
+    EXPECT_EQ(GroundKind::level_step, step.kind);
+    EXPECT_EQ((Launch{"far", 2., true}), step.target);
+    EXPECT_EQ(1, step.airtime);
+    EXPECT_FALSE(step.variants.empty());
+    const std::vector<Rows> rows = rows_of(step.variants);
+    EXPECT_EQ(rows.size(), std::set<Rows>(rows.begin(), rows.end()).size());
+    expect_well_formed(table);
+    EXPECT_TRUE(expect_generated_in_table(s, on_start(s), 8).count("level_step"));
+    // A pretend face over start, left on the next input, has none, even at far's height.
+    for (const double feet : {2., 2.05})
+        for (const GroundMove& move : gate.transfers(Launch{"start", feet, false}).ground)
+            EXPECT_NE(GroundKind::level_step, move.kind) << feet;
+    // Nor has a start with no other top near it.
+    const Scene alone = scene_of("[0.5, 2, 0.5]", "goal", start + R"({"id": "goal", "boxes": [[6, 1, 0, 7, 2, 1]]})");
+    InteractionGate alone_gate(alone);
+    EXPECT_TRUE(alone_gate.transfers(Launch{"start", 2., true}).ground.empty());
+}
+
+TEST(TransferTableTests, AStepOntoASlightlyLowerFaceEndsAtTheOldHeight) {
+    // Far, 0.4 from start in player space, is 0.0625 lower: less than the 0.0784 the tick off start drops, so its side
+    // is met and the step ends over it at start's height, a pretend face. Lower than that drop, there is no step.
+    const auto scene = [](const std::string& top) {
+        return scene_of("[0.5, 2, 0.5]", "far", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+            {"id": "far", "boxes": [[2, 1, 0, 3, )" + top + ", 1]]}");
+    };
+    const Scene s = scene("1.9375");
+    InteractionGate gate(s);
+    const TransferTable& table = gate.transfers(Launch{"start", 2., true});
+    ASSERT_EQ(1u, table.ground.size());
+    EXPECT_EQ(GroundKind::step_over, table.ground[0].kind);
+    EXPECT_EQ((Launch{"far", 2., false}), table.ground[0].target);
+    EXPECT_EQ(1, table.ground[0].airtime);
+    EXPECT_EQ((std::vector<double>{2., 2.}), table.ground[0].trace->position);
+    EXPECT_TRUE(table.ground[0].trace->on_ground.back());
+    expect_well_formed(table);
+    EXPECT_TRUE(expect_generated_in_table(s, on_start(s), 8).count("step_over"));
+    // From there a jump leaves from the old height, and the walk-off lands on far with no air tick (owner, 2026-12-26:
+    // "we can jump off, or we can walk off, which will always be a 1t air time").
+    bool jumps = false, walks = false;
+    for (const AirborneStart& start : gate.transfers(table.ground[0].target).starts)
+        for (const FlightEnding& e : start.endings) {
+            if (e.kind != EndingKind::land || e.target.face != "far") continue;
+            EXPECT_EQ(2., e.trace->position.front());
+            jumps = jumps || start.kind == StartKind::jump;
+            if (start.kind == StartKind::walk_off) {
+                walks = true;
+                EXPECT_EQ(1, e.airtime);
+            }
+        }
+    EXPECT_TRUE(jumps);
+    EXPECT_TRUE(walks);
+    for (const char* top : {"1.9215", "1.875"}) {
+        const Scene lower = scene(top);
+        InteractionGate lower_gate(lower);
+        EXPECT_TRUE(lower_gate.transfers(Launch{"start", 2., true}).ground.empty()) << top;
+    }
+}
+
+TEST(TransferTableTests, ALevelStepCrossesANotchOfOneFaceAsARunTick) {
+    // A U-shaped face: arms along z at x -0.3..1.3 and 1.7..3.3 (player space), joined past z 2.7, so 0.4 of notch
+    // between them. After runs on the first arm the player steps onto the second from over the notch: a run tick, no
+    // transfer, and from there none leads back.
+    const Scene s = scene_of("[0.5, 2, 0.5]", "goal", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 4]]},
+        {"id": "bar", "boxes": [[1, 1, 3, 2, 2, 4]]}, {"id": "arm", "boxes": [[2, 1, 0, 3, 2, 4]]},
+        {"id": "goal", "boxes": [[7, 1, 0, 8, 2, 1]]})");
+    InteractionGate gate(s);
+    const Program root = on_start_face(s);
+    const Face& face = gate.geometry().face(*root.terminal_support);
+    ASSERT_EQ(3u, face.regions.size());
+    const TransferTable& table = gate.transfers(Launch{face.name, 2., true});
+    ASSERT_TRUE(table.run_step);
+    EXPECT_EQ((Launch{face.name, 2., true}), table.run_step->target);
+    for (const GroundMove& move : table.ground) EXPECT_NE(face.name, move.target.face);
+    const auto after = [](const MovementChoice& choice) {  // the rectangle a level step ends in
+        return rectangle_after(choice.profile.position_constraints);
+    };
+    std::vector<Program> bases{root};
+    std::size_t crossed = 0, offered_after = 0;
+    for (int run = 0; run < 6; ++run) {
+        std::vector<Program> next;
+        for (const Program& base : bases) {
+            GenerationContext c = test::context(base, gate);
+            const std::optional<Region> from = last_held_rectangle(c, face);
+            ASSERT_TRUE(from);
+            for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
+                if (choice.profile.duration != 1 || choice.profile.jump.at(0) || choice.terminal_support != face.name)
+                    continue;
+                const std::optional<Program> child = append_choice(base, choice);
+                ASSERT_TRUE(child);
+                if (!choice.profile.case_events.empty()) {
+                    ++crossed;
+                    EXPECT_NE(*from, after(choice));  // never back onto the rectangle left
+                    EXPECT_EQ(after(choice), last_held_rectangle(test::context(*child, gate), face));
+                    const bool stepped = !base.profile.case_events.empty();
+                    offered_after += stepped && (*after(choice))[2] < 1.5;  // the first arm again
+                }
+                next.push_back(*child);
+            }
+        }
+        bases = std::move(next);
+    }
+    EXPECT_GT(crossed, 0u);
+    EXPECT_EQ(0u, offered_after);
+    // Every one is over the notch or just past its mouth (z -0.3), never out and back over an edge the arms share with
+    // the bar: the outer sides and the far end, whose open space runs on past z 2.7.
+    for (const TransferVariant& v : table.run_step->variants) {
+        EXPECT_NE(v.launch, v.judged);
+        EXPECT_LT(v.way->region[3], 2.8);
+    }
+    // A face of one rectangle has no such run tick, nor has a pretend face.
+    InteractionGate flush(flush_course());
+    EXPECT_FALSE(flush.transfers(Launch{"start", 2., true}).run_step);
+    EXPECT_FALSE(gate.transfers(Launch{face.name, 2.05, false}).run_step);
+}
+
+TEST(TransferTableTests, ALevelStepAndAFlushWalkOffShareNoMove) {
+    // From start onto seam, 0.05 apart: the walk-off is over seam on the state the level step is still outside it.
+    const Scene s = flush_course();
+    InteractionGate gate(s);
+    const std::map<Path, std::set<Rows>> rows = table_rows(gate.transfers(Launch{"start", 2., true}));
+    const Launch seam{"seam", 2., true};
+    const auto walk_offs = rows.find(Path{"walk_off", std::nullopt, "land", std::nullopt, std::nullopt, seam});
+    const auto steps = rows.find(Path{"level_step", std::nullopt, "", std::nullopt, std::nullopt, seam});
+    ASSERT_NE(rows.end(), walk_offs);
+    ASSERT_NE(rows.end(), steps);
+    for (const Rows& walk_off : walk_offs->second)
+        for (const Rows& step : steps->second) EXPECT_FALSE(rows_bound_regions(joined(walk_off, step)));
 }
 
 TEST(TransferTableTests, AnLShapedFaceListsBothArms) {
@@ -1728,6 +1972,7 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
                                             const bool grouped =
                                                 start.kind == StartKind::grind ||
                                                 start.kind == StartKind::corner_jump_cancel ||
+                                                start.kind == StartKind::slab_boost ||
                                                 (start.kind == StartKind::walk_off && c.launch->supported);
                                             // Kind 1.
                                             auto open = [&](std::size_t j) {
@@ -1735,7 +1980,8 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
                                                 const bool jumping = start.kind != StartKind::walk_off;
                                                 const GateLabel l{"test", "kind1"};
                                                 if (!rows_reachable(c, w.rows, jumping, l)) return false;
-                                                if (start.kind == StartKind::grind)  // the start's case comes first
+                                                if (start.kind == StartKind::grind ||
+                                                    start.kind == StartKind::slab_boost)  // the start's case is first
                                                     return after_rectangle(c, choice.profile.case_events.front(),
                                                                            w.judged.value(), true)
                                                         .has_value();
@@ -1760,7 +2006,8 @@ TEST(TransferTableTests, EveryMovesJudgementsAreItsHelpersCombined) {
                                             // Kind 2: the judged crossings, in the move's order.
                                             std::vector<std::pair<ConstraintRow, const Face*>> crossings;
                                             if (start.kind == StartKind::grind ||
-                                                start.kind == StartKind::corner_jump_cancel)
+                                                start.kind == StartKind::corner_jump_cancel ||
+                                                start.kind == StartKind::slab_boost)
                                                 crossings.push_back({from.rows.at(from.crossing_begin),
                                                                      &geometry.face(*start.via)});
                                             if (ending.kind != EndingKind::land)

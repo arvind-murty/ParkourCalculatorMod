@@ -54,7 +54,6 @@ namespace pkc {
 namespace {
 
 constexpr std::int64_t kComparisonPolicy = 1;  // the comparison policy version
-constexpr std::int64_t kMinimumRunPolicy = 3;  // the minimum-run deferral policy version
 
 // The numerical counters the event search reports.
 const char* const kNumericalCounts[] = {"workerLaunches", "feasibleSeedReturns", "conicCandidates", "relaxedFallbacks",
@@ -415,7 +414,6 @@ struct Session {
     SearchCaps caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
-    bool minimum_run_pruning = true;
     NumericalBackend numerical_backend = NumericalBackend::ipopt;
 };
 
@@ -476,7 +474,6 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"eventStagePolicy", integer_value(4)},
         {"anchorPolicy", semantic_settings(s.anchor_policy)},
         {"guidePlan", text(s.guide_plan.id)},
-        {"minimumRunPolicy", s.minimum_run_pruning ? integer_value(kMinimumRunPolicy) : kNull},
         {"comparisonPolicy", integer_value(kComparisonPolicy)},
         {"numericalBackend", codec::encode(s.numerical_backend)},
         {"routeStagePolicy", integer_value(2)},
@@ -560,7 +557,6 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.roots = roots;
     o.task_face = s.task.face;
     o.caps = s.caps;
-    o.minimum_run_pruning = s.minimum_run_pruning;
     o.deadline = s.deadline;
     o.started = s.started;
     o.candidate_seconds = s.candidate_seconds;
@@ -592,8 +588,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
 }
 
 // The last session's part of the event search's report, from its final DFS state `dfs`.
-Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals,
-                      const Settings& settings) {
+Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals) {
     const DfsState& dfs = *state.dfs;
     const std::string faces_id = scene_geometry(state.task.scene).table_id();
     const Value adapter_summary = object({{"eventAudits", integer_value(totals.event_audits)},
@@ -612,14 +607,7 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                   {"threshold", real(kVerticalThreshold)},
                   {"order", text("goal_arrival_depth_first")},
                   {"comparisonPolicy", text("goal_arrival_dfs")},
-                  {"interactionGate", codec::encode(last.interaction_gate)},
-                  {"minimumRunPruning",
-                   object({{"enabled", boolean(settings.minimum_run_pruning)},
-                           {"version", integer_value(kMinimumRunPolicy)},
-                           {"excluded", integer_value(static_cast<std::int64_t>(dfs.minimum_run_exclusions.size()))},
-                           {"scope", text("protected_hard_anchor_ticks")},
-                           {"comparisonPolicy", integer_value(kComparisonPolicy)},
-                           {"certifiedDominance", boolean(false)}})}};
+                  {"interactionGate", codec::encode(last.interaction_gate)}};
 }
 
 std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
@@ -641,7 +629,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     const EventSearchState& state = search.state;
     const EventTotals& totals = search.totals;
     const DfsState* dfs = state.dfs ? &*state.dfs : nullptr;
-    Object report = search.last ? session_report(state, *search.last, totals, settings) : Object{};
+    Object report = search.last ? session_report(state, *search.last, totals) : Object{};
     const NumericalStatus status = state.best ? NumericalStatus::feasible
                                    : totals.ending.termination == Termination::cancelled ? NumericalStatus::cancelled
                                                                                          : NumericalStatus::unknown;
@@ -674,7 +662,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     put(report, "resume", object({{"exact", boolean(search.resumed)}, {"session", integer_value(state.sessions)}}));
     if (dfs) {
         std::int64_t restorations = 0;
-        for (const MinimumRunExclusion& r : dfs->minimum_run_exclusions) restorations += r.restored.value_or(false);
+        for (const FinishReserve& r : dfs->finish_reserves) restorations += r.restored.value_or(false);
         std::int64_t unresolved = 0;
         for (const auto* group : {&dfs->frames, &dfs->stack, &dfs->suspended, &dfs->goal_queue})
             for (const std::shared_ptr<Frame>& frame : *group) {
@@ -692,12 +680,11 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
                     {"hardLatches", codec::encode(dfs->hard_latches)},
                     {"latchRevision", integer_value(dfs->latch_revision)},
                     {"transferTimeBounds", codec::encode(dfs->transfer_time_bounds.value_or(TransferBounds{}))},
-                    {"comparisonWork", dfs->comparison_work ? codec::encode(*dfs->comparison_work) : object({})},
                     {"comparisonPolicy", integer_value(kComparisonPolicy)},
                     {"nodes", codec::encode(dfs->node_results)},
                     {"observations", codec::encode(turns_summary(dfs->observations))},
-                    {"runDeferrals", integer_value(static_cast<std::int64_t>(dfs->minimum_run_exclusions.size()))},
-                    {"runRestorations", integer_value(restorations)},
+                    {"finishReserves", integer_value(static_cast<std::int64_t>(dfs->finish_reserves.size()))},
+                    {"finishRestorations", integer_value(restorations)},
                     {"unresolvedBranches", integer_value(unresolved)}}));
     }
     put(report, "routeGeneration",
@@ -725,7 +712,6 @@ EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const 
                                                {"task", codec::encode(task)},
                                                {"roots", kNull},
                                                {"filter", codec::encode(checkpoint_identity)},
-                                               {"minimumRuns", boolean(settings.minimum_run_pruning)},
                                                {"domain", codec::encode(cfg)},
                                                {"postAlarm", codec::encode(settings.post_alarm)}}));
     std::optional<EventSearchState> saved;
@@ -776,7 +762,6 @@ EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const 
     s.started = started;
     s.candidate_seconds = settings.candidate_seconds;
     s.score_seconds = settings.seconds;
-    s.minimum_run_pruning = settings.minimum_run_pruning;
     s.numerical_backend =
         settings.post_alarm == PostAlarm::ipopt ? NumericalBackend::relaxed : NumericalBackend::relaxed_pipeline;
 
@@ -851,10 +836,6 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
             out.candidate_seconds = number(value, key);
         } else if (key == "max_solver_calls") {
             out.max_solver_calls = integer(value, key, 1, 100000);
-        } else if (key == "minimum_run_pruning") {
-            const auto* flag = std::get_if<bool>(&value.data);
-            if (!flag) throw std::invalid_argument("minimum_run_pruning must be boolean");
-            out.minimum_run_pruning = *flag;
         } else if (key == "post_alarm") {
             out.post_alarm = codec::from_value<PostAlarm>(value, "post_alarm");
         } else if (key == "work_only") {

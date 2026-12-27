@@ -109,6 +109,8 @@ void SearchRecords::write(const SearchEvent& event) {
             v.opt("guideDistance", e.guide_distance);
             v.opt("kept", e.kept);
             v.opt("sameEnd", e.same_end);
+            v.opt("beatenBy", e.beaten_by);
+            v.opt("waitedOn", e.waited_on);
         }
         write(v.done());
     }, event);

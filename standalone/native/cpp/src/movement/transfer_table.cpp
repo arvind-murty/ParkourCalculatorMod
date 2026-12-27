@@ -76,6 +76,46 @@ std::vector<Variant> entered(const Face& face, double y, std::int64_t state, con
     return distinct(out);
 }
 
+// Each variant of `entries` (entered) with each way off the launch (`ways`, a walk-off's) on the same state, when the
+// two hold together: the player is over neither face. The way in's rows stay first, so its span and judged rectangle do.
+std::vector<Variant> off_and_entered(const std::vector<Variant>& ways, const std::vector<Variant>& entries) {
+    std::vector<Variant> out;
+    for (const Variant& entry : entries)
+        for (const Variant& way : ways) {
+            Variant both = entry;
+            both.rows = joined(entry.rows, way.rows);
+            if (rows_bound_regions(both.rows)) out.push_back(std::move(both));
+        }
+    return distinct(out);
+}
+
+// The level steps within `face`: from one rectangle of it (`launch`) onto another over a notch or gap between them, a
+// way off the face that both border by edges of their own, near enough for the two ticks. Out and back over one straight
+// edge is none, though two overlapping rectangles share it: the player is back where they left.
+std::vector<Variant> over_notches(const Face& face) {
+    std::vector<Variant> out;
+    if (face.regions.size() < 2) return out;
+    for (const FaceSide& way : ways_off(face)) {
+        const std::vector<const Edge*> touched = touched_edges(face, way.region);
+        const Rows outside = with_part(way_rows(way, 0, "case:outside"), RowPart::variant);
+        const auto between = [&](const Region& left, const Region& onto) {
+            for (const Edge* a : touched)
+                for (const Edge* b : touched)
+                    if (a != b && borders(*a, left, way.region) && borders(*b, onto, way.region)) return true;
+            return false;
+        };
+        for (const Region& left : face.regions)
+            for (const Region& onto : face.regions) {
+                if (left == onto || gap({left}, {onto}) > 2 * reach_radius(Takeoff::walk_off, 1) ||
+                    !between(left, onto))
+                    continue;
+                const Rows after = with_part(rectangle_rows(onto, 1, region_rows(After::top)), RowPart::variant);
+                out.push_back(Variant{{joined(outside, after), onto, 0, outside.size(), way, left}, {}, std::nullopt});
+            }
+    }
+    return distinct(out);
+}
+
 // Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
 // next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
 // row is its span.
@@ -257,10 +297,17 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
     // (a normal step's one grounded input), and a slab boost's jump with its landing on the top the state after.
     auto ground_move = [&](GroundKind kind, const Face& onto, const std::vector<TransferVariant>& variants) {
-        const bool boost = kind == GroundKind::slab_boost;
+        const bool boost = kind == GroundKind::slab_boost, over = kind == GroundKind::step_over;
         GroundMove move{kind, on_top(onto.name), boost ? 2 : 1, variants, {}, nullptr};
-        VerticalContact contact = case_start(boost ? MovementCase::slab_boost : MovementCase::normal_step);
-        contact.plane = onto.plane;
+        VerticalContact contact = case_start(over    ? MovementCase::step_over
+                                             : boost ? MovementCase::slab_boost
+                                                     : MovementCase::normal_step);
+        if (over) {  // it keeps the launch's height
+            move.target = retained_launch(MovementCase::step_over, onto.name, std::nullopt, top).value();
+            contact.higher_height = onto.plane;
+        } else {
+            contact.plane = onto.plane;
+        }
         move.vertical = {contact};
         if (boost) move.vertical.push_back(VerticalContact{2, -1, onto.plane});
         move.trace = std::make_shared<const Trace>(
@@ -274,20 +321,36 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         return false;
     };
     // Ground steps rise from the launch face (or a pretend face over it) onto its step neighbours: a normal step by at
-    // most 0.6, a slab boost by more than 0.42 too. A corner jump cancel passes a convex corner of one and ends in the
-    // air at its jump tick at the take-off height; like a grind, it lands on any landing face its fall reaches. A
-    // two-input landing pairs only with the variants whose rows hold with it on its landing tick (under the underside,
-    // past the corner: `paired`).
+    // most 0.6, a slab boost by more than 0.42 too. A level step and a step over do not rise; they start off the launch
+    // face too, by a way off it: from over the launch the player only walks on. A corner jump cancel passes a convex
+    // corner of one and ends in the air at its jump tick at the take-off height; like a grind, it lands on any landing
+    // face its fall reaches. A two-input landing pairs only with the variants whose rows hold with it on its landing
+    // tick (under the underside, past the corner: `paired`).
     for (const Face* neighbour : from.step_neighbours) {
         const double rise = neighbour->plane - top;
+        if (rise <= 0 && launch.supported) {  // a neighbour is lower by less than kRestFall
+            const std::vector<TransferVariant> steps =
+                listed(off_and_entered(ways, entered(*neighbour, top, 0, "case:outside", After::top)));
+            if (!steps.empty())
+                ground.push_back(
+                    ground_move(rise == 0 ? GroundKind::level_step : GroundKind::step_over, *neighbour, steps));
+        }
         if (!(0 < rise && rise <= f32(.6))) continue;
         // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the
         // next state.
-        const std::vector<TransferVariant> steps = listed(entered(*neighbour, top, 0, "case:outside", After::top));
+        const std::vector<Variant> entries = entered(*neighbour, top, 0, "case:outside", After::top);
+        const std::vector<TransferVariant> steps = listed(entries);
         if (!steps.empty()) ground.push_back(ground_move(GroundKind::step, *neighbour, steps));
         if (!(f32(.42) < rise)) continue;
-        if (!steps.empty() && within_reach(from, *neighbour, Takeoff::jump, 2))
+        if (!steps.empty() && within_reach(from, *neighbour, Takeoff::jump, 2)) {
             ground.push_back(ground_move(GroundKind::slab_boost, *neighbour, steps));
+            // Its landing tick on the neighbour can step up again: an airborne start with that one landing, for its
+            // blip-family endings.
+            const GroundMove& boost = ground.back();
+            start_variants[{StartKind::slab_boost, neighbour->name}] = entries;
+            start_contacts[{StartKind::slab_boost, neighbour->name}] = {boost.vertical.front()};
+            add(StartKind::slab_boost, neighbour->name, neighbour->name, boost.trace, boost.airtime);
+        }
         if (!cornered(*neighbour, top)) continue;
         // Each corner, crossed over the jump input and the next state.
         start_variants[{StartKind::corner_jump_cancel, neighbour->name}] = cornered_rows(*neighbour, top, 0);
@@ -367,6 +430,9 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         }
     };
     TransferTable out;
+    if (launch.supported)
+        if (const std::vector<TransferVariant> steps = listed(over_notches(from)); !steps.empty())
+            out.run_step = ground_move(GroundKind::level_step, from, steps);
     for (const auto& [key, onto] : starts) {
         // A start with no variant (a grind under an underside with no way in, a walk-off off a face with no way off)
         // is one generation never builds.
@@ -380,14 +446,14 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
             std::vector<EndingVariant> rectangles;
             for (const Variant& v : contact_rectangles(geometry.face(face), landed.airtime - 1))
                 if (std::optional<EndingVariant> e = paired(from, variants, v)) rectangles.push_back(std::move(*e));
-            if (!rectangles.empty())
+            if (!rectangles.empty() && key.first != StartKind::slab_boost)  // a slab boost's is its ground move
                 start.endings.push_back(
                     FlightEnding{EndingKind::land, std::nullopt, std::nullopt, on_top(face), landed.airtime,
                                  landed.trace->position.at(static_cast<std::size_t>(landed.airtime - 1)), rectangles,
                                  {VerticalContact{landed.airtime, -1, tops.at(face)}}, nullptr});
             blips(face, landed, variants, start.endings);
         }
-        if (start.endings.empty()) continue;  // every combination contradicts
+        if (start.endings.empty()) continue;  // every combination contradicts, or a slab boost has nothing to step onto
         // Each whole move's trace, once: the start's contacts, then the ending's, from rest at the feet.
         for (FlightEnding& ending : start.endings) {
             std::vector<VerticalContact> contacts = start.vertical;
@@ -425,8 +491,14 @@ StartClass start_class(StartKind kind) {
     return kind == StartKind::walk_off ? StartClass::walk_off : StartClass::jumping;
 }
 
-StartClass start_class(GroundKind kind) {
-    return kind == GroundKind::slab_boost ? StartClass::jumping : StartClass::step;
+StartClass step_class(double rise) {
+    if (rise == 0) return StartClass::walk_off;
+    return rise <= kJumpVelocity ? StartClass::low_step : StartClass::step;
+}
+
+StartClass start_class(const GroundMove& move) {
+    if (move.kind == GroundKind::slab_boost) return StartClass::jumping;
+    return step_class(move.target.feet - move.trace->position.at(0));
 }
 
 }  // namespace pkc

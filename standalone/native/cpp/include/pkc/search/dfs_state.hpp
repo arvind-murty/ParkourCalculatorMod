@@ -75,6 +75,8 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
     std::optional<std::vector<std::string>> behind;  // the sibling arrivals (records) it is held behind
+    // Out for good (O14): the node of the faster landing that beats it, or the dropped arrival (record) it was behind.
+    std::optional<std::string> dropped_by;
     std::optional<FrameEndCheck> frame_end;  // once it ran
 };
 
@@ -95,9 +97,6 @@ struct Frame {  // make_frame
     std::string owner;
     std::optional<StageGuide> guide;
     std::optional<std::string> score_context_key;
-    std::optional<std::string> comparison_context_id;
-    std::optional<TickPeers> tick_peers;  // the peer index assess reads
-    std::optional<std::int64_t> tick_peer_revision;
     std::optional<Recovery> recovery_failure;
     std::optional<bool> validated_finish;
 };
@@ -139,7 +138,7 @@ struct NodeResult {  // a decision node's verdict with its parent, depth and kin
 
 struct QueryService {  // an observation's service (observability/turns.hpp)
     std::int64_t latch_revision = 0;
-    bool hard_latched = false, run_deferral_enabled = false, tick_deferral_enabled = false;
+    bool hard_latched = false;
     std::int64_t comparison_policy = 0;
 };
 
@@ -194,10 +193,6 @@ struct Discovery {  // the state's discovery of one owner
     bool exhausted = false;
 };
 
-struct ComparisonWork {
-    std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
-};
-
 struct Incumbent {  // a final record's witness, flat beside the record's child as its movement program
     SharedProgram movement_program;
     std::vector<std::string> face_ids;  // the scene's start and goal faces
@@ -223,9 +218,8 @@ struct DfsState {
     OrderedMap<NodeResult> node_results;
     Observations observations;
     std::vector<TimeBoundExclusion> time_bound_exclusions;
-    std::vector<MinimumRunExclusion> minimum_run_exclusions;
-    std::optional<ComparisonWork> comparison_work;
-    std::optional<OrderedMap<ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
+    std::vector<FinishReserve> finish_reserves;
+    std::vector<SolvedLanding> landings;  // every one expanded, in order (NodeSearch::landings)
     std::optional<std::string> pending_goal_owner;
     std::optional<TransferBounds> transfer_time_bounds;
     std::optional<double> first_full_solution_seconds;
