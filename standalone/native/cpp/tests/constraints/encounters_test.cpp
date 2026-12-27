@@ -1208,7 +1208,7 @@ Args off_a_top_under_a_block() {
 TEST(EncounterTests, RunningOffATopUnderABlockStaysBackOrGoesPastOnceClear) {
     // The player must be over b3, past the plane, from state 4. Staying back holds the ends of moves 0 and 1 and
     // nothing after: from move 2 the wall is not beside the player, though b4 is at its height. The one way past is the
-    // wall's low end at move 2, where it is open (z <= 2.7); at moves 0 and 1 that end is closed.
+    // wall's low end where it is open (z <= 2.7), at move 2 or 3; at moves 0 and 1 that end is closed.
     Args a = off_a_top_under_a_block();
     for (const auto& [t, lo, hi] :
          {std::tuple{1, -.65, -.5}, {2, -.4, -.2}, {3, 0., .2}, {4, .4, .6}, {5, .8, 1.}})
@@ -1218,7 +1218,7 @@ TEST(EncounterTests, RunningOffATopUnderABlockStaysBackOrGoesPastOnceClear) {
     ASSERT_TRUE(o.stay_back);
     ASSERT_FALSE(o.stay_back->empty());
     EXPECT_EQ(2, *o.stay_back->rbegin());
-    EXPECT_EQ((std::set<std::string>{"low t2 z<=2.7"}), o.corners());
+    EXPECT_EQ((std::set<std::string>{"low t2 z<=2.7", "low t3 z<=2.7"}), o.corners());
 }
 
 TEST(EncounterTests, NoOptionWhereTheOnlyEndInReachIsClosed) {
@@ -1355,14 +1355,14 @@ TEST(EncounterTests, AnOpeningOnlyBeforeTheHitClimbsBack) {
 }
 
 TEST(EncounterTests, AnOpeningThePlayerDropsIntoIsOffered) {
-    // The player falls from above the wall in line with its gap (z 1.3-2.7), at the wall's height from move 2. Before that
-    // it was above the gap, not in it, so the gap is offered there; on later moves it is already inside.
+    // The player falls from above the wall in line with its gap (z 1.3-2.7), at the wall's height from move 2. The gap is
+    // offered from there on, one family.
     Args a = pillars({{0., 1., 2.}, {1., 3., .5}, {3., 4., 2.}}, {3., 3., 2.5, 1., 1., 1.}, 2.);
     for (const std::int64_t t : {1, 2, 3}) hold(a, t, "Z", 1.8, 2.2);
-    std::vector<std::string> gaps;
+    std::set<std::string> gaps;
     for (const std::string& p : offered(a, "b0+b1+b2 X-", 4, {-.3, 1., 2.8}).past)
-        if (p.rfind("gap", 0) == 0) gaps.push_back(p);
-    EXPECT_EQ((std::vector<std::string>{"gap0 t2 1.3<=z<=2.7"}), gaps);
+        if (p.rfind("gap", 0) == 0) gaps.insert(p);
+    EXPECT_EQ((std::set<std::string>{"gap0 t2 1.3<=z<=2.7", "gap0 t3 1.3<=z<=2.7", "gap0 t4 1.3<=z<=2.7"}), gaps);
 }
 
 // Each variant's passages as their side keys, by family.
@@ -1416,10 +1416,10 @@ TEST(EncounterTests, AHitFaceGoesAwayOrPastOneCorner) {
     for (const auto& [_, at] : ticks) EXPECT_GT(at.size(), 1u);
 }
 
-TEST(EncounterTests, AGoingPastCornerSitsOnTheFirstMoveStartingPastTheFacesEnd) {
+TEST(EncounterTests, AGoingPastCornerSitsOnEachMoveStartingPastTheFacesEnd) {
     // In front of the box's X- face, the player runs +z past its z+ end (0.5): z is 0.2-0.3 at state 1 and 0.6-0.7 at
-    // state 2. A corner only has to get past the real end, so tick 2's x move, the first one starting wholly past it,
-    // holds the only z+ corner; later moves would be staying back, and tick 1 cannot reach the end.
+    // state 2. A corner only has to get past the real end: tick 2's x move, the first one starting past it, holds one,
+    // and so does tick 3's, though the player was already past the end before it; tick 1 cannot reach the end.
     Args a;
     a.n = 4;
     for (const auto& [t, lo, hi] : {std::tuple{1, .2, .3}, {2, .6, .7}, {3, 1., 1.1}, {4, 1.4, 1.5}}) {
@@ -1434,7 +1434,7 @@ TEST(EncounterTests, AGoingPastCornerSitsOnTheFirstMoveStartingPastTheFacesEnd) 
             if (as_text(key(r, "mode")) == "Z") EXPECT_EQ("GE", as_text(key(r, "cmp")));
         ticks.push_back(as_int(items(key(option, "switches")).at(0)));
     }
-    EXPECT_EQ(std::vector<std::int64_t>{2}, ticks);
+    EXPECT_EQ((std::vector<std::int64_t>{2, 3}), ticks);
 }
 
 TEST(EncounterTests, AZFacingCornerUsesTheNextXPosition) {
@@ -2313,10 +2313,10 @@ TEST(EncounterTests, ACornerIntoAGapHoldsAndTurnsOntoBothItsWalls) {
     EXPECT_EQ((std::set<std::int64_t>{-1, 0, 1}), seen);
 }
 
-TEST(EncounterTests, AGapIsNotOfferedOnAMoveAfterOneWhollyInsideIt) {
+TEST(EncounterTests, AGapIsOfferedOnEachMoveStartingInsideIt) {
     // Hit beside b0, the player's z held at 1.0-1.1 at state 1 (b0's part), 1.8-1.9 and 2.0-2.1 at states 2 and 3
-    // (inside the gap), 2.3-2.4 at state 4. The gap's corner sits on tick 2's x move, the first starting inside it; from
-    // tick 3 the previous move is wholly inside, so a corner there is staying back, and tick 1 cannot reach it.
+    // (inside the gap), 2.3-2.4 at state 4. The gap's corner sits on tick 2's x move, the first starting inside it, and
+    // on each one after, though the player was already inside before it; tick 1 cannot reach it.
     Args a = gap_scene({1.5, .5});
     a.obstacles = Obstacles{{0, "b0+b1+b2 X+", 0, {1.3, 1.42, .5}}};
     for (const auto& [t, lo, hi] : {std::tuple{1, 1., 1.1}, {2, 1.8, 1.9}, {3, 2., 2.1}, {4, 2.3, 2.4}}) {
@@ -2324,11 +2324,11 @@ TEST(EncounterTests, AGapIsNotOfferedOnAMoveAfterOneWhollyInsideIt) {
         a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("Z")}, {"cmp", text("LE")}, {"rhs", real(hi)}}));
     }
     Source s = source(a);
-    std::vector<std::int64_t> ticks;
+    std::set<std::int64_t> ticks;
     for (const Value& option : options_of(s))
         if (has(option, "family") && as_int(key(key(option, "family"), "direction")) == 0)
-            ticks.push_back(as_int(items(key(option, "switches")).at(0)));
-    EXPECT_EQ(std::vector<std::int64_t>{2}, ticks);
+            ticks.insert(as_int(items(key(option, "switches")).at(0)));
+    EXPECT_EQ((std::set<std::int64_t>{2, 3, 4}), ticks);
 }
 
 // gap_scene with a corner into its gap kept at state 1 (x >= 1.3001, 1.3001 <= z <= 2.6999), turned onto both its walls.
