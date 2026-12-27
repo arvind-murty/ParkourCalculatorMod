@@ -185,11 +185,10 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
     // The expansion's faster take-offs through the node search (search/node.hpp), applied in order.
     const std::optional<std::string> node =
         takeoff_search(e.program) ? e.program.notes.takeoff_search->node : node_id(e.program);
-    std::string context_id;
-    const NodeSearch native = hooks_.node_search(context_id);
+    const NodeSearch native = hooks_.node_search();
     const FasterTakeoffs result =
         pkc::faster_takeoffs(native, e.program, e.landings, initial_bounds_, seen_, hooks_.budget);
-    hooks_.apply(result.effects, context_id);
+    hooks_.apply(result.effects);
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
     for (const ScreenBatch& found : result.exclusions)
@@ -373,12 +372,11 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
 
 void Frontier::expand(ExpansionState& e) {
     // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it.
-    std::string context_id;
-    const NodeSearch search = hooks_.node_search(context_id);
+    const NodeSearch search = hooks_.node_search();
     const std::vector<ProposalRecord> records =
         expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), initial_bounds_,
                     e.landings.has_value(), seen_, hooks_.budget);
-    for (const ProposalRecord& record : records) hooks_.apply(record.effects, context_id);
+    for (const ProposalRecord& record : records) hooks_.apply(record.effects);
     const std::optional<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : records) {
         if (hooks_.record) hooks_.record(record.candidate.value());
@@ -485,9 +483,8 @@ bool Frontier::check_member() {
     if (program.notes.held_backward) {
         // A restored backward variant was held unscreened (expand_type): its creation screen runs now. A
         // failure is its death, so its decision's next reserve comes back at the next take.
-        std::string context_id;
-        HeldScreen screen = screen_held(hooks_.node_search(context_id), program);
-        hooks_.apply(screen.effects, context_id);
+        HeldScreen screen = screen_held(hooks_.node_search(), program);
+        hooks_.apply(screen.effects);
         const std::optional<std::string> decision =
             program.notes.needs_node_solve.value_or(false) ? parent_of(program) : node_id(program);
         commit(screen.exclusions, screen.proof ? 1 : 0, 0, decision);
@@ -578,8 +575,7 @@ void Frontier::rank_group() {
     for (SolvedSibling& solution : std::exchange(group.solutions, {}))  // one never solved is always expanded
         (solved(solution.program) ? ranked : group.kept).push_back(std::move(solution));
     if (ranked.empty()) return;
-    std::string context_id;
-    const NodeSearch search = hooks_.node_search(context_id);
+    const NodeSearch search = hooks_.node_search();
     const auto beaten = [&](const Program& program) -> std::optional<BeatenBy> {
         // The arrival a frame starts from was compared when the frame before tried it.
         if (program.notes.decision_point_source == std::optional<std::string>("validated_anchor")) return std::nullopt;
@@ -699,8 +695,7 @@ bool Frontier::start_expansion() {
     }
     record(next.taken, node_id(program), SearchEventKind::expanded);
     if (hooks_.landed) {
-        std::string context_id;
-        if (std::optional<SolvedLanding> landing = solved_landing(hooks_.node_search(context_id), program))
+        if (std::optional<SolvedLanding> landing = solved_landing(hooks_.node_search(), program))
             hooks_.landed(std::move(*landing));
     }
     ExpansionState e;

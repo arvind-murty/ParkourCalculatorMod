@@ -19,7 +19,6 @@
 namespace pkc {
 
 struct RepairState;  // search/repair.hpp
-struct ComparisonDecision;  // search/comparison.hpp
 
 // Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
@@ -401,10 +400,6 @@ struct SearchNotes {
     // Whether the program's own solve aimed past a turnaround (AnchorScene::program_aim). Unlike decision_turnaround,
     // which classifies the solved point afterwards, it is what the solve was asked for. Never inherited.
     std::optional<bool> aims_past_turn;
-    // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
-    using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
-    std::optional<ComparisonCacheToken> comparison_cache_token;
-    std::shared_ptr<const ComparisonDecision> comparison_decision;
     std::optional<std::int64_t> decision_depth, last_solved_depth;
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;

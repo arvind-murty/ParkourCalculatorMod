@@ -160,8 +160,8 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
         return added;
     };
     hooks.evaluate_node = evaluate;
-    hooks.node_search = [this](std::string&) { return node_search(); };
-    hooks.apply = [](const NodeEffects&, const std::string&) {};
+    hooks.node_search = [this]() { return node_search(); };
+    hooks.apply = [](const NodeEffects&) {};
     hooks.landed = [this](SolvedLanding landing) { landings.push_back(std::move(landing)); };
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return std::optional<Termination>{}; };

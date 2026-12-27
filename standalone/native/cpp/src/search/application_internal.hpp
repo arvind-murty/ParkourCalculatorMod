@@ -252,7 +252,6 @@ enum class PostAlarm { ipopt, pipeline };
 struct Settings {
     double seconds = 30, candidate_seconds = 1;
     std::optional<std::int64_t> max_solver_calls;  // none: only the time limit ends the search early
-    bool minimum_run_pruning = true;
     PostAlarm post_alarm = PostAlarm::pipeline;
     bool work_only = false;  // seconds and candidate_seconds are checked, then unlimited (pkc/work.hpp)
     AnchorPolicy anchor_policy;

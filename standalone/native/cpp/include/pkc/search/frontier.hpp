@@ -195,10 +195,10 @@ struct FrontierHooks {
     std::function<std::vector<NodeId>()> frame_work;
     // The decision check of the program in flight against the node table, which its hooks update in place.
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate_node;
-    // The node search: the screen and eligibility on the frame's current state, with the
-    // comparison context id its effects record; apply(effects, context_id) makes those DFS state changes.
-    std::function<NodeSearch(std::string& context_id)> node_search;
-    std::function<void(const NodeEffects& effects, const std::string& context_id)> apply;
+    // The node search: the screen and eligibility on the frame's current state. apply makes the DFS state changes its
+    // effects record.
+    std::function<NodeSearch()> node_search;
+    std::function<void(const NodeEffects& effects)> apply;
     std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
     std::function<std::optional<Termination>()> termination;  // the work budget's termination
     // Told every landing the frontier expands (solved_landing), for NodeSearch::landings.

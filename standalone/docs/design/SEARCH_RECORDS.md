@@ -80,11 +80,11 @@ The node-solve and expansion events use the id the program had when taken, befor
 its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
 `candidate_exclusion`, `restore_run`, `queued_alternative` (a leg's alternative queued beside it, `source` the leg), `frame_end_rejected`, `frame_end_confirmed`, `choose`,
 `incumbent`) with the transition's fields, plus `frame_root` for each frame's initial programs, `arrival_seen` for an
-emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with the bound's proof at a restore, without one
+emitted duplicate, `reserve_retired` (with the bound's proof at a restore, without one
 when a validated finish retires it) and `descendant_failed`. A scored arrival's
 DFS record id is a score key: those events name the program's candidate id and keep the record id as `record`.
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
-`held_hop_limit`, `higher_ticks_without_structural_advantage`, `initial_jump_inputs`, `stage_policy`), where the
+`held_hop_limit`, `initial_jump_inputs`, `stage_policy`), where the
 saved exclusion only says `search_policy`.
 
 ## Quantities for research
@@ -106,8 +106,8 @@ closed frames; a run stopped early keeps its open ones in `stack`, `suspended` o
 Only some fates say something about the move itself. A screen whose proof is the relaxed solve
 (`disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
 verdict are physics. Policy rejections, the latch, the reserves, holds never released, time-bound
-exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
-frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
+exclusions, drops and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch
+and frame-best reserve before its physics checks, so a `screened` fate is classified by its `proof`.
 A restored backward variant's `screened` event has none: read it from the frame's saved `exclusions` by candidate id.
 
 ## Record-to-counter map

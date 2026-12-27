@@ -1,5 +1,5 @@
 // One movement type of an expansion that is not an ordinary decision's: the per-proposal loop with the DFS's screen,
-// eligibility, time, hard and run bounds and configuration.
+// eligibility, time and hard bounds and configuration.
 #include "pkc/search/node.hpp"
 #include "node_internal.hpp"
 
@@ -51,16 +51,6 @@ std::string pair_key(const NodeFrame& f, std::int64_t k) {
 
 bool latched(const NodeFrame& f, std::int64_t k) { return f.hard_latches.count(pair_key(f, k)) > 0; }
 
-ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t T,
-                               std::optional<RemainingBound> bound = std::nullopt) {
-    ExclusionProof proof;
-    proof.reason = decision.reason.value();
-    proof.elapsed_inputs = T;
-    proof.incumbent_tick = decision.incumbent_T.value();
-    proof.remaining_bound = std::move(bound);
-    return proof;
-}
-
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
     auto apply = [&](ConstraintMode mode, Comparison cmp, double rhs) {
@@ -79,16 +69,21 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
 std::optional<ExclusionProof> NodeSearch::time_bound(const Program& program) const {
     const NodeFrame& f = frame;
     if (!f.incumbent) return std::nullopt;
-    ComparisonLabel label;
-    label.T = program.profile.duration;
-    ComparisonDecision decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T);
+    ExclusionProof proof;
+    proof.elapsed_inputs = program.profile.duration;
+    proof.incumbent_tick = *f.incumbent;
+    if (const std::optional<ExclusionReason> late = finish_bound(program.profile.duration, 0, *f.incumbent)) {
+        proof.reason = *late;
+        return proof;
+    }
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
-    const RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
-    label.remaining_finish_bound = RemainingFinishBound{bound.remaining_ticks, bound.proof_ids};
-    decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T, bound);
-    return std::nullopt;
+    RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
+    const std::optional<ExclusionReason> late =
+        finish_bound(program.profile.duration, bound.remaining_ticks, *f.incumbent);
+    if (!late) return std::nullopt;
+    proof.reason = *late;
+    proof.remaining_bound = std::move(bound);
+    return proof;
 }
 
 std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) const {
@@ -119,71 +114,21 @@ std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) con
     return std::nullopt;
 }
 
-std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
-    const NodeFrame& f = frame;
-    if (!f.minimum_run_pruning) return std::nullopt;
-    if (restored_here(program, f.frame_id)) return std::nullopt;
-    bool hard_latched = true;
-    for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
-    if (!hard_latched || !supported_by(program, {f.goal_face})) return std::nullopt;
-    ComparisonContext context{ComparisonBackend::automatic_anchor, true, true, {}};
-    if (f.comparison_context_set) context.id = f.comparison_context_id;
-    // the tick label, which sets the frame's comparisonContextId on first use
-    effects.comparison_context_used = true;
-    f.comparison_context_set = true;
-    const bool complete = supported_by(program, {f.goal_face}) && program.profile.grounded.back();
-    const std::string identity = program_key(program);
-    const bool turnaround = program.notes.priority_turnaround.value_or(false);
-    ComparisonLabel label = comparison_label(
-        program, f.span_start, std::nullopt, identity,
-        turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
-    label.comparison_context = f.comparison_context_id;
-    label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
-    label.milestone = f.goal_face;
-    label.landing_phase = program.profile.landing_phase;
-    label.validated = false;
-    const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
-                                                  label.mode};
-    SearchNotes& notes = program.notes;
-    if (notes.comparison_cache_token == token && notes.comparison_decision) {
-        ++effects.cache_hits;
-    } else {
-        ComparisonDecision assessed = assess(label, f.tick_peers, context);
-        ++effects.assessments;
-        effects.peer_checks += assessed.peer_checks.value_or(0);
-        notes.comparison_cache_token = token;
-        notes.comparison_decision = std::make_shared<const ComparisonDecision>(std::move(assessed));
-    }
-    const ComparisonDecision& decision = *notes.comparison_decision;
-    effects.comparison_decisions.emplace_back(std::to_string(f.frame_id) + ":" + label.id, decision);
-    if (decision.action != ComparisonAction::defer_preparation) return std::nullopt;
-    ExclusionProof proof;
-    proof.reason = ExclusionReason::higher_ticks_without_structural_advantage;
-    proof.heuristic = true;
-    proof.comparison = decision;
-    reserve(program, proof, effects);
-    return proof;
-}
-
 void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     const std::string identity = program_key(program);
-    if (frame.excluded_runs.count(identity)) return;
-    frame.excluded_runs.insert(identity);
+    if (frame.reserved_finishes.count(identity)) return;
+    frame.reserved_finishes.insert(identity);
     // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
     // linked) the node being expanded, else the frame start.
     const std::optional<std::string> decision = program.notes.decision_node.value_or(f.expanding_node);
-    const std::optional<bool>& turnaround = program.notes.priority_turnaround;
-    MinimumRunExclusion reserved;
+    FinishReserve reserved;
     reserved.frame = f.frame_id;
     reserved.candidate = identity;
     reserved.proof = proof;
     reserved.program = program;
-    reserved.span = f.anchor_index;
     reserved.decision = decision && !decision->empty() ? *decision : kFrameStart;
-    reserved.is_turnaround = turnaround.value_or(false);
-    reserved.latch_revision = f.latch_revision;
-    effects.minimum_run_exclusions.push_back(std::move(reserved));
+    effects.finish_reserves.push_back(std::move(reserved));
 }
 
 std::optional<ExclusionProof> NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
@@ -209,7 +154,6 @@ std::optional<ExclusionProof> NodeSearch::ineligibility(Program& program, NodeEf
     }
     if (std::optional<ExclusionProof> latch = hard_bound(program)) return latch;
     if (std::optional<ExclusionProof> slower = reserve_slower(program, effects)) return slower;
-    if (std::optional<ExclusionProof> run = run_bound(program, effects)) return run;
     return refusal(program);
 }
 
@@ -251,7 +195,6 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     std::optional<ExclusionProof> bound = time_bound(program);
     if (!bound) bound = hard_bound(program);
     if (!bound) bound = reserve_slower(program, effects);
-    if (!bound) bound = run_bound(program, effects);
     if (bound) return *bound;
     if (std::optional<ProgramProof> proof = gate->check_program(std::make_shared<const Program>(program))) return *proof;
     return std::nullopt;
@@ -615,16 +558,15 @@ struct Checked {  // check_child: both screens and acceptance, without frontier 
     std::optional<ProgramKeys> keys;
 };
 
-// `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later, and policy
-// stays out so a held program never counts as a peer.
+// `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later.
 Checked check(const NodeSearch& search, std::optional<Program>& proposal, const std::array<double, 4>& initial_bounds,
               const std::set<std::string>& seen, const std::set<std::string>* queued, NodeEffects& effects,
               bool held = false) {
     Checked out;
-    const std::size_t reserved = effects.minimum_run_exclusions.size();
+    const std::size_t reserved = effects.finish_reserves.size();
     const auto note_reserve = [&] {
-        if (effects.minimum_run_exclusions.size() > reserved)
-            out.reserve = effects.minimum_run_exclusions.back().candidate;
+        if (effects.finish_reserves.size() > reserved)
+            out.reserve = effects.finish_reserves.back().candidate;
     };
     if (proposal && !held) {  // assess_proposal
         if (std::optional<ScreenProof> proof = search.screen(*proposal, effects)) {

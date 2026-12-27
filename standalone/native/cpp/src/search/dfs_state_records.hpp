@@ -78,7 +78,6 @@ PKC_RECORD(ObservationReplay);
 PKC_RECORD(ObservationDecision);
 PKC_RECORD(Observations);
 PKC_RECORD(Discovery);
-PKC_RECORD(ComparisonWork);
 PKC_RECORD(Incumbent);
 PKC_RECORD(DfsState);
 PKC_RECORD(SideVariantRecord);
@@ -276,6 +275,7 @@ void describe(R& r, V& v, Record*) {
     v.opt("refinementTimeExclusion", r.refinement_time_exclusion);
     v.opt("variantOf", r.variant_of);
     v.opt("behind", r.behind);
+    v.opt("droppedBy", r.dropped_by);
     v.opt("frameEnd", r.frame_end);
 }
 
@@ -298,9 +298,6 @@ void describe(R& f, V& v, Frame*) {
     v.req("owner", f.owner);
     v.opt("guide", f.guide);
     v.opt("scoreContextKey", f.score_context_key);
-    v.opt("comparisonContextId", f.comparison_context_id);
-    v.opt("tickPeers", f.tick_peers);
-    v.opt("tickPeerRevision", f.tick_peer_revision);
     v.opt("recoveryFailure", f.recovery_failure);
     v.opt("validatedFinish", f.validated_finish);
 }
@@ -365,8 +362,6 @@ template <class R, class V>
 void describe(R& s, V& v, QueryService*) {
     v.req("latchRevision", s.latch_revision);
     v.req("hardLatched", s.hard_latched);
-    v.req("runDeferralEnabled", s.run_deferral_enabled);
-    v.req("tickDeferralEnabled", s.tick_deferral_enabled);
     v.req("comparisonPolicy", s.comparison_policy);
 }
 
@@ -426,13 +421,6 @@ void describe(R& d, V& v, Discovery*) {
     v.req("exhausted", d.exhausted);
 }
 
-template <class R, class V>
-void describe(R& w, V& v, ComparisonWork*) {
-    v.req("assessments", w.assessments);
-    v.req("cacheHits", w.cache_hits);
-    v.req("peerChecks", w.peer_checks);
-}
-
 PKC_RECORD(SolvedLanding);
 template <class R, class V>
 void describe(R& l, V& v, SolvedLanding*) {
@@ -475,10 +463,8 @@ void describe(R& s, V& v, DfsState*) {
     v.req("nodeResults", s.node_results);
     v.req("observations", s.observations);
     v.req("timeBoundExclusions", s.time_bound_exclusions);
-    v.req("minimumRunExclusions", s.minimum_run_exclusions);
+    v.req("finishReserves", s.finish_reserves);
     v.req("landings", s.landings);
-    v.opt("comparisonWork", s.comparison_work);
-    v.opt("comparisonDecisions", s.comparison_decisions);
     v.opt("pendingGoalOwner", s.pending_goal_owner);
     v.opt("transferTimeBounds", s.transfer_time_bounds);
     v.opt("firstFullSolutionSeconds", s.first_full_solution_seconds);

@@ -491,8 +491,6 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionTurnaround", n.decision_turnaround);
     v.opt("priorityTurnaround", n.priority_turnaround);
     v.opt("aimsPastTurn", n.aims_past_turn);
-    v.opt("comparisonCacheToken", n.comparison_cache_token);
-    v.opt("comparisonDecision", n.comparison_decision);
     v.opt("decisionDepth", n.decision_depth);
     v.opt("lastSolvedDepth", n.last_solved_depth);
     v.opt("decisionParent", n.decision_parent);

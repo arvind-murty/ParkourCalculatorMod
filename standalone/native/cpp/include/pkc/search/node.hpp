@@ -30,18 +30,12 @@ struct NodeFrame {
     std::int64_t frame_id = 0;
     std::string goal_face;  // the frame's goal: a landing on this face
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
-    std::string comparison_context_id;
-    TickPeers tick_peers;
-    // Whether the frame already holds comparisonContextId: run_bound reads it before tick_label first sets it.
-    mutable bool comparison_context_set = false;
-    std::int64_t tick_peer_revision = 0;
     std::optional<std::int64_t> incumbent;  // the ticks of the state's best
     std::optional<std::int64_t> frame_best;  // best_arrival
     std::optional<std::string> expanding_node;    // the decision node of the program the frontier is expanding
     std::set<std::string> hard_latches;  // the latched anchor pairs, "source→target"
     TransferBounds transfers;
     std::int64_t latch_revision = 0;
-    bool minimum_run_pruning = false;
     GuidePlan guide_plan;
     MotionBound motion;
     BackwardRules backward_rules;  // the anchor policy's, every rule off when it has none
@@ -50,16 +44,13 @@ struct NodeFrame {
     SearchCaps caps;
     std::vector<MovementType> types;
     std::optional<DecisionPolicy> policy_context;
-    mutable std::set<std::string> excluded_runs;  // candidates of this frame already in minimumRunExclusions
+    mutable std::set<std::string> reserved_finishes;  // candidates of this frame already in finishReserves
 };
 
 // State changes of dfs screens and eligibility, in call order.
 struct NodeEffects {
     std::vector<TimeBoundExclusion> time_bound_exclusions;
-    std::vector<MinimumRunExclusion> minimum_run_exclusions;
-    std::vector<std::pair<std::string, ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
-    std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
-    bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
+    std::vector<FinishReserve> finish_reserves;
 };
 
 enum class ExclusionScope { owned_proposal };
@@ -112,7 +103,6 @@ struct NodeSearch {
 
     std::optional<ExclusionProof> time_bound(const Program& program) const;
     std::optional<ExclusionProof> hard_bound(const Program& program) const;
-    std::optional<ExclusionProof> run_bound(Program& program, NodeEffects& effects) const;
     void reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const;
     std::optional<ExclusionProof> reserve_slower(Program& program, NodeEffects& effects) const;
     bool eligible(Program& program, NodeEffects& effects) const;

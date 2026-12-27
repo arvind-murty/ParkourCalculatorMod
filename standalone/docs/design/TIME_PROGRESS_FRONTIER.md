@@ -1,6 +1,6 @@
 # Comparing candidates: ticks, inputs and progress
 
-How the search orders and protects intermediate candidates, and what a node witness's position and velocity mean.
+How the search orders intermediate candidates, and what a node witness's position and velocity mean.
 The node objective itself is in [search objective](SEARCH_OBJECTIVE.md).
 
 ## Contract
@@ -8,8 +8,6 @@ The node objective itself is in [search objective](SEARCH_OBJECTIVE.md).
 - Intermediate candidates are ordered by `(T, -J, tickCost, id)` (`priority_key` in `search/comparison.cpp`): fewest
   elapsed ticks, then most jump inputs, then fewest run inputs (fewest air inputs in a turnaround). Processing
   priority never authorizes pruning on its own.
-- A slower compatible candidate is protected from deferral when it has more jump inputs or fewer run inputs (fewer air
-  inputs in a turnaround) than its peer (`count_protections`). Raw extra air or run inputs are no protection.
 - The search compares position and velocity in two places only. A sibling group's solutions share one schedule and are
   ranked by where they end ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). Across
   schedules no two witnesses are compared: a slower landing is dropped when a faster path, solved again, can end on its
@@ -33,7 +31,6 @@ J, R, A   = the counts of each
 T         = the interval's end tick
 tickCost  = A in a turnaround, else R
 priority  = (T, -J, tickCost, id)
-protect(c, peer) = J(c) > J(peer) OR tickCost(c) < tickCost(peer)
 ```
 
 Jump count means actual takeoff inputs, not all airborne inputs or ignored mid-air jump presses. Run count includes

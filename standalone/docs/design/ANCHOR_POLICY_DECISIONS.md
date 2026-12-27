@@ -40,12 +40,10 @@ S → S → E        excluded if the final transfer is only a run-off, without a
 
 Initial-0 Real11 jumps at0 back onto B1@12 and at12 to B2@21. The first is preparation; the second is the hard transfer. A latch learned from jump8→B2@17 must preserve that initial-0 program. Preparatory hops on later anchors receive exactly the same treatment.
 
-Global latches survive certifier abandonment. Hard-arrival comparison is frame-local.
-A slower
-compatible arrival stays first-class if it has **more J OR fewer R ordinarily /
-fewer A in turnaround**. Otherwise it can be recoverably deferred against one
-validated earlier peer. Earlier preparation histories/actual programs are not
-merged. Recovery preserves parent/rows and uses a scoped bypass. Optional inter-block revisits remain deferred; same-source setup does not consume the required-anchor cursor.
+Global latches survive certifier abandonment. A slower arrival is kept unless a faster path can land where it does, at
+least as fast ([O14](#o14--a-landing-a-faster-one-beats-is-dropped)); how many jumps or run ticks it has does not
+matter. Earlier preparation histories/actual programs are not
+merged. Optional inter-block revisits remain deferred; same-source setup does not consume the required-anchor cursor.
 
 **Declared assumption:** hard transfers between anchors never involve
 stepping; only ceilings can shorten the ordinary-flight bound. Completed stepped
@@ -185,7 +183,7 @@ finish `T+max(H,V)` from phase-correct landing-state covers and applicable latch
 ceiling-aware flight minima. Exclude only if strictly later than the incumbent. Equality remains eligible,
 including unfinished work; a separately justified positive remaining bound can
 then exclude it. Guide distances are estimates, not these pruning enclosures.
-This bound overrides local count protection. Incumbent updates do not rescan
+Incumbent updates do not rescan
 queued bounds. A different earlier history is a different candidate. In the final frame a program already at or past
 the ticks of the frame's best scored finish is held as a reserve (`frame_best_reached`), equal ticks included, until that
 finish fails its frame-end re-solve ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
@@ -230,7 +228,7 @@ All J/R/A counts remain local to the current required-anchor span. There is no R
 
 Solving every decision supplies a validated node point before its next movement decision. Do not substitute reachability-envelope membership or branch the heuristic into several possibilities.
 
-In turnaround mode, use T/−J/A and protect more J OR fewer A. Outside, use T/−J/R and protect more J OR fewer R. Local hard-arrival deferral applies in either mode only without the corresponding independent protections; raw extra R/A alone is not protection. Global hard topology stays single-jump wherever already latched. Do not split one run of ticks into differently ranked pieces.
+In turnaround mode, use T/−J/A. Outside, use T/−J/R. The key orders the queue and never drops anything. Global hard topology stays single-jump wherever already latched. Do not split one run of ticks into differently ranked pieces.
 
 The margin is 0.3 blocks. Any change must remain a documented binary rule.
 
@@ -270,7 +268,7 @@ a node's own solve that is its parent's point.
 | Boundary/guide IDs, source S/E/N, edge normal/c, margin/value units and policy version | Reconstruct the axis/imaginary-diagonal edge without copying geometry into every row. |
 | Signed edge distance n·p−c and signed margin-boundary distance n·p−(c−m) | Explain how close the decision is to changing its binary label. |
 | isTurnaround, selected heuristic and actual priority tuple with T/J/R/A | Verify the label selects precisely one agreed rule. |
-| Hard-latch state, effective run deferral, actual deferred/restored alternatives and reason | Verify turnaround preparation is not suppressed accidentally. |
+| Hard-latch state | Tell whether the anchor pair was already limited to one jump. |
 | Feasibility/selection outcome and solver/worker timing references | Relate heuristic choices to search behavior and cost. |
 
 Later full-history solves can move the earlier decision location. `replay` records its replayed position and distances and
@@ -279,7 +277,7 @@ keeps its label.
 
 The report's `observations` (`turns_summary`, `search/application`) give per span the counts of both labels, selections,
 replay flips, raw and shifted edge distances, solve outcomes, solver seconds and calls; the report also counts
-`runDeferrals` and `runRestorations`. `anchorSearch.observability` turns the records off without changing the search.
+`finishReserves` and `finishRestorations` (the final frame's `frame_best_reached` reserves, O4). `anchorSearch.observability` turns the records off without changing the search.
 
 ## O6 — Revisit generation deferred; same-block jumps required
 
@@ -307,15 +305,10 @@ Current tests must assert both sides: several legal same-block jumps are generat
 ## O7 — Turnaround heuristic means momentum ordering
 
 One turnaround decision uses `(T,-J,A,id)`. At equal T/J, fewer A
-favors R. For a *slower* candidate the confirmed protection is **more J OR fewer A**,
-not raw more R. Extra run time with unchanged J/A can therefore defer against an
-earlier compatible hard peer. Ordinary mode analogously protects more J OR fewer R.
-Equal T remains live.
+favors R.
 
 Global hard topology and regional mode are independent: a latched span still has
-one actual transfer after allowed source setup hops. Restore an unprotected slower
-candidate only on explicit failed-continuation recovery, with scoped bypass and
-all bounds/domain limits still enforced.
+one actual transfer after allowed source setup hops.
 
 ## O8 — Encounter groups
 
@@ -335,12 +328,11 @@ B5, B7, B20, B22), reached through B6, which is only hit, and B8, both of which 
 A frame searches one group (cursor `anchorIndex` … `groupEnd`). Anchors inside it
 stay required and ordered (`audit`); a group-end arrival must have visited them
 all, and feet stay forbidden on anchors after the group's end block. Arrivals
-are compared only at the group's end; before it only solved siblings are ranked (O13). Inside a group the hard latch is per pair:
+are chosen only at the group's end; before it solved siblings are ranked (O13) and landings a faster one beats dropped
+(O14). Inside a group the hard latch is per pair:
 a validated group-end arrival latches every pair whose transfer is one jump
 (`AnchorScene::transfer_structure` with `until_arrival` ignores the later pairs' history),
-and every latched pair the program has entered is enforced. Slower-arrival
-deferral at a group end applies only when every pair of the group is latched, so
-a one-pair group behaves like a single pair.
+and every latched pair the program has entered is enforced.
 
 ## O9 — Faster take-offs
 
@@ -348,8 +340,7 @@ The **take-off search** decides how long the player stays on a face before the m
 user's principle: "per-landing face (with pretend faces treated similarly: as distinct) minimum total-tick transfer".
 From a decision on face L, every other landing face M gets its fewest-total transfer (run ticks on L, then a
 departure and its landing), with every transfer tied at that total. A run tick (a grounded tick without a jump)
-leaves the player on L, so outside turnarounds it is generated only inside such a transfer. This mirrors minimum run
-ticks for hard jumps (`run_bound`, O7).
+leaves the player on L, so outside turnarounds it is generated only inside such a transfer.
 
 An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
@@ -703,7 +694,7 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Arrivals at an anchor** have no decision check, so the frame applies the same rule to them when it chooses
   (`DfsSearch::rank_arrivals`): of its untried sibling arrivals it tries the competitive ones that end differently, and
   the others wait (`behind`, their record ids). They come back only once every one of those failed, and never after a
-  finish below one of them. They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
+  finish below one of them or once a faster landing beat one (O14). They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
   the stage's objective compares them. The final frame holds none: a finish that cannot beat the incumbent is not solved
   again there.
 
@@ -740,6 +731,16 @@ and hop 4 lands where hop 3 can already land at full speed.
 
 A dropped landing never comes back (`droppedNodes`).
 
+- **Arrivals on a stretch's last anchor** have no decision check, so the frame compares them itself
+  (`DfsSearch::drop_beaten`), each when it is about to try it: past the hard latch and the finish bound, before its
+  frame-end re-solve. A frame tries its arrivals by fewest ticks, so by then every faster one was tried, and it counts
+  only once its own frame started: one the latch or its re-solve refused beats nothing. On a half-block anchor the
+  walk-up arrives before the jump and the latch then refuses it; had it dropped the jump, both would be gone. An
+  arrival by a blip-up is compared as the next frame starts from it, on its pretend face. The siblings held behind a
+  dropped arrival go with it, even when another one they wait behind stays (`droppedBy`). A dropped arrival still
+  counts as a success for the landings before it: it shows the anchor can be reached.
+- **The final frame** drops nothing: no anchor is left after its finishes.
+
 ## Heuristics index
 
 Every heading-based heuristic, what it does to a move and where it lives. The pure judges are in `heuristics/`;
@@ -755,7 +756,7 @@ the search keeps what needs the guide plan or the frontier.
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 | O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
-| O14 beaten landing | drops a solved landing whose spot a faster one on the same face can reach at least as fast, with what waits on it; not past a turnaround | `solved_landing`, `beaten_by` (`search/node`) | `Frontier::rank_group`, over `DfsState::landings` |
+| O14 beaten landing | drops a solved landing whose spot a faster one on the same face can reach at least as fast, with what waits on it; not past a turnaround | `solved_landing`, `beaten_by` (`search/node`) | `Frontier::rank_group`, over `DfsState::landings`. An anchor's arrivals: `DfsSearch::drop_beaten` |
 
 ## Future work
 

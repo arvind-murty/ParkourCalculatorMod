@@ -201,7 +201,6 @@ struct Tree {
     Value anchor_search = json(R"({"anchors": ["goal"], "observability": true, "solveEveryDecisionLevels": 1})");
     std::int64_t calls = 20;
     double seconds = 30;
-    bool minimum_run_pruning = false;
     MotionBound motion;
     std::int64_t requests_per_evaluation = 1;
     // The stubs leave the player where it started, so every further hop fits the start face and nothing would end the
@@ -345,7 +344,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
     get_or_insert(state, "timeBoundExclusions", array({}));
-    get_or_insert(state, "minimumRunExclusions", array({}));
+    get_or_insert(state, "finishReserves", array({}));
     get_or_insert(state, "landings", array({}));
     const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls"));
 
@@ -446,7 +445,6 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.faces_id = gate->geometry().table_id();
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_face = out.task_face;
-    o.minimum_run_pruning = t.minimum_run_pruning;
     o.started = started;
     o.deadline = started + t.seconds;
     o.candidate_seconds = 1;
@@ -458,8 +456,6 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     const Termination termination = search.run().termination;
     const Value dfs = to_value(search.state());
     const Value& best = key(dfs, "best");
-    std::int64_t restorations = 0;
-    for (const Value& r : items(key(dfs, "minimumRunExclusions"))) restorations += is_truthy(get_or_null(fields(r), "restored"));
     const std::string status = !is_null(best)                ? "feasible"
                                : termination == Termination::cancelled ? "cancelled"
                                : termination == Termination::error     ? "error"
@@ -469,10 +465,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
          {"termination", codec::encode(termination)},
          {"best", best},
          {"searchState", object({{"dfs", dfs}})},
-         {"adapter", object({{"guidePlan", codec::encode(session.guide_plan)}})},
-         {"anchorSearch",
-          object({{"runDeferrals", integer_value(static_cast<std::int64_t>(items(key(dfs, "minimumRunExclusions")).size()))},
-                  {"runRestorations", integer_value(restorations)}})}});
+         {"adapter", object({{"guidePlan", codec::encode(session.guide_plan)}})}});
     return out;
 }
 
@@ -577,7 +570,7 @@ std::function<double(const Value&, std::int64_t)> first_finish_rule() {
 // The frame_best_reached reserves: equally timed finishes the frame held behind its first one.
 std::vector<Value> frame_best_reserves(const TreeRun& r) {
     std::vector<Value> out;
-    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions")))
+    for (const Value& e : items(key(r.dfs(), "finishReserves")))
         if (json_equal(get_or_null(fields(key(e, "proof")), "reason"), text("frame_best_reached"))) out.push_back(e);
     return out;
 }
@@ -639,7 +632,6 @@ struct Recovery {
 
 Tree recovery_tree(const Recovery& rule) {
     Tree t;
-    t.minimum_run_pruning = true;
     t.anchor_search = json(R"({"anchors": ["goal"]})");
     t.calls = 20;
     auto first_frame = std::make_shared<std::optional<std::int64_t>>();
@@ -712,21 +704,18 @@ DfsHooks::ProgramSource cursor_source(Generation& generation, std::vector<Value>
 
 // run_recovery_tree's arguments.
 struct RecoveryRun {
-    bool reject_first = true, oracle = true, include_setup = false;
-    std::int64_t finish_tick = 30;
-    bool fallbacks = false, reject_all = false;
+    bool oracle = true, fallbacks = false;
 };
 
 // run_recovery_tree with a faked program source and node solve: frame 0 (goal) yields flight(r) for
-// r = 0, 1, 2 (and the setup arrival), a finish frame extend(parent, finish, finish_tick, plus one under a restored
-// fallback); a finish of finish_tick ticks is rejected when reject_first holds and (reject_all or it jumps at tick 12).
+// r = 0, 1, 2, a finish frame extend(parent, finish, 30, plus one under a restored fallback); a finish of 30 ticks is
+// rejected when it jumps at tick 12.
 Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>& calls) {
     Tree t;
     t.request = scene_f();
     t.anchor_search = json(R"({"anchors": ["goal"]})");
     t.seconds = 3;
     t.calls = 20;
-    t.minimum_run_pruning = true;
     const Scene s = prepare_scene(t.request);
     t.frame_source = [s, rule](const Scene& target_scene, const std::vector<Program>& typed_parents,
                                     Generation& generation,
@@ -737,12 +726,11 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
             Scene base = s;
             base.goal_face = kAnchor;
             for (std::int64_t r : {0, 1, 2}) choices.push_back(flight(base, r));
-            if (rule.include_setup) choices.push_back(setup_arrival(s));
         } else {
             bool restored = false;
             for (const Value& row : items(key(key(parents.at(0), "profile"), "positionConstraints")))
                 restored = restored || json_equal(get_or_null(fields(row), "name"), text("fallback"));
-            choices.push_back(extend(s, parents.at(0), kFinish, rule.finish_tick + restored));
+            choices.push_back(extend(s, parents.at(0), kFinish, 30 + restored));
         }
         return cursor_source(generation, std::move(choices));
     };
@@ -754,8 +742,8 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
             calls->emplace_back(support_of(p), n);
             (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         }
-        const bool rejected = rule.reject_first && support_of(p) == kFinish && n == rule.finish_tick &&
-                              (rule.reject_all || is_truthy(items(key(key(p, "profile"), "jump")).at(12)));
+        const bool rejected =
+            support_of(p) == kFinish && n == 30 && is_truthy(items(key(key(p, "profile"), "jump")).at(12));
         const Value walls = key(key(p, "profile"), "positionConstraints");
         Value best =
             rejected ? kNull
@@ -786,10 +774,6 @@ Value call_list(const Calls& calls) {  // [support, ticks] pairs
     Array out;
     for (const auto& [support, ticks] : calls) out.push_back(array({text(support), integer_value(ticks)}));
     return array(std::move(out));
-}
-
-std::int64_t count_of(const Calls& calls, const std::string& support, std::int64_t ticks) {
-    return std::count(calls.begin(), calls.end(), std::make_pair(support, ticks));
 }
 
 // A run whose frame 0 gets `extra` appended to its queue after its first batch: the first run stops at that batch's
@@ -1497,7 +1481,6 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
     Object anchor = fields(semantic_settings(policy));
     put(anchor, "hardJumpPolicyVersion", integer_value(hard_jump_version));
     const Value settings = get_or_null(fields(fixture), "settings");
-    const Value* minimum = is_null(settings) ? nullptr : get(fields(settings), "minimum_run_pruning");
     const Value* post = is_null(settings) ? nullptr : get(fields(settings), "post_alarm");
     return digest(object({{"policy", integer_value(5)},
                           {"comparisonPolicy", integer_value(kComparisonPolicyVersion)},
@@ -1508,7 +1491,6 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"task", codec::encode(goal_spec(scene, get_or_null(fields(fixture), "terminalGoal")))},
                           {"roots", kNull},
                           {"filter", object({{"initialJumpInputs", kNull}})},
-                          {"minimumRuns", boolean(minimum ? is_truthy(*minimum) : true)},
                           {"domain", codec::encode(cfg)},
                           {"postAlarm", text(post ? as_text(*post) : "pipeline")}}));
 }
@@ -1520,7 +1502,7 @@ TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
     const Value fixture =
         object({{"request", anchor_tree_request()},
                 {"anchorSearch", mid_anchor_search()},
-                {"settings", json(R"({"seconds": 30, "max_solver_calls": 2, "minimum_run_pruning": false})")}});
+                {"settings", json(R"({"seconds": 30, "max_solver_calls": 2})")}});
     const Value first = solve(fixture);
     const Value saved = round_trip(key(first, "searchState"));
     const std::string context = as_text(key(saved, "context"));
@@ -1783,19 +1765,23 @@ TEST(AnchorDFSTests, AFrameEndKeepsTheFacesTheWitnesssCornersTurnOnto) {
                         key(key(key(r.result, "best"), "movementProgram"), "turned")));
 }
 
-TEST(AnchorDFSTests, FailedFinishRestoresDeferredRunsOnActualParentWithoutRedeferring) {
-    auto calls = std::make_shared<Calls>();
-    const TreeRun r = run_tree(recovery_source_tree(RecoveryRun{}, calls));
-    const Value& dfs = r.dfs();
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 13], ["finish", 30]])"),
-                      call_list(Calls(calls->begin(), calls->begin() + std::min<std::size_t>(4, calls->size())))));
-    EXPECT_TRUE(json_eq(integer_value(2), key(key(r.result, "anchorSearch"), "runDeferrals")));
-    EXPECT_TRUE(json_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_EQ(1, count_of(*calls, "goal", 13));
-    EXPECT_EQ(0, count_of(*calls, "goal", 14));
-    EXPECT_FALSE(is_null(key(r.result, "best")));
-    for (const Value& e : items(key(dfs, "minimumRunExclusions")))
-        EXPECT_EQ("goal", as_text(key(key(e, "program"), "terminalSupport")));
+TEST(AnchorDFSTests, SlowerArrivalsAreTriedAfterAFasterOnesFinishFails) {
+    // With as many jumps and more run ticks each. All are scored first; the finish below the first one fails, by the
+    // oracle or without its verdict, the next one's is accepted, and the last one's can still tie it.
+    for (const bool oracle : {true, false}) {
+        SCOPED_TRACE(oracle);
+        RecoveryRun rule;
+        rule.oracle = oracle;
+        auto calls = std::make_shared<Calls>();
+        const TreeRun r = run_tree(recovery_source_tree(rule, calls));
+        EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["goal", 13], ["goal", 14], ["finish", 30], ["finish", 30],
+                                     ["finish", 30]])"),
+                            call_list(*calls)));
+        ASSERT_FALSE(is_null(key(r.result, "best")));
+        const Array& jumps = items(key(key(key(key(r.result, "best"), "movementProgram"), "profile"), "jump"));
+        EXPECT_TRUE(is_truthy(jumps.at(13)));
+        EXPECT_FALSE(is_truthy(jumps.at(12)));
+    }
 }
 
 // The frame-end supports become: the first two calls are (A, anchor) at depth 0 then (G, terminal) at depth 1, every
@@ -1987,6 +1973,249 @@ TEST(AnchorDFSTests, HeldSiblingArrivalsReturnOnceEveryTriedOneFailed) {
     EXPECT_EQ((std::set<int>{0, 2, 4}), std::set<int>(kept.begin(), kept.end()));
 }
 
+// An arrival on the anchor of frame 0, named by its ticks and how many of its inputs sneak: where its solve ends along
+// X and how fast. The anchor's top is x 4.7 to 6.3 for the player, and the finish lies further along X.
+using ArrivalName = std::pair<std::int64_t, std::int64_t>;
+struct Arrival {
+    Value program;
+    double x = 5.1, speed = 0;  // every jump here can land at 5.1, faster than that
+    std::string sibling = "";
+    double z = .5, across = 0;  // its speed along Z
+};
+constexpr double kOutOfReach = 6.25;  // a jump at tick 0 gets to 6.13 (disk_solve), one after a run tick to 6.30
+
+// Scene F with the player nearer the anchor, which a jump at tick 0 reaches.
+Value arrival_scene() {
+    Object request = fields(scene_f());
+    put(request, "initial", json(R"({"position": [2, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
+    return object(std::move(request));
+}
+
+ArrivalName arrival_name(const Value& p) { return {duration_of(p), sneaks(p)}; }
+
+Value jump_after(std::int64_t runs, std::int64_t sneaked = 0) {  // onto the anchor, its last inputs sneaked
+    Scene base = prepare_scene(arrival_scene());
+    base.goal_face = kAnchor;
+    const Value jump = flight(base, runs);
+    Array sneak = items(key(key(jump, "profile"), "sneak"));
+    for (std::int64_t i = 0; i < sneaked; ++i) sneak.at(sneak.size() - 1 - static_cast<std::size_t>(i)) = boolean(true);
+    return set_key(jump, "profile", set_key(key(jump, "profile"), "sneak", array(std::move(sneak))));
+}
+
+// A run whose frame 0 has `arrivals`, solved to where they say and on to nothing; the frames below them are the real
+// frontier's. A frame-end re-solve fails for the arrivals in `failing`.
+struct ArrivalTree {
+    std::vector<Arrival> arrivals;
+    std::set<ArrivalName> failing;
+    Value request = arrival_scene();
+    // Every solve leaves its repair unfinished, so a resumed run solves it again.
+    bool unfinished = false;
+
+    Tree tree() const {
+        Tree t;
+        t.request = request;
+        t.anchor_search = json(R"({"anchors": ["goal"]})");
+        t.frame_source = [this](const Scene& target_scene, const std::vector<Program>&, Generation& generation,
+                                const DfsHooks::NodeEvaluator&) -> DfsHooks::ProgramSource {
+            if (target_scene.goal_face != kAnchor) return {};
+            std::vector<Value> programs;
+            for (const Arrival& a : arrivals)
+                programs.push_back(a.sibling.empty() ? a.program : set_key(a.program, "sibling", text(a.sibling)));
+            return cursor_source(generation, std::move(programs));
+        };
+        t.evaluate = [this](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork&,
+                            TreeRun& out) {
+            const Value none = json(R"({"status": "unknown", "termination": "search_exhausted", "best": null,
+                                        "work": {"solverCalls": 0},
+                                        "nodeFeasibility": {"status": "oracle_rejected", "model": "none"}})");
+            const std::int64_t n = duration_of(p);
+            if (node || support_of(p) != kAnchor) return none;
+            const auto arrival = std::find_if(arrivals.begin(), arrivals.end(), [&](const Arrival& a) {
+                return arrival_name(a.program) == arrival_name(p);
+            });
+            const bool frame_end = !is_null(get_or_null(fields(options), "finalRoute"));
+            (frame_end ? out.frame_ends : out.legs).push_back(Leg{support_of(p), n, options, p, frame});
+            if (frame_end && failing.count(arrival_name(p))) return none;
+            const auto path = [&](std::int64_t) {
+                return object({{"positions", filled_value(array({real(arrival->x), real(arrival->z)}), n + 1)},
+                               {"walls", array({})}});
+            };
+            const Value best = stub_best(p, 0., path, false, nullptr);
+            const Value velocity = filled_value(array({real(arrival->speed), real(arrival->across)}), n + 1);
+            return stub_answer(set_key(best, "candidate", set_key(key(best, "candidate"), "velocity", velocity)), n, 1,
+                               unfinished ? json(R"({"pending": [], "unresolved": [],
+                                                     "constraintGeneration": {"exhausted": false}})")
+                                          : kNull);
+        };
+        return t;
+    }
+};
+
+struct ArrivalRun {
+    std::vector<ArrivalName> tried;     // whose frames ran, in order
+    std::set<ArrivalName> dropped;      // that a faster one beat, and what went with those
+    std::vector<ArrivalName> resolved;  // solved again at full strength
+};
+ArrivalRun arrival_run(const TreeRun& r) {
+    ArrivalRun out;
+    std::map<std::int64_t, ArrivalName> tried;
+    for (const Value& f : frames_from(r, kAnchor)) tried[as_int(key(f, "id"))] = arrival_name(items(key(f, "parents")).front());
+    for (const auto& [_, name] : tried) out.tried.push_back(name);
+    for (const char* group : {"frames", "stack"})
+        for (const Value& f : items(key(r.dfs(), group)))
+            for (const Value& record : items(key(f, "records")))
+                if (!is_null(get_or_null(fields(record), "droppedBy")))
+                    out.dropped.insert(arrival_name(key(record, "program")));
+    for (const Leg& l : r.frame_ends) out.resolved.push_back(arrival_name(l.program));
+    return out;
+}
+
+using Names = std::vector<ArrivalName>;
+using NameSet = std::set<ArrivalName>;
+
+TEST(BeatenArrivalTests, AnArrivalAFasterTriedOneBeatsIsDropped) {
+    // The jump after one run tick ends where the first one can. The one after two ends where only the dropped one could.
+    const ArrivalTree t{{{jump_after(0)}, {jump_after(1)}, {jump_after(2), kOutOfReach}}, {}};
+    const TreeRun run = run_tree(t.tree());
+    const ArrivalRun r = arrival_run(run);
+    EXPECT_EQ((Names{{12, 0}, {14, 0}}), r.tried);
+    EXPECT_EQ((NameSet{{13, 0}}), r.dropped);
+    EXPECT_EQ(r.tried, r.resolved);  // no exact re-solve for it
+    EXPECT_EQ(3u, run.legs.size());  // all three were solved: that is where they are compared
+}
+
+TEST(BeatenArrivalTests, WhatWaitsOnABeatenArrivalGoesWithIt) {
+    // Of three siblings at tick 13, two end level and are kept, and one is behind. Only the first can be beaten: the
+    // others are faster than any jump.
+    const auto tree = [](std::vector<Arrival> first) {
+        first.push_back({jump_after(1, 0), 5.1, 0., "one"});
+        first.push_back({jump_after(1, 1), 5.1, 5., "one"});
+        first.push_back({jump_after(1, 2), 4.75, 5., "one"});
+        return ArrivalTree{std::move(first), {}};
+    };
+    const ArrivalRun none = arrival_run(run_tree(tree({}).tree()));
+    EXPECT_TRUE(none.dropped.empty());
+    ASSERT_EQ(3u, none.tried.size());
+    EXPECT_EQ((ArrivalName{13, 2}), none.tried[2]);  // once both kept ones failed
+    const ArrivalRun r = arrival_run(run_tree(tree({{jump_after(0)}}).tree()));
+    EXPECT_EQ((Names{{12, 0}, {13, 1}}), r.tried);
+    EXPECT_EQ((NameSet{{13, 0}, {13, 2}}), r.dropped);  // though the other kept one was not beaten
+}
+
+TEST(BeatenArrivalTests, AnArrivalItsExactSolveRefusesBeatsNone) {
+    const ArrivalTree t{{{jump_after(0)}, {jump_after(1)}}, {{12, 0}}};
+    const ArrivalRun r = arrival_run(run_tree(t.tree()));
+    EXPECT_EQ((Names{{12, 0}, {13, 0}}), r.resolved);
+    EXPECT_EQ((Names{{13, 0}}), r.tried);
+    EXPECT_TRUE(r.dropped.empty());
+}
+
+TEST(BeatenArrivalTests, AnArrivalTheHardJumpLatchRefusesBeatsNone) {
+    // By the pad beside start the anchor is reached at tick 24, by one jump after 13 run ticks at 25.
+    Object request = fields(arrival_scene());
+    Array blocks = items(at(request, "blocks"));
+    blocks.push_back(json(R"({"id": "pad", "boxes": [[2, 0, 2.7, 3, 1, 3.7]]})"));
+    put(request, "blocks", array(std::move(blocks)));
+    Scene base = prepare_scene(object(request));
+    base.goal_face = kAnchor;
+    const auto by_pad = [&](std::size_t runs) {
+        std::vector<test::GeneratedMove> moves(runs, {false, "start"});
+        moves.push_back({true, "pad", 12});
+        moves.push_back({true, kAnchor, 12});
+        return to_value(test::generated(base, moves));
+    };
+    const auto tried = [&](const Value& later) {
+        // At the anchor's side toward the pad, where the way by it can arrive without speed across.
+        const ArrivalTree t{{{by_pad(0), 5.1, 0., "", 1.2}, {later, 5.1, 0., "", 1.2}}, {}, object(request)};
+        return arrival_run(run_tree(t.tree()));
+    };
+    // It could end where the later one does.
+    const ArrivalRun both = tried(by_pad(1));
+    EXPECT_EQ((Names{{24, 0}}), both.tried);
+    EXPECT_EQ((NameSet{{25, 0}}), both.dropped);
+    // The single jump latches, so the way by the pad is refused, and must not have dropped the jump.
+    const ArrivalRun latched = tried(to_value(test::generated(base, [] {
+        std::vector<test::GeneratedMove> moves(13, {false, "start"});
+        moves.push_back({true, kAnchor, 12});
+        return moves;
+    }())));
+    EXPECT_EQ((Names{{25, 0}}), latched.tried);
+    EXPECT_TRUE(latched.dropped.empty());
+}
+
+TEST(BeatenArrivalTests, AnArrivalByABlipUpIsComparedOnItsPretendFace) {
+    // The blip-up fixture's scene, its higher block the anchor: a jump down onto the floor before it blips up over it.
+    // That names the anchor, and the next frame starts from the pretend face over it, where the one after a run tick
+    // stands too.
+    REQUIRE_WORKER();
+    Object request = fields(arrival_scene());
+    put(request, "initial", json(R"({"position": [0.5, 2, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]},
+                                    {"id": "floor", "boxes": [[-4, 0, -3, 7, 0.25, 3]]},
+                                    {"id": "goal", "boxes": [[3, 0.25, -2, 3.125, 0.375, 2]]},
+                                    {"id": "finish", "boxes": [[9, 0, 0, 10, 0.25, 1]]}])"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"]})"));
+    Scene base = prepare_scene(object(request));
+    base.goal_face = kAnchor;
+    InteractionGate gate(base);
+    const auto blip_up = [&](std::size_t runs) {
+        const Program before = test::generated(base, std::vector<test::GeneratedMove>(runs, {false, "start"}));
+        GenerationContext context;
+        context.program = std::make_shared<const Program>(before);
+        context.state = boundary_state(before);
+        context.cases = std::set<MovementCase>{MovementCase::blip_up};
+        context.scene = std::make_shared<const GenerationScene>(base);
+        context.launch = AnchorScene(base).launch_of(before);
+        for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
+            if (std::optional<Program> p = append_choice(before, c)) {
+                p->terminal_support = kAnchor;
+                if (!gate.check_program(std::make_shared<const Program>(*p))) return *p;
+            }
+        throw std::out_of_range("no blip-up onto the anchor");
+    };
+    const Program first = blip_up(0), later = blip_up(1);
+    // The later one ends where the first one's own solve does.
+    const SearchNotes notes =
+        test::node_solve(base, first, {Axis::x, ObjectiveSense::maximize, std::nullopt}).evaluation.program.notes;
+    const std::vector<double>&at = notes.decision_point.value(), &speed = notes.decision_velocity.value();
+    const auto ending = [&](const Program& p) {
+        return Arrival{to_value(p), at.at(0), speed.at(0), "", at.at(1), speed.at(1)};
+    };
+    const ArrivalTree t{{ending(first), ending(later)}, {}, object(request)};
+    const ArrivalRun r = arrival_run(run_tree(t.tree()));
+    EXPECT_EQ((Names{arrival_name(to_value(first))}), r.resolved);
+    EXPECT_EQ((NameSet{arrival_name(to_value(later))}), r.dropped);
+}
+
+TEST(BeatenArrivalTests, AStoppedRunDropsTheSameArrivals) {
+    const ArrivalTree arrivals{{{jump_after(0)}, {jump_after(1)}, {jump_after(2), kOutOfReach}}, {}, arrival_scene(), true};
+    const ArrivalRun whole = arrival_run(run_tree(arrivals.tree()));
+    ASSERT_EQ((NameSet{{13, 0}}), whole.dropped);
+    bool stopped = true;
+    int stops = 0;
+    for (; stopped; ++stops) {
+        SCOPED_TRACE(stops);
+        Tree t = arrivals.tree();
+        t.cancel = std::make_shared<bool>(false);
+        t.on_progress = [cancel = t.cancel, left = stops](const Value&) mutable {
+            if (left-- == 0) *cancel = true;
+        };
+        const TreeRun first = run_tree(t);
+        stopped = test::is(key(first.result, "termination"), "cancelled");
+        const bool dropped = !arrival_run(first).dropped.empty();
+        *t.cancel = false;
+        t.on_progress = nullptr;
+        const TreeRun rest = resume_tree(t, first);
+        const ArrivalRun r = arrival_run(rest);
+        EXPECT_EQ(whole.tried, r.tried);
+        EXPECT_EQ(whole.dropped, r.dropped);
+        // A dropped arrival's unfinished solve is not taken up again.
+        if (dropped) EXPECT_EQ(0u, std::count_if(rest.legs.begin(), rest.legs.end(), [](const Leg& l) { return l.ticks == 13; }));
+        ASSERT_LT(stops, 200);
+    }
+    EXPECT_GT(stops, 3);
+}
+
 // The equally timed finishes of each finish frame are the scored one and its frame_best_reached reserve; the first
 // dispatched finish scores 0, the reserve -1; frameBestTick 20 is the shortest finish. The confirmed finish retires the
 // reserve, so it no longer counts as pending below its node.
@@ -2114,45 +2343,6 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     EXPECT_TRUE(json_eq(key(key(resumed.result, "best"), "candidate"), key(key(again.result, "best"), "candidate")));
 }
 
-TEST(AnchorDFSTests, MoreJumpHistoryRemainsFirstClassAfterAnEarlierFinishSucceeds) {
-    RecoveryRun rule;
-    rule.reject_first = false;
-    rule.include_setup = true;
-    rule.finish_tick = 50;
-    auto calls = std::make_shared<Calls>();
-    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_GE(count_of(*calls, "goal", 24), 1);
-    EXPECT_EQ(2, count_of(*calls, "finish", 50));
-    EXPECT_EQ(0, count_of(*calls, "goal", 13));
-    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
-    bool protected_more_jumps = false;
-    for (const auto& [_, d] : fields(key(r.dfs(), "comparisonDecisions"))) {
-        const Value reasons = key(d, "protectionReasons");
-        protected_more_jumps = protected_more_jumps ||
-                               (as_text(key(d, "action")) == "keep_protected" && contains_value(reasons, text("more_jump_inputs")));
-    }
-    EXPECT_TRUE(protected_more_jumps);
-}
-
-TEST(AnchorDFSTests, SuccessfulFinishNeverRestoresExtraHardJumpRuns) {
-    RecoveryRun rule;
-    rule.reject_first = false;
-    auto calls = std::make_shared<Calls>();
-    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30]])"), call_list(*calls)));
-    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_TRUE(json_eq(integer_value(2), key(key(r.result, "anchorSearch"), "runDeferrals")));
-}
-
-TEST(AnchorDFSTests, ADescendantFailingWithoutAnOracleRejectionRestoresDeferredRuns) {
-    RecoveryRun rule;
-    rule.oracle = false;
-    auto calls = std::make_shared<Calls>();
-    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 13], ["finish", 30]])"), call_list(*calls)));
-    EXPECT_TRUE(json_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
-}
-
 // Frame 0 of `r` and the candidates it chose, in order.
 std::pair<Value, Array> frame_zero_choices(const TreeRun& r) {
     const Value dfs = r.dfs();
@@ -2216,17 +2406,18 @@ TEST(AnchorDFSTests, AFailedFinishTakesTheLegsQueuedAlternativesBeforeSlowerRuns
     rule.fallbacks = true;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    // The direct arrival, then a finish from it and from each alternative, in any order, and no slower arrival.
+    // The arrivals, then a finish from the first one and from each of its alternatives, in any order. The slower
+    // arrivals' own finishes come after those.
     Array finishes = items(call_list(*calls));
-    ASSERT_EQ(4u, finishes.size());
-    EXPECT_TRUE(json_eq(json(R"(["goal", 12])"), finishes.front()));
-    finishes.erase(finishes.begin());
-    std::sort(finishes.begin(), finishes.end(),
+    ASSERT_GE(finishes.size(), 8u);
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["goal", 13], ["goal", 14]])"),
+                        array(Array(finishes.begin(), finishes.begin() + 3))));
+    std::sort(finishes.begin() + 3, finishes.begin() + 6,
               [](const Value& a, const Value& b) { return as_int(items(a)[1]) < as_int(items(b)[1]); });
-    EXPECT_TRUE(json_eq(json(R"([["finish", 30], ["finish", 31], ["finish", 31]])"), array(std::move(finishes))));
-    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_EQ(2u, r.transitions("queued_alternative").size());
-    EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
+    EXPECT_TRUE(json_eq(json(R"([["finish", 30], ["finish", 31], ["finish", 31]])"),
+                        array(Array(finishes.begin() + 3, finishes.begin() + 6))));
+    EXPECT_EQ(6u, r.transitions("queued_alternative").size());
+    EXPECT_TRUE(json_eq(integer_value(30), key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 
 // The setup arrival joins frame 0's saved queue (with_injected); every finish without the alternatives' row fails, so

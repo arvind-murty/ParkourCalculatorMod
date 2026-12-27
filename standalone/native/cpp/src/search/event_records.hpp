@@ -24,7 +24,7 @@ void describe(R& g, V& v, FaceGoal*) {
 
 template <>
 struct EnumNames<SearchEventKind> {
-    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 38> values{{
+    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 37> values{{
         {SearchEventKind::accepted, "accepted"}, {SearchEventKind::arrival_seen, "arrival_seen"},
         {SearchEventKind::backtrack, "backtrack"}, {SearchEventKind::candidate_exclusion, "candidate_exclusion"},
         {SearchEventKind::choose, "choose"}, {SearchEventKind::descendant_failed, "descendant_failed"},
@@ -41,7 +41,7 @@ struct EnumNames<SearchEventKind> {
         {SearchEventKind::node_solved, "node_solved"},
         {SearchEventKind::open, "open"}, {SearchEventKind::policy_rejected, "policy_rejected"},
         {SearchEventKind::policy_rejected_at_take, "policy_rejected_at_take"},
-        {SearchEventKind::preparation_deferral, "preparation_deferral"}, {SearchEventKind::queued, "queued"},
+        {SearchEventKind::queued, "queued"},
         {SearchEventKind::queued_alternative, "queued_alternative"},
         {SearchEventKind::released, "released"}, {SearchEventKind::reserve_retired, "reserve_retired"},
         {SearchEventKind::restore_node_alternative, "restore_node_alternative"},
