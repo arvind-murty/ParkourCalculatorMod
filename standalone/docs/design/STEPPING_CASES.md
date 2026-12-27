@@ -2,7 +2,7 @@
 
 ## Contract
 
-- The stepping type generates normal step, slab/stair boost, blip, blip-up, corner jump cancel, corner blip and corner
+- The stepping type generates normal step, step over, slab/stair boost, blip, blip-up, corner jump cancel, corner blip and corner
   blip-up; the ceiling type generates ceiling hits and grind. No other step branch is a movement type.
 - Case geometry follows the exposed scene surfaces: sides only where exposed at the feet height, corners only at
   convex corners, regions on merged top faces.
@@ -55,6 +55,12 @@ is over neither face. Over the target already, the move is a walk-off that lands
 launch, the player only walks on. A ceiling never stops it, as nothing rises. Between two rectangles of one face, over a
 notch or gap of it, the same step is a run tick, not a move to another face.
 
+**A step over a slightly lower top** (`step_over`): the same move onto a top lower than the feet by less than the drop of
+the tick off the edge (0.0784, `kRestFall`). The side is still met, and the step comes back down to where it rose from:
+the player ends grounded at the old height, over the lower top with nothing under the feet, a pretend face as after a
+blip-up. They leave it on the next input, by a jump from that height or a walk-off that lands on the lower top at once.
+Lower than that drop, the feet pass over the top's edge and the move is a walk-off.
+
 ### Slab boost / stair boost
 
 A stair boost and a slab boost are the same move: one case, `slab_boost`, whatever the higher block is. Every rule that
@@ -103,7 +109,7 @@ Both retain yG=yL and become grounded, because G is outside the higher block's f
 
 ## Supported family
 
-The catalogue contains normal stepping, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.
+The catalogue contains normal stepping, the step over a slightly lower top, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.
 
 A partial-rise jump cancel (1 -> 1.25) is not supported: a synthetic collision probe did not establish a realizable route with the game's block geometry and this movement policy. For the ordinary lower obstacle case, the nominal jump clears an obstacle below its jump rise. Do not add a partial-rise type.
 
@@ -111,7 +117,7 @@ Probe boxes/displacements are low-level collision inputs, not evidence for an ar
 
 ## Ceiling classification
 
-The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, slab/stair boost, blip, blip-up and the three corner cases. A blip-family ending belongs to its start's type: ceiling after a ceiling hit or grind, stepping after a jump, corner jump cancel, walk-off or slab boost. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
+The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, step over, slab/stair boost, blip, blip-up and the three corner cases. A blip-family ending belongs to its start's type: ceiling after a ceiling hit or grind, stepping after a jump, corner jump cancel, walk-off or slab boost. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
 
 Inside a ladder, `ladder_ceiling` is local handling within ladder climbing, with the shared primitive helpers. Do not turn a ladder-owned input into a normal ceiling unit. Normal air before, between and after ladders can use the ceiling type. Keep the actual pre/post occupancy masks at entry/exit boundaries and preserve inherited ladder-local contact combinations.
 
@@ -128,7 +134,7 @@ landing. `stepping` (`heuristics/stepping`) gives both per case event:
 
 | Case | Landing | Position after |
 | --- | --- | --- |
-| normal step, slab boost | none | on or over the higher top (`case:region`) |
+| normal step, step over, slab boost | none | on or over the top stepped onto (`case:region`) |
 | blip, blip-up | the lower face, input L | on or over the higher top (`case:region`) |
 | corner blip, corner blip-up | the lower face, input L | past the higher face's corner (`case:cross_x`, the Z edge's `case:outside` and its tangent `case:finite` rows) |
 | corner jump cancel | none | past the higher face's corner |
@@ -173,6 +179,7 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 | Type | Named case | Input producing the named state | Result |
 | --- | --- | --- | --- |
 | stepping | normal_step | Ground/run | One-input rise of 0 (from over neither face) through 0.6, grounded |
+| stepping | step_over | Ground/run | From over neither face, onto a top lower by less than 0.0784: stays at the take-off height, grounded without a fabricated support |
 | stepping | slab_boost | Ground/jump | Rise above jump impulse through 0.6, not grounded; the one air input after it lands on the higher top, grounded |
 | stepping | blip | Air into G | G at higher top, grounded |
 | stepping | blip_up | Air into G | G retains yL, grounded without a fabricated support |

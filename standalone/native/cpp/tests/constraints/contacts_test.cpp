@@ -1438,18 +1438,22 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
     // Ground moves and corner jump cancels onto (or past a corner of) a top a step above, grinds under an underside.
     for (const Face& face : geometry.faces(1, 1)) {
         const double rise = face.plane - y0;
-        if (rise == 0 && launch.supported && face.name != launch.face) {
-            // A level step: each way off the launch with each way in on the same state.
-            const CaseEvent event =
-                event_of(MovementCase::normal_step, 0, face.plane, face.name, {{"beforeStep", 0}, {"hit", 1}});
+        if (-kRestFall < rise && rise <= 0 && launch.supported && face.name != launch.face) {
+            // A level step, or a step over a slightly lower top: each way off the launch with each way in on the same
+            // state.
+            const bool over = rise < 0;
+            CaseEvent event = event_of(over ? MovementCase::step_over : MovementCase::normal_step, 0, y0, face.name,
+                                       {{"beforeStep", 0}, {"hit", 1}});
+            if (over) event.higher_height = face.plane;
             for (const Region& top : face.regions)
                 for (const EdgeEntry& entry : entries(face, top, y0, 0, "case:outside"))
                     for (const Rows& way : ways) {
                         const Rows rows =
                             joined(joined(entry.rows, rectangle(top, 1, region_rows(After::top))), way);
                         if (!rows_bound_regions(rows)) continue;
-                        check({"level_step", face.name, "", rows},
-                              named_choice(c, MovementType::stepping, c.state, event, false, rows, {}, face.name,
+                        check({over ? "step_over" : "level_step", face.name, "", rows},
+                              named_choice(c, MovementType::stepping, c.state, event, false, rows, {},
+                                           over ? std::nullopt : std::optional<std::string>(face.name),
                                            std::nullopt));
                     }
         }
@@ -1547,6 +1551,7 @@ std::set<Key> table_keys(const TransferTable& table) {
         for (const TransferVariant& v : move.variants)
             out.insert({move.kind == GroundKind::step         ? "step"
                         : move.kind == GroundKind::level_step ? "level_step"
+                        : move.kind == GroundKind::step_over  ? "step_over"
                                                               : "slab_boost",
                         move.target.face, "", v.rows});
     for (const AirborneStart& start : table.starts) {

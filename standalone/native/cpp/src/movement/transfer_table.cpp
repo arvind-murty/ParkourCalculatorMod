@@ -297,10 +297,17 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
     // (a normal step's one grounded input), and a slab boost's jump with its landing on the top the state after.
     auto ground_move = [&](GroundKind kind, const Face& onto, const std::vector<TransferVariant>& variants) {
-        const bool boost = kind == GroundKind::slab_boost;
+        const bool boost = kind == GroundKind::slab_boost, over = kind == GroundKind::step_over;
         GroundMove move{kind, on_top(onto.name), boost ? 2 : 1, variants, {}, nullptr};
-        VerticalContact contact = case_start(boost ? MovementCase::slab_boost : MovementCase::normal_step);
-        contact.plane = onto.plane;
+        VerticalContact contact = case_start(over    ? MovementCase::step_over
+                                             : boost ? MovementCase::slab_boost
+                                                     : MovementCase::normal_step);
+        if (over) {  // it keeps the launch's height
+            move.target = retained_launch(MovementCase::step_over, onto.name, std::nullopt, top).value();
+            contact.higher_height = onto.plane;
+        } else {
+            contact.plane = onto.plane;
+        }
         move.vertical = {contact};
         if (boost) move.vertical.push_back(VerticalContact{2, -1, onto.plane});
         move.trace = std::make_shared<const Trace>(
@@ -314,17 +321,19 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         return false;
     };
     // Ground steps rise from the launch face (or a pretend face over it) onto its step neighbours: a normal step by at
-    // most 0.6, a slab boost by more than 0.42 too. A level step does not rise; it starts off the launch face too, by a
-    // way off it: from over the launch the player only walks on. A corner jump cancel passes a convex corner of one and
-    // ends in the air at its jump tick at the take-off height; like a grind, it lands on any landing face its fall
-    // reaches. A two-input landing pairs only with the variants whose rows hold with it on its landing tick (under the
-    // underside, past the corner: `paired`).
+    // most 0.6, a slab boost by more than 0.42 too. A level step and a step over do not rise; they start off the launch
+    // face too, by a way off it: from over the launch the player only walks on. A corner jump cancel passes a convex
+    // corner of one and ends in the air at its jump tick at the take-off height; like a grind, it lands on any landing
+    // face its fall reaches. A two-input landing pairs only with the variants whose rows hold with it on its landing
+    // tick (under the underside, past the corner: `paired`).
     for (const Face* neighbour : from.step_neighbours) {
         const double rise = neighbour->plane - top;
-        if (rise == 0 && launch.supported) {
+        if (rise <= 0 && launch.supported) {  // a neighbour is lower by less than kRestFall
             const std::vector<TransferVariant> steps =
                 listed(off_and_entered(ways, entered(*neighbour, top, 0, "case:outside", After::top)));
-            if (!steps.empty()) ground.push_back(ground_move(GroundKind::level_step, *neighbour, steps));
+            if (!steps.empty())
+                ground.push_back(
+                    ground_move(rise == 0 ? GroundKind::level_step : GroundKind::step_over, *neighbour, steps));
         }
         if (!(0 < rise && rise <= f32(.6))) continue;
         // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the

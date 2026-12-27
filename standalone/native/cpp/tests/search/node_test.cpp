@@ -869,6 +869,18 @@ TEST(FasterTakeoffTests, AStepNoSlabBoostCoversTakesUpToTenRunTicks) {
     };
     EXPECT_EQ(0u, stepped(scene_from(2.5, 0), 4, no_jump));
     EXPECT_GT(stepped(scene_from(2.5, .1875), 4, no_jump), 0u);
+    // Onto a slightly lower goal the step ends on a pretend face at start's height, where no jump lands: the question is
+    // then whether one lands on goal.
+    const auto over = [](const Outcome& r) {
+        std::vector<Program> all = r.emitted;
+        for (const Program& p : waiting(r.state.pending)) all.push_back(p);
+        return std::count_if(all.begin(), all.end(), [](const Program& p) {
+            return !any_jump(p) && has_case(p.profile, MovementCase::step_over) && p.profile.position.back() == 1.;
+        });
+    };
+    EXPECT_GT(over(frontier(scene_from(2.5, -.0625))), 0);
+    EXPECT_EQ(0, over(frontier(scene_from(2.5, -.0625), no_jump)));
+    EXPECT_EQ(0, over(frontier(scene_from(2.5, -.125))));
 }
 
 // The rectangles of start the run ticks of `p` (its first R inputs) hold the player in, in order.

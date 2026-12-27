@@ -37,6 +37,7 @@ enum class MovementCase {
     grind,
     normal_step,
     slab_boost,
+    step_over,
 };
 enum class TraceStatus { invalid, landed, simulated };
 enum class ClimbWallMode { fall_only };

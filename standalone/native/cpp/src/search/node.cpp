@@ -1312,10 +1312,17 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         bool operator<(const Pair& o) const { return std::tie(total, key, k) < std::tie(o.total, o.key, o.k); }
         bool operator==(const Pair& o) const { return total == o.total && key == o.key && k == o.k; }
     };
+    // The face a jump must land on for a walk-off onto `key`: its own, but the face under a step over's end, which is at
+    // the launch's height, where no jump lands.
+    const auto jumped_face = [&](const EntryKey& key) {
+        return key.kind == EntryKind::pretend_face && key.feet == launch.value().feet
+                   ? EntryKey{EntryKind::face, key.name, std::nullopt}
+                   : key;
+    };
     std::vector<Pair> pairs;
     for (const TakeoffEntry& entry : faster_takeoff_entries(*search.gate, launch, f.types)) {
         if (held && entry.key != *held->key) continue;
-        if (entry.start == StartClass::walk_off && !jumped_onto(entry.key)) continue;
+        if (entry.start == StartClass::walk_off && !jumped_onto(jumped_face(entry.key))) continue;
         for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, entry.key, k});
     }
     std::sort(pairs.begin(), pairs.end());
@@ -1327,7 +1334,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         if (pair.total < r.start || !bounded(r, pair.total) || (r.kept && pair.total != *r.kept)) continue;
         // The transfers at this run count onto the face with this total, of any kind its run count allows: only these
         // are made.
-        const auto jumps = jumped.find(pair.key);  // asked above for each face a walk-off reaches
+        const auto jumps = jumped.find(jumped_face(pair.key));  // asked above for each face a walk-off reaches
         const bool walk_offs = jumps != jumped.end() && jumps->second;
         const auto asked = [&](StartClass leaves, const Launch& target, std::int64_t airtime) {
             const auto [first, last] = takeoff_runs(leaves, pretend);

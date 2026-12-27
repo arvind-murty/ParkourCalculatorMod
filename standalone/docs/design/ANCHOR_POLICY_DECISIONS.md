@@ -390,14 +390,15 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
      launch: up to 9 run ticks on the launch, one that leaves it, and the step): k = 0 to 10, its walk-off input
      (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.
      Built only onto a face a jump-now proposal lands on, before its screens (user: "walk-offs onto faces no jump-now
-     reaches should not be built simply due to reachability"). It must leave its launch rectangle: see walk-off
-     ways below.
+     reaches should not be built simply due to reachability"). A step over a slightly lower face ends on a pretend
+     face at the launch's height, which no jump lands on, so there the jump must land on the face under it. It must
+     leave its launch rectangle: see walk-off ways below.
   3. **Walking step-up**: its step input is the first input of its airtime of 1 (the transfer table's normal step),
      so k = 0 or 1 for a rise above 0.42; more run-up than that is a slab boost. A lower rise has no slab boost, so
      k = 0 to 10 as for a walk-off, onto any face (user, 2026-12-26).
 
-  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip or
-  corner blip-up, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
+  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip,
+  corner blip-up or step over, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
   need to jump or walk-off immediately"), the jump-now being the expansion's own.
 - **The round.** Every pair (total = k + A, M, k) within the cap, in (total, M, k) order. For each M not yet kept,
   while the total is below N_M, the pair's transfers are built (P's children after k plain run ticks that land on M

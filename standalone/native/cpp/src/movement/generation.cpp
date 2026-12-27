@@ -638,14 +638,17 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
 // checked and judged, its rows' reach and the whole move's, its duplicates dropped.
 std::vector<Found> ground_move(const GenerationContext& context, const GroundMove& move,
                                const std::function<bool(const TransferVariant&)>& taken) {
-    const MovementCase c = move.kind == GroundKind::slab_boost ? MovementCase::slab_boost : MovementCase::normal_step;
+    const MovementCase c = move.kind == GroundKind::slab_boost  ? MovementCase::slab_boost
+                           : move.kind == GroundKind::step_over ? MovementCase::step_over
+                                                                : MovementCase::normal_step;
     const bool jumping = c == MovementCase::slab_boost;
     const Face& face = context_geometry(context).face(move.target.face);
     const std::string& name = face.name;
     if (!enabled(context, c) || !context.feet_allowed(name) || (!jumping && !context.run_tick_choices)) return {};
     context.budget();
-    CaseEvent event = case_event(c, 0, face.plane, name,
+    CaseEvent event = case_event(c, 0, move.target.feet, name,
                                  {{jumping ? "beforeJump" : "beforeStep", 0}, {jumping ? "jump" : "hit", 1}});
+    if (c == MovementCase::step_over) event.higher_height = face.plane;
     event.type = MovementType::stepping;
     // A slab boost's jump tick ends at the top's height with its rise spent (vertical.cpp), so the one air tick after it
     // lands on the top: one move ending grounded there (the table's trace has the landing). Its landing tick is the jump
@@ -667,7 +670,7 @@ std::vector<Found> ground_move(const GenerationContext& context, const GroundMov
         }
         parts.cases = {event};
         parts.constraints = variant.rows;
-        parts.support = name;
+        if (move.target.supported) parts.support = name;
         if (auto choice = traced_choice(MovementType::stepping, context.state, move.trace, std::move(parts));
             choice && choice_reachable(context, *choice, jumping, label(name, c))) {
             choice->backward = top->second->measures;

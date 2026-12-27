@@ -283,6 +283,7 @@ std::string ground_name(GroundKind kind) {
     case GroundKind::slab_boost: return "slab_boost";
     case GroundKind::step: return "step";
     case GroundKind::level_step: return "level_step";
+    case GroundKind::step_over: return "step_over";
     }
     return "";
 }
@@ -421,8 +422,9 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
         bool rises = false;  // the case's top is above the feet
         std::optional<std::string> case_face, ceiling;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::slab_boost ||
-                e.movement_case == MovementCase::grind || e.movement_case == MovementCase::corner_jump_cancel) {
+            if (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::step_over ||
+                e.movement_case == MovementCase::slab_boost || e.movement_case == MovementCase::grind ||
+                e.movement_case == MovementCase::corner_jump_cancel) {
                 taking_off = e.movement_case;
                 case_face = e.face;
                 rises = e.plane > choice.profile.position.at(0);
@@ -431,7 +433,10 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
             if (e.role == ContactRole::ceiling) ceiling = e.face;
         Path path;
         if (!choice.profile.jump.at(0)) {
-            path.start = taking_off != MovementCase::normal_step ? "walk_off" : rises ? "step" : "level_step";
+            path.start = taking_off == MovementCase::step_over     ? "step_over"
+                         : taking_off != MovementCase::normal_step ? "walk_off"
+                         : rises                                   ? "step"
+                                                                   : "level_step";
         } else if (taking_off == MovementCase::slab_boost) {
             path.start = "slab_boost";
         } else if (taking_off) {
@@ -443,8 +448,8 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
         } else {
             path.start = "jump";
         }
-        path.ending =
-            path.start == "step" || path.start == "level_step" || path.start == "slab_boost" ? "" : "land";
+        const std::set<std::string> ground{"step", "level_step", "step_over", "slab_boost"};
+        path.ending = ground.count(path.start) ? "" : "land";
         return path;
     };
     std::vector<Generated> out;
@@ -1196,6 +1201,46 @@ TEST(TransferTableTests, ALevelStepStartsOverNeitherFace) {
     const Scene alone = scene_of("[0.5, 2, 0.5]", "goal", start + R"({"id": "goal", "boxes": [[6, 1, 0, 7, 2, 1]]})");
     InteractionGate alone_gate(alone);
     EXPECT_TRUE(alone_gate.transfers(Launch{"start", 2., true}).ground.empty());
+}
+
+TEST(TransferTableTests, AStepOntoASlightlyLowerFaceEndsAtTheOldHeight) {
+    // Far, 0.4 from start in player space, is 0.0625 lower: less than the 0.0784 the tick off start drops, so its side
+    // is met and the step ends over it at start's height, a pretend face. Lower than that drop, there is no step.
+    const auto scene = [](const std::string& top) {
+        return scene_of("[0.5, 2, 0.5]", "far", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+            {"id": "far", "boxes": [[2, 1, 0, 3, )" + top + ", 1]]}");
+    };
+    const Scene s = scene("1.9375");
+    InteractionGate gate(s);
+    const TransferTable& table = gate.transfers(Launch{"start", 2., true});
+    ASSERT_EQ(1u, table.ground.size());
+    EXPECT_EQ(GroundKind::step_over, table.ground[0].kind);
+    EXPECT_EQ((Launch{"far", 2., false}), table.ground[0].target);
+    EXPECT_EQ(1, table.ground[0].airtime);
+    EXPECT_EQ((std::vector<double>{2., 2.}), table.ground[0].trace->position);
+    EXPECT_TRUE(table.ground[0].trace->on_ground.back());
+    expect_well_formed(table);
+    EXPECT_TRUE(expect_generated_in_table(s, on_start(s), 8).count("step_over"));
+    // From there a jump leaves from the old height, and the walk-off lands on far with no air tick (owner, 2026-12-26:
+    // "we can jump off, or we can walk off, which will always be a 1t air time").
+    bool jumps = false, walks = false;
+    for (const AirborneStart& start : gate.transfers(table.ground[0].target).starts)
+        for (const FlightEnding& e : start.endings) {
+            if (e.kind != EndingKind::land || e.target.face != "far") continue;
+            EXPECT_EQ(2., e.trace->position.front());
+            jumps = jumps || start.kind == StartKind::jump;
+            if (start.kind == StartKind::walk_off) {
+                walks = true;
+                EXPECT_EQ(1, e.airtime);
+            }
+        }
+    EXPECT_TRUE(jumps);
+    EXPECT_TRUE(walks);
+    for (const char* top : {"1.9215", "1.875"}) {
+        const Scene lower = scene(top);
+        InteractionGate lower_gate(lower);
+        EXPECT_TRUE(lower_gate.transfers(Launch{"start", 2., true}).ground.empty()) << top;
+    }
 }
 
 TEST(TransferTableTests, ALevelStepCrossesANotchOfOneFaceAsARunTick) {

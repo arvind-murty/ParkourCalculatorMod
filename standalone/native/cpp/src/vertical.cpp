@@ -84,6 +84,9 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts,
             if (kind == MovementCase::normal_step) {
                 // No rise from over neither face: the Y phase drops the feet below the top, so its side is met.
                 valid = grounded && !jumping && 0 <= delta && delta <= kStepHeight + tolerance;
+            } else if (kind == MovementCase::step_over) {
+                // Onto a top the tick would drop the feet past: its side is met, and the step ends where it rose from.
+                valid = grounded && !jumping && plane == y && proposed < upper && upper < y;
             } else if (kind == MovementCase::slab_boost) {
                 valid = grounded && jumping && m < delta && delta <= kStepHeight + tolerance;
             } else if (kind == MovementCase::blip || kind == MovementCase::blip_up ||
@@ -108,7 +111,8 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts,
             if (valid) {
                 proposed = plane;
                 carry = 0.0;
-                ground = kind == MovementCase::normal_step || kind == MovementCase::blip ||
+                ground = kind == MovementCase::normal_step || kind == MovementCase::step_over ||
+                         kind == MovementCase::blip ||
                          kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
                          kind == MovementCase::corner_blip_up;
             } else {

@@ -520,6 +520,29 @@ TEST(RelaxedAutomaticSearchTests, AGapBetweenTwoLevelTopsIsCrossedByAStepInTwoTi
     }
 }
 
+// The same gap onto a face 0.0625 lower: the step ends over it at the start's height, left on the next input by a jump
+// from there or, to a goal a quarter block farther, by a walk-off that lands on the lower face, and then a jump.
+TEST(RelaxedAutomaticSearchTests, AGapOntoASlightlyLowerTopIsCrossedAtTheOldHeight) {
+    REQUIRE_WORKER();
+    for (const auto& [goal, input] : {std::pair{"-1087.25", 2}, {"-1087", 3}}) {
+        SCOPED_TRACE(goal);
+        const std::string blocks = R"([{"id": "start", "boxes": [[730, 6, -1094, 731, 6.5, -1092]]},
+                                       {"id": "b12", "boxes": [[730, 5, -1092, 731, 6, -1091]]},
+                                       {"id": "mid", "boxes": [[730, 6, -1091, 731, 6.4375, -1090.5]]},
+                                       {"id": "goal", "boxes": [[730, 6, )" +
+                                   std::string(goal) + ", 731, 6.5, -1086]]}]";
+        const Value best = solve_relaxed(stair(blocks.c_str(), "[730.2569, 6.5, -1091.7846]", "[0.0917, 0.2740]"));
+        ASSERT_FALSE(is_null(best));
+        EXPECT_EQ(std::vector<std::string>{"step_over"}, planned_cases(best));
+        const Array& jump = items(key(key(best, "plan"), "jump"));
+        const auto first = std::find_if(jump.begin(), jump.end(), [](const Value& j) { return is_truthy(j); });
+        EXPECT_EQ(input, first - jump.begin());
+        for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts")))
+            if (const Value* name = get(fields(c), "case"); name && !is_null(*name))
+                EXPECT_EQ(6.5, number(key(c, "plane")));  // the start's height
+    }
+}
+
 // The blip-up fixture with the higher face as the goal: an arrival above the goal stands on the pretend face over it,
 // where the take-off search looks for it after run ticks.
 TEST(RelaxedAutomaticSearchTests, ABlipUpOntoTheGoalIsFoundAfterRunTicksToo) {

@@ -290,6 +290,24 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
     }
 }
 
+TEST(SteppingCaseTests, AStepOverNeedsATopWithinTheTicksDrop) {
+    // Off the edge at height 1, the tick drops the feet 0.0784: onto a top lower by less the step ends at 1, grounded;
+    // onto one at that depth or below, or not below the feet, there is no such step.
+    for (const double lower : {0., .01, .0625, .078, kRestFall, .1}) {
+        const Value contact =
+            object({{"state", integer_value(1)}, {"direction", integer_value(-1)}, {"plane", integer_value(1)},
+                    {"case", text("step_over")}, {"higherHeight", real(1 - lower)}});
+        std::vector<VerticalFailure> failures;
+        const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))),
+                                                {std::nullopt}, {false}, .005, 0, 1., kRestCarry, false, true, 0,
+                                                &failures);
+        EXPECT_EQ(0 < lower && lower < .0784, failures.empty()) << lower;
+        if (!failures.empty()) continue;
+        EXPECT_EQ(1., result.proposed) << lower;
+        EXPECT_TRUE(result.ground) << lower;
+    }
+}
+
 TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
     const double jump_rise = f32(.42);
     const Value cases = array({
