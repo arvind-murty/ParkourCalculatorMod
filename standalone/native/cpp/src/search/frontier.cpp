@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -623,6 +624,9 @@ void Frontier::rank_group() {
         else
             same_end[i] = node_id(ranked[*duplicate].program).value();
     }
+    // A held one comes back after the kept ones' own reserves, so it reserves for the shallowest of their decisions and
+    // its own: siblings can have made different numbers of moves (one run tick is another's step onto the next face).
+    std::int64_t shallowest = std::numeric_limits<std::int64_t>::max();
     std::vector<bool> kept(ranked.size());
     std::vector<std::string> kept_nodes;
     std::map<std::size_t, BeatenBy> beats;  // the picked ones a faster landing beats
@@ -633,6 +637,7 @@ void Frontier::rank_group() {
         }
         kept[i] = true;
         kept_nodes.push_back(node_id(ranked[i].program).value());
+        shallowest = std::min(shallowest, ranked[i].program.notes.decision_depth.value_or(1));
         group.kept.push_back(ranked[i]);
     }
     for (std::size_t i = 0; i < ranked.size(); ++i) {
@@ -658,7 +663,7 @@ void Frontier::rank_group() {
         alternative.programs = {program};
         alternative.watch.emplace(kept_nodes.begin(), kept_nodes.end());
         alternative.behind = kept_nodes;
-        alternative.depth = program.notes.decision_depth.value_or(1) - 1;  // the decision it reserves for, its parent
+        alternative.depth = std::min(shallowest, program.notes.decision_depth.value_or(1)) - 1;
         reserves_->hold(digest(array({node_value(node_id(program)), text("sibling")})), std::move(alternative));
         reserves_->finish(node_id(program));  // it left the group
     }

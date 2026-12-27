@@ -43,7 +43,7 @@ final fate is its last event.
 | Field | Meaning |
 | --- | --- |
 | `candidate` | The checked program's candidate id (also its exclusions' id); null for a proposal that built no program. |
-| `sibling` | The checked program's sibling key (`sibling_key`): equal for candidates that differ only in variant and repair rows, the variants of one move; null exactly when `candidate` is. |
+| `sibling` | The checked program's sibling key (`sibling_key`): equal for candidates with the same inputs from tick 0, landing face and end height, whatever they launched from; null exactly when `candidate` is. |
 | `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
 | `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, k[, entry]}`: `role` `base` (a run-tick base whose newest run tick switched rectangle, the only bases checked), or `move` (a transfer, `entry` its landing face's key); `k` counts the run ticks before the checked choice. |

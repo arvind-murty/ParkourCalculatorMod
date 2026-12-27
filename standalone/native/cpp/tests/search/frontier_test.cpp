@@ -914,6 +914,27 @@ TEST(SiblingGroupTests, AHeldSiblingReturnsAfterTheExpandedOnesFallbacksAndBefor
     EXPECT_EQ((Names{"solve k", "solve h", "expand k"}), live.log);
 }
 
+TEST(SiblingGroupTests, AHeldSiblingWithMoreMovesStillReturnsAfterTheExpandedOnesFallbacks) {
+    // h's decision Q is one move deeper than k's P: its run-up crossed onto the next face where k's ran on. k's own
+    // fallback, with a later queue key, still comes back before h, and h before the fallbacks of both decisions.
+    GroupRun g;
+    g.run.guide_points = kGuideAlongX;
+    g.run.priority = [](const Program& p) {
+        return PriorityKey{p.profile.duration, 0, p.notes.priority_turnaround.value_or(false) ? 5 : 1, ""};
+    };
+    g.ends = {{"k", {6.}}, {"h", {5.}}};
+    g.parents = {{"k", "P"}, {"h", "Q"}, {"of k", "k"}, {"of Q", "Q"}};
+    g.add("k", "A");
+    g.add("h", "A").notes.decision_depth = 2;
+    g.reserve("of k", "k", 1);
+    g.reserves.at("reserve of k").programs[0].notes.priority_turnaround = true;
+    g.reserve("of Q", "Q", 1);
+    g.go();
+    EXPECT_EQ((Names{"solve k", "solve h", "expand k", "release of k", "expand of k", "release h", "expand h",
+                     "release of Q", "expand of Q"}),
+              g.log);
+}
+
 TEST(SiblingGroupTests, ADecisionWhoseSiblingIsHeldBehindAnothersDoesNotWaitForItAfterAnArrival) {
     GroupRun g;
     g.run.guide_points = kGuideAlongX;

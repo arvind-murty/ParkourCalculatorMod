@@ -698,14 +698,10 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
 
 namespace {
 
-Chains whole_chain(const Program& program, ChainSet wanted) {
-    return chain(program.profile, program.profile.duration, anchor_of(program), wanted);
-}
-
-// The shared part's raw hash: the shared chain, then every field of the program and its profile but those the chain
-// hashes tick by tick and those left out, each with its reason. A field added to either record is in the key unless it
-// is named here.
-std::string sibling_of(const Program& program, const Chains& chains) {
+// The program key's shared part, a raw hash: the shared chain, then every field of the program and its profile but those
+// the chain hashes tick by tick and those left out, each with its reason. A field added to either record is in the key
+// unless it is named here.
+std::string shared_part(const Program& program, const Chains& chains) {
     KeyBytes key{
         "profile",  // walked below
         "lastTick",  // from the simulation of the keyed inputs
@@ -731,22 +727,16 @@ std::string sibling_of(const Program& program, const Chains& chains) {
 
 }  // namespace
 
-std::string sibling_key(const Program& program) {
-    return hex_of(sibling_of(program, whole_chain(program, ChainSet{false, true, false, false})));
-}
-
-ProgramKeys program_keys(const Program& program) {
-    const Chains chains = whole_chain(program, ChainSet{false, true, true, true});
-    const std::string sibling = sibling_of(program, chains);
+std::string program_key(const Program& program) {
+    const Chains chains =
+        chain(program.profile, program.profile.duration, anchor_of(program), ChainSet{false, true, true, true});
     KeyBytes key;
-    key.append(sibling);
+    key.append(shared_part(program, chains));
     key.append(chains.variant);
     key.append(chains.repair);
     key.add(program.turned);
-    return {sha256_hex(key.bytes), hex_of(sibling)};
+    return sha256_hex(key.bytes);
 }
-
-std::string program_key(const Program& program) { return program_keys(program).program; }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
     return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) ==

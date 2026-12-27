@@ -671,8 +671,11 @@ alternative entry); the solve report lists them under the decision's expansion.
 
 ## O13 — Only competitive siblings are expanded
 
-The solutions of a [sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups) share their inputs, contacts
-and faces, so only where they end tells them apart. Once every member is checked (`Frontier::rank_group`):
+The solutions of a [sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups) have the same inputs and the
+same landing, so they are compared by where on it they end. They can have launched from different faces and heights
+(user, 2026-12-27: "the pretend one just has the extra constraints. so this would be another type of variant"); each
+keeps its own path, constraints and wall checks. Inside a turnaround the rule is the same. Once every member is checked
+(`Frontier::rank_group`):
 
 - **Score** (`guide_distance`, `search/node`): the straight horizontal distance from one free tick past the solution's
   end (`decision_point` plus `decision_velocity`, the point its solve scored) to the nearest point of its guide's set.
@@ -691,9 +694,11 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`), unless a competitive one was beaten
   by a faster landing: then they go with it ([O14](#o14--a-landing-a-faster-one-beats-is-dropped)). They come back together once
   those branches died, are not solved again, and are ranked again among themselves. An expanded sibling's own fallbacks
-  come back before them, and they before their decision's unfit hops and backward moves: a held sibling counts as live
-  work at its node. A slower take-off waits for its kept transfers' own nodes, so for a held sibling with a program of
-  its own, but not for a held one that is another top point of a kept transfer's solve.
+  come back before them, also when the held one took more moves (its run-up stepped onto the next face where the other's
+  ran on): its reserve counts as deep as the shallowest of the group's expanded ones and itself. They come back before
+  their decision's unfit hops and backward moves: a held sibling counts as live work at its node. A slower take-off
+  waits for its kept transfers' own nodes, so for a held sibling with a program of its own, but not for a held one that
+  is another top point of a kept transfer's solve.
 - **Drop**: a validated group-end arrival below an expanded one drops them. They can no longer return, so they stop
   counting as live work: siblings can have different decisions, and the held one's own decision must not wait for it.
 - **Arrivals at an anchor** have no decision check, so the frame applies the same rule to them when it chooses

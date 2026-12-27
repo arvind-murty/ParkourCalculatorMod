@@ -15,7 +15,8 @@ solver's own.
   then chooses by ticks and objective ([execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
 - Generation: every move is one choice from the ground to its landing, taken from its launch's
   [transfer table](design/OBSTACLE_RELEVANCE.md#selected-shared-interface); each rectangle and edge it can use is its
-  own program. Those siblings are solved together and only the competitive ones expanded
+  own program. Programs with the same inputs and landing are siblings, whatever they launched from: they are solved
+  together and only the competitive ones expanded
   ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)), and a solved landing that a
   faster one on the same face can match is dropped
   ([O14](design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)).

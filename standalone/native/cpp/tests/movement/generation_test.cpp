@@ -34,6 +34,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/node.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
@@ -353,7 +354,8 @@ TEST(OpenCeilingTests, AnLShapedCeilingIsOneHitPerRectangle) {
         const std::optional<Program> first = append_choice(start, hits[0].choice),
                                      second = append_choice(start, hits[1].choice);
         ASSERT_TRUE(first && second);
-        EXPECT_EQ(sibling_key(*first), sibling_key(*second));
+        const AnchorScene anchors(scene.scene->scene);
+        EXPECT_EQ(sibling_key(anchors, *first), sibling_key(anchors, *second));
         EXPECT_NE(program_key(*first), program_key(*second));
     }
 }
@@ -526,9 +528,10 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
     EXPECT_EQ(2u, physics.size());
     EXPECT_EQ(2u, search.size());
     // The two sides are variants of one move: siblings.
-    EXPECT_EQ(sibling_key(found.programs[0]), sibling_key(found.programs[1]));
-    // The same next move on both keeps them siblings, two moves down; on a parent that is not their sibling (another
-    // contact face at one of the parent's own ticks) it is not a sibling: the parent's part is in the child's key.
+    const AnchorScene anchors(scene);
+    EXPECT_EQ(sibling_key(anchors, found.programs[0]), sibling_key(anchors, found.programs[1]));
+    // The same next move on both keeps them siblings, two moves down. So does a parent that touched another face at one
+    // of its own ticks, but it is another program: its content is in the child's key.
     Program other = found.programs[0];
     other.profile.contact_events.at(0).face = "goal";
     other.prefix_chain.reset();
@@ -538,7 +541,7 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
             const std::optional<Program> after_a = append_choice(a, choice), after_b = append_choice(b, choice);
             if (!after_a || !after_b) continue;
             ++pairs;
-            EXPECT_EQ(sibling_key(*after_a), sibling_key(*after_b));
+            EXPECT_EQ(sibling_key(anchors, *after_a), sibling_key(anchors, *after_b));
             EXPECT_NE(program_key(*after_a), program_key(*after_b));
             if (depth == 0) {
                 const std::optional<Program> after_other = append_choice(other, choice);
@@ -546,7 +549,7 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
                     ADD_FAILURE() << "the move does not append to the other parent";
                     continue;
                 }
-                EXPECT_NE(sibling_key(*after_a), sibling_key(*after_other));
+                EXPECT_EQ(sibling_key(anchors, *after_a), sibling_key(anchors, *after_other));
                 EXPECT_NE(program_key(*after_a), program_key(*after_other));
                 if (pairs == 1) EXPECT_GT(self(*after_a, *after_b, 1, self), 0);
             }
@@ -580,12 +583,13 @@ TEST(WalkOffSideTests, TheWaysOffAnLLaunchAreSiblings) {
     ASSERT_EQ(1, parent.profile.duration);
     const std::vector<Program> programs = test::children(scene, parent, false, "low", &gate);
     ASSERT_EQ(2u, programs.size());
+    const AnchorScene anchors(scene);
     std::map<std::string, std::set<std::string>> ways;  // sibling key -> its programs' ways off the launch
     for (const Program& p : programs) {
         Array rows;
         for (const ConstraintRow& r : p.profile.position_constraints)
             if (r.name == std::optional<std::string>("walk_off:ext+start")) rows.push_back(to_value(r));
-        ways[sibling_key(p)].insert(canonical_json(array(std::move(rows))));
+        ways[sibling_key(anchors, p)].insert(canonical_json(array(std::move(rows))));
     }
     EXPECT_TRUE(std::any_of(ways.begin(), ways.end(), [](const auto& w) { return w.second.size() > 1; }));
     const std::vector<std::string> disagreements = test::key_disagreements(programs);

@@ -1638,7 +1638,8 @@ TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
     EXPECT_EQ(nullptr, get(fields(sibling), "needsNodeSolve"));
     // Two repairs of one move: the same sibling key, two programs.
     const Program solved = program_from_value(key(result, "program")), other = program_from_value(sibling);
-    EXPECT_EQ(sibling_key(solved), sibling_key(other));
+    const AnchorScene anchors(s);
+    EXPECT_EQ(sibling_key(anchors, solved), sibling_key(anchors, other));
     EXPECT_NE(program_key(solved), program_key(other));
 }
 
@@ -1992,13 +1993,16 @@ Value arrival_scene() {
 
 ArrivalName arrival_name(const Value& p) { return {duration_of(p), sneaks(p)}; }
 
-Value jump_after(std::int64_t runs, std::int64_t sneaked = 0) {  // onto the anchor, its last inputs sneaked
+Value sneaked(const Value& jump, std::int64_t inputs) {  // its last inputs sneaked
+    Array sneak = items(key(key(jump, "profile"), "sneak"));
+    for (std::int64_t i = 0; i < inputs; ++i) sneak.at(sneak.size() - 1 - static_cast<std::size_t>(i)) = boolean(true);
+    return set_key(jump, "profile", set_key(key(jump, "profile"), "sneak", array(std::move(sneak))));
+}
+
+Value jump_after(std::int64_t runs, std::int64_t inputs_sneaked = 0) {  // onto the anchor
     Scene base = prepare_scene(arrival_scene());
     base.goal_face = kAnchor;
-    const Value jump = flight(base, runs);
-    Array sneak = items(key(key(jump, "profile"), "sneak"));
-    for (std::int64_t i = 0; i < sneaked; ++i) sneak.at(sneak.size() - 1 - static_cast<std::size_t>(i)) = boolean(true);
-    return set_key(jump, "profile", set_key(key(jump, "profile"), "sneak", array(std::move(sneak))));
+    return sneaked(flight(base, runs), inputs_sneaked);
 }
 
 // A run whose frame 0 has `arrivals`, solved to where they say and on to nothing; the frames below them are the real
@@ -2123,23 +2127,31 @@ TEST(BeatenArrivalTests, AnArrivalTheHardJumpLatchRefusesBeatsNone) {
         moves.push_back({true, kAnchor, 12});
         return to_value(test::generated(base, moves));
     };
+    const auto run_of = [&](std::vector<Arrival> arrivals) {
+        return arrival_run(run_tree(ArrivalTree{std::move(arrivals), {}, object(request)}.tree()));
+    };
     const auto tried = [&](const Value& later) {
         // At the anchor's side toward the pad, where the way by it can arrive without speed across.
-        const ArrivalTree t{{{by_pad(0), 5.1, 0., "", 1.2}, {later, 5.1, 0., "", 1.2}}, {}, object(request)};
-        return arrival_run(run_tree(t.tree()));
+        return run_of({{by_pad(0), 5.1, 0., "", 1.2}, {later, 5.1, 0., "", 1.2}});
     };
     // It could end where the later one does.
     const ArrivalRun both = tried(by_pad(1));
     EXPECT_EQ((Names{{24, 0}}), both.tried);
     EXPECT_EQ((NameSet{{25, 0}}), both.dropped);
     // The single jump latches, so the way by the pad is refused, and must not have dropped the jump.
-    const ArrivalRun latched = tried(to_value(test::generated(base, [] {
+    const Value single = to_value(test::generated(base, [] {
         std::vector<test::GeneratedMove> moves(13, {false, "start"});
         moves.push_back({true, kAnchor, 12});
         return moves;
-    }())));
+    }()));
+    const ArrivalRun latched = tried(single);
     EXPECT_EQ((Names{{25, 0}}), latched.tried);
     EXPECT_TRUE(latched.dropped.empty());
+    // Nor does the refused one keep a sibling from another launch out: the single jump, held 0.35 behind it, comes back.
+    const ArrivalRun held = run_of({{by_pad(1), 5.1, 0., "one", 1.2}, {sneaked(single, 1), 4.75, 0., "one", 1.2}});
+    EXPECT_EQ((Names{{25, 1}}), held.tried);
+    EXPECT_EQ(held.tried, held.resolved);  // the one by the pad was refused before its exact solve
+    EXPECT_TRUE(held.dropped.empty());
 }
 
 TEST(BeatenArrivalTests, AnArrivalAboveTheAnchorIsComparedOnItsPretendFace) {
