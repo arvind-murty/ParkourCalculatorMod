@@ -62,10 +62,10 @@ const TransferTable& transfers(const GenerationContext& context, std::optional<T
 }
 
 // An airborne start as generation builds it into a whole transfer: its contact and case events (a ceiling hit's
-// contact on its hit input, a grind's or corner jump cancel's case on the jump input; their vertical contacts are the
-// table's, in the ending's trace), the movement type of a transfer that lands after it (its generator's:
-// start_generator in search/node) and of one with a blip-family ending, whether it jumps, and, for a grind or corner
-// jump cancel, the face whose edge or corner it crosses (its judged crossing, kind 2) with its case.
+// contact on its hit input, a grind's, corner jump cancel's or slab boost's case on the jump input; their vertical
+// contacts are the table's, in the ending's trace), the movement type of a transfer that lands after it (its
+// generator's: start_generator in search/node) and of one with a blip-family ending, whether it jumps, and, for a grind, corner jump
+// cancel or slab boost, the face whose edge or corner it crosses (its judged crossing, kind 2) with its case.
 struct StartParts {
     std::vector<ContactEvent> finite;
     std::vector<CaseEvent> cases;
@@ -111,14 +111,26 @@ StartParts start_parts(const GenerationContext& context, const AirborneStart& st
         out.crossing_case = MovementCase::corner_jump_cancel;
         break;
     }
+    case StartKind::slab_boost: {
+        const Face& neighbour = geometry.face(start.via.value());
+        CaseEvent event = case_event(MovementCase::slab_boost, 0, neighbour.plane, neighbour.name,
+                                     {{"beforeJump", 0}, {"jump", 1}});
+        event.type = MovementType::stepping;
+        out.cases = {std::move(event)};
+        out.crossed = &neighbour;
+        out.crossing_case = MovementCase::slab_boost;
+        break;
+    }
     }
     return out;
 }
 
 // Whether generation builds transfers through `start` in this context: a walk-off only with run-tick choices, a corner
-// jump cancel only when its case is enabled and the feet may pass its step neighbour.
+// jump cancel or slab boost only when its case is enabled and the feet may pass its step neighbour.
 bool start_enabled(const GenerationContext& context, const AirborneStart& start) {
     if (start.kind == StartKind::walk_off) return context.run_tick_choices;
+    if (start.kind == StartKind::slab_boost)
+        return enabled(context, MovementCase::slab_boost) && context.feet_allowed(start.via.value());
     if (start.kind == StartKind::corner_jump_cancel)
         return enabled(context, MovementCase::corner_jump_cancel) && context.feet_allowed(start.via.value());
     return true;
@@ -141,11 +153,11 @@ Rows outside_crossing(const TransferVariant& variant) {
     return out;
 }
 
-// A ceiling hit's, grind's or corner jump cancel's start variant, checked once per generator call: its reach (a ceiling
-// hit's rectangle on its hit input; a grind's way in and the underside rectangle on the next state; a cancel's corner
-// rows and its crossing), and the landing rules' verdict and measures on the region it holds the player in at the
-// start (the ceiling rectangle, the position under the underside, the position past the corner: the move is judged at
-// its start and at its end).
+// A ceiling hit's, grind's, corner jump cancel's or slab boost's start variant, checked once per generator call: its
+// reach (a ceiling hit's rectangle on its hit input; a grind's or slab boost's way in and the rectangle on the next
+// state; a cancel's corner rows and its crossing), and the landing rules' verdict and measures on the region it holds
+// the player in at the start (the ceiling rectangle, the position under the underside, past the corner or over the
+// boost's top: the move is judged at its start and at its end).
 struct StartJudgement {
     bool reached = false;
     std::optional<BackwardVerdict> backward;
@@ -178,6 +190,10 @@ const StartJudgement& judge_start(const GenerationContext& context, const Airbor
         const std::optional<ReachedOption> under = after_rectangle(context, parts.cases.front(), *variant.judged, true);
         if (under && rows_reachable(context, variant.rows, true, label(via, "grind")))
             out = {true, under->backward, under->measures};
+    } else if (start.kind == StartKind::slab_boost) {
+        const std::optional<ReachedOption> over = after_rectangle(context, parts.cases.front(), *variant.judged, true);
+        if (over && rows_reachable(context, variant.rows, true, label(via, MovementCase::slab_boost)))
+            out = {true, over->backward, over->measures};
     } else if (start.kind == StartKind::corner_jump_cancel) {
         const GateLabel reach_label = label(via, MovementCase::corner_jump_cancel);
         if (rows_reachable(context, variant.rows, true, reach_label) &&
@@ -471,8 +487,8 @@ struct Crossing {
 };
 
 // A generated choice with the rows its sides share (the move, outside every judged crossing) and its judged crossings
-// in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's); neither for a move with
-// no judged crossing, which has no sides.
+// in the move's order (a grind's, corner jump cancel's or slab boost's, then a blip-family ending's); neither for a
+// move with no judged crossing, which has no sides.
 struct Found {
     MovementChoice choice;
     Rows shared;
@@ -681,8 +697,8 @@ MovementCase flight_case(EndingKind kind) {
 // corner) needs its lower rectangle to reach alone (not judged: the move is judged at its start and its end, never in
 // between), a start variant its landing groups take (kind 1), its position after (a top rectangle's check and verdict,
 // or corner_after), its rows' reach (a corner's crossing too), the rows its sides share to name a choice, and the whole
-// move to reach together. Its judged crossings (a grind's or corner jump cancel's, then the ending's) are tagged per
-// ending (kind 2).
+// move to reach together. Its judged crossings (a grind's, corner jump cancel's or slab boost's, then the ending's) are
+// tagged per ending (kind 2).
 void ground_flight_cases(const GenerationContext& context, const TransferTable& table, const std::set<StartKind>& kinds,
                          std::vector<MovementChoice>& out) {
     const SceneGeometry& geometry = context_geometry(context);
@@ -785,7 +801,9 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
     const TransferTable& table = transfers(context, own);
     ground_steps(context, table, out);
     ground_landings(context, table, {StartKind::corner_jump_cancel}, out);
-    ground_flight_cases(context, table, {StartKind::jump, StartKind::corner_jump_cancel, StartKind::walk_off}, out);
+    ground_flight_cases(
+        context, table,
+        {StartKind::jump, StartKind::corner_jump_cancel, StartKind::walk_off, StartKind::slab_boost}, out);
     return out;
 }
 

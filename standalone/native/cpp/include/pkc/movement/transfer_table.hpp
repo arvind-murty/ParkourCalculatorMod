@@ -45,8 +45,9 @@ struct TransferVariant {
 };
 
 // How a transfer leaves the launch into the air: a normal jump; a jump hitting the underside `via` (ceiling) or
-// grinding it (grind); a corner jump cancel past the step neighbour `via`; a walk-off, with no jump.
-enum class StartKind { jump, ceiling, grind, corner_jump_cancel, walk_off };
+// grinding it (grind); a corner jump cancel past the step neighbour `via`; a walk-off, with no jump; a slab boost onto
+// the step neighbour `via` that steps up again on its landing tick there (its plain landing is a ground move).
+enum class StartKind { jump, ceiling, grind, corner_jump_cancel, walk_off, slab_boost };
 
 // How an airborne start's flight ends: landing on a top, or a blip, blip-up, corner blip or corner blip-up from a
 // lower face `via` onto (or past) its step neighbour `higher` on the landing's grounded tick.
@@ -68,11 +69,11 @@ StartClass step_class(double rise);  // a normal step's, onto a top `rise` above
 // higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index in
 // ascending order: those whose rows hold together with its own (rows_bound_regions), each in its landing group, judged
 // against its first rectangle (the landing rectangle, a blip family's lower rectangle) by leave_class: a walk-off by
-// its way off the launch face, a grind entry by the underside edge it crosses inward, a corner jump cancel by the
-// corner's X edge, the launch face's far side for backward. Side is the default: a start with no crossing (a jump, a
-// ceiling hit, a pretend launch's walk-off) lists every variant as side. Forward and side are tried together, backward
-// only when neither has a variant the arrival reaches (the drop rule, at expansion). An ending variant no start variant
-// pairs with is left out, and so is an ending left with no variant.
+// its way off the launch face, a grind's or slab boost's entry by the face edge it crosses inward, a corner jump cancel
+// by the corner's X edge, the launch face's far side for backward. Side is the default: a start with no crossing (a
+// jump, a ceiling hit, a pretend launch's walk-off) lists every variant as side. Forward and side are tried together,
+// backward only when neither has a variant the arrival reaches (the drop rule, at expansion). An ending variant no
+// start variant pairs with is left out, and so is an ending left with no variant.
 struct EndingVariant : TransferVariant {
     std::vector<std::size_t> forward, side, backward;
 };
@@ -99,9 +100,10 @@ struct FlightEnding {
 
 // One airborne start and its endings, ordered by kind, via, higher, then target. Its variants: a ceiling hit's
 // rectangle of the underside; a grind's way into the underside with the rectangle it borders; a corner jump cancel's
-// corner; a walk-off's way off the launch face. A ceiling hit's `hit` is the input it meets the underside on (its
-// contact on the next state). `vertical` is its own vertical contacts: a ceiling hit's contact, a grind's or corner
-// jump cancel's case on the jump input's state; none for a jump or walk-off.
+// corner; a walk-off's way off the launch face; a slab boost's way into its top with the rectangle it borders. A
+// ceiling hit's `hit` is the input it meets the underside on (its contact on the next state). `vertical` is its own vertical
+// contacts: a ceiling hit's contact, a grind's, corner jump cancel's or slab boost's case on the jump input's state;
+// none for a jump or walk-off.
 struct AirborneStart {
     StartKind kind = StartKind::jump;
     std::optional<std::string> via;

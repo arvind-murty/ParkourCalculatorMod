@@ -519,6 +519,24 @@ TEST(RelaxedAutomaticSearchTests, AGapBetweenTwoLevelTopsIsCrossedByAStepInTwoTi
     }
 }
 
+// Real11's b12, b13a and b13b, tops at 6, 6.5 and 7: a slab boost onto b13a that steps up onto b13b on its landing tick
+// there. Upstream's 1.8.9 simulation stands on b13b after these 2 ticks; without that step it takes 3. The goal is past
+// the stair, as one jump onto b13b would latch the pair (O1).
+TEST(RelaxedAutomaticSearchTests, AStairOfTwoHalfBlocksIsClimbedInTwoTicks) {
+    REQUIRE_WORKER();
+    const Value best = solve_relaxed(stair(R"([{"id": "start", "boxes": [[730, 5, -1092, 731, 6, -1091]]},
+                                               {"id": "b13a", "boxes": [[730, 6, -1091, 731, 6.5, -1090.5]]},
+                                               {"id": "b13b", "boxes": [[730, 6, -1090.5, 731, 7, -1090]]},
+                                               {"id": "goal", "boxes": [[730, 6.5, -1086.8, 731, 7, -1086]]}])",
+                                           "[730.0319, 6, -1091.3192]", "[0.0186, 0.0495]"));
+    ASSERT_FALSE(is_null(best));
+    EXPECT_EQ((std::vector<std::string>{"slab_boost", "blip"}), planned_cases(best));
+    // Boosted on the first input, stepped up on the second, off b13b by a jump on the third.
+    const Array& jump = items(key(key(best, "plan"), "jump"));
+    ASSERT_LE(3u, jump.size());
+    EXPECT_TRUE(is_truthy(jump[0]) && !is_truthy(jump[1]) && is_truthy(jump[2]));
+}
+
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeading) {
     REQUIRE_WORKER();
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 2, 1, 2]]},

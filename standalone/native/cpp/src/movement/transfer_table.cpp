@@ -302,11 +302,19 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         if (!(0 < rise && rise <= f32(.6))) continue;
         // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the
         // next state.
-        const std::vector<TransferVariant> steps = listed(entered(*neighbour, top, 0, "case:outside", After::top));
+        const std::vector<Variant> entries = entered(*neighbour, top, 0, "case:outside", After::top);
+        const std::vector<TransferVariant> steps = listed(entries);
         if (!steps.empty()) ground.push_back(ground_move(GroundKind::step, *neighbour, steps));
         if (!(f32(.42) < rise)) continue;
-        if (!steps.empty() && within_reach(from, *neighbour, Takeoff::jump, 2))
+        if (!steps.empty() && within_reach(from, *neighbour, Takeoff::jump, 2)) {
             ground.push_back(ground_move(GroundKind::slab_boost, *neighbour, steps));
+            // Its landing tick on the neighbour can step up again: an airborne start with that one landing, for its
+            // blip-family endings.
+            const GroundMove& boost = ground.back();
+            start_variants[{StartKind::slab_boost, neighbour->name}] = entries;
+            start_contacts[{StartKind::slab_boost, neighbour->name}] = {boost.vertical.front()};
+            add(StartKind::slab_boost, neighbour->name, neighbour->name, boost.trace, boost.airtime);
+        }
         if (!cornered(*neighbour, top)) continue;
         // Each corner, crossed over the jump input and the next state.
         start_variants[{StartKind::corner_jump_cancel, neighbour->name}] = cornered_rows(*neighbour, top, 0);
@@ -399,14 +407,14 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
             std::vector<EndingVariant> rectangles;
             for (const Variant& v : contact_rectangles(geometry.face(face), landed.airtime - 1))
                 if (std::optional<EndingVariant> e = paired(from, variants, v)) rectangles.push_back(std::move(*e));
-            if (!rectangles.empty())
+            if (!rectangles.empty() && key.first != StartKind::slab_boost)  // a slab boost's is its ground move
                 start.endings.push_back(
                     FlightEnding{EndingKind::land, std::nullopt, std::nullopt, on_top(face), landed.airtime,
                                  landed.trace->position.at(static_cast<std::size_t>(landed.airtime - 1)), rectangles,
                                  {VerticalContact{landed.airtime, -1, tops.at(face)}}, nullptr});
             blips(face, landed, variants, start.endings);
         }
-        if (start.endings.empty()) continue;  // every combination contradicts
+        if (start.endings.empty()) continue;  // every combination contradicts, or a slab boost has nothing to step onto
         // Each whole move's trace, once: the start's contacts, then the ending's, from rest at the feet.
         for (FlightEnding& ending : start.endings) {
             std::vector<VerticalContact> contacts = start.vertical;

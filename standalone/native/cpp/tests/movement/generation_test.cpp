@@ -648,9 +648,7 @@ void expect_whole_moves_compose(const GenerationContext& c, std::map<std::pair<S
     for (const MovementType type : {MovementType::ceiling, MovementType::stepping})
         for (const MovementChoice& whole : generate_choices(type, c))
             for (const AirborneStart& start : table.starts) {
-                if (start.kind != StartKind::ceiling && start.kind != StartKind::grind &&
-                    start.kind != StartKind::corner_jump_cancel)
-                    continue;
+                if (start.kind == StartKind::jump || start.kind == StartKind::walk_off) continue;
                 const Face& via = geometry.face(start.via.value());
                 for (const FlightEnding& ending : start.endings)
                     for (const EndingVariant& variant : ending.variants)
@@ -669,13 +667,15 @@ void expect_whole_moves_compose(const GenerationContext& c, std::map<std::pair<S
                                 first = event_choice(c, MovementType::ceiling, c.state, d, true, std::move(parts));
                             } else {
                                 CaseEvent event;
-                                event.movement_case = start.kind == StartKind::grind ? MovementCase::grind
-                                                                                     : MovementCase::corner_jump_cancel;
-                                event.plane = feet;
+                                const bool boost = start.kind == StartKind::slab_boost;
+                                event.movement_case = boost                            ? MovementCase::slab_boost
+                                                      : start.kind == StartKind::grind ? MovementCase::grind
+                                                                                       : MovementCase::corner_jump_cancel;
+                                event.plane = boost ? via.plane : feet;
                                 event.face = via.name;
                                 event.anchors = {{"beforeJump", 0}, {"jump", 1}};
                                 if (start.kind == StartKind::grind) event.clearance = via.plane - feet;
-                                else event.higher_height = via.plane;
+                                else if (!boost) event.higher_height = via.plane;
                                 first = named_choice(c, type, c.state, event, true, from.rows, {}, std::nullopt);
                             }
                             ASSERT_TRUE(first);
@@ -751,11 +751,25 @@ TEST(GenerationTests, EachWholeMoveIsItsStartThenItsEnding) {
     }
     Ceiling ceiling(json("[[0, 3, 0, 1, 4, 1]]"));
     expect_whole_moves_compose(ceiling.context(), counts);
+    {
+        // Up a stair of half blocks, from beside its first one.
+        const Scene stair = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+            "geometryBounds": [-10, -8, -10, 20, 12, 10],
+            "initial": {"position": [0.6, 2, 0.5], "velocity": [0.2, -0.0784000015258789, 0], "yaw": -90},
+            "startBlock": "start", "goalBlock": "high", "maxWallHits": 0, "maxContactCombinations": 0,
+            "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]}, {"id": "slab", "boxes": [[1, 1, 0, 1.5, 2.5, 1]]},
+                       {"id": "high", "boxes": [[1.5, 1, 0, 2, 3, 1]]}]})"));
+        InteractionGate gate(stair);
+        Program root = empty_program(stair.initial, kVerticalThreshold);
+        root.terminal_support = "start";
+        expect_whole_moves_compose(test::context(root, gate), counts);
+    }
     for (const auto& kinds : std::vector<std::pair<StartKind, EndingKind>>{
              {StartKind::ceiling, EndingKind::land},
              {StartKind::grind, EndingKind::land},
              {StartKind::corner_jump_cancel, EndingKind::land},
-             {StartKind::corner_jump_cancel, EndingKind::blip}})
+             {StartKind::corner_jump_cancel, EndingKind::blip},
+             {StartKind::slab_boost, EndingKind::blip}})
         EXPECT_GT(counts[kinds], 0) << static_cast<int>(kinds.first) << " " << static_cast<int>(kinds.second);
 }
 

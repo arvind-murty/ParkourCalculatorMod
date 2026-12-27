@@ -268,8 +268,8 @@ struct TakeoffEntry {
 
 // Every transfer from `launch` onto another face, sorted by key, start class and airtime: each table start's
 // endings of every kind (land and the blip family) and the ground moves, whose generator the frame enables (a land
-// ending's is its start's, start_generator; a blip family ending's is stepping after a jump, corner jump cancel or
-// walk-off and ceiling after a ceiling hit or grind; a ground move's stepping). One entry per (face, start class,
+// ending's is its start's, start_generator; a blip family ending's is ceiling after a ceiling hit or grind and stepping
+// after any other start; a ground move's stepping). One entry per (face, start class,
 // airtime); none onto the launch face itself. A null launch is a program on no face (AnchorScene::takeoff_launch).
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<Launch>& launch,
                                                  const std::vector<MovementType>& types);

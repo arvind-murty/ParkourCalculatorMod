@@ -1311,8 +1311,9 @@ using Rows = std::vector<ConstraintRow>;
 // helpers over every face (no face table, every top a step's or blip's higher face): its key (the transfer's start and
 // ending, its faces) and its rows, each through `check`. Landings (a walk-off once per way off a supported launch;
 // none onto the launch face, the run tick, nor from the start position on its first tick), the blip family from each
-// lower rectangle, steps and slab boosts, and corner jump cancels, ceiling hits and grinds each built whole with every
-// ending of its own flight (the replay with its own contact); rows that bound no region are no move.
+// lower rectangle, steps and slab boosts, a slab boost with the blip family from the top it lands on, and corner jump
+// cancels, ceiling hits and grinds each built whole with every ending of its own flight (the replay with its own
+// contact); rows that bound no region are no move.
 using Key = std::tuple<std::string, std::string, std::string, Rows>;
 void each_ground_move(const GenerationContext& c, const Program& node, const InteractionGate& gate,
                       const std::function<void(const Key&, std::optional<MovementChoice>)>& check) {
@@ -1363,6 +1364,9 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
             return event_choice(c, type, c.state, duration, jumping, std::move(parts));
         };
         for (const Face& lower : geometry.faces(1, 1)) {
+            // A slab boost always lands on the top it stepped onto, a ground move when nothing follows.
+            const bool boost = start == "slab_boost";
+            if (boost && lower.name != own.cases.front().face) continue;
             const std::optional<std::int64_t> t = first_descent(trace, lower.plane);
             if (!t) continue;
             const std::int64_t L = *t;
@@ -1370,7 +1374,7 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
             const ContactEvent landing = contact_event(lower, Axis::y, -1, L, ContactRole::landing);
             for (const Region& r : lower.regions)
                 for (const Rows& way : starts) {
-                    if (start == "walk_off" && lower.name == launch.face) break;  // the run tick
+                    if (boost || (start == "walk_off" && lower.name == launch.face)) break;  // the run tick
                     const Rows rows = joined(way, with_part(finite_rows(1, r, contact_region_offset(landing)),
                                                             RowPart::variant));
                     if (!rows_bound_regions(rows)) continue;
@@ -1434,6 +1438,21 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
     // Ground moves and corner jump cancels onto (or past a corner of) a top a step above, grinds under an underside.
     for (const Face& face : geometry.faces(1, 1)) {
         const double rise = face.plane - y0;
+        if (rise == 0 && launch.supported && face.name != launch.face) {
+            // A level step: each way off the launch with each way in on the same state.
+            const CaseEvent event =
+                event_of(MovementCase::normal_step, 0, face.plane, face.name, {{"beforeStep", 0}, {"hit", 1}});
+            for (const Region& top : face.regions)
+                for (const EdgeEntry& entry : entries(face, top, y0, 0, "case:outside"))
+                    for (const Rows& way : ways) {
+                        const Rows rows =
+                            joined(joined(entry.rows, rectangle(top, 1, region_rows(After::top))), way);
+                        if (!rows_bound_regions(rows)) continue;
+                        check({"level_step", face.name, "", rows},
+                              named_choice(c, MovementType::stepping, c.state, event, false, rows, {}, face.name,
+                                           std::nullopt));
+                    }
+        }
         if (!(0 < rise && rise <= f32(.6))) continue;
         for (const bool jumping : {false, true}) {
             if (jumping && rise <= f32(.42)) continue;
@@ -1456,6 +1475,21 @@ void each_ground_move(const GenerationContext& c, const Program& node, const Int
                 }
         }
         if (!(f32(.42) < rise)) continue;
+        {
+            // A slab boost onto it that steps up again on its landing tick there.
+            CaseEvent event =
+                event_of(MovementCase::slab_boost, 0, face.plane, face.name, {{"beforeJump", 0}, {"jump", 1}});
+            event.type = MovementType::stepping;
+            std::vector<Rows> ways_in;
+            for (const Region& top : face.regions)
+                for (const EdgeEntry& entry : entries(face, top, y0, 0, "case:outside"))
+                    ways_in.push_back(joined(entry.rows, rectangle(top, 1, region_rows(After::top))));
+            ChoiceParts own;
+            own.vertical = {case_contact(event)};
+            own.cases = {event};
+            endings("slab_boost", ways_in, replay(c.state, 200, true, own.vertical, {}, c.threshold), true, own,
+                    MovementType::stepping, MovementType::stepping);
+        }
         // A corner jump cancel's whole moves: its case, then every ending of its own flight.
         CaseEvent event =
             event_of(MovementCase::corner_jump_cancel, 0, y0, face.name, {{"beforeJump", 0}, {"jump", 1}});
@@ -1511,11 +1545,15 @@ std::set<Key> table_keys(const TransferTable& table) {
     std::set<Key> out;
     for (const GroundMove& move : table.ground)
         for (const TransferVariant& v : move.variants)
-            out.insert({move.kind == GroundKind::step ? "step" : "slab_boost", move.target.face, "", v.rows});
+            out.insert({move.kind == GroundKind::step         ? "step"
+                        : move.kind == GroundKind::level_step ? "level_step"
+                                                              : "slab_boost",
+                        move.target.face, "", v.rows});
     for (const AirborneStart& start : table.starts) {
         const std::string name = start.kind == StartKind::ceiling              ? "ceiling"
                                  : start.kind == StartKind::grind              ? "grind"
                                  : start.kind == StartKind::corner_jump_cancel ? "corner_jump_cancel"
+                                 : start.kind == StartKind::slab_boost         ? "slab_boost"
                                  : start.kind == StartKind::jump               ? "jump"
                                                                                : "walk_off";
         for (const FlightEnding& ending : start.endings) {

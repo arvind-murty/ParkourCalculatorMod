@@ -377,8 +377,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 - **Candidates** come from `faster_takeoff_entries` (`search/node`) without building anything: the gate's transfer
   table (`movement/transfer_table`, built once per launch face from vertical replays) gives every start's endings of
   every kind (land and the blip family) and the ground moves onto each face other than L, with their airtimes A, one
-  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is stepping after
-  a jump, corner jump cancel or walk-off and ceiling after a ceiling hit or grind; a ground move's stepping. The table
+  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is ceiling
+  after a ceiling hit or grind and stepping after any other start; a ground move's stepping. The table
   keeps an airborne or slab boost entry only where the face table's formula reaches its face at the entry's own airtime,
   and a ceiling's or grind's underside at its hit (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound, since it
   ignores where the decision's player can be, so an entry can name a landing no built move makes; the round only

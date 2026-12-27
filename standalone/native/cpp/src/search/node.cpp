@@ -531,7 +531,8 @@ MovementType start_generator(StartKind kind) {
     case StartKind::walk_off: return MovementType::normal;
     case StartKind::ceiling:
     case StartKind::grind: return MovementType::ceiling;
-    case StartKind::corner_jump_cancel: return MovementType::stepping;
+    case StartKind::corner_jump_cancel:
+    case StartKind::slab_boost: return MovementType::stepping;
     }
     return MovementType::normal;
 }
@@ -1046,8 +1047,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     const TransferTable& table = gate.transfers(launch);
     for (const AirborneStart& start : table.starts) {
         const StartClass leaves = start_class(start.kind);
-        // A blip family ending is stepping's after a jump, corner jump cancel or walk-off, ceiling's after a ceiling
-        // hit or grind (as generation calls ground_flight_cases).
+        // A blip family ending is ceiling's after a ceiling hit or grind, stepping's after any other start (as
+        // generation calls ground_flight_cases).
         const bool under = start.kind == StartKind::ceiling || start.kind == StartKind::grind;
         const MovementType blips = under ? MovementType::ceiling : MovementType::stepping;
         for (const FlightEnding& ending : start.endings)
