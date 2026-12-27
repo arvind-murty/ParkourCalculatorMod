@@ -1222,11 +1222,12 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     auto decision_node = [](const Item& item) { return present(item.proposal->notes.decision_node); };
     // How a choice leaves the face it starts on: a jump at its first input, a walking step-up's normal_step case
-    // there, anything else a walk-off.
+    // there, anything else (a level step included: start_class) a walk-off.
     auto leaves_by = [](const MovementChoice& choice) {
         if (choice.profile.jump.at(0)) return StartClass::jumping;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.input == 0 && e.movement_case == MovementCase::normal_step) return StartClass::step;
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step && e.plane > choice.profile.position.at(0))
+                return StartClass::step;
         return StartClass::walk_off;
     };
     auto enqueue = [&](Item& item) {

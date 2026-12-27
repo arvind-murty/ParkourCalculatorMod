@@ -240,6 +240,11 @@ bool grounded_end(const Program& p) {
 std::int64_t duration(const Program& p) { return p.profile.duration; }
 bool any_jump(const Program& p) { return std::find(p.profile.jump.begin(), p.profile.jump.end(), true) != p.profile.jump.end(); }
 
+bool has_case(const Profile& p, MovementCase kind) {
+    return std::any_of(p.case_events.begin(), p.case_events.end(),
+                       [&](const CaseEvent& e) { return e.movement_case == kind; });
+}
+
 Value ints(std::vector<std::int64_t> values) {
     std::sort(values.begin(), values.end());
     Array out;
@@ -819,6 +824,44 @@ TEST(FasterTakeoffTests, NoRunOptionOrReservePastTheCap) {
     EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(to_values(r.emitted)), runs(waiting(r.state.pending)), reserves(r.state)})));
     r = frontier(s, screened(late(cap)));
     EXPECT_TRUE(json_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
+}
+
+TEST(FasterTakeoffTests, ALevelStepTakesUpToTenRunTicks) {
+    // Goal is level with start, 0.4 past it in player space. Nine run ticks on start and one that leaves it come before
+    // the step at most (owner, 2026-12-26: "up to 11 total run ticks").
+    const auto scene_from = [](double x) {
+        return prepare_scene(test::replaced(
+            request("[-10, -5, -10, 20, 12, 10]", kRunning,
+                    {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({4, 0, -1, 5, 1, 1}))},
+                    R"({"types": ["normal", "stepping"]})"),
+            {"initial", "position", "0"}, real(x)));
+    };
+    // The walked moves onto goal the take-off search queues when only those of `ticks` ticks pass the screens.
+    const auto stepped = [](const Scene& s, std::int64_t ticks, Options o = {}) {
+        o.screen = [ticks](const Program& p) {
+            return support(p) == "goal" && (any_jump(p) || duration(p) != ticks) ? json(R"({"reason": "no_program"})")
+                                                                                  : Value{nullptr};
+        };
+        const Outcome r = frontier(s, o);
+        std::vector<Program> all = r.emitted;
+        for (const Program& p : waiting(r.state.pending)) all.push_back(p);
+        return static_cast<std::size_t>(std::count_if(all.begin(), all.end(), [&](const Program& p) {
+            return support(p) == "goal" && duration(p) == ticks && !any_jump(p) &&
+                   has_case(p.profile, MovementCase::normal_step);
+        }));
+    };
+    EXPECT_GT(stepped(scene_from(2.5), 4), 0u);   // 3 run ticks, then the step
+    EXPECT_GT(stepped(scene_from(0.9), 11), 0u);  // 10
+    EXPECT_EQ(0u, stepped(scene_from(0.9), 12));  // 11
+    // As a walk-off, it is not built onto a face no jump-now reaches.
+    Options no_jump;
+    no_jump.answer_query = [](const GateLabel& label, bool jumping) -> std::optional<ReachVerdict> {
+        if (!jumping || label.owner != "goal") return std::nullopt;
+        ReachVerdict out;
+        out.ruled_out = true;
+        return out;
+    };
+    EXPECT_EQ(0u, stepped(scene_from(2.5), 4, no_jump));
 }
 
 // The rectangles of start the run ticks of `p` (its first R inputs) hold the player in, in order.
@@ -1702,8 +1745,9 @@ ReferenceTransfers reference_transfers(FrontierRun& run, const NodeSearch& searc
                 if (!face || *face == own) continue;
                 const bool jumps = choice.profile.jump.at(0);
                 const bool steps = !jumps && std::any_of(choice.profile.case_events.begin(),
-                                                         choice.profile.case_events.end(), [](const CaseEvent& e) {
-                                                             return e.movement_case == MovementCase::normal_step;
+                                                         choice.profile.case_events.end(), [&](const CaseEvent& e) {
+                                                             return e.movement_case == MovementCase::normal_step &&
+                                                                    e.plane > choice.profile.position.at(0);
                                                          });
                 const bool runs_allowed = jumps ? k >= 1 : steps ? k <= 1 : k <= cap - 1;
                 if (!runs_allowed || (!jumps && !steps && !jumped.count(*face))) continue;
@@ -1854,7 +1898,8 @@ TEST(FasterTakeoffTests, AskingForOneTransferMakesExactlyItsPartOfFullGeneration
     const auto leaves_by = [](const MovementChoice& choice) {
         if (choice.profile.jump.at(0)) return StartClass::jumping;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.input == 0 && e.movement_case == MovementCase::normal_step) return StartClass::step;
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step && e.plane > choice.profile.position.at(0))
+                return StartClass::step;
         return StartClass::walk_off;
     };
     const auto keys = [](const std::vector<std::pair<MovementChoice, Program>>& moves) {
@@ -1968,11 +2013,6 @@ std::vector<CompletedMove> checked_moves(FrontierRun& run, const NodeSearch& sea
     EXPECT_EQ(keys, move_keys(complete_moves(search, base, decision, kNoBudget)));
     EXPECT_EQ(move_ids(run, reference_moves(run, search, base, decision)), move_ids(moves));
     return moves;
-}
-
-bool has_case(const Profile& p, MovementCase kind) {
-    return std::any_of(p.case_events.begin(), p.case_events.end(),
-                       [&](const CaseEvent& e) { return e.movement_case == kind; });
 }
 
 bool hits_ceiling(const MovementChoice& choice) {
@@ -2638,6 +2678,11 @@ TEST(PreparedMoveTests, WalkOffsAndWalkingStepsAreMovesAfterEveryAllowedRunCount
         std::size_t walk_offs = 0;
         for (const CompletedMove* m : moves_at(root, groups, 1)) {
             if (support(m->program) != "goal" || jumps_first(*m)) continue;
+            // Level with start, goal is also stepped onto from over neither face, a case with no landing contact.
+            if (has_case(m->first.profile, MovementCase::normal_step)) {
+                EXPECT_EQ(0., drop);
+                continue;
+            }
             ++walk_offs;
             const Profile& p = m->first.profile;
             EXPECT_EQ(standing ? 1 : 2, p.duration);

@@ -48,6 +48,12 @@ Let a be the lower block's height, b the higher block's height, yL the landing-t
 
 Grounded movement rises by at most 0.6. All inputs in this movement are run inputs; there is no invented air tick or jump impulse. Use the appropriate before/after block constraints. The take-off is outside every low ceiling (below), by the repair.
 
+**A step onto a top as high as the feet** (`GroundKind::level_step`, the same case with no rise) crosses a gap in two
+ticks: a run tick carries the player off the launch face, still grounded, and on the next one the Y phase drops the feet
+just below the target's top, so its side is met and the step ends on the top at the old height. The state before the step
+is over neither face. Over the target already, the move is a walk-off that lands on its first input instead; over the
+launch, the player only walks on. A ceiling never stops it, as nothing rises.
+
 ### Slab boost / stair boost
 
 A stair boost and a slab boost are the same move: one case, `slab_boost`, whatever the higher block is. Every rule that
@@ -164,7 +170,7 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 
 | Type | Named case | Input producing the named state | Result |
 | --- | --- | --- | --- |
-| stepping | normal_step | Ground/run | One-input rise through 0.6, grounded |
+| stepping | normal_step | Ground/run | One-input rise of 0 (from over neither face) through 0.6, grounded |
 | stepping | slab_boost | Ground/jump | Rise above jump impulse through 0.6, not grounded; the one air input after it lands on the higher top, grounded |
 | stepping | blip | Air into G | G at higher top, grounded |
 | stepping | blip_up | Air into G | G retains yL, grounded without a fabricated support |

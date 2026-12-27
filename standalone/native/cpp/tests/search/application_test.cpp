@@ -464,6 +464,61 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
 }
 
+// A stair of `blocks` running +z, entered at `position` with the horizontal `velocity` (x, z).
+Value stair(const char* blocks, const char* position, const char* velocity) {
+    Object request = fields(boxes(R"(["normal", "stepping"])", blocks));
+    put(request, "geometryBounds", json("[720, 0, -1100, 740, 15, -1080]"));
+    const Value v = json(velocity);
+    put(request, "initial", object({{"position", json(position)},
+                                    {"velocity", array({items(v).at(0), real(-0.0784000015258789), items(v).at(1)})},
+                                    {"yaw", integer_value(0)}}));
+    return object(request);
+}
+
+// The cases of a route's planned contacts, in order (null for a landing or ceiling hit).
+std::vector<std::string> planned_cases(const Value& best) {
+    std::vector<std::string> out;
+    for (const Value& c : items(key(key(key(best, "plan"), "vertical"), "contacts")))
+        if (const Value* name = get(fields(c), "case"); name && !is_null(*name)) out.push_back(as_text(*name));
+    return out;
+}
+
+// Real11's b11 and b13a, tops at 6.5 with 0.4 between them in player space over the lower b12: a run tick off b11, then
+// a step onto b13a from over b12 with no landing there. Upstream's 1.8.9 simulation stands on b13a after these 2 ticks.
+TEST(RelaxedAutomaticSearchTests, AGapBetweenTwoLevelTopsIsCrossedByAStepInTwoTicks) {
+    REQUIRE_WORKER();
+    const auto solve = [](const std::string& more) {
+        const std::string blocks = R"([{"id": "start", "boxes": [[730, 6, -1094, 731, 6.5, -1092]]},
+                                       {"id": "b12", "boxes": [[730, 5, -1092, 731, 6, -1091]]}, )" + more + "]";
+        return solve_relaxed(stair(blocks.c_str(), "[730.2569, 6.5, -1091.7846]", "[0.0917, 0.2740]"));
+    };
+    {
+        // Under a ceiling with 1.8 of room all along: nothing rises, so it is never met.
+        SCOPED_TRACE("ceiling");
+        const Value best = solve(R"({"id": "goal", "boxes": [[730, 6, -1091, 731, 6.5, -1090.5]]},
+                                    {"id": "lid", "boxes": [[728, 8.3, -1095, 733, 9, -1089]]})");
+        ASSERT_FALSE(is_null(best));
+        EXPECT_EQ(2, as_int(key(key(best, "plan"), "ticks")));
+        EXPECT_EQ(std::vector<std::string>{"normal_step"}, planned_cases(best));
+    }
+    {
+        // In the open, on the way to a goal past it. (Were b13a the goal, the one jump onto it would latch the pair and
+        // leave the step out: O1.)
+        SCOPED_TRACE("open");
+        const Value best = solve(R"({"id": "b13a", "boxes": [[730, 6, -1091, 731, 6.5, -1090.5]]},
+                                    {"id": "goal", "boxes": [[730, 6, -1087, 731, 6.5, -1086]]})");
+        ASSERT_FALSE(is_null(best));
+        EXPECT_EQ(std::vector<std::string>{"normal_step"}, planned_cases(best));
+        const Value contacts = key(key(key(best, "plan"), "vertical"), "contacts");
+        const auto step = std::find_if(items(contacts).begin(), items(contacts).end(), [](const Value& c) {
+            const Value* name = get(fields(c), "case");
+            return name && !is_null(*name);
+        });
+        ASSERT_NE(items(contacts).end(), step);
+        EXPECT_EQ(2, as_int(key(*step, "state")));
+    }
+}
+
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeading) {
     REQUIRE_WORKER();
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 2, 1, 2]]},

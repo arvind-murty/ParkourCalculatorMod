@@ -114,10 +114,10 @@ void SceneGeometry::build_reach() {
     lowest_top_ = std::numeric_limits<double>::infinity();
     for (const Face& f : faces_[direction(1, 1)]) lowest_top_ = std::min(lowest_top_, f.plane);
     for (Face& launch : faces_[direction(1, 1)]) {
-        // Step neighbours: higher tops with regions, near enough for one step.
+        // Step neighbours: other tops with regions, as high or higher, near enough for one step.
         const std::vector<Region> own = horizontal(launch, launch.cover);
         for (const Face* c : contact_faces_[direction(1, 1)])
-            if (launch.plane < c->plane && c->plane <= launch.plane + kTerminalFall + kStepHeight &&
+            if (c != &launch && launch.plane <= c->plane && c->plane <= launch.plane + kTerminalFall + kStepHeight &&
                 gap(own, horizontal(*c, c->cover)) <= kAirTick + kJumpTick)
                 launch.step_neighbours.push_back(c);
         reach_[launch.name] =

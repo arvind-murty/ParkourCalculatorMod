@@ -1211,10 +1211,10 @@ TEST(FaceTableTests, APretendFacesTableIsBuiltFromItsFeetAndAStandingOnesIsTheTo
     EXPECT_TRUE(pretend.walk_off.count("start"));  // the player falls onto the face under the pretend face
 }
 
-TEST(FaceTableTests, StepNeighboursAreHigherTopsOneStepAway) {
-    // From `low` (top 1), in player space: `step`'s cover meets low's and is 0.5 higher; `wide` is as high but 1.4 away
-    // (more than an air tick and a jump tick); `tall` meets it but is 4.6 higher, beyond a tick's fastest fall plus a
-    // step; `level` meets it at its height.
+TEST(FaceTableTests, StepNeighboursAreOtherTopsAsHighOrHigherOneStepAway) {
+    // From `low` (top 1), in player space: `step` is 0.5 higher and 0.4 away; `level` is as high and 0.4 away; `wide`
+    // is as high as step but 1.4 away (more than an air tick and a jump tick); `tall` is 4.6 higher, beyond a tick's
+    // fastest fall plus a step. Low is not its own neighbour.
     const Scene scene =
         box_scene(json("[[0, 0, 0, 1, 1, 1], [1.5, 0, 0, 2.5, 1.5, 1], [0, 0, 3, 1, 1.5, 4], "
                        "[-1.5, 0, 0, -0.5, 5.6, 1], [0, 0, -2, 1, 1, -1]]"),
@@ -1222,7 +1222,7 @@ TEST(FaceTableTests, StepNeighboursAreHigherTopsOneStepAway) {
                    {"level", integer_value(1)}});
     std::vector<std::string> names;
     for (const Face* f : scene_geometry(scene).face("low").step_neighbours) names.push_back(f->name);
-    EXPECT_EQ(std::vector<std::string>{"step"}, names);
+    EXPECT_EQ((std::vector<std::string>{"level", "step"}), names);
 }
 
 TEST(FaceTableTests, AMergedLaunchFaceMeasuresFromItsWholeRegions) {

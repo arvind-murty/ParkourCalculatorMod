@@ -386,7 +386,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   1. **Jumping** (a jump, ceiling hit, grind, corner jump cancel or slab boost): k = 1 to `max_takeoff_run_ticks()` =
      11 run ticks (a flat jump lasts 12 ticks), on top of the time bound; k = 0 is the
      expansion's own jump-now.
-  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face): k = 0 to 10, its walk-off input
+  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face, or a step onto a face as high as the
+     launch: up to 9 run ticks on the launch, one that leaves it, and the step): k = 0 to 10, its walk-off input
      (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.
      Built only onto a face a jump-now proposal lands on, before its screens (user: "walk-offs onto faces no jump-now
      reaches should not be built simply due to reachability"). It must leave its launch rectangle: see walk-off

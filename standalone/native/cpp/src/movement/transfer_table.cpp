@@ -76,6 +76,19 @@ std::vector<Variant> entered(const Face& face, double y, std::int64_t state, con
     return distinct(out);
 }
 
+// Each variant of `entries` (entered) with each way off the launch (`ways`, a walk-off's) on the same state, when the
+// two hold together: the player is over neither face. The way in's rows stay first, so its span and judged rectangle do.
+std::vector<Variant> off_and_entered(const std::vector<Variant>& ways, const std::vector<Variant>& entries) {
+    std::vector<Variant> out;
+    for (const Variant& entry : entries)
+        for (const Variant& way : ways) {
+            Variant both = entry;
+            both.rows = joined(entry.rows, way.rows);
+            if (rows_bound_regions(both.rows)) out.push_back(std::move(both));
+        }
+    return distinct(out);
+}
+
 // Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
 // next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
 // row is its span.
@@ -274,12 +287,18 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         return false;
     };
     // Ground steps rise from the launch face (or a pretend face over it) onto its step neighbours: a normal step by at
-    // most 0.6, a slab boost by more than 0.42 too. A corner jump cancel passes a convex corner of one and ends in the
-    // air at its jump tick at the take-off height; like a grind, it lands on any landing face its fall reaches. A
-    // two-input landing pairs only with the variants whose rows hold with it on its landing tick (under the underside,
-    // past the corner: `paired`).
+    // most 0.6, a slab boost by more than 0.42 too. A level step does not rise; it starts off the launch face too, by a
+    // way off it: from over the launch the player only walks on. A corner jump cancel passes a convex corner of one and
+    // ends in the air at its jump tick at the take-off height; like a grind, it lands on any landing face its fall
+    // reaches. A two-input landing pairs only with the variants whose rows hold with it on its landing tick (under the
+    // underside, past the corner: `paired`).
     for (const Face* neighbour : from.step_neighbours) {
         const double rise = neighbour->plane - top;
+        if (rise == 0 && launch.supported) {
+            const std::vector<TransferVariant> steps =
+                listed(off_and_entered(ways, entered(*neighbour, top, 0, "case:outside", After::top)));
+            if (!steps.empty()) ground.push_back(ground_move(GroundKind::level_step, *neighbour, steps));
+        }
         if (!(0 < rise && rise <= f32(.6))) continue;
         // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the
         // next state.
@@ -426,7 +445,12 @@ StartClass start_class(StartKind kind) {
 }
 
 StartClass start_class(GroundKind kind) {
-    return kind == GroundKind::slab_boost ? StartClass::jumping : StartClass::step;
+    switch (kind) {
+    case GroundKind::slab_boost: return StartClass::jumping;
+    case GroundKind::step: return StartClass::step;
+    case GroundKind::level_step: return StartClass::walk_off;
+    }
+    return StartClass::step;
 }
 
 }  // namespace pkc

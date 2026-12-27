@@ -52,11 +52,14 @@ enum class StartKind { jump, ceiling, grind, corner_jump_cancel, walk_off };
 // lower face `via` onto (or past) its step neighbour `higher` on the landing's grounded tick.
 enum class EndingKind { land, blip, blip_up, corner_blip, corner_blip_up };
 
-// A move that rises from the launch onto a step neighbour with no airborne start: a slab boost or a normal step.
-enum class GroundKind { slab_boost, step };
+// A move from the launch onto a step neighbour with no airborne start: a slab boost, a normal step up, or a normal step
+// onto a top as high as the launch (level_step), taken from over neither face: the run tick before it carried the
+// player off the launch, still grounded, and short of the neighbour (over it, the crossing is a walk-off's landing).
+enum class GroundKind { slab_boost, step, level_step };
 
 // How a transfer leaves its launch face after its run ticks: a jump (any jumping start, a slab boost included), a
-// walk-off (a fall, a one-input crossing or step-up included) or a walking step-up.
+// walk-off (a fall, a one-input crossing or step-up included, and a level step, which leaves the face by a run tick as
+// they do) or a walking step-up.
 enum class StartClass { jumping, walk_off, step };
 StartClass start_class(StartKind kind);
 StartClass start_class(GroundKind kind);
@@ -109,7 +112,8 @@ struct AirborneStart {
 };
 
 // One ground move onto its target's face (a step neighbour of the launch's face), with its airtime: 2 for a slab boost,
-// 1 for a normal step (its one grounded input). Its variants: a way into the target with the top rectangle it borders.
+// 1 for a normal step (its one grounded input). Its variants: a way into the target with the top rectangle it borders,
+// and for a level step a way off the launch on the same state.
 // `vertical` is its case's contact (and a slab boost's landing on the top) and `trace` its vertical trace from rest at
 // the launch's feet, which every variant shares.
 struct GroundMove {

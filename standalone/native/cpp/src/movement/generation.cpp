@@ -623,7 +623,8 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
 void ground_steps(const GenerationContext& context, const TransferTable& table, std::vector<MovementChoice>& out) {
     const SceneGeometry& geometry = context_geometry(context);
     for (const GroundMove& move : table.ground) {
-        const MovementCase c = move.kind == GroundKind::step ? MovementCase::normal_step : MovementCase::slab_boost;
+        const MovementCase c =
+            move.kind == GroundKind::slab_boost ? MovementCase::slab_boost : MovementCase::normal_step;
         const bool jumping = c == MovementCase::slab_boost;
         if (!context.wanted(start_class(move.kind), move.target, move.airtime)) continue;
         const Face& face = geometry.face(move.target.face);

@@ -82,7 +82,8 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts,
             double m = movement, y = position;
             bool valid = false;
             if (kind == MovementCase::normal_step) {
-                valid = grounded && !jumping && 0 < delta && delta <= kStepHeight + tolerance;
+                // No rise from over neither face: the Y phase drops the feet below the top, so its side is met.
+                valid = grounded && !jumping && 0 <= delta && delta <= kStepHeight + tolerance;
             } else if (kind == MovementCase::slab_boost) {
                 valid = grounded && jumping && m < delta && delta <= kStepHeight + tolerance;
             } else if (kind == MovementCase::blip || kind == MovementCase::blip_up ||
