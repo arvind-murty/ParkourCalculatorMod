@@ -2142,48 +2142,64 @@ TEST(BeatenArrivalTests, AnArrivalTheHardJumpLatchRefusesBeatsNone) {
     EXPECT_TRUE(latched.dropped.empty());
 }
 
-TEST(BeatenArrivalTests, AnArrivalByABlipUpIsComparedOnItsPretendFace) {
-    // The blip-up fixture's scene, its higher block the anchor: a jump down onto the floor before it blips up over it.
-    // That names the anchor, and the next frame starts from the pretend face over it, where the one after a run tick
-    // stands too.
+TEST(BeatenArrivalTests, AnArrivalAboveTheAnchorIsComparedOnItsPretendFace) {
+    // A jump down onto the floor that blips up over the anchor beside it, or onto the anchor that blips up past the
+    // corner of the block on it. Both name the anchor, and the next frame starts from the pretend face over it, where
+    // the one after a run tick stands too.
     REQUIRE_WORKER();
-    Object request = fields(arrival_scene());
-    put(request, "initial", json(R"({"position": [0.5, 2, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
-    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]},
-                                    {"id": "floor", "boxes": [[-4, 0, -3, 7, 0.25, 3]]},
-                                    {"id": "goal", "boxes": [[3, 0.25, -2, 3.125, 0.375, 2]]},
-                                    {"id": "finish", "boxes": [[9, 0, 0, 10, 0.25, 1]]}])"));
-    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"]})"));
-    Scene base = prepare_scene(object(request));
-    base.goal_face = kAnchor;
-    InteractionGate gate(base);
-    const auto blip_up = [&](std::size_t runs) {
-        const Program before = test::generated(base, std::vector<test::GeneratedMove>(runs, {false, "start"}));
-        GenerationContext context;
-        context.program = std::make_shared<const Program>(before);
-        context.state = boundary_state(before);
-        context.cases = std::set<MovementCase>{MovementCase::blip_up};
-        context.scene = std::make_shared<const GenerationScene>(base);
-        context.launch = AnchorScene(base).launch_of(before);
-        for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
-            if (std::optional<Program> p = append_choice(before, c)) {
-                p->terminal_support = kAnchor;
-                if (!gate.check_program(std::make_shared<const Program>(*p))) return *p;
-            }
-        throw std::out_of_range("no blip-up onto the anchor");
+    struct Case {
+        MovementCase kind;
+        const char *blocks, *velocity;
     };
-    const Program first = blip_up(0), later = blip_up(1);
-    // The later one ends where the first one's own solve does.
-    const SearchNotes notes =
-        test::node_solve(base, first, {Axis::x, ObjectiveSense::maximize, std::nullopt}).evaluation.program.notes;
-    const std::vector<double>&at = notes.decision_point.value(), &speed = notes.decision_velocity.value();
-    const auto ending = [&](const Program& p) {
-        return Arrival{to_value(p), at.at(0), speed.at(0), "", at.at(1), speed.at(1)};
-    };
-    const ArrivalTree t{{ending(first), ending(later)}, {}, object(request)};
-    const ArrivalRun r = arrival_run(run_tree(t.tree()));
-    EXPECT_EQ((Names{arrival_name(to_value(first))}), r.resolved);
-    EXPECT_EQ((NameSet{arrival_name(to_value(later))}), r.dropped);
+    for (const Case& c : {Case{MovementCase::blip_up, R"([{"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]},
+                                                          {"id": "floor", "boxes": [[-4, 0, -3, 7, 0.25, 3]]},
+                                                          {"id": "goal", "boxes": [[3, 0.25, -2, 3.125, 0.375, 2]]},
+                                                          {"id": "finish", "boxes": [[9, 0, 0, 10, 0.25, 1]]}])",
+                               "[0.25, -0.0784000015258789, 0]"},
+                          Case{MovementCase::corner_blip_up, R"([{"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]},
+                                                                 {"id": "goal", "boxes": [[-4, 0, -3, 7, 1, 3]]},
+                                                                 {"id": "post", "boxes": [[3, 1, 0, 3.25, 1.125, 0.55]]},
+                                                                 {"id": "finish", "boxes": [[9, 0, 0, 10, 1, 1]]}])",
+                               "[0.25, -0.0784000015258789, 0.1]"}}) {
+        SCOPED_TRACE(static_cast<int>(c.kind));
+        Object request = fields(arrival_scene());
+        put(request, "initial",
+            object({{"position", json("[0.5, 2, 0.5]")}, {"velocity", json(c.velocity)}, {"yaw", integer_value(-90)}}));
+        put(request, "blocks", json(c.blocks));
+        put(request, "movementSearch", json(R"({"types": ["normal", "stepping"]})"));
+        Scene base = prepare_scene(object(request));
+        base.goal_face = kAnchor;
+        InteractionGate gate(base);
+        const Face& anchor = scene_geometry(base).face(kAnchor);
+        const auto above = [&](std::size_t runs) {
+            const Program before = test::generated(base, std::vector<test::GeneratedMove>(runs, {false, "start"}));
+            GenerationContext context;
+            context.program = std::make_shared<const Program>(before);
+            context.state = boundary_state(before);
+            context.cases = std::set<MovementCase>{c.kind};
+            context.scene = std::make_shared<const GenerationScene>(base);
+            context.launch = AnchorScene(base).launch_of(before);
+            for (const MovementChoice& choice : generate_choices(MovementType::stepping, context))
+                if (std::optional<Program> p = append_choice(before, choice); p && goal_arrival(*p, anchor)) {
+                    p->terminal_support = kAnchor;
+                    if (!gate.check_program(std::make_shared<const Program>(*p))) return *p;
+                }
+            throw std::out_of_range("no arrival above the anchor");
+        };
+        const Program first = above(0), later = above(1);
+        ASSERT_LT(anchor.plane, first.profile.position.back());
+        // The later one ends where the first one's own solve does.
+        const SearchNotes notes =
+            test::node_solve(base, first, {Axis::x, ObjectiveSense::maximize, std::nullopt}).evaluation.program.notes;
+        const std::vector<double>&at = notes.decision_point.value(), &speed = notes.decision_velocity.value();
+        const auto ending = [&](const Program& p) {
+            return Arrival{to_value(p), at.at(0), speed.at(0), "", at.at(1), speed.at(1)};
+        };
+        const ArrivalTree t{{ending(first), ending(later)}, {}, object(request)};
+        const ArrivalRun r = arrival_run(run_tree(t.tree()));
+        EXPECT_EQ((Names{arrival_name(to_value(first))}), r.resolved);
+        EXPECT_EQ((NameSet{arrival_name(to_value(later))}), r.dropped);
+    }
 }
 
 TEST(BeatenArrivalTests, AStoppedRunDropsTheSameArrivals) {
