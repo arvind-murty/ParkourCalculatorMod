@@ -330,6 +330,43 @@ TEST(EncounterTests, AJumpsStretchHoldsItsRunTicks) {
     EXPECT_EQ((Segments{{0, 2}, {2, 6}, {6, 12}}), landing_segments(profile, 12, "start"));
 }
 
+TEST(EncounterTests, AStepOntoAFaceStartsTheNextJumpsStretch) {
+    // A run tick on the start, a normal step onto "top" (input 1), two run ticks there, then a jump landing on "goal" at
+    // tick 7: the jump's stretch starts at state 2, its first grounded tick on "top". A blip at input 4 that lands on
+    // "low" and steps onto "top" does the same at state 5.
+    using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
+    const auto profile = [](MovementCase kind, std::int64_t input, std::vector<bool> grounded,
+                            const std::vector<std::pair<std::int64_t, const char*>>& landings) {
+        VariantProfile out;
+        out.grounded = std::move(grounded);
+        CaseEvent c;
+        c.type = MovementType::stepping;
+        c.movement_case = kind;
+        c.input = input;
+        c.face = "top";
+        if (kind == MovementCase::blip) c.lower_face = "low";
+        out.case_events = {c};
+        for (const auto& [offset, face] : landings) {
+            ContactEvent e;
+            e.axis = Axis::y;
+            e.direction = -1;
+            e.offset = offset;
+            e.role = ContactRole::landing;
+            e.face = face;
+            out.contact_events.push_back(std::move(e));
+        }
+        return out;
+    };
+    EXPECT_EQ((Segments{{0, 2}, {2, 8}}),
+              landing_segments(profile(MovementCase::normal_step, 1, {true, true, true, true, true, false, false, false, true},
+                                       {{0, "start"}, {2, "top"}, {3, "top"}, {7, "goal"}}),
+                               8, "start"));
+    EXPECT_EQ((Segments{{0, 5}, {5, 10}}),
+              landing_segments(profile(MovementCase::blip, 4, {true, true, false, false, false, true, true, true, false, false, true},
+                                       {{0, "start"}, {5, "top"}, {6, "top"}, {9, "goal"}}),
+                               10, "start"));
+}
+
 // p3a1/i78's shape: land on B1 at input 10, jump and land on B2 (player-space top X -0.3..1.3, Z 3.7..4.7, cut short
 // by the wall B3 whose Z- face is the plane Z 4.7) at input 21, the program's last input, on its rectangle `b2`.
 VariantProfile two_landings(const Region& b2 = {-.3, 4.0, 1.3, 4.7}) {

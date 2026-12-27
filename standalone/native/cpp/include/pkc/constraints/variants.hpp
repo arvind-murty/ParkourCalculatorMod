@@ -25,7 +25,7 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 50;  // the variants' generation policy version
+inline constexpr std::int64_t kGenerationPolicy = 51;  // the variants' generation policy version
 inline constexpr std::int64_t kVariantStateVersion = 25;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
@@ -184,8 +184,8 @@ private:
 };
 
 // The landing stretches [begin, end) up to `through`: cut where the profile lands or steps. A jump's run ticks on the
-// face it leaves (`start_face` before any landing) are part of its stretch, so it runs from the first grounded tick
-// after the landing on that face through its own landing tick.
+// face it leaves (`start_face` before any landing) are part of its stretch, so it runs from the first grounded tick on
+// that face, landed or stepped onto, through its own landing tick.
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile, std::int64_t through,
                                                                      const std::string& start_face);
 
