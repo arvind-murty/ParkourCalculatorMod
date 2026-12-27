@@ -167,8 +167,8 @@ wholly in front of the plane and not past an end.
 
 **The switch window** decides where corners sit (`switch_window`; a top or underside's
 is the hit's stretch). A stretch is one jump (`landing_segments`): from the first grounded
-tick on the face it leaves, landed or stepped onto, its run ticks there included, through
-its own landing tick. At a landing ending the hit's stretch (the standing at the
+tick on the face it leaves, landed or stepped onto, its run ticks there included (a step
+over a notch of that face is one), through its own landing tick. At a landing ending the hit's stretch (the standing at the
 stretch's end): its rectangle beyond the face, the hit's stretch, corners starting at
 the hit tick and climbing both ways; in front of it (before), the next stretch, starting
 at the landing tick (z-facing) or the one after it (x-facing) and climbing forward only;

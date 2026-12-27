@@ -487,25 +487,34 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
                                                                      const std::string& start_face) {
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
-    // A normal step ends grounded on its higher top, where the next jump's stretch starts.
-    for (const CaseEvent& c : profile.case_events)
-        if (c.movement_case == MovementCase::normal_step && c.face && c.input + 1 < through) cuts.insert(c.input + 1);
-    std::string stood = start_face;  // the face the player stands on: last landed on, or stepped onto
-    std::int64_t since = 0;
-    for (const ContactEvent& e : profile.contact_events) {
-        if (!ends_stretch(e)) continue;
-        for (const CaseEvent& c : profile.case_events)
-            if (const Stepping s = stepping(c); s.after == After::top && s.face && since <= s.state && s.state <= e.offset)
-                stood = *s.face, since = s.state;
-        // A run tick lands too, on the face the player already stands on: it belongs to the jump it runs up to.
-        const auto from = static_cast<std::size_t>(e.offset);
-        const bool run = e.role == ContactRole::landing && from < profile.grounded.size() && profile.grounded[from] &&
-                         e.face && *e.face == stood;
-        stood = e.face.value_or("");
-        since = e.offset + 1;
-        if (run) continue;
-        const std::int64_t cut = e.offset + 1;
-        if (0 < cut && cut < through) cuts.insert(cut);
+    // Every way onto a face, by the state after it. A step on the ground cuts like a landing; the other cases that end
+    // grounded are cut below. A case that ends above a face, with nothing under the feet, stands on none.
+    struct Arrival {
+        std::int64_t state;
+        std::string face;
+        bool lands;
+    };
+    std::vector<Arrival> arrivals;
+    for (const ContactEvent& e : profile.contact_events)
+        if (ends_stretch(e)) arrivals.push_back({e.offset + 1, e.face.value_or(""), true});
+    for (const CaseEvent& c : profile.case_events) {
+        const Stepping s = stepping(c);
+        const bool over = c.movement_case == MovementCase::step_over;
+        const bool above = over || c.movement_case == MovementCase::blip_up || c.movement_case == MovementCase::corner_blip ||
+                           c.movement_case == MovementCase::corner_blip_up;
+        if (above) arrivals.push_back({s.state, "", over});
+        else if (s.after == After::top && s.face)
+            arrivals.push_back({s.state, *s.face, c.movement_case == MovementCase::normal_step});
+    }
+    std::stable_sort(arrivals.begin(), arrivals.end(), [](const Arrival& a, const Arrival& b) { return a.state < b.state; });
+    std::string stood = start_face;  // the face the player stands on
+    for (const Arrival& a : arrivals) {
+        // A run tick, over a notch too, arrives on the face the player already stands on: it belongs to the jump it runs
+        // up to.
+        const auto from = static_cast<std::size_t>(a.state - 1);
+        const bool run = from < profile.grounded.size() && profile.grounded[from] && !a.face.empty() && a.face == stood;
+        stood = a.face;
+        if (a.lands && !run && 0 < a.state && a.state < through) cuts.insert(a.state);
     }
     const auto end = std::min<std::int64_t>(through, static_cast<std::int64_t>(profile.grounded.size()));
     for (std::int64_t t = 1; t < end; ++t)
