@@ -483,12 +483,19 @@ double violation(const ConstraintVariants& owner, const std::vector<ConstraintRo
 
 }  // namespace
 
-std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
-                                                                     std::int64_t through) {
+std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile, std::int64_t through,
+                                                                     const std::string& start_face) {
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
+    std::string stood = start_face;  // the face last landed on
     for (const ContactEvent& e : profile.contact_events) {
         if (!ends_stretch(e)) continue;
+        // A run tick lands too, on the face the player already stands on: it belongs to the jump it runs up to.
+        const auto from = static_cast<std::size_t>(e.offset);
+        const bool run = e.role == ContactRole::landing && from < profile.grounded.size() && profile.grounded[from] &&
+                         e.face && *e.face == stood;
+        stood = e.face.value_or("");
+        if (run) continue;
         const std::int64_t cut = e.offset + 1;
         if (0 < cut && cut < through) cuts.insert(cut);
     }
@@ -508,7 +515,7 @@ VariantProfile variant_profile(const Profile& profile) {
 SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
                            const Envelopes& envelopes, const std::vector<std::array<double, 2>>& positions,
                            std::int64_t through, std::int64_t hit, const std::string& start_face) {
-    const std::vector<std::pair<std::int64_t, std::int64_t>> stretches = landing_segments(profile, through);
+    const std::vector<std::pair<std::int64_t, std::int64_t>> stretches = landing_segments(profile, through, start_face);
     std::size_t k = 0;  // the hit's stretch
     while (k + 1 < stretches.size() && stretches[k].second <= hit) ++k;
     const std::int64_t begin = stretches.at(k).first, end = stretches.at(k).second;
@@ -1257,6 +1264,11 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
 }
 
 }  // namespace
+
+bool rehits_corner(const ConstraintVariants& owner, const Obstacle& hit) {
+    const Face& face = owner.geometry().face(hit.face);
+    return face.axis != 1 && rehit_of(owner, face, hit.tick, hit.position).has_value();
+}
 
 std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const VariantItem& unprepared,
                                               VariantCursor& cursor, const Envelopes& envelopes) {

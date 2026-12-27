@@ -25,7 +25,7 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 49;  // the variants' generation policy version
+inline constexpr std::int64_t kGenerationPolicy = 50;  // the variants' generation policy version
 inline constexpr std::int64_t kVariantStateVersion = 25;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
@@ -134,6 +134,9 @@ public:
     const Obstacles& obstacles() const { return obstacles_; }
     // pkc::obstacle_key on this solve
     Obstacle obstacle_key(const std::string& face, std::int64_t tick, const std::array<double, 3>& position) const;
+    // Whether `hit`, on a path with these rows and turned corner faces, is a re-hit: the path keeps a corner of the face
+    // whose side the repair node would hold on through the hit's move. Once held that far, the same hit is none.
+    bool extends_corner(const Obstacle& hit, std::vector<ConstraintRow> fixed, std::vector<TurnedSide> turned) const;
     // The repair node avoiding `hit` on top of the path's `fixed` rows and `turned` corner faces, measured against
     // `reference`, the hitting branch's solved positions; `saved` resumes a saved one.
     std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
@@ -180,9 +183,11 @@ private:
     std::shared_ptr<const ConditionedEnvelopes> active_analysis_;
 };
 
-// The landing stretches [begin, end) up to `through`: cut where the profile lands or steps.
-std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
-                                                                     std::int64_t through);
+// The landing stretches [begin, end) up to `through`: cut where the profile lands or steps. A jump's run ticks on the
+// face it leaves (`start_face` before any landing) are part of its stretch, so it runs from the first grounded tick
+// after the landing on that face through its own landing tick.
+std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile, std::int64_t through,
+                                                                     const std::string& start_face);
 
 // Where a hit's corners may sit: the corner moves' ticks [lo, hi], the tick corners start from, and whether they climb
 // forward only; and what deferral reads (docs/design/AVOIDANCE_PASSAGES.md#deferred-clips).
@@ -207,7 +212,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.
 Obstacle obstacle_key(const VariantProfile& profile, std::int64_t through, const std::string& face, std::int64_t tick,
-                      const std::array<double, 3>& position);
+                      const std::array<double, 3>& position, const std::string& start_face);
 
 // The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
 std::string interaction_context_key(const Envelopes& envelopes);
