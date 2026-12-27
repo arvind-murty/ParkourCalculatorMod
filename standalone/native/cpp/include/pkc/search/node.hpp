@@ -30,18 +30,12 @@ struct NodeFrame {
     std::int64_t frame_id = 0;
     std::string goal_face;  // the frame's goal: a landing on this face
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
-    std::string comparison_context_id;
-    TickPeers tick_peers;
-    // Whether the frame already holds comparisonContextId: run_bound reads it before tick_label first sets it.
-    mutable bool comparison_context_set = false;
-    std::int64_t tick_peer_revision = 0;
     std::optional<std::int64_t> incumbent;  // the ticks of the state's best
     std::optional<std::int64_t> frame_best;  // best_arrival
     std::optional<std::string> expanding_node;    // the decision node of the program the frontier is expanding
     std::set<std::string> hard_latches;  // the latched anchor pairs, "source→target"
     TransferBounds transfers;
     std::int64_t latch_revision = 0;
-    bool minimum_run_pruning = false;
     GuidePlan guide_plan;
     MotionBound motion;
     BackwardRules backward_rules;  // the anchor policy's, every rule off when it has none
@@ -50,16 +44,13 @@ struct NodeFrame {
     SearchCaps caps;
     std::vector<MovementType> types;
     std::optional<DecisionPolicy> policy_context;
-    mutable std::set<std::string> excluded_runs;  // candidates of this frame already in minimumRunExclusions
+    mutable std::set<std::string> reserved_finishes;  // candidates of this frame already in finishReserves
 };
 
 // State changes of dfs screens and eligibility, in call order.
 struct NodeEffects {
     std::vector<TimeBoundExclusion> time_bound_exclusions;
-    std::vector<MinimumRunExclusion> minimum_run_exclusions;
-    std::vector<std::pair<std::string, ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
-    std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
-    bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
+    std::vector<FinishReserve> finish_reserves;
 };
 
 enum class ExclusionScope { owned_proposal };
@@ -82,10 +73,24 @@ struct ScreenBatch {
     std::int64_t screened = 0, policy_rejections = 0;
 };
 
+// A solved landing the search expanded, an anchor arrival whose frame started included: what a slower one is compared
+// with (beaten_by).
+struct SolvedLanding {
+    std::int64_t frame = 0;
+    std::string node;          // its decision node
+    EntryKey face;             // where it stands, a pretend face its own (face_key)
+    std::int64_t reached = 0;  // the anchors it reached, over the whole route
+    std::shared_ptr<Program> program;
+};
+
 struct NodeSearch {
     NodeFrame frame;
     InteractionGate* gate = nullptr;
     const AnchorScene* anchors = nullptr;
+    const std::vector<SolvedLanding>* landings = nullptr;  // every one so far, of any frame; null compares none
+    // Test seam: whether the faster program can land where the slower one does, at least as fast, in place of
+    // beaten_by's solves.
+    std::function<bool(const Program& faster, const Program& slower)> lands_fn;
     // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
     std::function<std::vector<MovementChoice>(MovementType kind, const GenerationContext& context)> choices_fn;
     // Test seam: a proposal's screen proof (none passes it) in place of screen's own checks. Setting it also skips the
@@ -98,7 +103,6 @@ struct NodeSearch {
 
     std::optional<ExclusionProof> time_bound(const Program& program) const;
     std::optional<ExclusionProof> hard_bound(const Program& program) const;
-    std::optional<ExclusionProof> run_bound(Program& program, NodeEffects& effects) const;
     void reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const;
     std::optional<ExclusionProof> reserve_slower(Program& program, NodeEffects& effects) const;
     bool eligible(Program& program, NodeEffects& effects) const;
@@ -252,8 +256,9 @@ EntryKey face_key(const Launch& launch);
 
 // The run counts a transfer of `start` may have before it (first > last: none). An ordinary decision's own expansion
 // builds the jumps at 0 run ticks, so a jumping transfer has 1 to max_takeoff_run_ticks(); a walk-off's walk-off
-// input is a grounded input, so 0 to one less; a step-up 0 or 1. A pretend face holds no runs: only a walk-off or
-// step-up at 0 (owner, 2026-12-24: "we need to jump or walk-off immediately").
+// input is a grounded input, so 0 to one less, and a low step-up's the same; a higher step-up 0 or 1, since more run-up
+// is a slab boost. A pretend face holds no runs: only a walk-off or step-up at 0 (owner, 2026-12-24: "we need to jump
+// or walk-off immediately").
 std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool pretend);
 
 // A transfer from a launch onto one landing face (faster_takeoff_entries): the face's key, how it leaves, the
@@ -267,8 +272,8 @@ struct TakeoffEntry {
 
 // Every transfer from `launch` onto another face, sorted by key, start class and airtime: each table start's
 // endings of every kind (land and the blip family) and the ground moves, whose generator the frame enables (a land
-// ending's is its start's, start_generator; a blip family ending's is stepping after a jump, corner jump cancel or
-// walk-off and ceiling after a ceiling hit or grind; a ground move's stepping). One entry per (face, start class,
+// ending's is its start's, start_generator; a blip family ending's is ceiling after a ceiling hit or grind and stepping
+// after any other start; a ground move's stepping). One entry per (face, start class,
 // airtime); none onto the launch face itself. A null launch is a program on no face (AnchorScene::takeoff_launch).
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<Launch>& launch,
                                                  const std::vector<MovementType>& types);
@@ -276,7 +281,7 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
 // A jump back onto its launch face measured by the natural-fit test with that face alone held, through the state its
 // landing's region rows bind (O11): the face and all the ticks to its first landing. A ceiling hit's hop is also
 // measured to its ceiling (`ceiling`; none when the hit binds at the decision itself, which is neutral), and its
-// landing's room runs through that ceiling.
+// landing's room runs through that ceiling. A pretend face over the launch face counts as it, at either end.
 struct HopFit {
     NaturalFit fit;
     std::string face;
@@ -309,7 +314,8 @@ struct ProposalRecord {
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
 };
 
-// A stopgap (user, 2026-12-25): the most jumps back onto one face that do not fit (O11) a program is restored through.
+// The most jumps back onto one face that do not fit (O11) a program is restored through (user, 2026-12-25). Past a
+// turnaround, where no landing is compared with a faster one (O14), nothing else ends a chain of them.
 inline constexpr std::int64_t kMostHeldHops = 3;
 
 // The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
@@ -344,5 +350,14 @@ GuideDistance guide_distance(const NodeSearch& search, const Program& program);
 bool solved(const Program& program);
 // Whether two siblings are both solved and end at one point with the same speeds.
 bool ends_alike(const Program& a, const Program& b);
+
+// The program as a landing the search compares by where it can land
+// (docs/design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped); none when it is not compared:
+// unsolved, a held take-off search, standing on no face, with no anchor left, or one whose own solve aimed past a
+// turnaround.
+std::optional<SolvedLanding> solved_landing(const NodeSearch& search, const Program& program);
+// The first landing with fewer ticks, on the same face with the same anchors reached, that can land where `slower` does
+// at least as fast; null when none can.
+const SolvedLanding* beaten_by(const NodeSearch& search, const SolvedLanding& slower);
 
 }  // namespace pkc

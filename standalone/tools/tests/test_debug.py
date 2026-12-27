@@ -75,6 +75,8 @@ class DebugReaderTests(unittest.TestCase):
                   window=[49, 66], start=56, forward=False, run=[169, 176],
                   stayBackStop=dict(phase=176, reason='past'),
                   options=[dict(kind='corner', direction=1, ordinal=0, tick=56, start=True, cost=1.67,
+                                rows=[ROW, CORNER]),
+                           dict(kind='corner', direction=0, ordinal=1, tick=56, start=True, cost=2.,
                                 rows=[ROW, CORNER])],
                   cornersRuledOut=[dict(tick=55, direction=-1, ordinal=0, rows=[ROW | dict(t1=55)])]),
             event('encounter', faces=['b7 Z-'], hitTick=57, hitPosition=[1.29, 3.3, 15.6375], stretch=[49, 61],
@@ -91,8 +93,11 @@ class DebugReaderTests(unittest.TestCase):
         self.assertIn('  expands 4f53cda1', decision)
         self.assertIn('  stay back run: tick 56 phase X to tick 58 phase Z', encounter)
         self.assertIn('  stay back not built: past at tick 58 phase Z', encounter)
-        self.assertIn('  1. corner + #0 at t56 (start), cost 1.670000: B7 Z-: Z ≤ 15.6374 at t56; X ≥ 1.3001 at t57',
-                      encounter)
+        self.assertIn('  1. corner past the + end at t56 (start), cost 1.670000: B7 Z-: Z ≤ 15.6374 at t56; '
+                      'X ≥ 1.3001 at t57', encounter)
+        self.assertTrue(any(line.startswith('  2. corner through gap 1 at t56') for line in encounter))
+        self.assertTrue(any(line.startswith('  ruled out by reachability: corner past the - end at t55:')
+                            for line in encounter))
         self.assertIn('  re-hit: extends the corner onto B7 X+ held through state 57', rehit)
         self.assertIn('  1. extend (start), cost 0.000000: B7 Z-: X ≥ 1.3001 at t58', rehit)
         self.assertIn("  holds B6+B7 X+'s side after B7 Z-'s corner, from state 70", turned)

@@ -28,7 +28,8 @@ struct EnumNames<SearchEventKind> {
         {SearchEventKind::accepted, "accepted"}, {SearchEventKind::arrival_seen, "arrival_seen"},
         {SearchEventKind::backtrack, "backtrack"}, {SearchEventKind::candidate_exclusion, "candidate_exclusion"},
         {SearchEventKind::choose, "choose"}, {SearchEventKind::descendant_failed, "descendant_failed"},
-        {SearchEventKind::dispatch, "dispatch"}, {SearchEventKind::duplicate, "duplicate"},
+        {SearchEventKind::dispatch, "dispatch"}, {SearchEventKind::dropped, "dropped"},
+        {SearchEventKind::duplicate, "duplicate"},
         {SearchEventKind::emitted, "emitted"}, {SearchEventKind::expanded, "expanded"},
         {SearchEventKind::frame_end_confirmed, "frame_end_confirmed"},
         {SearchEventKind::frame_end_rejected, "frame_end_rejected"}, {SearchEventKind::frame_root, "frame_root"},
@@ -40,7 +41,7 @@ struct EnumNames<SearchEventKind> {
         {SearchEventKind::node_solved, "node_solved"},
         {SearchEventKind::open, "open"}, {SearchEventKind::policy_rejected, "policy_rejected"},
         {SearchEventKind::policy_rejected_at_take, "policy_rejected_at_take"},
-        {SearchEventKind::preparation_deferral, "preparation_deferral"}, {SearchEventKind::queued, "queued"},
+        {SearchEventKind::queued, "queued"},
         {SearchEventKind::queued_alternative, "queued_alternative"},
         {SearchEventKind::released, "released"}, {SearchEventKind::reserve_retired, "reserve_retired"},
         {SearchEventKind::restore_node_alternative, "restore_node_alternative"},
@@ -66,6 +67,13 @@ template <class R, class V>
 void describe(R& p, V& v, FrameParent*) {
     v.req("frame", p.frame);
     v.req("candidate", p.candidate);
+}
+
+PKC_RECORD(BeatenBy);
+template <class R, class V>
+void describe(R& b, V& v, BeatenBy*) {
+    v.req("frame", b.frame);
+    v.req("node", b.node);
 }
 
 template <class R, class V>

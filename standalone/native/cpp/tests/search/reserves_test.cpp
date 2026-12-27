@@ -48,10 +48,18 @@ std::vector<const Program*> restore_by_walking(Continuation& state, const std::v
     if (!state.alternatives) return {};
     std::set<std::string> succeeded;
     if (state.succeeded_nodes) succeeded.insert(state.succeeded_nodes->begin(), state.succeeded_nodes->end());
+    const auto waits_on_dropped = [&](const HeldAlternative& held) {
+        const Names& dropped = *state.dropped_nodes;
+        return held.watch && std::any_of(held.watch->begin(), held.watch->end(), [&](const NodeId& n) {
+            return n && std::find(dropped.begin(), dropped.end(), *n) != dropped.end();
+        });
+    };
     std::vector<std::size_t> waiting;
     for (std::size_t i = 0; i < state.alternatives->items.size(); ++i) {
         const auto& [node, held] = state.alternatives->items[i];
-        if (held.next < static_cast<std::int64_t>(held.programs.size()) && !succeeded.count(node)) waiting.push_back(i);
+        if (held.next < static_cast<std::int64_t>(held.programs.size()) && !succeeded.count(node) &&
+            !waits_on_dropped(held))
+            waiting.push_back(i);
     }
     if (waiting.empty()) return {};
     {
@@ -98,7 +106,7 @@ std::vector<const Program*> restore_by_walking(Continuation& state, const std::v
         for (const SideReserve& reserve : *state.side_reserves)
             for (const Program& program : reserve.programs) live(program);
     for (const auto& [_, held] : state.alternatives->items)
-        if (held.behind && held.next == 0 &&  // dropped once a node it waits on succeeded
+        if (held.behind && held.next == 0 && !waits_on_dropped(held) &&  // or once a node it waits on succeeded
             std::none_of(held.watch->begin(), held.watch->end(), [&](const NodeId& n) { return n && succeeded.count(*n); }))
             live(held.programs.at(0));
     std::vector<const Program*> restored;
@@ -142,6 +150,7 @@ struct Search {
         state.decision_parents.emplace();
         state.alternatives.emplace();
         state.succeeded_nodes.emplace();
+        state.dropped_nodes.emplace();
         state.side_reserves.emplace();
         reserves.emplace(state);
         for (const auto& [node, parent] : parents) reserves->link(node, parent);
@@ -320,6 +329,70 @@ TEST(ReservesTests, AHeldSiblingIsDroppedOnceAnArrivalBelowTheExpandedOneIsValid
     EXPECT_EQ(Names{"r"}, s.restore());
 }
 
+TEST(ReservesTests, AReserveGoesWithAnyDroppedNodeItWaitsOn) {
+    for (const bool other_dies_first : {false, true}) {
+        SCOPED_TRACE(other_dies_first);
+        Search s({{"P", {}}, {"A", "P"}, {"B", "P"}, {"C", "P"}});
+        for (const char* node : {"A", "B", "C"}) s.queue(node);
+        s.hold("both", {"A", "B"});
+        s.hold("B only", {"B"});
+        s.hold("P's", {"P"});
+        if (other_dies_first) {
+            s.take("B");
+            EXPECT_EQ(Names{"B only"}, s.restore());
+            s.take("B only");
+        }
+        s.state.pending.erase(s.state.pending.begin());  // A left the queue for its group
+        const std::vector<Reserves::Gone> gone = s.reserves->drop("A");
+        ASSERT_EQ(1u, gone.size());
+        EXPECT_EQ("both", node_id(*gone[0].program));
+        EXPECT_EQ("A", gone[0].waited_on);
+        EXPECT_TRUE(s.reserves->dropped(NodeId{"A"}));
+        EXPECT_TRUE(s.reserves->dropped(NodeId{"both"}));
+        EXPECT_FALSE(s.reserves->dropped(NodeId{"B"}));
+        s.hold("late", {"A"});  // held after the drop
+        s.reserves->restore({}, by_rank);
+        EXPECT_EQ(0, s.live("A"));
+        while (!s.state.pending.empty()) {
+            const std::string node = node_id(s.state.pending.begin()->second).value();
+            EXPECT_TRUE(node != "both" && node != "late") << node;
+            s.take(node);
+            s.restore();
+        }
+        // The decision before was not dropped: what waits on it came back.
+        EXPECT_EQ(1, s.state.alternatives->find("held P's")->next);
+        EXPECT_EQ(0, s.state.alternatives->find("held both")->next);
+        EXPECT_EQ(0, s.state.alternatives->find("held late")->next);
+    }
+}
+
+TEST(ReservesTests, ADroppedNodesHeldSiblingsAndWhatWaitsOnThemGoToo) {
+    // The held sibling was live work at its node, under another decision: that decision no longer waits for it.
+    Search s({{"A", {}}, {"B", {}}, {"expanded", "A"}, {"held", "B"}, {"next", "B"}});
+    s.queue("expanded");
+    s.hold("next", {"held"});
+    s.hold("r", {"B"});
+    HeldAlternative sibling = reserve({at("held")}, Watch{"expanded"});
+    sibling.behind = Names{"expanded"};
+    s.reserves->hold("sibling", sibling);
+    EXPECT_EQ(1, s.live("B"));
+    s.state.pending.clear();
+    const std::vector<Reserves::Gone> gone = s.reserves->drop("expanded");
+    ASSERT_EQ(2u, gone.size());
+    EXPECT_EQ("held", node_id(*gone[0].program));
+    EXPECT_EQ("expanded", gone[0].waited_on);
+    EXPECT_EQ("next", node_id(*gone[1].program));
+    EXPECT_EQ("held", gone[1].waited_on);
+    EXPECT_EQ(Names{"r"}, s.restore());
+    EXPECT_EQ(0, s.live("held"));
+    // Dropped again, nothing is counted twice; a saved state keeps it.
+    Continuation saved = test::saved_and_resumed(s.state);
+    Reserves again(saved);
+    EXPECT_TRUE(again.dropped(NodeId{"held"}));
+    EXPECT_EQ(s.live("B"), again.live("B"));
+    EXPECT_TRUE(again.restore({}, by_rank).empty());
+}
+
 TEST(ReservesTests, FrameWorkKeepsItsNodeAlive) {
     Search s({{"A", {}}});
     s.queue("A");
@@ -483,7 +556,13 @@ struct RandomSearch {
                 left = node_id(solved.front().program);
                 solved.erase(solved.begin());
             }
-            search.reserves->finish_at_restore(left);
+            if (!random.randbelow(6)) {  // a faster landing beat it
+                const std::size_t went = search.reserves->drop(left.value()).size();
+                seen["dropped"] += 1;
+                seen["went with it"] += went > 0;
+            } else {
+                search.reserves->finish_at_restore(left);
+            }
             if (g.members.empty() && g.solutions.empty() && g.kept.empty()) s.group.reset();
             return;
         }
@@ -550,7 +629,7 @@ TEST(ReservesTests, RandomSearchesRestoreAsAWalkFromEveryLiveProgramDoes) {
     }
     for (const char* name : {"returned together", "moved", "revived", "several nodes", "held on dead nodes",
                              "held twice under one key", "held side", "success", "resumed in progress",
-                             "grouped"})
+                             "grouped", "dropped", "went with it"})
         EXPECT_GT(seen[name], 0) << name;
 }
 

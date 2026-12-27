@@ -839,7 +839,8 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     o.defer_last_movement = defer;
     Profile& profile = o.profile.emplace();
     profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
-        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor"}])"), "contactEvents");
+        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "plane": 1, "face": "floor"}])"),
+        "contactEvents");
     // The landing's rectangle, as generation writes it.
     profile.position_constraints =
         finite_rows(1, {-1., -1., 1., 1.}, contact_region_offset(profile.contact_events[0]));

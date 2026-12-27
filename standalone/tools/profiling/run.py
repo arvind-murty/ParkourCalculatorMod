@@ -70,16 +70,15 @@ def main():
     result = report['result']
     best, dfs = result['best'], result['searchState']['dfs']
     stop = write_trace(args.output, report, [])
-    deferrals = dfs.get('minimumRunExclusions', [])
+    reserves = dfs.get('finishReserves', [])
     summary = dict(
         ticks=best['plan']['ticks'] if best else None,
         objective=best['candidate']['objective'] if best else None,
         firstFullSolutionSeconds=dfs.get('firstFullSolutionSeconds'),
         searchSeconds=result['elapsedSeconds'], work=result['work'], expandedPrefixes=result['expandedPrefixes'],
         termination=result['termination'], stop=stop,
-        runDeferrals=len(deferrals), runRestorations=sum(bool(v.get('restored')) for v in deferrals),
+        finishReserves=len(reserves), finishRestorations=sum(bool(v.get('restored')) for v in reserves),
         unresolvedBranches=result.get('anchorSearch', {}).get('unresolvedBranches', 0),
-        comparisonWork=dfs.get('comparisonWork', {}),
         interactionMetrics=result.get('interactionGate', {}).get('metrics', {}),
         relaxationChecks=result.get('interactionGate', {}).get('relaxation', {}),
         transferTimeBounds=dfs.get('transferTimeBounds', {}),

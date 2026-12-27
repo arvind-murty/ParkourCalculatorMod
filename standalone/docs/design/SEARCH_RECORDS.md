@@ -70,6 +70,7 @@ The frontier's events carry the program's `node`:
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue, or before its expansion (`proof`). |
 | `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` its runner-ups `{candidate, node}`, solved with it and expanded with its sibling group, with no `node_solved` of their own; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `sibling_ranked` | Its sibling group was ranked ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)): `guide` the face of its guide, `guideDistance` its distance to it in blocks, `kept` whether it is expanded or held, and for a duplicate `sameEnd`, the node of the expanded sibling it ends like. Written for every solution of a group with two or more. `candidate` is the solved program's own id and `source` the id it was taken under, since a held one is later `released`, and expanded, under its own. Of a frame's sibling arrivals only the held ones get one, with `kept` and `sameEnd` alone. |
+| `dropped` | It left the search for good ([O14](ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)): a faster landing beat it, `beatenBy` (`{frame, node}`), or it waited on a dropped one, `waitedOn` (its node). A dropped solution of a ranked group has its `sibling_ranked` before it, with `kept` false. A take-off reserve made after the drop has its `dropped` right after its `runs_reserved`. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant joined its forwards' sibling group or was queued (`queued`), or was held behind slack forwards (`held`), its `outcome`. |
@@ -79,11 +80,11 @@ The node-solve and expansion events use the id the program had when taken, befor
 its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
 `candidate_exclusion`, `restore_run`, `queued_alternative` (a leg's alternative queued beside it, `source` the leg), `frame_end_rejected`, `frame_end_confirmed`, `choose`,
 `incumbent`) with the transition's fields, plus `frame_root` for each frame's initial programs, `arrival_seen` for an
-emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with the bound's proof at a restore, without one
+emitted duplicate, `reserve_retired` (with the bound's proof at a restore, without one
 when a validated finish retires it) and `descendant_failed`. A scored arrival's
 DFS record id is a score key: those events name the program's candidate id and keep the record id as `record`.
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
-`held_hop_limit`, `higher_ticks_without_structural_advantage`, `initial_jump_inputs`, `stage_policy`), where the
+`held_hop_limit`, `initial_jump_inputs`, `stage_policy`), where the
 saved exclusion only says `search_policy`.
 
 ## Quantities for research
@@ -105,8 +106,8 @@ closed frames; a run stopped early keeps its open ones in `stack`, `suspended` o
 Only some fates say something about the move itself. A screen whose proof is the relaxed solve
 (`disk_control_relaxation_infeasible`), an `invalid` proposal and a node solve's
 verdict are physics. Policy rejections, the latch, the reserves, holds never released, time-bound
-exclusions and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch,
-frame-best reserve and priority guard before its physics checks, so a `screened` fate is classified by its `proof`.
+exclusions, drops and programs never expanded reflect the search's own pruning; the screen runs the time bound, latch
+and frame-best reserve before its physics checks, so a `screened` fate is classified by its `proof`.
 A restored backward variant's `screened` event has none: read it from the frame's saved `exclusions` by candidate id.
 
 ## Record-to-counter map
@@ -151,7 +152,7 @@ axis, direction]), `objective`, `positions` ([x, z] per state) and `y` (the vert
 | `climb` | each step of a family's switch climb that visits timings, and when it becomes done | `family`, `source` (hit point), `forward`, `members` (`switches`, `status`, `objective`, `slack`), `best`, `visit`, `skipped` back steps (`switch`, `reason`: `forward` or `slack`), `done` |
 | `walk` | each confirmation walk | `order` (the branch fields, `objective`, `alarmed`, `confirmed`: objective, null for no point, absent while unconfirmed), `examined`, `stop` (`limit`, `not_competitive`, `no_budget`, `end`), `incumbent` |
 | `decision` | each decision point with a hit point to expand or drop | `top` (the top clean points' `rank`), `candidates` and `dropped` (`hitPoint`, `origin`, `hit`, `rank`), `next` |
-| `encounter` | each encounter's options, when built | `faces`, `hitTick`, `hitPosition`, `stretch`, `window`, `start`, `forward`, a side face's `run` (stay back's first and last move, each `3 * tick + phase`; absent without one), `stayBackStop` (`phase`, `reason`: `past` or `no_own_side`), a re-hit's `rehit` (`onto`: the kept corner's turned-onto face, `held`: its last state on that side), a turned-onto face's `turnedOnto` (`corner`: the kept corner's face, `held`: its last state on this face's side), `options` in pop order (`kind`: `stay_back`, `corner`, `beside`, `extend` (a re-hit's one option), `none`; `direction`, `ordinal`, `tick`, `start`, `cost`, `rows`), `cornersRuledOut` by reachability (`tick`, `direction`, `ordinal`, `rows`) |
+| `encounter` | each encounter's options, when built | `faces`, `hitTick`, `hitPosition`, `stretch`, `window`, `start`, `forward`, a side face's `run` (stay back's first and last move, each `3 * tick + phase`; absent without one), `stayBackStop` (`phase`, `reason`: `past` or `no_own_side`), a re-hit's `rehit` (`onto`: the kept corner's turned-onto face, `held`: its last state on that side), a turned-onto face's `turnedOnto` (`corner`: the kept corner's face, `held`: its last state on this face's side), `options` in pop order (`kind`: `stay_back`, `corner`, `beside`, `extend` (a re-hit's one option), `none`; a corner's opening of the face, `direction` -1 past its low end, 1 past its high end or 0 through the gap numbered `ordinal`; `tick`, `start`, `cost`, `rows`), `cornersRuledOut` by reachability (`tick`, `direction`, `ordinal`, `rows`) |
 | `option` | each encounter option popped | `faces`, `rows`, `fate` (`offered`, `duplicate`, `ruled_out`) |
 
 `python -B -m tools.profiling.debug RECORDS.jsonl [--frame N] [--node PREFIX] [--candidate PREFIX] [--kind K ...]

@@ -913,8 +913,7 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
     if (face.axis == 1) return checked;
     const SwitchWindow window =
         switch_window(face, variant_profile(route_.profile.profile), scene(), source_->envelopes(),
-                      candidate.positions, plan.ticks, *checked.tick, checked.position.value(),
-                      source_->inputs().start_face);
+                      candidate.positions, plan.ticks, *checked.tick, source_->inputs().start_face);
     if (window.past_end) {
         checked.feasible = true;
         checked.deferred = window.after;

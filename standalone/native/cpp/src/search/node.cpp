@@ -1,5 +1,5 @@
 // One movement type of an expansion that is not an ordinary decision's: the per-proposal loop with the DFS's screen,
-// eligibility, time, hard and run bounds and configuration.
+// eligibility, time and hard bounds and configuration.
 #include "pkc/search/node.hpp"
 #include "node_internal.hpp"
 
@@ -7,6 +7,7 @@
 #include <cmath>
 #include <deque>
 
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/heuristics/backward.hpp"
@@ -50,16 +51,6 @@ std::string pair_key(const NodeFrame& f, std::int64_t k) {
 
 bool latched(const NodeFrame& f, std::int64_t k) { return f.hard_latches.count(pair_key(f, k)) > 0; }
 
-ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t T,
-                               std::optional<RemainingBound> bound = std::nullopt) {
-    ExclusionProof proof;
-    proof.reason = decision.reason.value();
-    proof.elapsed_inputs = T;
-    proof.incumbent_tick = decision.incumbent_T.value();
-    proof.remaining_bound = std::move(bound);
-    return proof;
-}
-
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
     auto apply = [&](ConstraintMode mode, Comparison cmp, double rhs) {
@@ -78,16 +69,21 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
 std::optional<ExclusionProof> NodeSearch::time_bound(const Program& program) const {
     const NodeFrame& f = frame;
     if (!f.incumbent) return std::nullopt;
-    ComparisonLabel label;
-    label.T = program.profile.duration;
-    ComparisonDecision decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T);
+    ExclusionProof proof;
+    proof.elapsed_inputs = program.profile.duration;
+    proof.incumbent_tick = *f.incumbent;
+    if (const std::optional<ExclusionReason> late = finish_bound(program.profile.duration, 0, *f.incumbent)) {
+        proof.reason = *late;
+        return proof;
+    }
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
-    const RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
-    label.remaining_finish_bound = RemainingFinishBound{bound.remaining_ticks, bound.proof_ids};
-    decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T, bound);
-    return std::nullopt;
+    RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
+    const std::optional<ExclusionReason> late =
+        finish_bound(program.profile.duration, bound.remaining_ticks, *f.incumbent);
+    if (!late) return std::nullopt;
+    proof.reason = *late;
+    proof.remaining_bound = std::move(bound);
+    return proof;
 }
 
 std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) const {
@@ -118,71 +114,21 @@ std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) con
     return std::nullopt;
 }
 
-std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
-    const NodeFrame& f = frame;
-    if (!f.minimum_run_pruning) return std::nullopt;
-    if (restored_here(program, f.frame_id)) return std::nullopt;
-    bool hard_latched = true;
-    for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
-    if (!hard_latched || !supported_by(program, {f.goal_face})) return std::nullopt;
-    ComparisonContext context{ComparisonBackend::automatic_anchor, true, true, {}};
-    if (f.comparison_context_set) context.id = f.comparison_context_id;
-    // the tick label, which sets the frame's comparisonContextId on first use
-    effects.comparison_context_used = true;
-    f.comparison_context_set = true;
-    const bool complete = supported_by(program, {f.goal_face}) && program.profile.grounded.back();
-    const std::string identity = program_key(program);
-    const bool turnaround = program.notes.priority_turnaround.value_or(false);
-    ComparisonLabel label = comparison_label(
-        program, f.span_start, std::nullopt, identity,
-        turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
-    label.comparison_context = f.comparison_context_id;
-    label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
-    label.milestone = f.goal_face;
-    label.landing_phase = program.profile.landing_phase;
-    label.validated = false;
-    const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
-                                                  label.mode};
-    SearchNotes& notes = program.notes;
-    if (notes.comparison_cache_token == token && notes.comparison_decision) {
-        ++effects.cache_hits;
-    } else {
-        ComparisonDecision assessed = assess(label, f.tick_peers, context);
-        ++effects.assessments;
-        effects.peer_checks += assessed.peer_checks.value_or(0);
-        notes.comparison_cache_token = token;
-        notes.comparison_decision = std::make_shared<const ComparisonDecision>(std::move(assessed));
-    }
-    const ComparisonDecision& decision = *notes.comparison_decision;
-    effects.comparison_decisions.emplace_back(std::to_string(f.frame_id) + ":" + label.id, decision);
-    if (decision.action != ComparisonAction::defer_preparation) return std::nullopt;
-    ExclusionProof proof;
-    proof.reason = ExclusionReason::higher_ticks_without_structural_advantage;
-    proof.heuristic = true;
-    proof.comparison = decision;
-    reserve(program, proof, effects);
-    return proof;
-}
-
 void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     const std::string identity = program_key(program);
-    if (frame.excluded_runs.count(identity)) return;
-    frame.excluded_runs.insert(identity);
+    if (frame.reserved_finishes.count(identity)) return;
+    frame.reserved_finishes.insert(identity);
     // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
     // linked) the node being expanded, else the frame start.
     const std::optional<std::string> decision = program.notes.decision_node.value_or(f.expanding_node);
-    const std::optional<bool>& turnaround = program.notes.priority_turnaround;
-    MinimumRunExclusion reserved;
+    FinishReserve reserved;
     reserved.frame = f.frame_id;
     reserved.candidate = identity;
     reserved.proof = proof;
     reserved.program = program;
-    reserved.span = f.anchor_index;
     reserved.decision = decision && !decision->empty() ? *decision : kFrameStart;
-    reserved.is_turnaround = turnaround.value_or(false);
-    reserved.latch_revision = f.latch_revision;
-    effects.minimum_run_exclusions.push_back(std::move(reserved));
+    effects.finish_reserves.push_back(std::move(reserved));
 }
 
 std::optional<ExclusionProof> NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
@@ -208,7 +154,6 @@ std::optional<ExclusionProof> NodeSearch::ineligibility(Program& program, NodeEf
     }
     if (std::optional<ExclusionProof> latch = hard_bound(program)) return latch;
     if (std::optional<ExclusionProof> slower = reserve_slower(program, effects)) return slower;
-    if (std::optional<ExclusionProof> run = run_bound(program, effects)) return run;
     return refusal(program);
 }
 
@@ -250,7 +195,6 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     std::optional<ExclusionProof> bound = time_bound(program);
     if (!bound) bound = hard_bound(program);
     if (!bound) bound = reserve_slower(program, effects);
-    if (!bound) bound = run_bound(program, effects);
     if (bound) return *bound;
     if (std::optional<ProgramProof> proof = gate->check_program(std::make_shared<const Program>(program))) return *proof;
     return std::nullopt;
@@ -313,8 +257,13 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     if (!decision.notes.decision_turnaround.value_or(false))
         if (const auto toward = heading(search, decision)) {
             const std::vector<double>& point = decision.notes.decision_point.value();
+            BackwardRules rules = f.backward_rules;
+            // A solve lands as far forward as it can, but its last move can usually go up to 30% less (what a natural
+            // fit allows), so a region back by no more than that is not backward.
+            if (rules.closer_margin && decision.notes.last_move)
+                rules.closer_margin = std::max(*rules.closer_margin, (1. - kNaturalFitFactor) * *decision.notes.last_move);
             context.forward = Forward{{point.at(0), point.at(1)}, leg_class(toward->unit[0], toward->unit[1]).allowed,
-                                      toward->target, toward->face, f.backward_rules};
+                                      toward->target, toward->face, rules};
         }
     return context;
 }
@@ -337,10 +286,10 @@ struct RegionCheck {
 // it (its top's region rows, or the area past a corner), each landing contact's region rows, and a ceiling hit's
 // rectangle at its hit. A grind's underside binds none. A landing on a case's top, or where a corner's area is, at
 // that case's position after is that position, counted once (a slab boost's; a corner jump cancel's flush landing).
-// `choice` is the move's one choice, appended at `begin` (null for a plain run, which has no case): every case and
-// contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is then held
-// within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the player
-// reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
+// `choice` is the move's one choice, appended at `begin` (null for a plain run, whose only case is a level step): every
+// case and contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is
+// then held within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the
+// player reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
 std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
                                        const std::optional<std::string>& support, const Route& route,
                                        const MovementChoice* choice) {
@@ -348,9 +297,8 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     const std::vector<ConstraintRow>& rows = profile.position_constraints;
     // The choice's own event for the composed case `e`, matched by shifted input and case.
     const auto own_case = [&](const CaseEvent& e) -> const CaseEvent& {
-        if (choice)
-            for (const CaseEvent& local : choice->profile.case_events)
-                if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
+        for (const CaseEvent& local : choice->profile.case_events)
+            if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
         fail("A measured case at input " + std::to_string(e.input) + " is not its move's own");
     };
     std::vector<RegionCheck> out;
@@ -358,6 +306,10 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         const CaseEvent& e = profile.case_events[i];
         const Stepping s = stepping(e);
         if (e.input < begin || s.after == After::underside) continue;
+        if (!choice) {  // a run's level step: like any run tick, only the rectangle it stands in
+            out.push_back({s.state, s.face, case_regions(after_rows(e, rows)), std::nullopt, false});
+            continue;
+        }
         const CaseEvent& local = own_case(e);
         const std::vector<ConstraintRow>& own = choice->profile.position_constraints;
         RegionCheck before{e.input, std::nullopt, {}, i, false};
@@ -490,6 +442,28 @@ bool hops_back(const Program& program, std::int64_t start, const Program& decisi
            program.terminal_support == decision.terminal_support;
 }
 
+// The face `child` hops back onto (O11): it jumps on its first input after `decision` and ends on the face the decision
+// stands on, a pretend face standing for the face it lies over. None for any other move.
+std::optional<std::string> hop_face(const NodeSearch& search, const Program& child, const Program& decision) {
+    if (!child.profile.jump.at(decision.profile.duration)) return std::nullopt;
+    const std::optional<Launch> from = search.anchors->takeoff_launch(decision), to = search.anchors->takeoff_launch(child);
+    if (!from || !to || from->face != to->face) return std::nullopt;
+    return to->face;
+}
+
+// Where a hop back lands on its face: its destination or, for one that blips past a corner onto a pretend face, its
+// landing on the face below. The area past the corner lies over no face, so its room says nothing about the hop.
+const FitMeasure* hop_landing(const Program& child, const TransferFit& fit) {
+    if (child.terminal_support || !fit.destination_case) return destination(fit);
+    const std::int64_t input = fit.cases.at(*fit.destination_case).input;
+    const bool past_corner = std::any_of(child.profile.case_events.begin(), child.profile.case_events.end(),
+                                         [&](const CaseEvent& e) { return e.input == input && stepping(e).after == After::corner; });
+    if (!past_corner) return destination(fit);
+    for (const CaseFit& c : fit.cases)
+        if (c.input == input && !c.after) return &c.measure;
+    return nullptr;
+}
+
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
@@ -503,11 +477,11 @@ void for_each_forward_choice(const NodeSearch& search, const GenerationContext& 
             if (!choice.backward_verdict) visit(choice);
 }
 
-// A plain run: one grounded input with no jump, case or other contact (meaningful_choice false) that stays on the base's
-// named support. meaningful_choice sees only the choice, so it cannot tell a run from a one-input crossing onto another
-// face, which stands on that face at its first input; only the supports do. An unsupported base has no plain run.
+// A plain run: one grounded input with no jump that stays on the base's named support, a level step back onto it from a
+// notch or gap included. The supports tell it from a one-input crossing onto another face, which stands on that face at
+// its first input. An unsupported base has no plain run.
 bool plain_run(const Program& base, const MovementChoice& choice, const Program& child) {
-    return choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
+    return choice.profile.duration == 1 && !choice.profile.jump.at(0) && base.terminal_support &&
            child.terminal_support == base.terminal_support;
 }
 
@@ -518,7 +492,7 @@ bool forms_node(const Program& base, const MovementChoice& choice, const Program
 }
 
 // The face `program` stands on at its end, as the take-off search names landing faces (face_key of
-// AnchorScene::takeoff_launch): none on no face.
+// AnchorScene::takeoff_launch): none on no face. The goal for every arrival on it, above its top too (compose names it).
 std::optional<EntryKey> landing_face(const NodeSearch& search, const Program& program) {
     const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
     return launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
@@ -531,7 +505,8 @@ MovementType start_generator(StartKind kind) {
     case StartKind::walk_off: return MovementType::normal;
     case StartKind::ceiling:
     case StartKind::grind: return MovementType::ceiling;
-    case StartKind::corner_jump_cancel: return MovementType::stepping;
+    case StartKind::corner_jump_cancel:
+    case StartKind::slab_boost: return MovementType::stepping;
     }
     return MovementType::normal;
 }
@@ -541,7 +516,7 @@ FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::opti
 }
 
 // The proposal of `choice` on `parent`, with the decision notes it inherits. Every move ends at its arrival, and one on
-// the frame's goal names the goal as its support (a blip-up names none of its own).
+// the frame's goal names the goal as its support (one that ends on a pretend face above it names none of its own).
 std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice) {
     std::optional<Program> out = append_choice(parent, choice);
     if (!out) return out;
@@ -551,6 +526,7 @@ std::optional<Program> compose(const NodeSearch& search, const Program& parent, 
     if (from.decision_velocity) notes.decision_velocity = from.decision_velocity;
     if (from.decision_point_source) notes.decision_point_source = from.decision_point_source;
     if (from.decision_point_tick) notes.decision_point_tick = from.decision_point_tick;
+    if (from.last_move) notes.last_move = from.last_move;
     if (from.deferred_side) notes.deferred_side = from.deferred_side;
     if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
     if (from.restored_run) notes.restored_run = from.restored_run;
@@ -586,16 +562,15 @@ struct Checked {  // check_child: both screens and acceptance, without frontier 
     std::optional<ProgramKeys> keys;
 };
 
-// `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later, and policy
-// stays out so a held program never counts as a peer.
+// `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later.
 Checked check(const NodeSearch& search, std::optional<Program>& proposal, const std::array<double, 4>& initial_bounds,
               const std::set<std::string>& seen, const std::set<std::string>* queued, NodeEffects& effects,
               bool held = false) {
     Checked out;
-    const std::size_t reserved = effects.minimum_run_exclusions.size();
+    const std::size_t reserved = effects.finish_reserves.size();
     const auto note_reserve = [&] {
-        if (effects.minimum_run_exclusions.size() > reserved)
-            out.reserve = effects.minimum_run_exclusions.back().candidate;
+        if (effects.finish_reserves.size() > reserved)
+            out.reserve = effects.finish_reserves.back().candidate;
     };
     if (proposal && !held) {  // assess_proposal
         if (std::optional<ScreenProof> proof = search.screen(*proposal, effects)) {
@@ -720,7 +695,8 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
     };
     const std::optional<EntryKey> own_face = landing_face(search, *parent);
     const std::optional<HeldHops>& hops = parent->notes.held_hops;
-    const std::int64_t held_hops = hops && hops->face == parent->terminal_support ? hops->count : 0;
+    const std::optional<Launch> stands = search.anchors->takeoff_launch(*parent);
+    const std::int64_t held_hops = hops && stands && hops->face == stands->face ? hops->count : 0;
     // The run ticks the parent ends in, since its decision. Without the cap a turnaround whose jump never works out
     // would run on for ever.
     std::int64_t runs = 0;
@@ -760,21 +736,21 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
             if (ordinary) {
                 const std::int64_t start = parent->profile.duration;
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
-                if (hops_back(child, start, *parent)) {
+                if (const std::optional<std::string> face = hop_face(search, child, *parent)) {
                     // It is measured as the prepared fit measures a jump (measure_jump), its choice from this
-                    // expansion's context: its fit is its destination's (and its ceiling's), its total every input to
-                    // the landing. Null without the next anchor's guide set.
+                    // expansion's context: its fit is its landing's on the face (and its ceiling's), its total every
+                    // input of the move. Null without the next anchor's guide set.
                     const std::int64_t total = child.profile.duration - start;
                     const auto program = std::make_shared<const Program>(child);
                     if (const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, *parent)) {
                         const TransferFit measured = measure_jump(search, *parent, *anchor_set, *context.program,
                                                                   program, choices[ordinal]);
-                        const FitMeasure* at = destination(measured);
+                        const FitMeasure* at = hop_landing(child, measured);
                         // A ceiling hit binding at the decision itself is neutral: no travel yet, so it fits.
                         if (!at || !at->fit ||
                             (measured.ceiling && !measured.ceiling->neutral && !measured.ceiling->fit))
                             fail("A hop's natural fit is unmeasured: " + program_key(*program));
-                        fit = HopFit{*at->fit, *parent->terminal_support, total,
+                        fit = HopFit{*at->fit, *face, total,
                                      measured.ceiling ? measured.ceiling->fit : std::nullopt};
                     }
                 }
@@ -799,7 +775,7 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
                 link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
-                if (held) child.notes.held_hops = HeldHops{*parent->terminal_support, held_hops + 1};
+                if (held) child.notes.held_hops = HeldHops{fit->face, held_hops + 1};
                 record.outcome = proposal_outcome(checked.outcome, held);
                 if (ordinary) {
                     ProposalRecord::Ordinary found{{}, std::move(fit)};
@@ -874,6 +850,83 @@ bool ends_alike(const Program& a, const Program& b) {
             std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
             return false;
     return true;
+}
+
+std::optional<SolvedLanding> solved_landing(const NodeSearch& search, const Program& program) {
+    if (!solved(program) || program.profile.duration == 0 || program.notes.takeoff_search ||
+        !program.profile.grounded.back() || program.notes.aims_past_turn.value_or(false))
+        return std::nullopt;
+    const std::optional<EntryKey> face = landing_face(search, program);
+    if (!face) return std::nullopt;
+    // Over the whole route: reached_anchor stops at the frame's group, which an arrival has passed.
+    const std::int64_t reached = search.anchors->audit(program, search.frame.anchors).reached;
+    if (reached + 1 >= static_cast<std::int64_t>(search.frame.guide_plan.points.size())) return std::nullopt;
+    return SolvedLanding{search.frame.frame_id, present(program.notes.decision_node).value_or(kFrameStart), *face, reached,
+                         std::make_shared<Program>(program)};
+}
+
+namespace {
+
+// How close to the slower landing's point the faster path is made to land, in blocks: the solver's precision.
+constexpr double kPin = 1e-3;
+// The speed the faster one may lack: the pin moves its position, and so position plus speed, by that much.
+constexpr double kSpeedSlack = kPin;
+// The same for the sideways speed, whose range carries the pin and the speed's slack at both ends.
+constexpr double kSidewaysSlack = 3 * kPin;
+
+// Whether `faster` can land where `slower` does with at least its speed along (ux, uz) and its speed sideways: its
+// relaxed path solved again, its end held at the slower one's point.
+bool lands_as_fast(const NodeSearch& search, const std::shared_ptr<const Program>& faster, const Program& slower,
+                   double ux, double uz) {
+    const std::vector<double>&at = slower.notes.decision_point.value(), &speed = slower.notes.decision_velocity.value();
+    const std::int64_t end = faster->profile.duration;
+    const Region pin{at.at(0) - kPin, at.at(1) - kPin, at.at(0) + kPin, at.at(1) + kPin};
+    // Position plus speed along a direction, which each solve maximizes.
+    const auto aimed = [&](double x, double z) {
+        return DiskObjective{end, Axis::x, ObjectiveSense::maximize, degrees(std::atan2(-x, z)),
+                             NumericalObjectiveKind::coast, 1.};
+    };
+    const auto along = [&](const std::vector<double>& v, double x, double z) { return x * v[0] + z * v[1]; };
+    for (DiskSpec& spec : search.gate->pinned(faster, finite_rows(1, pin, end))) {
+        search.gate->count("pinnedSolves");
+        spec.objective = aimed(ux, uz);
+        const DiskDecision best = disk_solve(spec, {}, std::nullopt);
+        const double wanted = along(at, ux, uz) + along(speed, ux, uz) - kSpeedSlack;
+        if (best.outcome != DiskOutcome::feasible || best.objective.value() < wanted) continue;
+        const DiskLevel at_least{*spec.objective, wanted};
+        bool within = true;
+        for (const double side : {1., -1.}) {
+            const double x = -side * uz, z = side * ux;
+            search.gate->count("pinnedSolves");
+            spec.objective = aimed(x, z);
+            const DiskDecision most = disk_solve(spec, {}, at_least);
+            within = within && most.outcome == DiskOutcome::feasible &&
+                     along(speed, x, z) <= most.objective.value() - along(at, x, z) + kSidewaysSlack;
+        }
+        if (within) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+const SolvedLanding* beaten_by(const NodeSearch& search, const SolvedLanding& slower) {
+    if (!search.landings) return nullptr;
+    // Toward the next anchor's guide, whatever turn the landing is near.
+    const std::vector<double>& at = slower.program->notes.decision_point.value();
+    const GuidePoint from{at.at(0), 0., at.at(1)};
+    const GuidePoint to = nearest(search.frame.guide_plan.sets.at(static_cast<std::size_t>(slower.reached + 1)), from);
+    const double dx = to[0] - from[0], dz = to[2] - from[2], length = std::hypot(dx, dz);
+    if (length <= 1e-12) return nullptr;
+    for (const SolvedLanding& faster : *search.landings) {
+        if (faster.program->profile.duration >= slower.program->profile.duration || !(faster.face == slower.face) ||
+            faster.reached != slower.reached)
+            continue;
+        if (search.lands_fn ? search.lands_fn(*faster.program, *slower.program)
+                            : lands_as_fast(search, faster.program, *slower.program, dx / length, dz / length))
+            return &faster;
+    }
+    return nullptr;
 }
 
 namespace {
@@ -988,7 +1041,7 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
         const Program& base = *group.base;
         const std::int64_t start = base.profile.duration;
         if (start > decision.profile.duration) {
-            // The last plain run's support contact on L: the only region its input's rows bind.
+            // The last plain run's support contact on L, or its level step's rectangle: the only region its rows bind.
             budget();
             const std::shared_ptr<const GatePrepared> prepared = search.gate->prepared(group.base);
             const Route& route = prepared->result.route;
@@ -1025,7 +1078,8 @@ std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool preten
     if (pretend) return start == StartClass::jumping ? Runs{1, 0} : Runs{0, 0};
     switch (start) {
     case StartClass::jumping: return {1, cap};
-    case StartClass::walk_off: return {0, cap - 1};
+    case StartClass::walk_off:
+    case StartClass::low_step: return {0, cap - 1};
     case StartClass::step: return {0, 1};
     }
     return {1, 0};
@@ -1045,8 +1099,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     const TransferTable& table = gate.transfers(launch);
     for (const AirborneStart& start : table.starts) {
         const StartClass leaves = start_class(start.kind);
-        // A blip family ending is stepping's after a jump, corner jump cancel or walk-off, ceiling's after a ceiling
-        // hit or grind (as generation calls ground_flight_cases).
+        // A blip family ending is ceiling's after a ceiling hit or grind, stepping's after any other start (as
+        // generation calls ground_flight_cases).
         const bool under = start.kind == StartKind::ceiling || start.kind == StartKind::grind;
         const MovementType blips = under ? MovementType::ceiling : MovementType::stepping;
         for (const FlightEnding& ending : start.endings)
@@ -1056,7 +1110,7 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     // Slab boosts jump; step-ups walk (a walking step onto a step neighbour: its step input is its airtime 1).
     if (enabled(MovementType::stepping))
         for (const GroundMove& move : table.ground)
-            add(move.target, start_class(move.kind), move.airtime);
+            add(move.target, start_class(move), move.airtime);
     std::vector<TakeoffEntry> out;
     for (const auto& [key, start, airtime] : found) {
         const auto [first, last] = takeoff_runs(start, pretend);
@@ -1221,12 +1275,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         return bases[k];
     };
     auto decision_node = [](const Item& item) { return present(item.proposal->notes.decision_node); };
-    // How a choice leaves the face it starts on: a jump at its first input, a walking step-up's normal_step case
-    // there, anything else a walk-off.
+    // How a choice leaves the face it starts on: a jump at its first input, a normal_step case there by its rise,
+    // anything else a walk-off.
     auto leaves_by = [](const MovementChoice& choice) {
         if (choice.profile.jump.at(0)) return StartClass::jumping;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.input == 0 && e.movement_case == MovementCase::normal_step) return StartClass::step;
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step)
+                return step_class(e.plane - choice.profile.position.at(0));
         return StartClass::walk_off;
     };
     auto enqueue = [&](Item& item) {
@@ -1254,6 +1309,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             (total && child.profile.duration - program.profile.duration != *total))
             fail("A take-off move does not land where its transfer does: " + program_key(child));
     };
+    // The face a transfer lands on: the goal for one ending on a pretend face above it, which arrives on it like one on
+    // its top (owner, 2026-12-27: "landing on a pretend face above the goal counts").
+    const auto arrival_face = [&](const EntryKey& key) {
+        return key.kind == EntryKind::pretend_face && key.name == f.goal_face
+                   ? EntryKey{EntryKind::face, key.name, std::nullopt}
+                   : key;
+    };
     std::map<EntryKey, bool> jumped;
     auto jumped_onto = [&](const EntryKey& face) {
         const auto [at, asked] = jumped.try_emplace(face, false);
@@ -1261,7 +1323,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             for (Item* item : make(
                      bases[0][0],
                      [&](StartClass leaves, const Launch& target, std::int64_t) {
-                         return leaves == StartClass::jumping && face_key(target) == face;
+                         return leaves == StartClass::jumping && arrival_face(face_key(target)) == face;
                      },
                      false)) {
                 require_onto(*item, face, std::nullopt);
@@ -1303,11 +1365,19 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         bool operator<(const Pair& o) const { return std::tie(total, key, k) < std::tie(o.total, o.key, o.k); }
         bool operator==(const Pair& o) const { return total == o.total && key == o.key && k == o.k; }
     };
+    // The face a jump must land on for a walk-off onto `key`: its own, but the face under a step over's end, which is at
+    // the launch's height, where no jump lands.
+    const auto jumped_face = [&](const EntryKey& key) {
+        return key.kind == EntryKind::pretend_face && key.feet == launch.value().feet
+                   ? EntryKey{EntryKind::face, key.name, std::nullopt}
+                   : key;
+    };
     std::vector<Pair> pairs;
     for (const TakeoffEntry& entry : faster_takeoff_entries(*search.gate, launch, f.types)) {
-        if (held && entry.key != *held->key) continue;
-        if (entry.start == StartClass::walk_off && !jumped_onto(entry.key)) continue;
-        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, entry.key, k});
+        const EntryKey key = arrival_face(entry.key);
+        if (held && key != *held->key) continue;
+        if (entry.start == StartClass::walk_off && !jumped_onto(jumped_face(key))) continue;
+        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, key, k});
     }
     std::sort(pairs.begin(), pairs.end());
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
@@ -1318,12 +1388,12 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         if (pair.total < r.start || !bounded(r, pair.total) || (r.kept && pair.total != *r.kept)) continue;
         // The transfers at this run count onto the face with this total, of any kind its run count allows: only these
         // are made.
-        const auto jumps = jumped.find(pair.key);  // asked above for each face a walk-off reaches
+        const auto jumps = jumped.find(jumped_face(pair.key));  // asked above for each face a walk-off reaches
         const bool walk_offs = jumps != jumped.end() && jumps->second;
         const auto asked = [&](StartClass leaves, const Launch& target, std::int64_t airtime) {
             const auto [first, last] = takeoff_runs(leaves, pretend);
             return airtime == pair.total - pair.k && pair.k >= first && pair.k <= last &&
-                   face_key(target) == pair.key && (leaves != StartClass::walk_off || walk_offs);
+                   arrival_face(face_key(target)) == pair.key && (leaves != StartClass::walk_off || walk_offs);
         };
         std::vector<Item*> found;
         for (const std::shared_ptr<const Program>& base : bases_at(static_cast<std::size_t>(pair.k)))
@@ -1347,9 +1417,11 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         r.nodes.insert(r.nodes.end(), nodes.begin(), nodes.end());
     }
     // Each face's next-fewest total within the cap comes back once the kept transfer died, and a total at or past N
-    // only once the face's jump-now arrivals died too.
-    auto reserve = [&](const EntryKey& key, const FaceRun& r, std::int64_t start,
-                       std::vector<std::optional<std::string>> watch) {
+    // only once the face's jump-now landings that take no longer than it died too: a slower one is no reason to wait.
+    auto reserve = [&](const EntryKey& key, const FaceRun& r, std::int64_t start) {
+        std::vector<std::optional<std::string>> watch = r.nodes;
+        for (const ExpansionLanding& l : r.landings)
+            if (l.ticks <= start) watch.push_back(l.node);
         TakeoffSearch next;
         next.node = node;
         next.kind = TakeoffSearchKind::next;
@@ -1367,19 +1439,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             return std::nullopt;
         };
         if (!first_from(r.start)) continue;  // no transfer onto it
-        std::vector<std::optional<std::string>> arrivals;
-        for (const ExpansionLanding& l : r.landings) arrivals.push_back(l.node);
         if (r.kept) {
-            if (const std::optional<std::int64_t> next = first_from(*r.kept + 1)) {
-                std::vector<std::optional<std::string>> watch = r.nodes;
-                if (r.N && *next >= *r.N) watch.insert(watch.end(), arrivals.begin(), arrivals.end());
-                reserve(key, r, *next, std::move(watch));
-            }
+            if (const std::optional<std::int64_t> next = first_from(*r.kept + 1)) reserve(key, r, *next);
             continue;
         }
         record(key, std::nullopt, std::nullopt, std::nullopt, r.N, r.round, TakeoffOutcome::unreached);
         if (r.N && r.start < *r.N)
-            if (const std::optional<std::int64_t> past = first_from(*r.N)) reserve(key, r, *past, arrivals);
+            if (const std::optional<std::int64_t> past = first_from(*r.N)) reserve(key, r, *past);
     }
     return out;
 }

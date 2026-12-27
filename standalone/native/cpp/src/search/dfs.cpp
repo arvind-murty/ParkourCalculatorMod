@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -105,6 +106,13 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
     return result;
 }
 
+std::optional<double> last_move(const Program& program, const Candidate& solved) {
+    if (!program.notes.decision_point_tick) return std::nullopt;
+    const std::array<double, 2>& from = solved.positions.at(static_cast<std::size_t>(*program.notes.decision_point_tick));
+    const std::array<double, 2>& to = solved.positions.at(static_cast<std::size_t>(program.profile.duration));
+    return std::hypot(to[0] - from[0], to[1] - from[1]);
+}
+
 NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options) {
     const std::string identity = program.notes.decision_node.value().value();
     const std::int64_t depth = program.notes.decision_depth.value();
@@ -147,6 +155,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         };
     SolveResult result;
     std::optional<Objective> solved_objective;
+    std::optional<bool> aims_past_turn;
     // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
     if (!prepared) fail("A node solve needs its program's preparation");
     if (hooks.solve_override) {
@@ -159,6 +168,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.guide_objective = solve.objective;
         }
         solved_objective = route.guide_objective.value_or(route.objective);
+        aims_past_turn = solve.aims_past_turn;
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
         EvaluateOptions eo;
@@ -223,6 +233,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             kept.notes.decision_point = std::vector<double>{point[0], point[1]};
             kept.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
+            kept.notes.aims_past_turn = aims_past_turn;
+            kept.notes.last_move = last_move(source, chosen.candidate);
             kept.notes.decision_point_tick = source.profile.duration;
             kept.notes.decision_point_source = "validated_node";
             kept.notes.decision_turnaround =
@@ -256,7 +268,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     std::optional<Recovery> recovery;
     if (program.notes.restored_run && program.notes.restored_run->frame == options.frame &&
         (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted))
-        recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}, {}};
+        recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}};
     const std::optional<std::string> parent = program.notes.decision_parent.value_or(std::optional<std::string>{});
     NodeEntry record{status, parent, nullptr, query, depth, program.notes.last_solved_depth.value_or(0), program,
                      side_outcome};

@@ -14,10 +14,8 @@ namespace pkc::codec {
 
 template <>
 struct EnumNames<RecoveryReason> {
-    inline static constexpr std::array<std::pair<RecoveryReason, std::string_view>, 5> values{{
-        {RecoveryReason::descendant_failed, "descendant_failed"},
+    inline static constexpr std::array<std::pair<RecoveryReason, std::string_view>, 3> values{{
         {RecoveryReason::frame_best_failed, "frame_best_failed"},
-        {RecoveryReason::frame_options_failed, "frame_options_failed"},
         {RecoveryReason::restored_internal_preparation_failed, "restored_internal_preparation_failed"},
         {RecoveryReason::restored_preparation_oracle_rejected, "restored_preparation_oracle_rejected"}}};
 };
@@ -43,7 +41,7 @@ PKC_RECORD(NaturalFit);
 PKC_RECORD(HopFit);
 PKC_RECORD(TakeoffLog);
 PKC_RECORD(TimeBoundExclusion);
-PKC_RECORD(MinimumRunExclusion);
+PKC_RECORD(FinishReserve);
 
 template <class R, class V>
 void describe(R& p, V& v, ExclusionProof*) {
@@ -55,8 +53,6 @@ void describe(R& p, V& v, ExclusionProof*) {
     v.opt("span", p.span);
     v.opt("revision", p.revision);
     v.opt("transfer", p.transfer);
-    v.opt("heuristic", p.heuristic);
-    v.opt("comparison", p.comparison);
 }
 
 template <class R, class V>
@@ -64,7 +60,6 @@ void describe(R& r, V& v, Recovery*) {
     v.req("reason", r.reason);
     v.opt("candidate", r.candidate);
     v.opt("model", r.model);
-    v.opt("frame", r.frame);
     v.opt("frameBestTick", r.frame_best_tick);
 }
 
@@ -75,15 +70,12 @@ void describe(R& e, V& v, TimeBoundExclusion*) {
 }
 
 template <class R, class V>
-void describe(R& e, V& v, MinimumRunExclusion*) {
+void describe(R& e, V& v, FinishReserve*) {
     v.req("frame", e.frame);
     v.req("candidate", e.candidate);
     v.req("proof", e.proof);
     v.req("program", e.program);
-    v.req("span", e.span);
     v.req("decision", e.decision);
-    v.req("isTurnaround", e.is_turnaround);
-    v.req("latchRevision", e.latch_revision);
     v.opt("restored", e.restored);
     v.opt("recovery", e.recovery);
     v.opt("retired", e.retired);

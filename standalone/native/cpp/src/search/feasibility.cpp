@@ -1,4 +1,4 @@
-// Solve policies, node identity, meaningful choices, solve outcomes and when a solve is due.
+// Solve policies, node identity, solve outcomes and when a solve is due.
 #include "pkc/search/feasibility.hpp"
 
 #include <algorithm>
@@ -16,13 +16,6 @@ std::string node_identity(const std::string& program_key, const std::optional<De
     return digest(object({{"version", integer_value(1)},
                           {"program", text(program_key)},
                           {"context", decision_policy_key(context)}}));
-}
-
-bool meaningful_choice(const MovementChoice& choice) {
-    const Profile& p = choice.profile;
-    if (std::find(p.jump.begin(), p.jump.end(), true) != p.jump.end() || !p.case_events.empty()) return true;
-    return std::any_of(p.contact_events.begin(), p.contact_events.end(),
-                       [&](const ContactEvent& e) { return e.axis != Axis::y || !p.grounded.at(e.offset); });
 }
 
 SolvePolicy policy_spec(const Value& value, bool first_witness) {

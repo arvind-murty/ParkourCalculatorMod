@@ -47,10 +47,10 @@ double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
 
 std::optional<Launch> retained_launch(MovementCase movement_case, const std::optional<std::string>& face,
                                       const std::optional<std::string>& lower_face, double plane) {
-    const bool blip_up = movement_case == MovementCase::blip_up;
-    if (!blip_up && movement_case != MovementCase::corner_blip && movement_case != MovementCase::corner_blip_up)
+    const bool over_face = movement_case == MovementCase::blip_up || movement_case == MovementCase::step_over;
+    if (!over_face && movement_case != MovementCase::corner_blip && movement_case != MovementCase::corner_blip_up)
         return std::nullopt;
-    const std::optional<std::string>& under = blip_up ? face : lower_face;
+    const std::optional<std::string>& under = over_face ? face : lower_face;
     if (!under) fail("A retained-height case must name the face it ends over");
     return Launch{*under, plane, false};
 }
@@ -114,10 +114,12 @@ void SceneGeometry::build_reach() {
     lowest_top_ = std::numeric_limits<double>::infinity();
     for (const Face& f : faces_[direction(1, 1)]) lowest_top_ = std::min(lowest_top_, f.plane);
     for (Face& launch : faces_[direction(1, 1)]) {
-        // Step neighbours: higher tops with regions, near enough for one step.
+        // Step neighbours: other tops with regions, higher or lower by less than a step over's drop, near enough for one
+        // step.
         const std::vector<Region> own = horizontal(launch, launch.cover);
         for (const Face* c : contact_faces_[direction(1, 1)])
-            if (launch.plane < c->plane && c->plane <= launch.plane + kTerminalFall + kStepHeight &&
+            if (c != &launch && launch.plane - kRestFall < c->plane &&
+                c->plane <= launch.plane + kTerminalFall + kStepHeight &&
                 gap(own, horizontal(*c, c->cover)) <= kAirTick + kJumpTick)
                 launch.step_neighbours.push_back(c);
         reach_[launch.name] =

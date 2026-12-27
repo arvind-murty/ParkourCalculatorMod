@@ -19,10 +19,10 @@
 namespace pkc {
 
 enum class SearchEventKind {
-    accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
+    accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, dropped, duplicate,
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
     held_backward, held_same_face, held_side, incumbent, invalid, node_solved, open, policy_rejected,
-    policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
+    policy_rejected_at_take, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, sibling_ranked, side_settled
 };
 enum class TakeoffRole { base, move };
@@ -104,6 +104,11 @@ struct RecordedAlternative {
     std::optional<std::string> node;
 };
 
+struct BeatenBy {  // a faster landing, by its frame and decision node
+    std::int64_t frame = 0;
+    std::string node;
+};
+
 struct FateEvent : TransitionDetails {
     SearchEventKind fate = SearchEventKind::accepted;
     std::string candidate;
@@ -122,6 +127,9 @@ struct FateEvent : TransitionDetails {
     std::optional<std::string> guide, same_end;
     std::optional<double> guide_distance;
     std::optional<bool> kept;
+    // A dropped landing's: the faster landing that beat it, or the dropped node (an arrival's record) it waited on.
+    std::optional<BeatenBy> beaten_by;
+    std::optional<std::string> waited_on;
 };
 
 using SearchEvent = std::variant<CandidateEvent, FateEvent>;

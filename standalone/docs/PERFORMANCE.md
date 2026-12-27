@@ -158,8 +158,8 @@ The run finds no route, so the bounds that need a finish never rule anything out
    raw ordinal.
 6. Caller mutations must not alter cached canonical values. Performance caches are
    disposable: rebuild them on external resume and never serialize them per node.
-7. Ordering and deferral verdicts are not physical facts; incumbent, latch and peer
-   revisions change independently of the model.
+7. Ordering and exclusion verdicts are not physical facts; the incumbent, the latches and the
+   expanded landings change independently of the model.
 
 ## Snapshot, resume and ownership invariants
 

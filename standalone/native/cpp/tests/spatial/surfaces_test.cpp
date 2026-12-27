@@ -168,6 +168,51 @@ TEST(FaceSideTests, ASideFacesSidesAreItsOwnItsEndsAndEachGapInTheCoverGiven) {
     EXPECT_EQ((Sides{{"X >= 1.3000"}, {"Z <= -0.3000"}, {"Z <= 2.7000", "Z >= 1.3000"}, {"Z >= 4.3000"}}), sides(1.42));
 }
 
+using Openings = std::vector<std::vector<std::string>>;
+
+Openings openings_at(const Face& face, double feet) {
+    Openings out;
+    for (const FaceSide& s : openings(face, feet, feet)) {
+        out.emplace_back();
+        for (const SideBound& b : s.bounds) out.back().push_back(bound_text(b));
+    }
+    return out;
+}
+
+TEST(OpeningTests, AClosedEndIsNoOpening) {
+    // Block b0 (top 1.0) stands flush in front of tall b1; overhead b2 (feet above 0.7), floor b3 (top 0.5) and tall b4
+    // carry the wall on. Below b0's top b0 hides b1's part, so the wall starts at -0.7, closed; at its top and above it
+    // starts at b1's own end. At feet 0.54, under b2 and over b3, only b4 is left. The same wall facing z.
+    const char* const facing_x = "[[-1, 0, -2, 0, 1, -1], [0, 0, -2, 1, 3, -1], [0, 2.5, -1, 1, 4, 3], "
+                                 "[0, 0, -1, 1, 0.5, 3], [0, 0, 3, 1, 3, 4]]";
+    const char* const facing_z = "[[-2, 0, -1, -1, 1, 0], [-2, 0, 0, -1, 3, 1], [-1, 2.5, 0, 3, 4, 1], "
+                                 "[-1, 0, 0, 3, 0.5, 1], [3, 0, 0, 4, 3, 1]]";
+    for (const bool x : {true, false}) {
+        SCOPED_TRACE(x);
+        const SceneGeometry geometry = named(json(x ? facing_x : facing_z));
+        const Face& wall = geometry.face(x ? "b1+b2+b3+b4 X-" : "b1+b2+b3+b4 Z-");
+        const std::string along = x ? "Z" : "X";
+        const std::vector<std::string> far{along + " >= 4.3000"};
+        EXPECT_EQ((Openings{far}), openings_at(wall, .92));
+        EXPECT_EQ((Openings{{along + " <= -2.3000"}, far}), openings_at(wall, 1.));
+        EXPECT_EQ((Openings{{along + " <= -2.3000"}, far}), openings_at(wall, 1.5));
+        EXPECT_EQ((Openings{{along + " <= 2.7000"}, far}), openings_at(wall, .54));
+        EXPECT_EQ(Openings{}, openings_at(wall, 5.));
+    }
+}
+
+TEST(OpeningTests, AGapIsClosedOnlyWhenBothItsWallsAre) {
+    // Tall b0 and b2 with low b1 between them, and b3 in front of the gap over b1: across all of it, or beside b0 only.
+    const auto wall = [](const char* b3) {
+        const SceneGeometry geometry =
+            named(json("[[0, 0, 0, 1, 4, 1], [0, 0, 1, 1, 1, 3], [0, 0, 3, 1, 4, 4], " + std::string(b3) + "]"));
+        return openings_at(geometry.face("b0+b1+b2 X-"), 1.42);
+    };
+    const std::vector<std::string> low{"Z <= -0.3000"}, high{"Z >= 4.3000"};
+    EXPECT_EQ((Openings{low, high}), wall("[-1, 1.5, 1, 0, 4, 3]"));
+    EXPECT_EQ((Openings{low, {"Z <= 2.7000", "Z >= 0.7000"}, high}), wall("[-1, 1.5, 1, 0, 4, 1.5]"));
+}
+
 TEST(WaysOffTests, AConvexTopHasItsFourSides) {
     const SceneGeometry geometry = named(json("[[0, 0, 0, 1, 1, 1]]"));
     const Face& top = geometry.face("b0");

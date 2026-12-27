@@ -13,6 +13,7 @@ After after_of(MovementCase movement_case) {
     switch (movement_case) {
         case MovementCase::normal_step:
         case MovementCase::slab_boost:
+        case MovementCase::step_over:
         case MovementCase::blip:
         case MovementCase::blip_up: return After::top;
         case MovementCase::corner_blip:

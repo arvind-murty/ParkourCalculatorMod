@@ -19,7 +19,6 @@
 namespace pkc {
 
 struct RepairState;  // search/repair.hpp
-struct ComparisonDecision;  // search/comparison.hpp
 
 // Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
@@ -37,6 +36,7 @@ enum class MovementCase {
     grind,
     normal_step,
     slab_boost,
+    step_over,
 };
 enum class TraceStatus { invalid, landed, simulated };
 enum class ClimbWallMode { fall_only };
@@ -307,7 +307,7 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// The held jumps back onto `face` (O11) a program was restored through.
+// The held jumps back onto `face`, or a pretend face over it, (O11) a program was restored through.
 struct HeldHops {
     std::string face;
     std::int64_t count = 0;
@@ -339,7 +339,7 @@ struct ExpansionLanding {
 
 // A held take-off search at a decision node: a landing face's next-fewest total transfer (`key`), the total it
 // resumes from (`start`), the face's N (its fastest jump-now landing, absent without one) and those jump-now
-// landings, which a reserve at or past N watches.
+// landings, of which a reserve watches those that take no longer than its total.
 struct TakeoffSearch {
     std::optional<std::string> node;
     TakeoffSearchKind kind = TakeoffSearchKind::next;
@@ -360,7 +360,7 @@ struct SideCrossing {
 
 // A side of a move entered from several sides: the move's key (the first 16 hex digits of the hash of its cases and the
 // rows its sides share), whether this side is forward at the decision point (every crossing forward), and its judged
-// crossings in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's).
+// crossings in the move's order (a grind's, corner jump cancel's or slab boost's, then a blip-family ending's).
 struct SideVariant {
     std::string key;
     bool forward = false;
@@ -392,14 +392,15 @@ struct SearchNotes {
     std::optional<std::vector<double>> decision_point, decision_velocity;  // X and Z at the decision
     std::optional<std::string> decision_point_source;
     std::optional<std::int64_t> decision_point_tick;
+    // How far the decision's last move went, on its own solved path (search/dfs.hpp last_move). None at the start.
+    std::optional<double> last_move;
     // The side face whose hit the decision's witness deferred to the next movement (commit_arrival): stepping onto its
     // top faces that side, wherever the unclipped decision point stands (O12).
     std::optional<std::string> deferred_side;
     std::optional<bool> decision_turnaround, priority_turnaround;
-    // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
-    using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
-    std::optional<ComparisonCacheToken> comparison_cache_token;
-    std::shared_ptr<const ComparisonDecision> comparison_decision;
+    // Whether the program's own solve aimed past a turnaround (AnchorScene::program_aim). Unlike decision_turnaround,
+    // which classifies the solved point afterwards, it is what the solve was asked for. Never inherited.
+    std::optional<bool> aims_past_turn;
     std::optional<std::int64_t> decision_depth, last_solved_depth;
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;

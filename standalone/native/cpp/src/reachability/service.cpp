@@ -308,8 +308,7 @@ std::vector<std::vector<ConstraintRow>> own_place_rows(const Program& program) {
 
 }  // namespace
 
-std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepared,
-                                                      const std::vector<ConstraintRow>& extra) {
+Problem InteractionGate::relaxed_problem(const GatePrepared& prepared) {
     Route route = prepared.result.route;
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     const std::vector<Region> footprints = route_footprints(route.faces);
@@ -317,7 +316,23 @@ std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepar
     Plan plan = schedule(route);
     plan.vertical = prepared.result.plan.vertical;
     const auto compiled_ticks = coefficients(prepared.result.route, prepared.result.plan);
-    return disk_screen(numerical_problem(route, plan, *compiled_ticks, nullptr), extra);
+    return numerical_problem(route, plan, *compiled_ticks, nullptr);
+}
+
+std::optional<DiskScreen> InteractionGate::relaxation(const GatePrepared& prepared,
+                                                      const std::vector<ConstraintRow>& extra) {
+    return disk_screen(relaxed_problem(prepared), extra);
+}
+
+std::vector<DiskSpec> InteractionGate::pinned(const std::shared_ptr<const Program>& program,
+                                              const std::vector<ConstraintRow>& rows) {
+    const Problem problem = relaxed_problem(*prepared(program));
+    std::vector<DiskSpec> out;
+    for (std::vector<ConstraintRow> held : own_place_rows(*program)) {
+        held.insert(held.end(), rows.begin(), rows.end());
+        out.push_back(disk_spec(static_cast<const Model&>(problem), held, nullptr, false).value());
+    }
+    return out;
 }
 
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program) {

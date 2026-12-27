@@ -16,7 +16,9 @@ solver's own.
 - Generation: every move is one choice from the ground to its landing, taken from its launch's
   [transfer table](design/OBSTACLE_RELEVANCE.md#selected-shared-interface); each rectangle and edge it can use is its
   own program. Those siblings are solved together and only the competitive ones expanded
-  ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)).
+  ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)), and a solved landing that a
+  faster one on the same face can match is dropped
+  ([O14](design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)).
   [Avoidance passages](design/AVOIDANCE_PASSAGES.md) are added once a solve hits a face, in that solve's repair tree.
 - Numerics: each node solve is the [disk relaxation](reference/NUMERICAL_SOLVER.md#disk-relaxation) on our tick solver; an
   alarmed candidate goes through the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)

@@ -254,6 +254,29 @@ std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cove
     return out;
 }
 
+std::vector<FaceSide> openings(const Face& side, double y_lo, double y_hi) {
+    std::vector<std::size_t> beside;
+    std::vector<Rect> cover;
+    for (std::size_t k = 0; k < side.cover.size(); ++k)
+        if (at_height(side, k, y_lo, y_hi)) {
+            beside.push_back(k);
+            cover.push_back(side.cover[k]);
+        }
+    const std::size_t along = side.axis == 0 ? 1 : 0;  // the horizontal tangent
+    const auto closed = [&](const SideBound& b) {
+        const std::size_t edge = b.direction < 0 ? along : along + 2;
+        return std::none_of(beside.begin(), beside.end(), [&](std::size_t k) {
+            return side.cover[k][edge] == b.plane && !side.closed.at(k)[edge];
+        });
+    };
+    std::vector<FaceSide> out = face_sides(side, cover);
+    out.erase(out.begin());  // its own side
+    out.erase(std::remove_if(out.begin(), out.end(),
+                             [&](const FaceSide& s) { return std::all_of(s.bounds.begin(), s.bounds.end(), closed); }),
+              out.end());
+    return out;
+}
+
 SceneGeometry::SceneGeometry(const std::vector<Box>& solids) {
     for (const Box& s : solids)
         boxes_.push_back({s[0] - kHalfWidth, s[1] - kBodyHeight, s[2] - kHalfWidth,

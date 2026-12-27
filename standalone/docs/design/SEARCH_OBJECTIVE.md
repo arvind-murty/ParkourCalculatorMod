@@ -21,7 +21,7 @@
   kept witness's, not the program's fastest speed or its position/velocity trade-off
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).
 - The direction depends on the node. A decision check, and an anchor arrival, aim from the program's end toward the
-  next required anchor's guide set, an edge or a point (`AnchorScene::program_objective`). The end set is the guide set
+  next required anchor's guide set, an edge or a point (`AnchorScene::program_aim`). The end set is the guide set
   of the contact or face the program ends on (`AnchorScene::end_set`): the part of that contact's region nearest the
   target, each region rectangle clipped to the program's reach at that tick (`contact_set`). A stepping case ends on a
   face by the same rule, over the rectangles its own rows hold it over: the higher top, or a corner blip's or
@@ -64,8 +64,9 @@ A node solve scores velocity only through its free tick past the end, along its 
 witness's velocity: the launch-face fit
 ([O11](ANCHOR_POLICY_DECISIONS.md#o11--jumps-back-onto-the-launch-face-must-fit-it)) and the sibling ranking
 ([O13](ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). A second solve maximizing route-directed velocity while
-bounding the position loss would expose a program's own position/velocity trade-off; it is not implemented, and
-position/velocity retention is deferred (S14 in the [deferred-work register](../DEFERRED_WORK.md)).
+bounding the position loss would expose a program's own position/velocity trade-off; it is not implemented. What a
+landing's path could do at another landing's spot, speed included, is asked by solving it again there
+([O14](ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)).
 
 ## Normal edge behavior
 

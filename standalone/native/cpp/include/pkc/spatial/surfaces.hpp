@@ -86,11 +86,12 @@ struct Face {
     std::vector<std::array<bool, 4>> closed;
     std::vector<Edge> edges;              // a top or underside's: edges(face) with its sides and walls
     std::vector<const Face*> touching;    // the faces, of any direction, whose cover touches this one's (player space)
-    // A top's: the tops with regions a ground step from it or an air step off it can rise onto, in table order. Higher
-    // than this top by at most a tick's terminal fall plus the step height (an air step's landing tick starts at most
-    // one tick's fall above the top, and steps up at most kStepHeight from there), with a cover within 0.4 + 0.7 of
-    // this top's (a ground step's decision point is up to one air tick off the top, then a jump tick). The generators'
-    // own height and reach tests stay exact; this only skips tops no step can reach.
+    // A top's: the other tops with regions a ground step from it or an air step off it can end on, in table order. As
+    // high as this top or lower by less than kRestFall (a step from over neither, which that tick's drop makes meet the
+    // other's side), or higher by at most a tick's terminal fall plus the step height (an air step's landing tick starts
+    // at most one tick's fall above the top, and steps up at most kStepHeight from there), with a cover within 0.4 + 0.7
+    // of this top's (a ground step's decision point is up to one air tick off the top, then a jump tick). The
+    // generators' own height and reach tests stay exact; this only skips tops no step can reach.
     std::vector<const Face*> step_neighbours;
 };
 
@@ -124,10 +125,10 @@ struct FaceTable {
 };
 
 // Where a flight takes off: a top and the feet's height over it. A launch from a top stands at its plane (supported).
-// A retained-height step (blip-up, corner blip, corner blip-up) ends grounded above a real face with nothing under the
-// feet: a pretend face, which the player leaves on the next input by a jump, a walk-off or a ground step, never runs
-// along. Its face is the one the player ends within a tick of: a blip-up's higher top, a corner case's lower face (whose
-// step neighbours hold the higher top).
+// A retained-height step (blip-up, corner blip, corner blip-up, step over) ends grounded above a real face with nothing
+// under the feet: a pretend face, which the player leaves on the next input by a jump, a walk-off or a ground step,
+// never runs along. Its face is the one the player ends within a tick of: a blip-up's higher top, a step over's lower
+// one, a corner case's lower face (whose step neighbours hold the higher top).
 struct Launch {
     std::string face;
     double feet{};
@@ -177,6 +178,11 @@ std::size_t cover_rectangle(const Face& face, double u, double v);
 // unbounded). A side face has its own side (beyond its plane), a side past each end of the cover along its horizontal
 // tangent and one in each gap between the cover's pieces; a top or underside has the free rectangles around the cover.
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover);
+// The ways past a side face for feet in [y_lo, y_hi], in order along it: past its low end and its high end (one bound
+// each) and through each gap between (two), over its cover rectangles at that height. A bound is closed where another
+// block hides the face beyond it (Face::closed); an opening closed on every bound is none. Empty where the face is not
+// at that height.
+std::vector<FaceSide> openings(const Face& side, double y_lo, double y_hi);
 // The edges of a top or underside on whose line `region` [x0, z0, x1, z1] lies outside the face, overlapping them.
 std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
 // Whether `rectangle` (one of the face's rectangles) borders `edge` where `region` lies beyond it: the rectangle's side

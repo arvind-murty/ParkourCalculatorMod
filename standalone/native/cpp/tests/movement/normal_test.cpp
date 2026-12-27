@@ -384,7 +384,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         throw std::runtime_error("no node evaluator");
     };
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](std::string&) {
+    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices]() {
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.goal_face = gate.geometry().goal_face(scene).name;
@@ -407,7 +407,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         search.screen_fn = [](Program&, NodeEffects&) -> std::optional<ScreenProof> { return std::nullopt; };
         return search;
     };
-    hooks.apply = [](const NodeEffects&, const std::string&) {};
+    hooks.apply = [](const NodeEffects&) {};
     hooks.ordinary = [](const Program&) { return false; };
     hooks.termination = [] { return std::optional<Termination>{}; };
     return Frontier(generation, std::move(options), std::move(hooks));

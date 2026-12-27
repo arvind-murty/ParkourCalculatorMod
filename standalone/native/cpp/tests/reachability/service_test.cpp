@@ -251,6 +251,41 @@ TEST(ProposalAnalysisTests, TheProgramCheckHoldsAProgramInItsOwnPlaces) {
     EXPECT_EQ((std::vector<Region>{near}), child.own_places[0].pieces);
 }
 
+TEST(ProposalAnalysisTests, APinnedProblemHoldsTheRowsAndOnePieceOfEachOwnPlace) {
+    const Scene scene = test::flat_scene();
+    InteractionGate gate(scene);
+    Program program = program_from_value(test::flight(scene, 8));
+    const std::int64_t end = program.profile.duration;
+    const double x = scene.initial.position.at(0), z = scene.initial.position.at(2);
+    const Region near{x - .3, z - .3, x + .3, z + .3}, far{x + 5., z - .3, x + 6., z + .3};
+    // Whether each problem has a path, its end held in `at`.
+    const auto feasible = [&](const Region& at) {
+        std::vector<bool> out;
+        for (const DiskSpec& spec : gate.pinned(std::make_shared<const Program>(program), finite_rows(1, at, end))) {
+            EXPECT_FALSE(spec.objective);
+            const DiskDecision found = disk_solve(spec, {}, std::nullopt);
+            out.push_back(found.outcome == DiskOutcome::feasible);
+            if (!found.controls) continue;
+            double px = spec.position[0], pz = spec.position[1], vx = spec.velocity[0], vz = spec.velocity[1];
+            for (std::size_t t = 0; t < found.controls->size(); ++t) {
+                vx += (*found.controls)[t][0], vz += (*found.controls)[t][1];
+                px += vx, pz += vz;
+                vx *= spec.friction[t], vz *= spec.friction[t];
+            }
+            EXPECT_GE(px, at[0] - 1e-6);
+            EXPECT_LE(px, at[2] + 1e-6);
+            EXPECT_GE(pz, at[1] - 1e-6);
+            EXPECT_LE(pz, at[3] + 1e-6);
+        }
+        return out;
+    };
+    const Region goal{4.8, -.1, 4.9, .1};
+    EXPECT_EQ((std::vector<bool>{true}), feasible(goal));
+    EXPECT_EQ((std::vector<bool>{false}), feasible({9., -.1, 9.1, .1}));
+    program.own_places = {{2, {far, near}}, {3, {near}}};
+    EXPECT_EQ((std::vector<bool>{false, true}), feasible(goal));
+}
+
 // tests/support/proposal_analysis.Coefficients: compile(route, plan, seconds) gives magnitude 1, friction 0.9 and base 0
 // per tick, counting its calls; natively the gate's coefficient_compiler seam.
 struct CountingCompiler {

@@ -271,14 +271,14 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         step(1, &shifted);
         EXPECT_FALSE(shifted.empty()) << kind;
     }
-    for (double height : {.1, .42, .5, f32(.6), .60001, .75, 1.25}) {
+    for (double height : {-.01, 0., .1, .42, .5, f32(.6), .60001, .75, 1.25}) {  // 0: onto a top as high as the feet
         const Value contact = object({{"state", integer_value(1)}, {"direction", integer_value(-1)},
                                       {"plane", real(1 + height)}, {"case", text("normal_step")}});
         std::vector<VerticalFailure> failures;
         const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))),
                                                 {std::nullopt}, {false}, .005, 0, 1., kRestCarry, false,
                                                 true, 0, &failures);
-        if (height <= f32(.6)) {
+        if (0 <= height && height <= f32(.6)) {
             EXPECT_TRUE(failures.empty()) << height;
             EXPECT_EQ(result.proposed, 1 + height) << height;
             EXPECT_TRUE(result.ground) << height;
@@ -287,6 +287,24 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
             EXPECT_TRUE(json_eq(json(R"({"state": 1, "reason": "invalid_movement_case", "case": "normal_step"})"),
                               codec::encode(failures[0]))) << height;
         }
+    }
+}
+
+TEST(SteppingCaseTests, AStepOverNeedsATopWithinTheTicksDrop) {
+    // Off the edge at height 1, the tick drops the feet 0.0784: onto a top lower by less the step ends at 1, grounded;
+    // onto one at that depth or below, or not below the feet, there is no such step.
+    for (const double lower : {0., .01, .0625, .078, kRestFall, .1}) {
+        const Value contact =
+            object({{"state", integer_value(1)}, {"direction", integer_value(-1)}, {"plane", integer_value(1)},
+                    {"case", text("step_over")}, {"higherHeight", real(1 - lower)}});
+        std::vector<VerticalFailure> failures;
+        const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))),
+                                                {std::nullopt}, {false}, .005, 0, 1., kRestCarry, false, true, 0,
+                                                &failures);
+        EXPECT_EQ(0 < lower && lower < .0784, failures.empty()) << lower;
+        if (!failures.empty()) continue;
+        EXPECT_EQ(1., result.proposed) << lower;
+        EXPECT_TRUE(result.ground) << lower;
     }
 }
 

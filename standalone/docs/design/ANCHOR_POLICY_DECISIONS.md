@@ -1,6 +1,6 @@
 # Anchor search decisions: DFS, binary turns and observability
 
-The policies of the anchor DFS, O1 to O13. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
+The policies of the anchor DFS, O1 to O14. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
 combination, pruning and dispatch table, and [decisions](../DECISIONS_AND_PLANS.md) holds the one-line rulings these
 sections expand. Feasibility scheduling is in [O4](#o4--exact-dfs-node-feasibility-and-solve-cadence); visit scope is
 in [O6](#o6--revisit-generation-deferred-same-block-jumps-required), with the deferred revisit design in its own
@@ -40,12 +40,10 @@ S → S → E        excluded if the final transfer is only a run-off, without a
 
 Initial-0 Real11 jumps at0 back onto B1@12 and at12 to B2@21. The first is preparation; the second is the hard transfer. A latch learned from jump8→B2@17 must preserve that initial-0 program. Preparatory hops on later anchors receive exactly the same treatment.
 
-Global latches survive certifier abandonment. Hard-arrival comparison is frame-local.
-A slower
-compatible arrival stays first-class if it has **more J OR fewer R ordinarily /
-fewer A in turnaround**. Otherwise it can be recoverably deferred against one
-validated earlier peer. Earlier preparation histories/actual programs are not
-merged. Recovery preserves parent/rows and uses a scoped bypass. Optional inter-block revisits remain deferred; same-source setup does not consume the required-anchor cursor.
+Global latches survive certifier abandonment. A slower arrival is kept unless a faster path can land where it does, at
+least as fast ([O14](#o14--a-landing-a-faster-one-beats-is-dropped)); how many jumps or run ticks it has does not
+matter. Earlier preparation histories/actual programs are not
+merged. Optional inter-block revisits remain deferred; same-source setup does not consume the required-anchor cursor.
 
 **Declared assumption:** hard transfers between anchors never involve
 stepping; only ceilings can shorten the ordinary-flight bound. Completed stepped
@@ -122,7 +120,7 @@ program whose end point is its target (below). Physical landing constraints rema
 progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
 
 A decision check and an anchor arrival optimize the program's
-own objective (`AnchorScene::program_objective`). It aims from the program's end set toward the next required
+own objective (`AnchorScene::program_aim`). It aims from the program's end set toward the next required
 anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
 toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's rectangle (its
 program's rows there) nearest the target, first clipped to the program's reach at the contact's tick. That contact is
@@ -185,7 +183,7 @@ finish `T+max(H,V)` from phase-correct landing-state covers and applicable latch
 ceiling-aware flight minima. Exclude only if strictly later than the incumbent. Equality remains eligible,
 including unfinished work; a separately justified positive remaining bound can
 then exclude it. Guide distances are estimates, not these pruning enclosures.
-This bound overrides local count protection. Incumbent updates do not rescan
+Incumbent updates do not rescan
 queued bounds. A different earlier history is a different candidate. In the final frame a program already at or past
 the ticks of the frame's best scored finish is held as a reserve (`frame_best_reached`), equal ticks included, until that
 finish fails its frame-end re-solve ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
@@ -230,7 +228,7 @@ All J/R/A counts remain local to the current required-anchor span. There is no R
 
 Solving every decision supplies a validated node point before its next movement decision. Do not substitute reachability-envelope membership or branch the heuristic into several possibilities.
 
-In turnaround mode, use T/−J/A and protect more J OR fewer A. Outside, use T/−J/R and protect more J OR fewer R. Local hard-arrival deferral applies in either mode only without the corresponding independent protections; raw extra R/A alone is not protection. Global hard topology stays single-jump wherever already latched. Do not split one run of ticks into differently ranked pieces.
+In turnaround mode, use T/−J/A. Outside, use T/−J/R. The key orders the queue and never drops anything. Global hard topology stays single-jump wherever already latched. Do not split one run of ticks into differently ranked pieces.
 
 The margin is 0.3 blocks. Any change must remain a documented binary rule.
 
@@ -256,7 +254,7 @@ both. The velocity is the kept witness's, from a
 solve that scores speed only through its free tick past the end, not an optimized speed
 ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
-The decision objective (`AnchorScene::program_objective`) reads `decisionPoint` only to break an end edge's tie: before
+The decision objective (`AnchorScene::program_aim`) reads `decisionPoint` only to break an end edge's tie: before
 a node's own solve that is its parent's point.
 
 ### Observability of this preliminary rule
@@ -270,7 +268,7 @@ a node's own solve that is its parent's point.
 | Boundary/guide IDs, source S/E/N, edge normal/c, margin/value units and policy version | Reconstruct the axis/imaginary-diagonal edge without copying geometry into every row. |
 | Signed edge distance n·p−c and signed margin-boundary distance n·p−(c−m) | Explain how close the decision is to changing its binary label. |
 | isTurnaround, selected heuristic and actual priority tuple with T/J/R/A | Verify the label selects precisely one agreed rule. |
-| Hard-latch state, effective run deferral, actual deferred/restored alternatives and reason | Verify turnaround preparation is not suppressed accidentally. |
+| Hard-latch state | Tell whether the anchor pair was already limited to one jump. |
 | Feasibility/selection outcome and solver/worker timing references | Relate heuristic choices to search behavior and cost. |
 
 Later full-history solves can move the earlier decision location. `replay` records its replayed position and distances and
@@ -279,7 +277,7 @@ keeps its label.
 
 The report's `observations` (`turns_summary`, `search/application`) give per span the counts of both labels, selections,
 replay flips, raw and shifted edge distances, solve outcomes, solver seconds and calls; the report also counts
-`runDeferrals` and `runRestorations`. `anchorSearch.observability` turns the records off without changing the search.
+`finishReserves` and `finishRestorations` (the final frame's `frame_best_reached` reserves, O4). `anchorSearch.observability` turns the records off without changing the search.
 
 ## O6 — Revisit generation deferred; same-block jumps required
 
@@ -307,15 +305,10 @@ Current tests must assert both sides: several legal same-block jumps are generat
 ## O7 — Turnaround heuristic means momentum ordering
 
 One turnaround decision uses `(T,-J,A,id)`. At equal T/J, fewer A
-favors R. For a *slower* candidate the confirmed protection is **more J OR fewer A**,
-not raw more R. Extra run time with unchanged J/A can therefore defer against an
-earlier compatible hard peer. Ordinary mode analogously protects more J OR fewer R.
-Equal T remains live.
+favors R.
 
 Global hard topology and regional mode are independent: a latched span still has
-one actual transfer after allowed source setup hops. Restore an unprotected slower
-candidate only on explicit failed-continuation recovery, with scoped bypass and
-all bounds/domain limits still enforced.
+one actual transfer after allowed source setup hops.
 
 ## O8 — Encounter groups
 
@@ -335,12 +328,11 @@ B5, B7, B20, B22), reached through B6, which is only hit, and B8, both of which 
 A frame searches one group (cursor `anchorIndex` … `groupEnd`). Anchors inside it
 stay required and ordered (`audit`); a group-end arrival must have visited them
 all, and feet stay forbidden on anchors after the group's end block. Arrivals
-are compared only at the group's end; before it only solved siblings are ranked (O13). Inside a group the hard latch is per pair:
+are chosen only at the group's end; before it solved siblings are ranked (O13) and landings a faster one beats dropped
+(O14). Inside a group the hard latch is per pair:
 a validated group-end arrival latches every pair whose transfer is one jump
 (`AnchorScene::transfer_structure` with `until_arrival` ignores the later pairs' history),
-and every latched pair the program has entered is enforced. Slower-arrival
-deferral at a group end applies only when every pair of the group is latched, so
-a one-pair group behaves like a single pair.
+and every latched pair the program has entered is enforced.
 
 ## O9 — Faster take-offs
 
@@ -348,8 +340,7 @@ The **take-off search** decides how long the player stays on a face before the m
 user's principle: "per-landing face (with pretend faces treated similarly: as distinct) minimum total-tick transfer".
 From a decision on face L, every other landing face M gets its fewest-total transfer (run ticks on L, then a
 departure and its landing), with every transfer tied at that total. A run tick (a grounded tick without a jump)
-leaves the player on L, so outside turnarounds it is generated only inside such a transfer. This mirrors minimum run
-ticks for hard jumps (`run_bound`, O7).
+leaves the player on L, so outside turnarounds it is generated only inside such a transfer.
 
 An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
@@ -360,7 +351,9 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 - **Landing faces** (`face_key` of `AnchorScene::takeoff_launch`): a supported face by name; a pretend face (a
   retained height with nothing under the feet, over a blip-up's higher top or a corner blip's or corner blip-up's lower
   face) by name and height, so two pretend
-  faces of one top at different heights are two faces, and a pretend face of L's own top is not L.
+  faces of one top at different heights are two faces, and a pretend face of L's own top is not L. The frame's goal
+  (an anchor or the final goal) is one face at every height: ending on a pretend face above it arrives on it (user,
+  2026-12-27), so such a landing sets its N and its transfers are the goal's.
 - **Airtime** counts the jump input and the air inputs after it through the
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
   the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face
@@ -377,8 +370,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 - **Candidates** come from `faster_takeoff_entries` (`search/node`) without building anything: the gate's transfer
   table (`movement/transfer_table`, built once per launch face from vertical replays) gives every start's endings of
   every kind (land and the blip family) and the ground moves onto each face other than L, with their airtimes A, one
-  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is stepping after
-  a jump, corner jump cancel or walk-off and ceiling after a ceiling hit or grind; a ground move's stepping. The table
+  entry per (face, start class, A). A land ending's generator is its start's; a blip family ending's is ceiling
+  after a ceiling hit or grind and stepping after any other start; a ground move's stepping. The table
   keeps an airborne or slab boost entry only where the face table's formula reaches its face at the entry's own airtime,
   and a ceiling's or grind's underside at its hit (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound, since it
   ignores where the decision's player can be, so an entry can name a landing no built move makes; the round only
@@ -386,16 +379,19 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   1. **Jumping** (a jump, ceiling hit, grind, corner jump cancel or slab boost): k = 1 to `max_takeoff_run_ticks()` =
      11 run ticks (a flat jump lasts 12 ticks), on top of the time bound; k = 0 is the
      expansion's own jump-now.
-  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face): k = 0 to 10, its walk-off input
+  2. **Walk-off** (a fall, a one-input crossing or step-up onto another face, or a step onto a face as high as the
+     launch: up to 9 run ticks on the launch, one that leaves it, and the step): k = 0 to 10, its walk-off input
      (grounded, so it moves as a run tick, but its Y phase already falls) being the eleventh grounded input at most.
      Built only onto a face a jump-now proposal lands on, before its screens (user: "walk-offs onto faces no jump-now
-     reaches should not be built simply due to reachability"). It must leave its launch rectangle: see walk-off
-     ways below.
+     reaches should not be built simply due to reachability"). A step over a slightly lower face ends on a pretend
+     face at the launch's height, which no jump lands on, so there the jump must land on the face under it. It must
+     leave its launch rectangle: see walk-off ways below.
   3. **Walking step-up**: its step input is the first input of its airtime of 1 (the transfer table's normal step),
-     so k = 0 or 1; more run-up than that is a slab boost.
+     so k = 0 or 1 for a rise above 0.42; more run-up than that is a slab boost. A lower rise has no slab boost, so
+     k = 0 to 10 as for a walk-off, onto any face (user, 2026-12-26).
 
-  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip or
-  corner blip-up, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
+  The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip,
+  corner blip-up or step over, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we
   need to jump or walk-off immediately"), the jump-now being the expansion's own.
 - **The round.** Every pair (total = k + A, M, k) within the cap, in (total, M, k) order. For each M not yet kept,
   while the total is below N_M, the pair's transfers are built (P's children after k plain run ticks that land on M
@@ -421,10 +417,11 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   (its node check failed or everything below it died), and never once a watched
   branch reached a validated group-end arrival. A kept face reserves its
   next-fewest total within the cap, watching its kept transfers' own nodes (not the
-  other top points of their solves, which are nodes beside them); a total at or past
-  N_M also watches M's jump-now landings, so it comes back only once those died too.
-  A face unreached below N_M reserves its first total at or past N_M, watching its
-  jump-now landings. A restored reserve (`TakeoffSearch` `next`: the face, the total
+  other top points of their solves, which are nodes beside them) and M's jump-now landings
+  that take no longer than it (there are none below N_M). A slower one is no reason to
+  wait (user, 2026-12-26): a slab boost and "one run tick, then step" both take 2 ticks onto
+  a slab, so the step waits for the boost, but not for a 3-tick blip onto it.
+  A face unreached below N_M reserves its first total at or past N_M in the same way. A restored reserve (`TakeoffSearch` `next`: the face, the total
   it resumes from, N_M and those landings) runs its face's part of the round from
   that total under the same rule; none past the cap.
 
@@ -505,7 +502,16 @@ Each region is clipped to the reachable envelope at its input (`reachable_part`,
 part nearest T (`nearest_set`) is the landing set S. Distances are horizontal.
 
 - **closer**: the landing's distance to T less the decision point d's. A landing that
-  gets farther from the target by more than the margin goes.
+  gets farther from the target by more than the margin goes. The margin is the larger of
+  `closerMargin` and 30% of the decision's last move (`lastMove`; user, 2026-12-26). A solve lands as
+  far forward as it can, but the path can usually land a little shorter, so a small step back
+  from the solved point is no backward move. Example: the next jump must start under a roof
+  that ends 0.29 behind the solved landing; the last hop went 1.07, so 0.32 is allowed and the
+  jump is an ordinary move. The share is what a natural fit leaves (1 − `kNaturalFitFactor`).
+  The last move is measured on the decision's own solved path, from its position at the previous
+  decision's tick to its end (`last_move`, `search/dfs`): the point the previous decision was
+  solved at is not on that path. At the search's start there is none, and the margin is
+  `closerMargin`.
 - **arrives away**: how far the landing lies past the target, the least over the corners
   p of S of (p − q)·unit(q − d), with q T's point nearest p. Past means beyond the line
   through q normal to d→q, so a landing level with the target but to its side is not
@@ -537,13 +543,17 @@ here, only faces (anchors are faces too, O6). On a long face (Real11's B1) a hop
 it is natural; on B4 the natural jump overshoots, and landing back needs braking, so
 the B4 hop waits while the 3-run-tick jump onto B5 lives.
 
-P's launch face is its terminal support L. A child of P lands back on it when it jumps on
-its first input and ends on L (`hops_back` in `search/node`): every choice from the ground
+P's launch face is the face L it stands on, or the face under it when P ends on a pretend face
+([O9](#o9--faster-take-offs)). A child of P lands back on it when it jumps on
+its first input and ends on L or on a pretend face over L (`hop_face` in `search/node`; user, 2026-12-26: blips
+beside a higher block otherwise go on without end, each at a new height): every choice from the ground
 is one whole move to its landing, a ceiling hit, grind, slab boost or corner jump cancel
 included. Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
-final landing contact's region rows, or the stepping case position it ends at, within every row at that state.
+final landing contact's region rows, or the stepping case position it ends at, within every row at that state. One
+that blips past a corner onto a pretend face is measured at its landing on L a tick earlier (`hop_landing`): the area
+past the corner lies over no face.
 The rows alone bound it, not the player's reach (user, 2026-12-25: whether a landing is reachable is no question of
 fit; the relaxed solve has answered it):
 
@@ -577,8 +587,9 @@ when both died), then O10's backward variants after the others, then the queue's
 order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
 back onto the face before a full hop. They come back one at a time: the first restored
 keeps its decision live, so the next waits until it dies. A program is restored through at most
-`kMostHeldHops` = 3 held jumps onto one face; the next is refused (`held_hop_limit`), a stopgap (user, 2026-12-25)
-until hop chains are reworked ([S14](../DEFERRED_WORK.md)). Each held jump is logged in
+`kMostHeldHops` = 3 held jumps onto one face, pretend faces over it included; the next is refused (`held_hop_limit`;
+user, 2026-12-25). [O14](#o14--a-landing-a-faster-one-beats-is-dropped) ends most chains before that; at an ordinary
+decision past a turnaround, where it compares nothing, only the limit does. Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, the room
 and travel of the part that does not fit (a ceiling hit's ceiling part first). Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
@@ -677,7 +688,8 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Duplicates**: of competitive solutions that end alike (`ends_alike`: X, Z and both speeds within 1e-3, as two
   overlapping rectangles solved to one point do), the first in rank is expanded and the others are held like a miss, not
   dropped: their rows can allow a later path the first one's do not.
-- **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`). They come back together once
+- **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`), unless a competitive one was beaten
+  by a faster landing: then they go with it ([O14](#o14--a-landing-a-faster-one-beats-is-dropped)). They come back together once
   those branches died, are not solved again, and are ranked again among themselves. An expanded sibling's own fallbacks
   come back before them, and they before their decision's unfit hops and backward moves: a held sibling counts as live
   work at its node. A slower take-off waits for its kept transfers' own nodes, so for a held sibling with a program of
@@ -687,9 +699,52 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Arrivals at an anchor** have no decision check, so the frame applies the same rule to them when it chooses
   (`DfsSearch::rank_arrivals`): of its untried sibling arrivals it tries the competitive ones that end differently, and
   the others wait (`behind`, their record ids). They come back only once every one of those failed, and never after a
-  finish below one of them. They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
+  finish below one of them or once a faster landing beat one (O14). They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
   the stage's objective compares them. The final frame holds none: a finish that cannot beat the incumbent is not solved
   again there.
+
+## O14 — A landing a faster one beats is dropped
+
+A slower landing is only worth searching when it lands somewhere, or at a speed, that no faster path can. So before a
+solved landing is expanded, it is compared with every landing expanded so far that is on the same face and took fewer
+ticks. If one of those paths can end on the same spot at least as fast, the slower one is dropped
+(`solved_landing` and `beaten_by` in `search/node`, `Frontier::rank_group`; user, 2026-12-26). Under a ceiling this ends
+the chains of hops that only repeat what an earlier hop could do: from a 3-block start, hops 1 to 3 each gain something,
+and hop 4 lands where hop 3 can already land at full speed.
+
+- **Compared**: solved landings that stand on a face with an anchor still to reach. A pretend face
+  ([O9](#o9--faster-take-offs)) is a face of its own, by name and height (user: "Pretend faces are distinct. They are only
+  compared against other arrivals on the same pretend face"). Not a program with no solve of its own, nor a held take-off
+  search.
+- **Not past a turnaround**: a landing whose own solve aimed past a turn neither beats nor is beaten (`aimsPastTurn`, from
+  `AnchorScene::program_aim`): there, being further along the aim is not better. This is what the solve was asked for.
+  `decisionTurnaround` classifies the solved point afterwards and can disagree.
+- **With**: every such landing of the whole search (`DfsState::landings`), whatever its frame or decision, that has
+  strictly fewer ticks, the same face and as many anchors reached. Every program holds its whole path from tick 0, so
+  frames do not matter. It still beats when nothing below it worked: the slower one could do no more. The arrival a frame
+  starts from is one of them.
+- **The comparison** (`lands_as_fast`) solves the faster path again, relaxed, in one piece of each of its own places,
+  with its end held within 0.001 blocks of the slower one's X and Z. Along the direction from there to the next anchor's
+  guide it must reach the slower one's speed, and beside that speed, sideways, the slower one's sideways speed. Only the
+  spot the slower landing was solved at is asked about: a landing that wants to be near the back edge instead is not
+  recognised ([S14](../DEFERRED_WORK.md)). With as many ticks that went wrong on Real11, so ties are not compared.
+- **What goes with it**: everything in reserve that waits on the dropped landing, even if it also waits on others (user:
+  "If a node is dropped, then its entire branch is pruned, and any reserve waiting on it (even partially) is also
+  dropped"), and what waits on those in turn (`Reserves::drop`): the siblings its group would have held (O13), sides held
+  behind it (O12), the next total of its face (O9). Hops back, backward moves and the decision's other faces wait on the
+  decision before, which was not dropped.
+
+A dropped landing never comes back (`droppedNodes`).
+
+- **Arrivals on a stretch's last anchor** have no decision check, so the frame compares them itself
+  (`DfsSearch::drop_beaten`), each when it is about to try it: past the hard latch and the finish bound, before its
+  frame-end re-solve. A frame tries its arrivals by fewest ticks, so by then every faster one was tried, and it counts
+  only once its own frame started: one the latch or its re-solve refused beats nothing. On a half-block anchor the
+  walk-up arrives before the jump and the latch then refuses it; had it dropped the jump, both would be gone. An
+  arrival above the anchor's top is compared as the next frame starts from it, on its pretend face. The siblings held behind a
+  dropped arrival go with it, even when another one they wait behind stays (`droppedBy`). A dropped arrival still
+  counts as a success for the landings before it: it shows the anchor can be reached.
+- **The final frame** drops nothing: no anchor is left after its finishes.
 
 ## Heuristics index
 
@@ -706,6 +761,7 @@ the search keeps what needs the guide plan or the frontier.
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 | O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
+| O14 beaten landing | drops a solved landing whose spot a faster one on the same face can reach at least as fast, with what waits on it; not past a turnaround | `solved_landing`, `beaten_by` (`search/node`) | `Frontier::rank_group`, over `DfsState::landings`. An anchor's arrivals: `DfsSearch::drop_beaten` |
 
 ## Future work
 

@@ -91,6 +91,7 @@ NodeSearch FrontierRun::node_search() {
     f.guide_plan.points = guide_points;
     for (const GuidePoint& p : guide_points) f.guide_plan.sets.push_back({{p[0], p[1], p[2], p[0], p[1], p[2]}});
     if (guides) f.guide_plan = *guides;
+    f.backward_rules = backward_rules;
     f.motion = MotionBound{};
     f.caps = caps;
     const MovementSettings domain = movement_settings(scene);
@@ -98,6 +99,8 @@ NodeSearch FrontierRun::node_search() {
     f.policy_context = policy_context;
     search.gate = &gate;
     search.anchors = &anchors;
+    search.landings = &landings;
+    search.lands_fn = lands;
     search.choices_fn = choices;
     const auto given = screen;
     InteractionGate* const analyses = &gate;
@@ -157,8 +160,9 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
         return added;
     };
     hooks.evaluate_node = evaluate;
-    hooks.node_search = [this](std::string&) { return node_search(); };
-    hooks.apply = [](const NodeEffects&, const std::string&) {};
+    hooks.node_search = [this]() { return node_search(); };
+    hooks.apply = [](const NodeEffects&) {};
+    hooks.landed = [this](SolvedLanding landing) { landings.push_back(std::move(landing)); };
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return std::optional<Termination>{}; };
     if (record) hooks.record = [sink = record](SearchEvent event) {
