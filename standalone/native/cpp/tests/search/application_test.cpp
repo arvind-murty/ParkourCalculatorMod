@@ -29,6 +29,7 @@
 #include "search/application_records.hpp"
 #include "search/result_records.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -517,6 +518,14 @@ TEST(RelaxedAutomaticSearchTests, AGapBetweenTwoLevelTopsIsCrossedByAStepInTwoTi
         ASSERT_NE(items(contacts).end(), step);
         EXPECT_EQ(2, as_int(key(*step, "state")));
     }
+}
+
+// The blip-up fixture with the higher face as the goal: an arrival above the goal stands on the pretend face over it,
+// where the take-off search looks for it after run ticks.
+TEST(RelaxedAutomaticSearchTests, ABlipUpOntoTheGoalIsFoundAfterRunTicksToo) {
+    REQUIRE_WORKER();
+    const Value request = test::replaced(key(test::stepping_fixture("blip_up"), "request"), {"goalBlock"}, text("higher"));
+    EXPECT_FALSE(is_null(solve_relaxed(request)));
 }
 
 // A U-shaped start, 0.4 of notch between its arms in player space, with the goal past the far arm: the run-up crosses

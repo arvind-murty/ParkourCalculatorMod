@@ -521,9 +521,12 @@ bool forms_node(const Program& base, const MovementChoice& choice, const Program
 }
 
 // The face `program` stands on at its end, as the take-off search names landing faces (face_key of
-// AnchorScene::takeoff_launch): none on no face.
+// AnchorScene::takeoff_launch): none on no face. An arrival that ends above the frame's goal names the goal as its
+// support (compose), but stands on the pretend face over it, as the transfer table has it.
 std::optional<EntryKey> landing_face(const NodeSearch& search, const Program& program) {
-    const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
+    const std::optional<Launch> launch = program.terminal_support == search.frame.goal_face
+                                             ? search.anchors->takeoff_launch(leg_start(program))
+                                             : search.anchors->takeoff_launch(program);
     return launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
 }
 
