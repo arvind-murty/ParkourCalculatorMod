@@ -626,7 +626,7 @@ void ground_steps(const GenerationContext& context, const TransferTable& table, 
         const MovementCase c =
             move.kind == GroundKind::slab_boost ? MovementCase::slab_boost : MovementCase::normal_step;
         const bool jumping = c == MovementCase::slab_boost;
-        if (!context.wanted(start_class(move.kind), move.target, move.airtime)) continue;
+        if (!context.wanted(start_class(move), move.target, move.airtime)) continue;
         const Face& face = geometry.face(move.target.face);
         const std::string& name = face.name;
         if (!enabled(context, c) || !context.feet_allowed(name) || (!jumping && !context.run_tick_choices)) continue;

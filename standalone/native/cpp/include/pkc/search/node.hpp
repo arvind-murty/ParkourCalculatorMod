@@ -252,8 +252,9 @@ EntryKey face_key(const Launch& launch);
 
 // The run counts a transfer of `start` may have before it (first > last: none). An ordinary decision's own expansion
 // builds the jumps at 0 run ticks, so a jumping transfer has 1 to max_takeoff_run_ticks(); a walk-off's walk-off
-// input is a grounded input, so 0 to one less; a step-up 0 or 1. A pretend face holds no runs: only a walk-off or
-// step-up at 0 (owner, 2026-12-24: "we need to jump or walk-off immediately").
+// input is a grounded input, so 0 to one less, and a low step-up's the same; a higher step-up 0 or 1, since more run-up
+// is a slab boost. A pretend face holds no runs: only a walk-off or step-up at 0 (owner, 2026-12-24: "we need to jump
+// or walk-off immediately").
 std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool pretend);
 
 // A transfer from a launch onto one landing face (faster_takeoff_entries): the face's key, how it leaves, the

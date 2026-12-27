@@ -1025,7 +1025,8 @@ std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool preten
     if (pretend) return start == StartClass::jumping ? Runs{1, 0} : Runs{0, 0};
     switch (start) {
     case StartClass::jumping: return {1, cap};
-    case StartClass::walk_off: return {0, cap - 1};
+    case StartClass::walk_off:
+    case StartClass::low_step: return {0, cap - 1};
     case StartClass::step: return {0, 1};
     }
     return {1, 0};
@@ -1056,7 +1057,7 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
     // Slab boosts jump; step-ups walk (a walking step onto a step neighbour: its step input is its airtime 1).
     if (enabled(MovementType::stepping))
         for (const GroundMove& move : table.ground)
-            add(move.target, start_class(move.kind), move.airtime);
+            add(move.target, start_class(move), move.airtime);
     std::vector<TakeoffEntry> out;
     for (const auto& [key, start, airtime] : found) {
         const auto [first, last] = takeoff_runs(start, pretend);
@@ -1221,13 +1222,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         return bases[k];
     };
     auto decision_node = [](const Item& item) { return present(item.proposal->notes.decision_node); };
-    // How a choice leaves the face it starts on: a jump at its first input, a walking step-up's normal_step case
-    // there, anything else (a level step included: start_class) a walk-off.
+    // How a choice leaves the face it starts on: a jump at its first input, a normal_step case there by its rise,
+    // anything else a walk-off.
     auto leaves_by = [](const MovementChoice& choice) {
         if (choice.profile.jump.at(0)) return StartClass::jumping;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.input == 0 && e.movement_case == MovementCase::normal_step && e.plane > choice.profile.position.at(0))
-                return StartClass::step;
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step)
+                return step_class(e.plane - choice.profile.position.at(0));
         return StartClass::walk_off;
     };
     auto enqueue = [&](Item& item) {

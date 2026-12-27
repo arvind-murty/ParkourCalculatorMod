@@ -393,7 +393,8 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
      reaches should not be built simply due to reachability"). It must leave its launch rectangle: see walk-off
      ways below.
   3. **Walking step-up**: its step input is the first input of its airtime of 1 (the transfer table's normal step),
-     so k = 0 or 1; more run-up than that is a slab boost.
+     so k = 0 or 1 for a rise above 0.42; more run-up than that is a slab boost. A lower rise has no slab boost, so
+     k = 0 to 10 as for a walk-off, onto any face (user, 2026-12-26).
 
   The launch is P's terminal support at P's height, or the pretend face P ends on after a blip-up, corner blip or
   corner blip-up, which holds no runs: from it only walk-offs and step-ups at k = 0, on the next input (user: "we

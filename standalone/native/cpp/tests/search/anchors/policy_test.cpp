@@ -1302,8 +1302,8 @@ TEST(AnchorPolicyTests, NextAnchorFollowsTheRequiredOrderThenTheTaskBlock) {
 using Transfer = std::tuple<EntryKey, StartClass, std::int64_t>;
 
 // The transfers the open generators build from `root` with no gate onto another face than root's: how each leaves
-// read as the take-off search reads it (a jump at the first input, else a walking step-up's normal_step case there,
-// else a walk-off, a step onto a top as high as the start's included).
+// read as the take-off search reads it (a jump at the first input, else a normal_step case there by its rise, else a
+// walk-off).
 std::set<Transfer> generated_transfers(const Scene& s, const Program& root, const std::vector<MovementType>& types) {
     const AnchorScene a(s);
     GenerationContext c;
@@ -1320,9 +1320,8 @@ std::set<Transfer> generated_transfers(const Scene& s, const Program& root, cons
             if (!lands || face_key(*lands) == own) continue;
             StartClass leaves = choice.profile.jump.at(0) ? StartClass::jumping : StartClass::walk_off;
             for (const CaseEvent& e : choice.profile.case_events)
-                if (leaves == StartClass::walk_off && e.input == 0 && e.movement_case == MovementCase::normal_step &&
-                    e.plane > choice.profile.position.at(0))
-                    leaves = StartClass::step;
+                if (leaves == StartClass::walk_off && e.input == 0 && e.movement_case == MovementCase::normal_step)
+                    leaves = step_class(e.plane - choice.profile.position.at(0));
             out.insert({face_key(*lands), leaves, child->profile.duration - root.profile.duration});
         }
     return out;

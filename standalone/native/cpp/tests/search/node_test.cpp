@@ -826,13 +826,13 @@ TEST(FasterTakeoffTests, NoRunOptionOrReservePastTheCap) {
     EXPECT_TRUE(json_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
 }
 
-TEST(FasterTakeoffTests, ALevelStepTakesUpToTenRunTicks) {
-    // Goal is level with start, 0.4 past it in player space. Nine run ticks on start and one that leaves it come before
-    // the step at most (owner, 2026-12-26: "up to 11 total run ticks").
-    const auto scene_from = [](double x) {
+TEST(FasterTakeoffTests, AStepNoSlabBoostCoversTakesUpToTenRunTicks) {
+    // Goal is `rise` above start, 0.4 past it in player space. Nine run ticks on start and one that leaves it come
+    // before the step at most (owner, 2026-12-26: "up to 11 total run ticks").
+    const auto scene_from = [](double x, double rise) {
         return prepare_scene(test::replaced(
             request("[-10, -5, -10, 20, 12, 10]", kRunning,
-                    {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({4, 0, -1, 5, 1, 1}))},
+                    {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({4, 0, -1, 5, 1 + rise, 1}))},
                     R"({"types": ["normal", "stepping"]})"),
             {"initial", "position", "0"}, real(x)));
     };
@@ -850,10 +850,16 @@ TEST(FasterTakeoffTests, ALevelStepTakesUpToTenRunTicks) {
                    has_case(p.profile, MovementCase::normal_step);
         }));
     };
-    EXPECT_GT(stepped(scene_from(2.5), 4), 0u);   // 3 run ticks, then the step
-    EXPECT_GT(stepped(scene_from(0.9), 11), 0u);  // 10
-    EXPECT_EQ(0u, stepped(scene_from(0.9), 12));  // 11
-    // As a walk-off, it is not built onto a face no jump-now reaches.
+    for (const double rise : {0., .1875, .375}) {
+        SCOPED_TRACE(rise);
+        EXPECT_GT(stepped(scene_from(2.5, rise), 4), 0u);   // 3 run ticks, then the step
+        EXPECT_GT(stepped(scene_from(0.9, rise), 11), 0u);  // 10
+        EXPECT_EQ(0u, stepped(scene_from(0.9, rise), 12));  // 11
+    }
+    // A slab boost covers a higher step with more run-up than one tick.
+    EXPECT_GT(stepped(scene_from(3.2, .5), 2), 0u);
+    EXPECT_EQ(0u, stepped(scene_from(2.5, .5), 4));
+    // As a walk-off, a step with no rise is not built onto a face no jump-now reaches; a step up is.
     Options no_jump;
     no_jump.answer_query = [](const GateLabel& label, bool jumping) -> std::optional<ReachVerdict> {
         if (!jumping || label.owner != "goal") return std::nullopt;
@@ -861,7 +867,8 @@ TEST(FasterTakeoffTests, ALevelStepTakesUpToTenRunTicks) {
         out.ruled_out = true;
         return out;
     };
-    EXPECT_EQ(0u, stepped(scene_from(2.5), 4, no_jump));
+    EXPECT_EQ(0u, stepped(scene_from(2.5, 0), 4, no_jump));
+    EXPECT_GT(stepped(scene_from(2.5, .1875), 4, no_jump), 0u);
 }
 
 // The rectangles of start the run ticks of `p` (its first R inputs) hold the player in, in order.
@@ -1720,8 +1727,9 @@ using ReferenceTransfers = std::map<EntryKey, std::vector<std::tuple<std::int64_
 
 // The transfers from `root`, by landing face, rebuilt from full generation: the bases are the start and its plain run
 // ticks (run_tick) up to the cap, each history once; a transfer is any other move from a base onto another face (a
-// pretend face its own) with run ticks its start allows (a jump 1 to the cap, a walk-off 0 to one less, a walking
-// step-up 0 or 1), a walk-off only onto a face a jump-now proposal lands on, that `screen` passes.
+// pretend face its own) with run ticks its start allows (a jump 1 to the cap, a walk-off or a walking step-up of at
+// most 0.42 0 to one less, a higher one 0 or 1), a walk-off only onto a face a jump-now proposal lands on, that
+// `screen` passes.
 ReferenceTransfers reference_transfers(FrontierRun& run, const NodeSearch& search, const Program& root,
                                        const Screen& screen) {
     const EntryKey own = landing_key(run, root).value();
@@ -1744,12 +1752,12 @@ ReferenceTransfers reference_transfers(FrontierRun& run, const NodeSearch& searc
                 const std::optional<EntryKey> face = grounded_end(child) ? landing_key(run, child) : std::nullopt;
                 if (!face || *face == own) continue;
                 const bool jumps = choice.profile.jump.at(0);
-                const bool steps = !jumps && std::any_of(choice.profile.case_events.begin(),
-                                                         choice.profile.case_events.end(), [&](const CaseEvent& e) {
-                                                             return e.movement_case == MovementCase::normal_step &&
-                                                                    e.plane > choice.profile.position.at(0);
-                                                         });
-                const bool runs_allowed = jumps ? k >= 1 : steps ? k <= 1 : k <= cap - 1;
+                double rise = 0;  // a walking step-up's
+                for (const CaseEvent& e : choice.profile.case_events)
+                    if (!jumps && e.movement_case == MovementCase::normal_step)
+                        rise = e.plane - choice.profile.position.at(0);
+                const bool steps = rise > 0;
+                const bool runs_allowed = jumps ? k >= 1 : rise > f32(.42) ? k <= 1 : k <= cap - 1;
                 if (!runs_allowed || (!jumps && !steps && !jumped.count(*face))) continue;
                 if (screen && !is_null(screen(child))) continue;
                 transfers[*face].emplace_back(duration(child) - duration(root), program_key(child), k);
@@ -1898,8 +1906,8 @@ TEST(FasterTakeoffTests, AskingForOneTransferMakesExactlyItsPartOfFullGeneration
     const auto leaves_by = [](const MovementChoice& choice) {
         if (choice.profile.jump.at(0)) return StartClass::jumping;
         for (const CaseEvent& e : choice.profile.case_events)
-            if (e.input == 0 && e.movement_case == MovementCase::normal_step && e.plane > choice.profile.position.at(0))
-                return StartClass::step;
+            if (e.input == 0 && e.movement_case == MovementCase::normal_step)
+                return step_class(e.plane - choice.profile.position.at(0));
         return StartClass::walk_off;
     };
     const auto keys = [](const std::vector<std::pair<MovementChoice, Program>>& moves) {

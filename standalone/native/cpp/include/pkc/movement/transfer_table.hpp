@@ -59,10 +59,10 @@ enum class GroundKind { slab_boost, step, level_step };
 
 // How a transfer leaves its launch face after its run ticks: a jump (any jumping start, a slab boost included), a
 // walk-off (a fall, a one-input crossing or step-up included, and a level step, which leaves the face by a run tick as
-// they do) or a walking step-up.
-enum class StartClass { jumping, walk_off, step };
+// they do), a walking step-up, or a low one, by at most a jump tick's rise: too little for a slab boost to cover it.
+enum class StartClass { jumping, walk_off, step, low_step };
 StartClass start_class(StartKind kind);
-StartClass start_class(GroundKind kind);
+StartClass step_class(double rise);  // a normal step's, onto a top `rise` above the feet
 
 // One variant of an ending: its rows (a landing rectangle; a blip family's lower rectangle, then its way into the
 // higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index in
@@ -124,6 +124,7 @@ struct GroundMove {
     std::vector<VerticalContact> vertical;
     std::shared_ptr<const Trace> trace;
 };
+StartClass start_class(const GroundMove& move);
 
 // The starts, ordered by kind then via (a start with no ending is left out, and a start lists only the variants some
 // ending variant pairs with), and the ground moves, by kind then target. `run_tick` is a supported launch's run tick's

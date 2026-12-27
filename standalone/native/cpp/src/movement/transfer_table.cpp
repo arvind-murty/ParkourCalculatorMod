@@ -444,13 +444,14 @@ StartClass start_class(StartKind kind) {
     return kind == StartKind::walk_off ? StartClass::walk_off : StartClass::jumping;
 }
 
-StartClass start_class(GroundKind kind) {
-    switch (kind) {
-    case GroundKind::slab_boost: return StartClass::jumping;
-    case GroundKind::step: return StartClass::step;
-    case GroundKind::level_step: return StartClass::walk_off;
-    }
-    return StartClass::step;
+StartClass step_class(double rise) {
+    if (rise == 0) return StartClass::walk_off;
+    return rise <= kJumpVelocity ? StartClass::low_step : StartClass::step;
+}
+
+StartClass start_class(const GroundMove& move) {
+    if (move.kind == GroundKind::slab_boost) return StartClass::jumping;
+    return step_class(move.target.feet - move.trace->position.at(0));
 }
 
 }  // namespace pkc
