@@ -1576,6 +1576,40 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
+// A path along +x at `speed` blocks a tick from (0.5, 0.5), over `n` inputs.
+Value straight_path(std::int64_t n, double speed) {
+    Array out;
+    for (std::int64_t t = 0; t <= n; ++t) out.push_back(array({real(.5 + speed * static_cast<double>(t)), real(.5)}));
+    return array(std::move(out));
+}
+
+TEST(AnchorDFSTests, ALandingsLastMoveIsMeasuredOnItsOwnPath) {
+    // The decision before was solved elsewhere than this landing's path passes at its tick, 4: only the path counts.
+    NodeCheck check;
+    check.node_best = [](std::int64_t n) {
+        return object({{"walls", array({})}, {"positions", straight_path(n, .25)}});
+    };
+    const Scene s = scene();
+    Object p = fields(extend(s, empty_history(s), "mid", 10));
+    put(p, "decisionNode", text("node:10"));
+    put(p, "decisionPoint", json("[9.0, 9.0]"));
+    put(p, "decisionPointTick", integer_value(4));
+    EXPECT_TRUE(json_eq(real(.25 * 6), key(key(check(object(p)), "program"), "lastMove")));
+}
+
+TEST(AnchorDFSTests, AnArrivalsLastMoveReachesTheNextFrame) {
+    // Each arrival is solved along +x; the next frame starts from its exact re-solve, whose program is built again.
+    Tree t;
+    t.leg_best = [](std::int64_t n) {
+        return object({{"walls", array({})}, {"positions", straight_path(n, .1)}});
+    };
+    const TreeRun r = run_tree(t);
+    const std::vector<Value> frames = frames_from(r, kAnchor);
+    ASSERT_FALSE(frames.empty());
+    const Value arrival = items(key(frames.front(), "parents")).at(0);
+    EXPECT_NEAR(.1 * static_cast<double>(duration_of(arrival)), test::number(key(arrival, "lastMove")), 1e-9);
+}
+
 TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
     const auto choice = [](std::int64_t n, double rhs, const std::string& branch, double value) {
         const Value row = object({{"t1", integer_value(3)}, {"mode", text("X")},

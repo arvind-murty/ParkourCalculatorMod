@@ -147,6 +147,7 @@ struct Options {  // FasterTakeoffTests.frontier's keyword arguments
     bool keep_emitted = false;
     std::optional<std::vector<Program>> initial;
     std::vector<GuidePoint> guide;  // the guide points, which give the backward-move rule and the same-face fit
+    BackwardRules backward_rules;
     std::function<std::vector<MovementChoice>(MovementType, const GenerationContext&)> choices;  // unset: generated
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     std::function<void(const Value& event)> record;  // the search records' sink
@@ -188,6 +189,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     run.guide_points = o.guide;
+    run.backward_rules = o.backward_rules;
     run.choices = o.choices;
     run.gate.answer_query = o.answer_query;
     run.record = o.record;
@@ -614,6 +616,53 @@ TEST(FasterTakeoffTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuideP
     frontier(s, o);
     EXPECT_TRUE(called);
     EXPECT_FALSE(forward.has_value());
+}
+
+TEST(FasterTakeoffTests, AMoveIsBackwardOnlyPastThirtyPercentOfTheLastMove) {
+    // Block a lies beside start, its far edge short of the decision point: landing on it gives up some of the way to the
+    // guide. How much is read from the verdict without a last move.
+    const Scene s = prepare_scene(request("[-10, -5, -10, 40, 12, 10]", kRunning,
+                                          {block("start", box({-2, 0, -2, 3, 1, 2})), block("a", box({0, 0, 2, 1, 1.5, 3})),
+                                           block("goal", box({20, 1, 2, 21, 2, 3}))},
+                                          R"({"types": ["normal"]})"));
+    Object root = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
+    put(root, "terminalSupport", text(s.start_block));
+    Program decision = program_from_value(object(root));
+    decision.notes.decision_point = std::vector<double>{1.6, .5};
+    Options o;
+    o.guide = {GuidePoint{1.6, 1., .5}, GuidePoint{20., 2., 2.5}};
+    o.backward_rules.closer = RuleMode::on;
+    o.backward_rules.closer_margin = .01;
+    // The held verdicts of the jumps onto a, and the margins every context of the expansion judged with: the decision's
+    // own and those after its run ticks.
+    const auto onto_a = [&](std::optional<double> last_move) {
+        decision.notes.last_move = last_move;
+        o.initial = std::vector<Program>{decision};
+        std::vector<BackwardVerdict> held;
+        std::set<double> margins;
+        o.choices = [&](MovementType kind, const GenerationContext& context) {
+            margins.insert(context.forward.value().rules.closer_margin.value());
+            std::vector<MovementChoice> made = generate_choices(kind, context);
+            for (const MovementChoice& c : made)
+                if (c.terminal_support == std::optional<std::string>("a") && c.profile.jump.at(0) && c.backward_verdict)
+                    held.push_back(*c.backward_verdict);
+            return made;
+        };
+        frontier(s, o);
+        EXPECT_EQ(1u, margins.size());
+        return std::pair{held, *margins.begin()};
+    };
+    const auto [alone, own] = onto_a(std::nullopt);
+    ASSERT_FALSE(alone.empty());
+    EXPECT_EQ(.01, own);  // no last move: the setting's margin
+    const double back = alone.front().need.value(), share = 1. - kNaturalFitFactor;
+    ASSERT_GT(back, .01);
+    EXPECT_EQ(.01, onto_a(.02).second);  // 30% of a short last move is less
+    const auto [past, margin] = onto_a(.99 * back / share);
+    ASSERT_FALSE(past.empty());
+    EXPECT_EQ(share * (.99 * back / share), margin);
+    EXPECT_EQ(margin, past.front().margin.value());
+    EXPECT_TRUE(onto_a(1.01 * back / share).first.empty());
 }
 
 TEST(FasterTakeoffTests, AnExpansionAndItsChildrenKeepTheDecisionsDeferredSide) {

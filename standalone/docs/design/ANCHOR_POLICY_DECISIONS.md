@@ -505,7 +505,16 @@ Each region is clipped to the reachable envelope at its input (`reachable_part`,
 part nearest T (`nearest_set`) is the landing set S. Distances are horizontal.
 
 - **closer**: the landing's distance to T less the decision point d's. A landing that
-  gets farther from the target by more than the margin goes.
+  gets farther from the target by more than the margin goes. The margin is the larger of
+  `closerMargin` and 30% of the decision's last move (`lastMove`; user, 2026-12-26). A solve lands as
+  far forward as it can, but the path can usually land a little shorter, so a small step back
+  from the solved point is no backward move. Example: the next jump must start under a roof
+  that ends 0.29 behind the solved landing; the last hop went 1.07, so 0.32 is allowed and the
+  jump is an ordinary move. The share is what a natural fit leaves (1 − `kNaturalFitFactor`).
+  The last move is measured on the decision's own solved path, from its position at the previous
+  decision's tick to its end (`last_move`, `search/dfs`): the point the previous decision was
+  solved at is not on that path. At the search's start there is none, and the margin is
+  `closerMargin`.
 - **arrives away**: how far the landing lies past the target, the least over the corners
   p of S of (p − q)·unit(q − d), with q T's point nearest p. Past means beyond the line
   through q normal to d→q, so a landing level with the target but to its side is not

@@ -22,6 +22,11 @@ namespace pkc {
 // The program with `best` committed as its arrival; `source_program` may be null (the program itself).
 Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program);
 
+// How far `program`'s last move went, horizontally, on its own solved path: from where the path is at the decision
+// before, whose tick the program carries until its solve is committed, to its end. The point that decision was solved at
+// is not on this path, which is solved from the start again. None without a decision before.
+std::optional<double> last_move(const Program& program, const Candidate& solved);
+
 // The node solve's services, started once the check has begun.
 struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets

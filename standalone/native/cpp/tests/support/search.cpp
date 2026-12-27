@@ -91,6 +91,7 @@ NodeSearch FrontierRun::node_search() {
     f.guide_plan.points = guide_points;
     for (const GuidePoint& p : guide_points) f.guide_plan.sets.push_back({{p[0], p[1], p[2], p[0], p[1], p[2]}});
     if (guides) f.guide_plan = *guides;
+    f.backward_rules = backward_rules;
     f.motion = MotionBound{};
     f.caps = caps;
     const MovementSettings domain = movement_settings(scene);

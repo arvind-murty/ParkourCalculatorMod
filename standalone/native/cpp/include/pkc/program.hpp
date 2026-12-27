@@ -392,6 +392,8 @@ struct SearchNotes {
     std::optional<std::vector<double>> decision_point, decision_velocity;  // X and Z at the decision
     std::optional<std::string> decision_point_source;
     std::optional<std::int64_t> decision_point_tick;
+    // How far the decision's last move went, on its own solved path (search/dfs.hpp last_move). None at the start.
+    std::optional<double> last_move;
     // The side face whose hit the decision's witness deferred to the next movement (commit_arrival): stepping onto its
     // top faces that side, wherever the unclipped decision point stands (O12).
     std::optional<std::string> deferred_side;

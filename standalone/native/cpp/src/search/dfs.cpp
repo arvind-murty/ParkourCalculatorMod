@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -103,6 +104,13 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
     std::vector<double>& yaw = *result.guide_seed_yaw;
     yaw.resize(std::min<std::size_t>(n, yaw.size()));
     return result;
+}
+
+std::optional<double> last_move(const Program& program, const Candidate& solved) {
+    if (!program.notes.decision_point_tick) return std::nullopt;
+    const std::array<double, 2>& from = solved.positions.at(static_cast<std::size_t>(*program.notes.decision_point_tick));
+    const std::array<double, 2>& to = solved.positions.at(static_cast<std::size_t>(program.profile.duration));
+    return std::hypot(to[0] - from[0], to[1] - from[1]);
 }
 
 NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options) {
@@ -223,6 +231,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             kept.notes.decision_point = std::vector<double>{point[0], point[1]};
             kept.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
+            kept.notes.last_move = last_move(source, chosen.candidate);
             kept.notes.decision_point_tick = source.profile.duration;
             kept.notes.decision_point_source = "validated_node";
             kept.notes.decision_turnaround =

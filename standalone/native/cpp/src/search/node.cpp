@@ -313,8 +313,13 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     if (!decision.notes.decision_turnaround.value_or(false))
         if (const auto toward = heading(search, decision)) {
             const std::vector<double>& point = decision.notes.decision_point.value();
+            BackwardRules rules = f.backward_rules;
+            // A solve lands as far forward as it can, but its last move can usually go up to 30% less (what a natural
+            // fit allows), so a region back by no more than that is not backward.
+            if (rules.closer_margin && decision.notes.last_move)
+                rules.closer_margin = std::max(*rules.closer_margin, (1. - kNaturalFitFactor) * *decision.notes.last_move);
             context.forward = Forward{{point.at(0), point.at(1)}, leg_class(toward->unit[0], toward->unit[1]).allowed,
-                                      toward->target, toward->face, f.backward_rules};
+                                      toward->target, toward->face, rules};
         }
     return context;
 }
@@ -573,6 +578,7 @@ std::optional<Program> compose(const NodeSearch& search, const Program& parent, 
     if (from.decision_velocity) notes.decision_velocity = from.decision_velocity;
     if (from.decision_point_source) notes.decision_point_source = from.decision_point_source;
     if (from.decision_point_tick) notes.decision_point_tick = from.decision_point_tick;
+    if (from.last_move) notes.last_move = from.last_move;
     if (from.deferred_side) notes.deferred_side = from.deferred_side;
     if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
     if (from.restored_run) notes.restored_run = from.restored_run;

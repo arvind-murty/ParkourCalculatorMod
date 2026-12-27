@@ -868,6 +868,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
         child.notes.decision_point = std::vector<double>{candidate.positions.back()[0], candidate.positions.back()[1]};
         child.notes.decision_velocity = std::vector<double>{candidate.velocity.back()[0], candidate.velocity.back()[1]};
+        child.notes.last_move = last_move(*program, candidate);
         child.notes.decision_point_tick = program->profile.duration;
         child.notes.decision_point_source = "validated_anchor";
         child.notes.last_solved_depth = notes.decision_depth.value_or(0);
@@ -986,6 +987,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
     child.notes.decision_point = std::vector<double>{candidate.positions.at(tick)[0], candidate.positions.at(tick)[1]};
     child.notes.decision_velocity = std::vector<double>{candidate.velocity.at(tick)[0], candidate.velocity.at(tick)[1]};
+    child.notes.last_move = last_move(source_program, candidate);
     child.notes.decision_point_tick = at_tick;
     child.notes.decision_point_source = "validated_anchor";
     child.notes.last_solved_depth = source_program.notes.decision_depth.value_or(0);
@@ -1334,6 +1336,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     keep(child.notes.decision_parent, relaxed.notes.decision_parent);
     keep(child.notes.decision_depth, relaxed.notes.decision_depth);
     keep(child.notes.restored_run, relaxed.notes.restored_run);
+    keep(child.notes.last_move, relaxed.notes.last_move);
     keep(child.notes.decision_point_tick, relaxed.notes.decision_point_tick);
     keep(child.notes.decision_point_source, relaxed.notes.decision_point_source);
     keep(child.notes.last_solved_depth, relaxed.notes.last_solved_depth);
