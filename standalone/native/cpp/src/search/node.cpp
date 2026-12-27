@@ -337,10 +337,10 @@ struct RegionCheck {
 // it (its top's region rows, or the area past a corner), each landing contact's region rows, and a ceiling hit's
 // rectangle at its hit. A grind's underside binds none. A landing on a case's top, or where a corner's area is, at
 // that case's position after is that position, counted once (a slab boost's; a corner jump cancel's flush landing).
-// `choice` is the move's one choice, appended at `begin` (null for a plain run, which has no case): every case and
-// contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is then held
-// within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the player
-// reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
+// `choice` is the move's one choice, appended at `begin` (null for a plain run, whose only case is a level step): every
+// case and contact is its own, and a ground case's band and a corner's area come from its own rows. Each position is
+// then held within every row the move binds at its state (user: overlapping moves' rows only narrow), whether or not the
+// player reaches all of it: the relaxed solve judges reach. `support` labels a ground case's band.
 std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
                                        const std::optional<std::string>& support, const Route& route,
                                        const MovementChoice* choice) {
@@ -348,9 +348,8 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     const std::vector<ConstraintRow>& rows = profile.position_constraints;
     // The choice's own event for the composed case `e`, matched by shifted input and case.
     const auto own_case = [&](const CaseEvent& e) -> const CaseEvent& {
-        if (choice)
-            for (const CaseEvent& local : choice->profile.case_events)
-                if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
+        for (const CaseEvent& local : choice->profile.case_events)
+            if (begin + local.input == e.input && local.movement_case == e.movement_case) return local;
         fail("A measured case at input " + std::to_string(e.input) + " is not its move's own");
     };
     std::vector<RegionCheck> out;
@@ -358,6 +357,10 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         const CaseEvent& e = profile.case_events[i];
         const Stepping s = stepping(e);
         if (e.input < begin || s.after == After::underside) continue;
+        if (!choice) {  // a run's level step: like any run tick, only the rectangle it stands in
+            out.push_back({s.state, s.face, case_regions(after_rows(e, rows)), std::nullopt, false});
+            continue;
+        }
         const CaseEvent& local = own_case(e);
         const std::vector<ConstraintRow>& own = choice->profile.position_constraints;
         RegionCheck before{e.input, std::nullopt, {}, i, false};
@@ -503,11 +506,11 @@ void for_each_forward_choice(const NodeSearch& search, const GenerationContext& 
             if (!choice.backward_verdict) visit(choice);
 }
 
-// A plain run: one grounded input with no jump, case or other contact (meaningful_choice false) that stays on the base's
-// named support. meaningful_choice sees only the choice, so it cannot tell a run from a one-input crossing onto another
-// face, which stands on that face at its first input; only the supports do. An unsupported base has no plain run.
+// A plain run: one grounded input with no jump that stays on the base's named support, a level step back onto it from a
+// notch or gap included. The supports tell it from a one-input crossing onto another face, which stands on that face at
+// its first input. An unsupported base has no plain run.
 bool plain_run(const Program& base, const MovementChoice& choice, const Program& child) {
-    return choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
+    return choice.profile.duration == 1 && !choice.profile.jump.at(0) && base.terminal_support &&
            child.terminal_support == base.terminal_support;
 }
 
@@ -989,7 +992,7 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
         const Program& base = *group.base;
         const std::int64_t start = base.profile.duration;
         if (start > decision.profile.duration) {
-            // The last plain run's support contact on L: the only region its input's rows bind.
+            // The last plain run's support contact on L, or its level step's rectangle: the only region its rows bind.
             budget();
             const std::shared_ptr<const GatePrepared> prepared = search.gate->prepared(group.base);
             const Route& route = prepared->result.route;

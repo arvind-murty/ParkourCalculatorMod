@@ -18,6 +18,7 @@
 #include "pkc/heuristics/sides.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/program.hpp"
@@ -384,8 +385,8 @@ std::map<Path, std::int64_t> table_paths(const TransferTable& table) {
 
 // The path and airtime of each move generation builds with the gate, as production runs it (the gate, each program's
 // launch), from `root` and after each of up to `runs` plain runs, as the take-off search builds its levels: the move's
-// own ending, or, when it ends in the air, its children's. A plain run (one input, no meaningful choice, ending on the
-// face it started on: node.cpp's plain_run) is not a transfer; it is the next level's base. Each with the program it
+// own ending, or, when it ends in the air, its children's. A plain run (one input, no jump, ending on the face it
+// started on: node.cpp's plain_run) is not a transfer; it is the next level's base. Each with the program it
 // ends, the rows the move added past its base (ticks from the move's state 0) and its base's sibling key. With `gated`
 // false, generation runs with no gate (no reach check: every face, rectangle, way and corner).
 struct Generated {
@@ -452,7 +453,7 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
         std::vector<Program> next;
         for (const Program& base : bases)
             for (const auto& [choice, move] : children(base)) {
-                if (choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
+                if (choice.profile.duration == 1 && !choice.profile.jump.at(0) && base.terminal_support &&
                     move.terminal_support == base.terminal_support) {
                     next.push_back(move);
                     continue;
@@ -1113,7 +1114,10 @@ Scene ell_course() {
 }
 const char* const kEll = "arm+ell";
 
-Scene scene_of(const std::string& position, const std::string& goal, const std::string& blocks);
+Program on_start_face(const Scene& s);
+
+// The rectangle a one-input case holds the player in at its end.
+std::optional<Region> rectangle_after(const Rows& rows) { return named_rectangle(rows, 1, region_rows(After::top)); }
 
 // Whether `rows` hold every row of `part`.
 bool holds(const Rows& rows, const Rows& part) {
@@ -1192,6 +1196,63 @@ TEST(TransferTableTests, ALevelStepStartsOverNeitherFace) {
     const Scene alone = scene_of("[0.5, 2, 0.5]", "goal", start + R"({"id": "goal", "boxes": [[6, 1, 0, 7, 2, 1]]})");
     InteractionGate alone_gate(alone);
     EXPECT_TRUE(alone_gate.transfers(Launch{"start", 2., true}).ground.empty());
+}
+
+TEST(TransferTableTests, ALevelStepCrossesANotchOfOneFaceAsARunTick) {
+    // A U-shaped face: arms along z at x -0.3..1.3 and 1.7..3.3 (player space), joined past z 2.7, so 0.4 of notch
+    // between them. After runs on the first arm the player steps onto the second from over the notch: a run tick, no
+    // transfer, and from there none leads back.
+    const Scene s = scene_of("[0.5, 2, 0.5]", "goal", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 4]]},
+        {"id": "bar", "boxes": [[1, 1, 3, 2, 2, 4]]}, {"id": "arm", "boxes": [[2, 1, 0, 3, 2, 4]]},
+        {"id": "goal", "boxes": [[7, 1, 0, 8, 2, 1]]})");
+    InteractionGate gate(s);
+    const Program root = on_start_face(s);
+    const Face& face = gate.geometry().face(*root.terminal_support);
+    ASSERT_EQ(3u, face.regions.size());
+    const TransferTable& table = gate.transfers(Launch{face.name, 2., true});
+    ASSERT_TRUE(table.run_step);
+    EXPECT_EQ((Launch{face.name, 2., true}), table.run_step->target);
+    for (const GroundMove& move : table.ground) EXPECT_NE(face.name, move.target.face);
+    const auto after = [](const MovementChoice& choice) {  // the rectangle a level step ends in
+        return rectangle_after(choice.profile.position_constraints);
+    };
+    std::vector<Program> bases{root};
+    std::size_t crossed = 0, offered_after = 0;
+    for (int run = 0; run < 6; ++run) {
+        std::vector<Program> next;
+        for (const Program& base : bases) {
+            GenerationContext c = test::context(base, gate);
+            const std::optional<Region> from = last_held_rectangle(c, face);
+            ASSERT_TRUE(from);
+            for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
+                if (choice.profile.duration != 1 || choice.profile.jump.at(0) || choice.terminal_support != face.name)
+                    continue;
+                const std::optional<Program> child = append_choice(base, choice);
+                ASSERT_TRUE(child);
+                if (!choice.profile.case_events.empty()) {
+                    ++crossed;
+                    EXPECT_NE(*from, after(choice));  // never back onto the rectangle left
+                    EXPECT_EQ(after(choice), last_held_rectangle(test::context(*child, gate), face));
+                    const bool stepped = !base.profile.case_events.empty();
+                    offered_after += stepped && (*after(choice))[2] < 1.5;  // the first arm again
+                }
+                next.push_back(*child);
+            }
+        }
+        bases = std::move(next);
+    }
+    EXPECT_GT(crossed, 0u);
+    EXPECT_EQ(0u, offered_after);
+    // Every one is over the notch or just past its mouth (z -0.3), never out and back over an edge the arms share with
+    // the bar: the outer sides and the far end, whose open space runs on past z 2.7.
+    for (const TransferVariant& v : table.run_step->variants) {
+        EXPECT_NE(v.launch, v.judged);
+        EXPECT_LT(v.way->region[3], 2.8);
+    }
+    // A face of one rectangle has no such run tick, nor has a pretend face.
+    InteractionGate flush(flush_course());
+    EXPECT_FALSE(flush.transfers(Launch{"start", 2., true}).run_step);
+    EXPECT_FALSE(gate.transfers(Launch{face.name, 2.05, false}).run_step);
 }
 
 TEST(TransferTableTests, ALevelStepAndAFlushWalkOffShareNoMove) {

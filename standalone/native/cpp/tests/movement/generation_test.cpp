@@ -1043,11 +1043,11 @@ std::map<Region, MovementChoice> jumps_onto(const GenerationContext& c, const st
     return out;
 }
 
-// The rectangles a run tick after `program` holds the player in, with the choices.
+// The rectangles a run tick on the face after `program` holds the player in, with the choices (none over a notch).
 std::map<Region, MovementChoice> run_ticks(const GenerationContext& c) {
     std::map<Region, MovementChoice> out;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, c))
-        if (choice.profile.duration == 1 && !choice.profile.jump.at(0) &&
+        if (choice.profile.duration == 1 && !choice.profile.jump.at(0) && choice.profile.case_events.empty() &&
             choice.terminal_support == c.launch.value().face)
             EXPECT_TRUE(out.emplace(rectangle_of(choice), choice).second);
     return out;

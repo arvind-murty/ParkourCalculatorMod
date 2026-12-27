@@ -79,8 +79,8 @@ bases. A base (the decision plus its plain runs) is checked only when its newest
 rectangle than its parent last held them in (`last_held_rectangle`, `movement/generation`): only then can its own
 screen tell more than the screens of the transfers built after it, which hold its run ticks' rows. A base that fails
 seeds nothing; one that stayed in its rectangle is linked unchecked.
-`meaningful_choice` alone sees only the choice, and a one-input crossing stands on its new face at offset 0 like a
-run tick, so the rule also compares the base's and the child's supports. Every choice
+A one-input crossing stands on its new face at offset 0 like a run tick, so the rule (`plain_run`) compares the base's
+and the child's supports. A step back onto the base's own face from over a notch or gap of it is a run tick too. Every choice
 from the ground lands (a ceiling hit, grind or corner jump cancel is one whole move to
 its landing), so a move is one choice appended to its base, with the actual inputs
 through its landing.

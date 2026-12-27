@@ -1636,13 +1636,17 @@ struct ReferenceMove {
 };
 
 // A plain run tick, described physically rather than by the search's rules: one grounded input on the base's named
-// support, no jump or case, and no contact but standing on that support.
+// support, no jump, no contact but standing on that support, and no case but a step back onto it with no rise.
 bool run_tick(const Program& base, const MovementChoice& choice, const Program& child) {
     const Profile& p = choice.profile;
     const auto standing = [&](const ContactEvent& e) {
         return e.axis == Axis::y && e.direction == -1 && p.grounded.at(e.offset) && e.face == base.terminal_support;
     };
-    return p.duration == 1 && !p.jump.at(0) && p.case_events.empty() &&
+    const auto level = [&](const CaseEvent& e) {
+        return e.movement_case == MovementCase::normal_step && e.plane == p.position.at(0) &&
+               e.face == base.terminal_support;
+    };
+    return p.duration == 1 && !p.jump.at(0) && std::all_of(p.case_events.begin(), p.case_events.end(), level) &&
            std::all_of(p.contact_events.begin(), p.contact_events.end(), standing) && base.terminal_support &&
            child.terminal_support == base.terminal_support && grounded_end(child);
 }

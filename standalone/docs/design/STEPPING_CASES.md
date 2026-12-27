@@ -52,7 +52,8 @@ Grounded movement rises by at most 0.6. All inputs in this movement are run inpu
 ticks: a run tick carries the player off the launch face, still grounded, and on the next one the Y phase drops the feet
 just below the target's top, so its side is met and the step ends on the top at the old height. The state before the step
 is over neither face. Over the target already, the move is a walk-off that lands on its first input instead; over the
-launch, the player only walks on. A ceiling never stops it, as nothing rises.
+launch, the player only walks on. A ceiling never stops it, as nothing rises. Between two rectangles of one face, over a
+notch or gap of it, the same step is a run tick, not a move to another face.
 
 ### Slab boost / stair boost
 

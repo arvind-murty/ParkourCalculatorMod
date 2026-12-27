@@ -89,6 +89,33 @@ std::vector<Variant> off_and_entered(const std::vector<Variant>& ways, const std
     return distinct(out);
 }
 
+// The level steps within `face`: from one rectangle of it (`launch`) onto another over a notch or gap between them, a
+// way off the face that both border by edges of their own, near enough for the two ticks. Out and back over one straight
+// edge is none, though two overlapping rectangles share it: the player is back where they left.
+std::vector<Variant> over_notches(const Face& face) {
+    std::vector<Variant> out;
+    if (face.regions.size() < 2) return out;
+    for (const FaceSide& way : ways_off(face)) {
+        const std::vector<const Edge*> touched = touched_edges(face, way.region);
+        const Rows outside = with_part(way_rows(way, 0, "case:outside"), RowPart::variant);
+        const auto between = [&](const Region& left, const Region& onto) {
+            for (const Edge* a : touched)
+                for (const Edge* b : touched)
+                    if (a != b && borders(*a, left, way.region) && borders(*b, onto, way.region)) return true;
+            return false;
+        };
+        for (const Region& left : face.regions)
+            for (const Region& onto : face.regions) {
+                if (left == onto || gap({left}, {onto}) > 2 * reach_radius(Takeoff::walk_off, 1) ||
+                    !between(left, onto))
+                    continue;
+                const Rows after = with_part(rectangle_rows(onto, 1, region_rows(After::top)), RowPart::variant);
+                out.push_back(Variant{{joined(outside, after), onto, 0, outside.size(), way, left}, {}, std::nullopt});
+            }
+    }
+    return distinct(out);
+}
+
 // Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
 // next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
 // row is its span.
@@ -394,6 +421,9 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         }
     };
     TransferTable out;
+    if (launch.supported)
+        if (const std::vector<TransferVariant> steps = listed(over_notches(from)); !steps.empty())
+            out.run_step = ground_move(GroundKind::level_step, from, steps);
     for (const auto& [key, onto] : starts) {
         // A start with no variant (a grind under an underside with no way in, a walk-off off a face with no way off)
         // is one generation never builds.

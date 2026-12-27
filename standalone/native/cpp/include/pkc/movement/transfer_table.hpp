@@ -35,7 +35,8 @@ namespace pkc {
 // of its rows that is its way in or corner: side_variants reads the span's first row as the side's entry and every
 // other row as what the move's sides share (empty for a variant without a way in or corner), a walk-off way's
 // side off the launch face (its landing group's order reads its region) and the launch rectangle it leaves from (a
-// walk-off from a supported launch only: generation takes the variants of the rectangle the player last stood in).
+// walk-off from a supported launch and a run step only: generation takes the variants of the rectangle the player last
+// stood in).
 struct TransferVariant {
     std::vector<ConstraintRow> rows;
     std::optional<Region> judged;
@@ -101,9 +102,9 @@ struct FlightEnding {
 // One airborne start and its endings, ordered by kind, via, higher, then target. Its variants: a ceiling hit's
 // rectangle of the underside; a grind's way into the underside with the rectangle it borders; a corner jump cancel's
 // corner; a walk-off's way off the launch face; a slab boost's way into its top with the rectangle it borders. A
-// ceiling hit's `hit` is the input it meets the underside on (its contact on the next state). `vertical` is its own vertical
-// contacts: a ceiling hit's contact, a grind's, corner jump cancel's or slab boost's case on the jump input's state;
-// none for a jump or walk-off.
+// ceiling hit's `hit` is the input it meets the underside on (its contact on the next state). `vertical` is its own
+// vertical contacts: a ceiling hit's contact, a grind's, corner jump cancel's or slab boost's case on the jump input's
+// state; none for a jump or walk-off.
 struct AirborneStart {
     StartKind kind = StartKind::jump;
     std::optional<std::string> via;
@@ -131,10 +132,13 @@ StartClass start_class(const GroundMove& move);
 // The starts, ordered by kind then via (a start with no ending is left out, and a start lists only the variants some
 // ending variant pairs with), and the ground moves, by kind then target. `run_tick` is a supported launch's run tick's
 // trace (no jump, landing back on the launch's own top on its first descent, the next state); null for a pretend face.
+// `run_step` is the level step back onto a supported launch's own face, over a notch or gap between two of its
+// rectangles: a kind of run tick, no transfer (generation picks the rectangles); none for a face of one rectangle.
 struct TransferTable {
     std::vector<AirborneStart> starts;
     std::vector<GroundMove> ground;
     std::shared_ptr<const Trace> run_tick;
+    std::optional<GroundMove> run_step;
 };
 
 // Every transfer from `launch` with its feet. Ceiling and grind starts only when the scene allows ceiling hits;

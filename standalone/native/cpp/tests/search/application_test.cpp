@@ -519,6 +519,22 @@ TEST(RelaxedAutomaticSearchTests, AGapBetweenTwoLevelTopsIsCrossedByAStepInTwoTi
     }
 }
 
+// A U-shaped start, 0.4 of notch between its arms in player space, with the goal past the far arm: the run-up crosses
+// the notch by a step between two rectangles of the one face, then jumps.
+TEST(RelaxedAutomaticSearchTests, ARunCrossesANotchOfItsFaceByAStep) {
+    REQUIRE_WORKER();
+    const Value best = solve_relaxed(boxes(R"(["normal", "stepping"])",
+                                           R"([{"id": "start", "boxes": [[0, 0, 0, 1, 1, 4]]},
+                                               {"id": "bar", "boxes": [[1, 0, 3, 2, 1, 4]]},
+                                               {"id": "arm", "boxes": [[2, 0, 0, 3, 1, 4]]},
+                                               {"id": "goal", "boxes": [[7, 0, 0, 8, 1, 1]]}])"));
+    ASSERT_FALSE(is_null(best));
+    EXPECT_EQ(std::vector<std::string>{"normal_step"}, planned_cases(best));
+    std::int64_t jumps = 0;
+    for (const Value& j : items(key(key(best, "plan"), "jump"))) jumps += is_truthy(j);
+    EXPECT_EQ(1, jumps);
+}
+
 // Real11's b12, b13a and b13b, tops at 6, 6.5 and 7: a slab boost onto b13a that steps up onto b13b on its landing tick
 // there. Upstream's 1.8.9 simulation stands on b13b after these 2 ticks; without that step it takes 3. The goal is past
 // the stair, as one jump onto b13b would latch the pair (O1).
