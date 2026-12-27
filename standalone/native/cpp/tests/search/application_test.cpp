@@ -1139,5 +1139,58 @@ TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired
     }
 }
 
+// A run tick on the start top, then a jump past the end of a tall wall onto a goal behind it. The wall faces -z at z 0.7
+// and ends at x 0.3; the player starts beside its end, in front of it. The jump's first tick is tick 1.
+struct PastTheEnd {
+    Scene scene;
+    Program program;
+};
+PastTheEnd past_the_end(const char* goal, const char* position, const char* velocity) {
+    Object request = flat_request();
+    put(request, "geometryBounds", json("[-10, -5, -10, 20, 12, 10]"));
+    put(request, "blocks", json(std::string(R"([{"id": "start", "boxes": [[-3, 0, -2, 3, 1, 1.4]]},
+                                                {"id": "wall", "boxes": [[-3, 1, 1, 0, 3, 1.2]]},
+                                                {"id": "goal", "boxes": [)") + goal + "]}]"));
+    put(request, "initial",
+        json(std::string(R"({"yaw": 0, "position": )") + position + R"(, "velocity": )" + velocity + "}"));
+    Scene scene = prepare_scene(object(request));
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const std::string top = scene_geometry(scene).block_top("goal").name;
+    Program program = test::generated(scene, {{false, start}, {true, top}});
+    return {std::move(scene), std::move(program)};
+}
+
+// Toward `facing` the program's first path hits the wall in the jump. A way past exists: with the rows of `way` added the
+// program solves and replays clean. So the repair must find one too.
+void expect_way_found(const PastTheEnd& s, double facing, const std::vector<ConstraintRow>& way) {
+    Objective objective;
+    objective.custom_yaw = facing;
+    const auto replays = [&](const ProgramSolve& solved) {
+        return solved.evaluation.status == NodeStatus::feasible &&
+               replay_witness(s.scene, *solved.repair_state->accepted_result->best).passed;
+    };
+    Program shown = s.program;
+    Profile& profile = shown.profile;
+    profile.position_constraints.insert(profile.position_constraints.end(), way.begin(), way.end());
+    if (profile.constraint_owners) profile.constraint_owners->resize(profile.constraint_owners->size() + way.size(), 0);
+    ASSERT_TRUE(replays(node_solve(s.scene, shown, objective))) << "the way past does not exist";
+
+    const ProgramSolve solved = node_solve(s.scene, s.program, objective);
+    ASSERT_TRUE(solved.repair_state && !solved.repair_state->hit_points.empty());
+    const Obstacle& hit = solved.repair_state->hit_points.front().hit;
+    EXPECT_EQ(block_face(s.scene, "wall", 2, -1).name, hit.face);
+    EXPECT_EQ(1, hit.tick);
+    EXPECT_TRUE(replays(solved));
+}
+
+// The player is beside the wall's end all through the run and goes past it on the jump's first tick.
+TEST(UnplannedContactTests, AWallsEndIsRoundedOnTheJumpsFirstTick) {
+    REQUIRE_WORKER();
+    const PastTheEnd s = past_the_end("[-1.9, 0, 1.9, -0.9, 1.5, 2.9]", "[0.57, 1, 0.45]",
+                                      "[-0.07, -0.0784000015258789, 0.12]");
+    expect_way_found(s, 180., {{Comparison::less_equal, ConstraintMode::z, "in front", .7 - kSolverMargin, 1},
+                               {Comparison::greater_equal, ConstraintMode::x, "beside", .3 + kSolverMargin, 2}});
+}
+
 }  // namespace
 }  // namespace pkc

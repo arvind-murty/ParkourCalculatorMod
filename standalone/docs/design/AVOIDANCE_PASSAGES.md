@@ -84,8 +84,8 @@ Z face, Y for a top or underside). The options (`build_options`):
   closed and no opening; a gap is closed only when both its walls are, since one open
   wall leaves room beside it. The corner moves (`prepare_encounter`) are the
   window's A moves that can cross the face's plane while the face is at the player's
-  height; an opening is not offered on a move whose previous A move is already wholly
-  inside it and inside an opening at its own height (a corner there is staying back).
+  height, each with every opening there: also one the player was already beside on the
+  move before, since that does not keep them beside it on this one.
   H's and E's bounds hold on
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face

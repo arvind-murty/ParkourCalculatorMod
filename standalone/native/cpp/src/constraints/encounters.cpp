@@ -812,8 +812,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     }
     // The moves a corner may sit on: each window move along the face's axis that can cross its plane, with the face's
     // openings at that move's height. They are the openings of the whole face, not of the part the move can reach, so
-    // overshooting an end counts as past it. An opening is left out of a move whose previous one was already wholly
-    // inside it, through an opening at its own height: a corner there is staying back.
+    // overshooting an end counts as past it. A move is offered them also when the player was already beside the face's end
+    // on the move before: being beside it there does not keep the player beside it here.
     std::vector<CornerMove> corner_moves;
     if (face.axis != 1) {
         const auto along_move = [&](std::int64_t tick) -> const SpaceBox& {
@@ -824,23 +824,17 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             return openings(face, y_lo, y_hi);
         };
         GapNumbers numbers;
-        std::vector<FaceSide> before;  // the previous tick's
-        if (lo > 0) before = openings_at(lo - 1);
         for (std::int64_t tick = lo; tick <= hi; ++tick) {
             owner.check();
-            std::vector<FaceSide> now = openings_at(tick);
+            const std::vector<FaceSide> now = openings_at(tick);
             const std::vector<std::int64_t> ordinals = numbers.next(now);
-            const auto was_inside = [&](const FaceSide& s) { return satisfied(s.bounds, along_move(tick - 1)); };
-            const bool inside = tick > 0 && std::any_of(before.begin(), before.end(), was_inside);
             const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
             if (a_lo <= face.plane && face.plane <= a_hi) {
                 CornerMove move{3 * tick + along, {}};
                 for (std::size_t n = 0; n < now.size(); ++n)
-                    if (!inside || !was_inside(now[n]))
-                        move.openings.push_back({index(encounter_side(now[n])), end_direction(now[n]), ordinals[n]});
+                    move.openings.push_back({index(encounter_side(now[n])), end_direction(now[n]), ordinals[n]});
                 corner_moves.push_back(std::move(move));
             }
-            before = std::move(now);
         }
     }
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible;
