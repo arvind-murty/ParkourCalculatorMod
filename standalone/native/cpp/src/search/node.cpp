@@ -490,6 +490,28 @@ bool hops_back(const Program& program, std::int64_t start, const Program& decisi
            program.terminal_support == decision.terminal_support;
 }
 
+// The face `child` hops back onto (O11): it jumps on its first input after `decision` and ends on the face the decision
+// stands on, a pretend face standing for the face it lies over. None for any other move.
+std::optional<std::string> hop_face(const NodeSearch& search, const Program& child, const Program& decision) {
+    if (!child.profile.jump.at(decision.profile.duration)) return std::nullopt;
+    const std::optional<Launch> from = search.anchors->takeoff_launch(decision), to = search.anchors->takeoff_launch(child);
+    if (!from || !to || from->face != to->face) return std::nullopt;
+    return to->face;
+}
+
+// Where a hop back lands on its face: its destination or, for one that blips past a corner onto a pretend face, its
+// landing on the face below. The area past the corner lies over no face, so its room says nothing about the hop.
+const FitMeasure* hop_landing(const Program& child, const TransferFit& fit) {
+    if (child.terminal_support || !fit.destination_case) return destination(fit);
+    const std::int64_t input = fit.cases.at(*fit.destination_case).input;
+    const bool past_corner = std::any_of(child.profile.case_events.begin(), child.profile.case_events.end(),
+                                         [&](const CaseEvent& e) { return e.input == input && stepping(e).after == After::corner; });
+    if (!past_corner) return destination(fit);
+    for (const CaseFit& c : fit.cases)
+        if (c.input == input && !c.after) return &c.measure;
+    return nullptr;
+}
+
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
@@ -720,7 +742,8 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
     };
     const std::optional<EntryKey> own_face = landing_face(search, *parent);
     const std::optional<HeldHops>& hops = parent->notes.held_hops;
-    const std::int64_t held_hops = hops && hops->face == parent->terminal_support ? hops->count : 0;
+    const std::optional<Launch> stands = search.anchors->takeoff_launch(*parent);
+    const std::int64_t held_hops = hops && stands && hops->face == stands->face ? hops->count : 0;
     // The run ticks the parent ends in, since its decision. Without the cap a turnaround whose jump never works out
     // would run on for ever.
     std::int64_t runs = 0;
@@ -760,21 +783,21 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
             if (ordinary) {
                 const std::int64_t start = parent->profile.duration;
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
-                if (hops_back(child, start, *parent)) {
+                if (const std::optional<std::string> face = hop_face(search, child, *parent)) {
                     // It is measured as the prepared fit measures a jump (measure_jump), its choice from this
-                    // expansion's context: its fit is its destination's (and its ceiling's), its total every input to
-                    // the landing. Null without the next anchor's guide set.
+                    // expansion's context: its fit is its landing's on the face (and its ceiling's), its total every
+                    // input of the move. Null without the next anchor's guide set.
                     const std::int64_t total = child.profile.duration - start;
                     const auto program = std::make_shared<const Program>(child);
                     if (const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, *parent)) {
                         const TransferFit measured = measure_jump(search, *parent, *anchor_set, *context.program,
                                                                   program, choices[ordinal]);
-                        const FitMeasure* at = destination(measured);
+                        const FitMeasure* at = hop_landing(child, measured);
                         // A ceiling hit binding at the decision itself is neutral: no travel yet, so it fits.
                         if (!at || !at->fit ||
                             (measured.ceiling && !measured.ceiling->neutral && !measured.ceiling->fit))
                             fail("A hop's natural fit is unmeasured: " + program_key(*program));
-                        fit = HopFit{*at->fit, *parent->terminal_support, total,
+                        fit = HopFit{*at->fit, *face, total,
                                      measured.ceiling ? measured.ceiling->fit : std::nullopt};
                     }
                 }
@@ -799,7 +822,7 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
                 link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
-                if (held) child.notes.held_hops = HeldHops{*parent->terminal_support, held_hops + 1};
+                if (held) child.notes.held_hops = HeldHops{fit->face, held_hops + 1};
                 record.outcome = proposal_outcome(checked.outcome, held);
                 if (ordinary) {
                     ProposalRecord::Ordinary found{{}, std::move(fit)};

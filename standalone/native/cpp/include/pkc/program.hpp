@@ -307,7 +307,7 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// The held jumps back onto `face` (O11) a program was restored through.
+// The held jumps back onto `face`, or a pretend face over it, (O11) a program was restored through.
 struct HeldHops {
     std::string face;
     std::int64_t count = 0;

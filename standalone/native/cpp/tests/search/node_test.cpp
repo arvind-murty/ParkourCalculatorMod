@@ -756,6 +756,78 @@ TEST(FasterTakeoffTests, AtMostThreeHeldHopsAreRestoredInARow) {
     EXPECT_EQ(1, refused);
 }
 
+// A 1-wide start flush with a half block as wide: a jump can land back on start beside the half block and blip past its
+// corner, which leaves the player on a pretend face over start.
+Scene half_block() {
+    return prepare_scene(request("[-10, -5, -10, 20, 12, 10]",
+                                 R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
+                                 {block("start", box({0, 0, 0, 1, 1, 1})), block("mid", box({1, 0, 0, 1.5, 1.5, 1})),
+                                  block("goal", box({2.5, 0, 0, 3.5, 1.5, 1}))},
+                                 R"({"types": ["normal", "stepping"]})"));
+}
+
+bool ends_on_pretend_start(const AnchorScene& anchors, const Program& p) {
+    const std::optional<Launch> launch = anchors.takeoff_launch(p);
+    return launch && !launch->supported && launch->face == "start";
+}
+
+TEST(FasterTakeoffTests, AJumpOntoAPretendFaceOverItsFaceIsAHopBackOntoIt) {
+    const Scene s = half_block();
+    const AnchorScene anchors(s);
+    Options o;
+    o.guide = {GuidePoint{.5, 1., .5}, GuidePoint{3.5, 1.5, .5}};
+    o.keep_emitted = true;
+    // The hops held after one expansion, by where they end: on start itself or on a pretend face over it. None waits.
+    const auto held = [&](const Outcome& r) {
+        for (const Program& p : waiting(r.state.pending))
+            EXPECT_FALSE(p.profile.jump.at(p.notes.decision_point_tick.value()) &&
+                         (support(p) == "start" || ends_on_pretend_start(anchors, p)));
+        std::vector<Program> on, over;
+        for (const auto& [_, reserve] : r.state.alternatives.value().items)
+            for (const Program& p : reserve.programs)
+                if (p.notes.held_hops && !p.notes.takeoff_search) (support(p) == "start" ? on : over).push_back(p);
+        for (const std::vector<Program>* hops : {&on, &over})
+            for (const Program& p : *hops) EXPECT_EQ("start", p.notes.held_hops->face);
+        return std::pair{on, over};
+    };
+    auto [on, over] = held(frontier(s, o));
+    EXPECT_FALSE(on.empty());
+    ASSERT_FALSE(over.empty());
+    for (const Program& p : over) EXPECT_EQ(1, p.notes.held_hops->count);
+    // From the pretend face, both the next one over start and start itself are again hops back.
+    Program next = over.front();
+    next.notes.decision_point_tick = next.profile.duration;
+    o.initial = std::vector<Program>{next};
+    std::tie(on, over) = held(frontier(s, o));
+    ASSERT_FALSE(on.empty());
+    ASSERT_FALSE(over.empty());
+    for (const std::vector<Program>* hops : {&on, &over})
+        for (const Program& p : *hops) EXPECT_EQ(2, p.notes.held_hops->count);
+}
+
+TEST(FasterTakeoffTests, HopsOverTheLaunchFaceCountTowardTheThreeHeldHops) {
+    // Only the blips onto pretend faces over start are generated. Without the cap each leads to the next for ever.
+    const Scene s = half_block();
+    const AnchorScene anchors(s);
+    Options o;
+    o.guide = {GuidePoint{.5, 1., .5}, GuidePoint{3.5, 1.5, .5}};
+    o.expansions = 500;
+    o.choices = [](MovementType kind, const GenerationContext& context) {
+        std::vector<MovementChoice> kept;
+        for (MovementChoice& c : generate_choices(kind, context))
+            if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                            [](const CaseEvent& e) { return e.movement_case == MovementCase::corner_blip; }))
+                kept.push_back(std::move(c));
+        return kept;
+    };
+    const Outcome out = frontier(s, o);
+    EXPECT_EQ(Termination::exhausted, out.termination);
+    std::int64_t most = 0;
+    for (const Program& p : out.taken)
+        if (ends_on_pretend_start(anchors, p)) most = std::max(most, local_counts(p).J);
+    EXPECT_EQ(kMostHeldHops, most);
+}
+
 TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
     // The goal's jump-now and 1- and 2-run arrivals are screened out, so the goal has no N: its fewest-total transfer
     // within the run cap is the 3-run one, and the next total waits for it.
@@ -3477,6 +3549,7 @@ TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
 struct HoldPaths {
     int fitting = 0, held = 0, case_end = 0, others = 0;
     int ceiling_held = 0, landing_held = 0, ceiling_fitting = 0, ceiling_neutral = 0;
+    int over = 0;  // onto a pretend face over the decision's, past a corner
 };
 
 // Every jump of `run`'s frame start in an expansion of each type, checked against measure_moves from the same decision
@@ -3506,6 +3579,27 @@ void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search
             EXPECT_TRUE(child.profile.grounded.back());  // every move is whole
             const std::int64_t landed = duration(child) - start;  // a whole move lands at its end
             const bool hop = child.profile.jump.at(start) && r.ordinary->landings.empty() && support(child) == face;
+            const std::optional<Launch> end = search.anchors->takeoff_launch(child);
+            if (child.profile.jump.at(start) && end && !end->supported && end->face == face) {
+                // Past a corner onto a pretend face over the decision's: a hop, measured at its landing on that face.
+                ASSERT_TRUE(r.ordinary->fit && now);
+                const auto same = std::find_if(now->moves.begin(), now->moves.end(), [&](const CompletedMove& m) {
+                    return program_key(m.program) == program_key(child);
+                });
+                ASSERT_NE(now->moves.end(), same);
+                const std::vector<CaseFit>& cases = same->fit.value().cases;
+                const auto below = std::find_if(cases.begin(), cases.end(), [&](const CaseFit& c) {
+                    return c.input + 1 == duration(child) && !c.after;
+                });
+                ASSERT_NE(cases.end(), below);
+                const NaturalFit &hold = r.ordinary->fit->fit, &prepared_fit = below->measure.fit.value();
+                EXPECT_EQ(face, r.ordinary->fit->face);
+                EXPECT_EQ(prepared_fit.room, hold.room);
+                EXPECT_EQ(prepared_fit.travel, hold.travel);
+                EXPECT_EQ(hold.fits ? ProposalOutcome::queued : ProposalOutcome::held, r.outcome);
+                ++paths.over;
+                continue;
+            }
             if (!hop) {
                 EXPECT_FALSE(r.ordinary->fit);
                 if (child.profile.jump.at(start)) ++paths.others;
@@ -3634,7 +3728,7 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
         scenes.emplace_back(name, stepping_scene(name), std::nullopt, paths);
     // A ceiling hit's hop through each of its paths, somewhere among the scenes (counted, so a scene that stops
     // reaching one fails): held by its ceiling alone, by its landing alone, fitting with both, and hitting at the
-    // decision itself.
+    // decision itself. Also the hops onto a pretend face over the start.
     HoldPaths ceilings;
     for (const auto& [name, scene, guide, expected] : scenes) {
         SCOPED_TRACE(name);
@@ -3652,8 +3746,10 @@ TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
         EXPECT_EQ(expected.fitting, paths.fitting);
         EXPECT_EQ(expected.held, paths.held);
         EXPECT_EQ(expected.case_end, paths.case_end);
-        EXPECT_EQ(expected.others, paths.others);
+        EXPECT_EQ(expected.others, paths.others + paths.over);  // jumps that do not end on the face itself
+        ceilings.over += paths.over;
     }
+    EXPECT_GT(ceilings.over, 0);
     EXPECT_GT(ceilings.ceiling_held, 0);
     EXPECT_GT(ceilings.landing_held, 0);
     EXPECT_GT(ceilings.ceiling_fitting, 0);

@@ -276,7 +276,7 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
 // A jump back onto its launch face measured by the natural-fit test with that face alone held, through the state its
 // landing's region rows bind (O11): the face and all the ticks to its first landing. A ceiling hit's hop is also
 // measured to its ceiling (`ceiling`; none when the hit binds at the decision itself, which is neutral), and its
-// landing's room runs through that ceiling.
+// landing's room runs through that ceiling. A pretend face over the launch face counts as it, at either end.
 struct HopFit {
     NaturalFit fit;
     std::string face;

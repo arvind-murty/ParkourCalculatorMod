@@ -537,13 +537,17 @@ here, only faces (anchors are faces too, O6). On a long face (Real11's B1) a hop
 it is natural; on B4 the natural jump overshoots, and landing back needs braking, so
 the B4 hop waits while the 3-run-tick jump onto B5 lives.
 
-P's launch face is its terminal support L. A child of P lands back on it when it jumps on
-its first input and ends on L (`hops_back` in `search/node`): every choice from the ground
+P's launch face is the face L it stands on, or the face under it when P ends on a pretend face
+([O9](#o9--faster-take-offs)). A child of P lands back on it when it jumps on
+its first input and ends on L or on a pretend face over L (`hop_face` in `search/node`; user, 2026-12-26: blips
+beside a higher block otherwise go on without end, each at a new height): every choice from the ground
 is one whole move to its landing, a ceiling hit, grind, slab boost or corner jump cancel
 included. Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
-final landing contact's region rows, or the stepping case position it ends at, within every row at that state.
+final landing contact's region rows, or the stepping case position it ends at, within every row at that state. One
+that blips past a corner onto a pretend face is measured at its landing on L a tick earlier (`hop_landing`): the area
+past the corner lies over no face.
 The rows alone bound it, not the player's reach (user, 2026-12-25: whether a landing is reachable is no question of
 fit; the relaxed solve has answered it):
 
@@ -577,7 +581,7 @@ when both died), then O10's backward variants after the others, then the queue's
 order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
 back onto the face before a full hop. They come back one at a time: the first restored
 keeps its decision live, so the next waits until it dies. A program is restored through at most
-`kMostHeldHops` = 3 held jumps onto one face; the next is refused (`held_hop_limit`), a stopgap (user, 2026-12-25)
+`kMostHeldHops` = 3 held jumps onto one face, pretend faces over it included; the next is refused (`held_hop_limit`), a stopgap (user, 2026-12-25)
 until hop chains are reworked ([S14](../DEFERRED_WORK.md)). Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, the room
 and travel of the part that does not fit (a ceiling hit's ceiling part first). Restoring it
