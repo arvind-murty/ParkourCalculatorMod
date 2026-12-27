@@ -343,8 +343,8 @@ siblings share their ticks and jumps, so only the queue's entries with those are
 (`check_member`): the program filter, a restored backward variant's screen, the node solve. Each feasible solve adds its
 best point and its runner-ups to the group's solutions, the runner-ups with no check of their own. Held sides whose
 forwards are solved without slack ([O12](design/ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side))
-join the open group. Then the group is ranked: the competitive solutions that end differently are kept, best first, and the others held behind
-them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). A competitive one that a
+join the open group. Then the group is ranked, the solutions with each guide apart: the competitive ones that end
+differently are kept, best first, and the others with that guide held behind them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). A competitive one that a
 faster landing on the face beats is dropped instead, and the others with it
 ([O14](design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)); a solution alone in its group
 is compared too. Each kept one is expanded in

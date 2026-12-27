@@ -826,7 +826,6 @@ TEST(SiblingGroupTests, EverySiblingWithinTheGapIsExpandedBestFirstAndTheOthersA
         // Named by its solved program, with the id it was taken under: a later release has only the solved id.
         EXPECT_FALSE(json_eq(key(event, "candidate"), key(event, "source"))) << name;
     }
-    EXPECT_FALSE(g.state().mixed_guides);
     // It waits for every one of them, the last in rank too.
     GroupRun live;
     live.run.guide_points = kGuideAlongX;
@@ -971,27 +970,30 @@ GuidePlan turning_guides() {
     return out;
 }
 
-TEST(SiblingGroupTests, OnlySiblingsWithTheFurthestGuideAreRanked) {
-    // b and c are inside the turn, their guide the goal, though a is far nearer to its own.
+TEST(SiblingGroupTests, SiblingsAreRankedOnlyWithThoseThatHaveTheirGuide) {
+    // b, c and c2 are inside the turn, their guide the goal, and a and a2 are not there yet. Each of the two is ranked
+    // apart: a is expanded beside b and c, and a2, 0.9 behind a, and c2, 0.8 behind c, are held.
+    const auto group = [](GroupRun& g) {
+        g.run.guides = turning_guides();
+        g.ends = {{"a", {2.9}}, {"b", {3.2}}, {"c", {3.1}}, {"a2", {2.}}, {"c2", {3.9}}};
+        for (const char* name : {"a", "b", "c", "a2", "c2"}) g.add(name, "A");
+    };
     GroupRun g;
-    g.run.guides = turning_guides();
-    g.ends = {{"a", {2.9}}, {"b", {3.2}}, {"c", {3.1}}, {"a2", {2.}}};
-    g.add("a", "A");
-    g.add("b", "A");
-    g.add("c", "A");
-    g.add("a2", "A");
+    group(g);
     g.go();
-    // The others are held, however near, and are a group of their own once b and c died.
-    EXPECT_EQ((Names{"solve a", "solve b", "solve c", "solve a2", "expand c", "expand b", "release a", "release a2",
-                     "expand a", "release a2", "expand a2"}),
+    EXPECT_EQ((Names{"solve a", "solve b", "solve c", "solve a2", "solve c2", "expand c", "expand b", "expand a",
+                     "release c2", "release a2", "expand c2", "expand a2"}),
               g.log);
-    ASSERT_TRUE(g.state().mixed_guides);
-    ASSERT_EQ(1u, g.state().mixed_guides->size());  // the second group's guides are alike
-    const MixedGuides& mixed = g.state().mixed_guides->at(0);
-    EXPECT_EQ("A", mixed.sibling);
-    EXPECT_EQ((std::vector<std::tuple<std::string, std::string>>{
-                  {"a", "turn"}, {"b", "goal"}, {"c", "goal"}, {"a2", "turn"}}),
-              mixed.guides);
+    for (const auto& [name, guide] : {std::pair{"a", "turn"}, {"a2", "turn"}, {"b", "goal"}, {"c", "goal"}, {"c2", "goal"}})
+        EXPECT_TRUE(test::is(key(g.ranked.at(name), "guide"), guide)) << name;
+    // Each waits for the expanded ones with its own guide alone: a2 comes back while c still has work, c2 does not.
+    GroupRun live;
+    group(live);
+    live.run.live = [&] { return std::vector<Program>{live.initial.at(2)}; };
+    live.go();
+    EXPECT_EQ((Names{"solve a", "solve b", "solve c", "solve a2", "solve c2", "expand c", "expand b", "expand a",
+                     "release a2", "expand a2"}),
+              live.log);
 }
 
 TEST(SiblingGroupTests, TheGuideDistanceIsToTheNearestPartOfTheSet) {
@@ -1071,6 +1073,20 @@ TEST(BeatenLandingTests, WhatWouldBeHeldGoesWithABeatenSibling) {
     EXPECT_EQ((Names{"solve fast", "expand fast", "solve a", "solve b", "solve twin", "solve far", "drop a", "drop b",
                      "drop twin", "drop far", "release of P", "expand of P", "solve later", "expand later"}),
               both.log);
+}
+
+TEST(BeatenLandingTests, ABeatenSiblingTakesNoneWithAnotherGuide) {
+    // a is not in the turn yet, and is beaten: a2 waited behind it. c2 waits behind c, inside the turn.
+    GroupRun g;
+    g.run.guides = turning_guides();
+    g.ends = {{"fast", {2.9}}, {"a", {2.9}}, {"a2", {2.}}, {"c", {3.1}}, {"c2", {3.9}}};
+    g.beats = {{"fast", "a"}};
+    g.add("fast", "F", true, 1);
+    for (const char* name : {"a", "a2", "c", "c2"}) g.add(name, "A", true, 2);
+    g.go();
+    EXPECT_EQ((Names{"solve fast", "expand fast", "solve a", "solve a2", "solve c", "solve c2", "drop a", "drop a2",
+                     "expand c", "release c2", "expand c2"}),
+              g.log);
 }
 
 TEST(BeatenLandingTests, ALandingIsComparedWithThoseOfEveryFrame) {

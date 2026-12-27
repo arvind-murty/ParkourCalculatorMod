@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -599,73 +600,70 @@ void Frontier::rank_group() {
         distances.push_back(guide_distance(search, solution.program));
         ranks.emplace_back(solution.program.profile.duration, distances.back().blocks);
     }
-    // Distances to different guides do not compare: only the solutions with the furthest one along the route are ranked.
-    std::int64_t furthest = distances[0].index;
-    for (const GuideDistance& d : distances) furthest = std::max(furthest, d.index);
-    if (std::any_of(distances.begin(), distances.end(), [&](const GuideDistance& d) { return d.index != furthest; })) {
-        if (!s.mixed_guides) s.mixed_guides.emplace();
-        MixedGuides& mixed = s.mixed_guides->emplace_back(MixedGuides{group.sibling.value(), {}});
-        for (std::size_t i = 0; i < ranked.size(); ++i)
-            mixed.guides.emplace_back(node_id(ranked[i].program).value(), distances[i].face);
-    }
-    std::vector<std::size_t> order;  // the ranked ones, best first
-    for (std::size_t i = 0; i < ranked.size(); ++i)
-        if (distances[i].index == furthest) order.push_back(i);
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank_less(ranks[a], ranks[b]); });
-    std::vector<std::size_t> picked;  // the competitive ones that end differently, best first
-    std::map<std::size_t, std::string> same_end;  // a competitive one held as a duplicate, and the picked node it equals
-    for (const std::size_t i : order) {
-        if (!competitive(ranks[i], ranks[order[0]])) break;
-        const auto duplicate = std::find_if(picked.begin(), picked.end(), [&](std::size_t k) {
-            return ends_alike(ranked[k].program, ranked[i].program);
-        });
-        if (duplicate == picked.end())
-            picked.push_back(i);
-        else
-            same_end[i] = node_id(ranked[*duplicate].program).value();
-    }
-    // A held one comes back after the kept ones' own reserves, so it reserves for the shallowest of their decisions and
-    // its own: siblings can have made different numbers of moves (one run tick is another's step onto the next face).
-    std::int64_t shallowest = std::numeric_limits<std::int64_t>::max();
-    std::vector<bool> kept(ranked.size());
-    std::vector<std::string> kept_nodes;
-    std::map<std::size_t, BeatenBy> beats;  // the picked ones a faster landing beats
-    for (const std::size_t i : picked) {
-        if (const std::optional<BeatenBy> by = beaten(ranked[i].program)) {
-            beats[i] = *by;
-            continue;
-        }
-        kept[i] = true;
-        kept_nodes.push_back(node_id(ranked[i].program).value());
-        shallowest = std::min(shallowest, ranked[i].program.notes.decision_depth.value_or(1));
-        group.kept.push_back(ranked[i]);
-    }
-    for (std::size_t i = 0; i < ranked.size(); ++i) {
-        const Program& program = ranked[i].program;
-        FateEvent event;
-        event.source = ranked[i].taken;
-        event.guide = distances[i].face;
-        event.guide_distance = distances[i].blocks;
-        event.kept = kept[i];
-        if (const auto same = same_end.find(i); same != same_end.end()) event.same_end = same->second;
-        record(program, SearchEventKind::sibling_ranked, std::move(event));
-        if (kept[i]) continue;
-        if (!beats.empty()) {  // the others would wait on every picked one, so they go with a beaten one
-            FateEvent gone;
-            if (const auto by = beats.find(i); by != beats.end())
-                gone.beaten_by = by->second;
+    // Distances to different guides do not compare, so the solutions with each guide are ranked, kept and held apart, the
+    // guide furthest along the route first.
+    std::map<std::int64_t, std::vector<std::size_t>, std::greater<>> guides;
+    for (std::size_t i = 0; i < ranked.size(); ++i) guides[distances[i].index].push_back(i);
+    for (const auto& [_, members] : guides) {
+        std::vector<std::size_t> order = members;  // best first
+        std::stable_sort(order.begin(), order.end(),
+                         [&](std::size_t a, std::size_t b) { return rank_less(ranks[a], ranks[b]); });
+        std::vector<std::size_t> picked;  // the competitive ones that end differently, best first
+        std::map<std::size_t, std::string> same_end;  // a competitive one held as a duplicate, and the picked node it equals
+        for (const std::size_t i : order) {
+            if (!competitive(ranks[i], ranks[order[0]])) break;
+            const auto duplicate = std::find_if(picked.begin(), picked.end(), [&](std::size_t k) {
+                return ends_alike(ranked[k].program, ranked[i].program);
+            });
+            if (duplicate == picked.end())
+                picked.push_back(i);
             else
-                gone.waited_on = node_id(ranked[beats.begin()->first].program).value();
-            drop(ranked[i], std::move(gone));
-            continue;
+                same_end[i] = node_id(ranked[*duplicate].program).value();
         }
-        HeldAlternative alternative;
-        alternative.programs = {program};
-        alternative.watch.emplace(kept_nodes.begin(), kept_nodes.end());
-        alternative.behind = kept_nodes;
-        alternative.depth = std::min(shallowest, program.notes.decision_depth.value_or(1)) - 1;
-        reserves_->hold(digest(array({node_value(node_id(program)), text("sibling")})), std::move(alternative));
-        reserves_->finish(node_id(program));  // it left the group
+        // A held one comes back after the kept ones' own reserves, so it reserves for the shallowest of their decisions
+        // and its own: siblings can have made different numbers of moves (one run tick is another's step onto the next
+        // face).
+        std::int64_t shallowest = std::numeric_limits<std::int64_t>::max();
+        std::set<std::size_t> kept;
+        std::vector<std::string> kept_nodes;
+        std::map<std::size_t, BeatenBy> beats;  // the picked ones a faster landing beats
+        for (const std::size_t i : picked) {
+            if (const std::optional<BeatenBy> by = beaten(ranked[i].program)) {
+                beats[i] = *by;
+                continue;
+            }
+            kept.insert(i);
+            kept_nodes.push_back(node_id(ranked[i].program).value());
+            shallowest = std::min(shallowest, ranked[i].program.notes.decision_depth.value_or(1));
+            group.kept.push_back(ranked[i]);
+        }
+        for (const std::size_t i : members) {
+            const Program& program = ranked[i].program;
+            FateEvent event;
+            event.source = ranked[i].taken;
+            event.guide = distances[i].face;
+            event.guide_distance = distances[i].blocks;
+            event.kept = kept.count(i) > 0;
+            if (const auto same = same_end.find(i); same != same_end.end()) event.same_end = same->second;
+            record(program, SearchEventKind::sibling_ranked, std::move(event));
+            if (kept.count(i)) continue;
+            if (!beats.empty()) {  // the others would wait on every picked one, so they go with a beaten one
+                FateEvent gone;
+                if (const auto by = beats.find(i); by != beats.end())
+                    gone.beaten_by = by->second;
+                else
+                    gone.waited_on = node_id(ranked[beats.begin()->first].program).value();
+                drop(ranked[i], std::move(gone));
+                continue;
+            }
+            HeldAlternative alternative;
+            alternative.programs = {program};
+            alternative.watch.emplace(kept_nodes.begin(), kept_nodes.end());
+            alternative.behind = kept_nodes;
+            alternative.depth = std::min(shallowest, program.notes.decision_depth.value_or(1)) - 1;
+            reserves_->hold(digest(array({node_value(node_id(program)), text("sibling")})), std::move(alternative));
+            reserves_->finish(node_id(program));  // it left the group
+        }
     }
 }
 
