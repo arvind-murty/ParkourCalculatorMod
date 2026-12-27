@@ -339,7 +339,7 @@ struct ExpansionLanding {
 
 // A held take-off search at a decision node: a landing face's next-fewest total transfer (`key`), the total it
 // resumes from (`start`), the face's N (its fastest jump-now landing, absent without one) and those jump-now
-// landings, which a reserve at or past N watches.
+// landings, of which a reserve watches those that take no longer than its total.
 struct TakeoffSearch {
     std::optional<std::string> node;
     TakeoffSearchKind kind = TakeoffSearchKind::next;

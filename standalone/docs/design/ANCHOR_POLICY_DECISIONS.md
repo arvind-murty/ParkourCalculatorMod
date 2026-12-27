@@ -421,10 +421,11 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
   (its node check failed or everything below it died), and never once a watched
   branch reached a validated group-end arrival. A kept face reserves its
   next-fewest total within the cap, watching its kept transfers' own nodes (not the
-  other top points of their solves, which are nodes beside them); a total at or past
-  N_M also watches M's jump-now landings, so it comes back only once those died too.
-  A face unreached below N_M reserves its first total at or past N_M, watching its
-  jump-now landings. A restored reserve (`TakeoffSearch` `next`: the face, the total
+  other top points of their solves, which are nodes beside them) and M's jump-now landings
+  that take no longer than it (there are none below N_M). A slower one is no reason to
+  wait (user, 2026-12-26): a slab boost and "one run tick, then step" both take 2 ticks onto
+  a slab, so the step waits for the boost, but not for a 3-tick blip onto it.
+  A face unreached below N_M reserves its first total at or past N_M in the same way. A restored reserve (`TakeoffSearch` `next`: the face, the total
   it resumes from, N_M and those landings) runs its face's part of the round from
   that total under the same rule; none past the cap.
 

@@ -1912,6 +1912,45 @@ Program held_takeoff(const Program& expanded, const HeldTakeoff& reserve, const 
     return held;
 }
 
+TEST(FasterTakeoffTests, AReservedTotalWaitsOnlyForJumpNowLandingsNoSlowerThanIt) {
+    // Onto the slab, "one run tick, then step" and the slab boost both take 2 ticks. When the boost fails, the step is
+    // tried, whatever became of the slower landings on the slab.
+    const Scene s = stepup2();
+    FrontierRun run(s);
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const double x = s.initial.position[0], z = s.initial.position[2];
+    const EntryKey slab{EntryKind::face, "slab", std::nullopt};
+    const std::vector<ExpansionLanding> landings{{2, slab, "boost"}, {3, slab, "blip"}, {12, slab, "jump"}};
+    // The reserve onto the slab a search leaves, as its total and the jump-now landings it waits on.
+    const auto reserved = [&](const Program& program, const std::optional<std::vector<ExpansionLanding>>& now) {
+        const FasterTakeoffs out = faster_takeoffs(search, program, now, {x, x, z, z}, {}, [] {});
+        std::optional<std::pair<std::int64_t, std::vector<std::string>>> found;
+        for (const HeldTakeoff& r : out.reserves) {
+            if (r.search.key != slab) continue;
+            EXPECT_FALSE(found);
+            found.emplace(r.search.start.value(), std::vector<std::string>{});
+            for (const std::optional<std::string>& node : r.watch)
+                for (const char* name : {"boost", "blip", "jump"})
+                    if (node == std::optional<std::string>(name)) found->second.push_back(name);
+        }
+        return found.value();
+    };
+    const auto first = reserved(root, landings);
+    ASSERT_EQ(2, first.first);
+    EXPECT_EQ((std::vector<std::string>{"boost"}), first.second);
+    // The search after it, for total 2, keeps its transfers and reserves total 3, which waits for the blip as well.
+    HeldTakeoff two;
+    two.search.key = slab;
+    two.search.landings = landings;
+    two.search.start = 2;
+    two.search.landing_limit = 2;
+    two.search.round = 1;
+    const auto next = reserved(held_takeoff(root, two, "two"), std::nullopt);
+    ASSERT_EQ(3, next.first);
+    EXPECT_EQ((std::vector<std::string>{"boost", "blip"}), next.second);
+}
+
 TEST(FasterTakeoffTests, ARestoredReserveQueuesItsFacesNextFewestTotal) {
     // Each reserve, restored round by round as hold_takeoffs holds it, makes its moves again from its decision and
     // queues, onto its face alone, exactly the reference's transfers at that face's fewest total from the reserve's

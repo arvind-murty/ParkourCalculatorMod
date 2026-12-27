@@ -1376,9 +1376,11 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         r.nodes.insert(r.nodes.end(), nodes.begin(), nodes.end());
     }
     // Each face's next-fewest total within the cap comes back once the kept transfer died, and a total at or past N
-    // only once the face's jump-now arrivals died too.
-    auto reserve = [&](const EntryKey& key, const FaceRun& r, std::int64_t start,
-                       std::vector<std::optional<std::string>> watch) {
+    // only once the face's jump-now landings that take no longer than it died too: a slower one is no reason to wait.
+    auto reserve = [&](const EntryKey& key, const FaceRun& r, std::int64_t start) {
+        std::vector<std::optional<std::string>> watch = r.nodes;
+        for (const ExpansionLanding& l : r.landings)
+            if (l.ticks <= start) watch.push_back(l.node);
         TakeoffSearch next;
         next.node = node;
         next.kind = TakeoffSearchKind::next;
@@ -1396,19 +1398,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             return std::nullopt;
         };
         if (!first_from(r.start)) continue;  // no transfer onto it
-        std::vector<std::optional<std::string>> arrivals;
-        for (const ExpansionLanding& l : r.landings) arrivals.push_back(l.node);
         if (r.kept) {
-            if (const std::optional<std::int64_t> next = first_from(*r.kept + 1)) {
-                std::vector<std::optional<std::string>> watch = r.nodes;
-                if (r.N && *next >= *r.N) watch.insert(watch.end(), arrivals.begin(), arrivals.end());
-                reserve(key, r, *next, std::move(watch));
-            }
+            if (const std::optional<std::int64_t> next = first_from(*r.kept + 1)) reserve(key, r, *next);
             continue;
         }
         record(key, std::nullopt, std::nullopt, std::nullopt, r.N, r.round, TakeoffOutcome::unreached);
         if (r.N && r.start < *r.N)
-            if (const std::optional<std::int64_t> past = first_from(*r.N)) reserve(key, r, *past, arrivals);
+            if (const std::optional<std::int64_t> past = first_from(*r.N)) reserve(key, r, *past);
     }
     return out;
 }
