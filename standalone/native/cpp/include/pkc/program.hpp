@@ -398,6 +398,9 @@ struct SearchNotes {
     // top faces that side, wherever the unclipped decision point stands (O12).
     std::optional<std::string> deferred_side;
     std::optional<bool> decision_turnaround, priority_turnaround;
+    // Whether the program's own solve aimed past a turnaround (AnchorScene::program_aim). Unlike decision_turnaround,
+    // which classifies the solved point afterwards, it is what the solve was asked for. Never inherited.
+    std::optional<bool> aims_past_turn;
     // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
     using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
     std::optional<ComparisonCacheToken> comparison_cache_token;

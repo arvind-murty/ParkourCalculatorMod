@@ -67,6 +67,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     if (!state_->decision_parents) state_->decision_parents.emplace();
     if (!state_->alternatives) state_->alternatives.emplace();
     if (!state_->succeeded_nodes) state_->succeeded_nodes.emplace();
+    if (!state_->dropped_nodes) state_->dropped_nodes.emplace();
     if (!state_->side_reserves) state_->side_reserves.emplace();
     seen_.insert(state_->seen.begin(), state_->seen.end());
     const double x = options_.scene.initial.position[0], z = options_.scene.initial.position[2];
@@ -166,6 +167,13 @@ void Frontier::hold_takeoffs(ExpansionState& e, const std::optional<std::string>
         event.decision = node;
         event.reserve = reserve.search;
         record(alternative.programs.back(), SearchEventKind::runs_reserved, std::move(event));
+        for (const NodeId& watched : reserve.watch)
+            if (reserves_->dropped(watched)) {  // it can never return
+                FateEvent gone;
+                gone.waited_on = watched;
+                record(alternative.programs.back(), SearchEventKind::dropped, std::move(gone));
+                break;
+            }
         alternative.watch = reserve.watch;
         alternative.depth = e.program.notes.decision_depth.value_or(0);
         reserves_->link(key, node);
@@ -562,18 +570,32 @@ bool Frontier::check_member() {
 }
 
 void Frontier::rank_group() {
-    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded and
+    // #o14--a-landing-a-faster-one-beats-is-dropped
     Continuation& s = *state_;
     SiblingGroup& group = *s.group;
     std::vector<SolvedSibling> ranked;
     for (SolvedSibling& solution : std::exchange(group.solutions, {}))  // one never solved is always expanded
         (solved(solution.program) ? ranked : group.kept).push_back(std::move(solution));
-    if (ranked.size() < 2) {
-        group.kept.insert(group.kept.end(), ranked.begin(), ranked.end());
-        return;
-    }
+    if (ranked.empty()) return;
     std::string context_id;
     const NodeSearch search = hooks_.node_search(context_id);
+    const auto beaten = [&](const Program& program) -> std::optional<BeatenBy> {
+        // The arrival a frame starts from was compared when the frame before tried it.
+        if (program.notes.decision_point_source == std::optional<std::string>("validated_anchor")) return std::nullopt;
+        const std::optional<SolvedLanding> landing = solved_landing(search, program);
+        const SolvedLanding* const by = landing ? beaten_by(search, *landing) : nullptr;
+        return by ? std::optional<BeatenBy>{{by->frame, by->node}} : std::nullopt;
+    };
+    if (ranked.size() < 2) {
+        FateEvent event;
+        event.beaten_by = beaten(ranked[0].program);
+        if (event.beaten_by)
+            drop(ranked[0], std::move(event));
+        else
+            group.kept.push_back(std::move(ranked[0]));
+        return;
+    }
     std::vector<GuideDistance> distances;
     std::vector<CandidateRank> ranks;
     for (const SolvedSibling& solution : ranked) {
@@ -593,16 +615,24 @@ void Frontier::rank_group() {
     for (std::size_t i = 0; i < ranked.size(); ++i)
         if (distances[i].index == furthest) order.push_back(i);
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank_less(ranks[a], ranks[b]); });
-    std::vector<bool> kept(ranked.size());
-    std::vector<std::string> kept_nodes;
-    std::map<std::size_t, std::string> same_end;  // a competitive one held as a duplicate, and the kept node it equals
+    std::vector<std::size_t> picked;  // the competitive ones that end differently, best first
+    std::map<std::size_t, std::string> same_end;  // a competitive one held as a duplicate, and the picked node it equals
     for (const std::size_t i : order) {
         if (!competitive(ranks[i], ranks[order[0]])) break;
-        const auto duplicate = std::find_if(group.kept.begin(), group.kept.end(), [&](const SolvedSibling& k) {
-            return ends_alike(k.program, ranked[i].program);
+        const auto duplicate = std::find_if(picked.begin(), picked.end(), [&](std::size_t k) {
+            return ends_alike(ranked[k].program, ranked[i].program);
         });
-        if (duplicate != group.kept.end()) {
-            same_end[i] = node_id(duplicate->program).value();
+        if (duplicate == picked.end())
+            picked.push_back(i);
+        else
+            same_end[i] = node_id(ranked[*duplicate].program).value();
+    }
+    std::vector<bool> kept(ranked.size());
+    std::vector<std::string> kept_nodes;
+    std::map<std::size_t, BeatenBy> beats;  // the picked ones a faster landing beats
+    for (const std::size_t i : picked) {
+        if (const std::optional<BeatenBy> by = beaten(ranked[i].program)) {
+            beats[i] = *by;
             continue;
         }
         kept[i] = true;
@@ -619,6 +649,15 @@ void Frontier::rank_group() {
         if (const auto same = same_end.find(i); same != same_end.end()) event.same_end = same->second;
         record(program, SearchEventKind::sibling_ranked, std::move(event));
         if (kept[i]) continue;
+        if (!beats.empty()) {  // the others would wait on every picked one, so they go with a beaten one
+            FateEvent gone;
+            if (const auto by = beats.find(i); by != beats.end())
+                gone.beaten_by = by->second;
+            else
+                gone.waited_on = node_id(ranked[beats.begin()->first].program).value();
+            drop(ranked[i], std::move(gone));
+            continue;
+        }
         HeldAlternative alternative;
         alternative.programs = {program};
         alternative.watch.emplace(kept_nodes.begin(), kept_nodes.end());
@@ -629,10 +668,22 @@ void Frontier::rank_group() {
     }
 }
 
+void Frontier::drop(const SolvedSibling& landing, FateEvent event) {
+    const Program& program = landing.program;
+    event.source = landing.taken;
+    record(program, SearchEventKind::dropped, std::move(event));
+    for (const Reserves::Gone& reserve : reserves_->drop(node_id(program).value_or(kFrameStart))) {
+        FateEvent gone;
+        gone.waited_on = reserve.waited_on;
+        record(*reserve.program, SearchEventKind::dropped, std::move(gone));
+    }
+}
+
 bool Frontier::start_expansion() {
     Continuation& s = *state_;
     SiblingGroup& group = *s.group;
     if (group.kept.empty()) rank_group();
+    if (group.kept.empty()) return false;  // a faster landing beat them all
     SolvedSibling next = group.kept.front();
     Program& program = next.program;
     // The group's arrivals so far may have latched a hard transfer this one breaks.
@@ -647,6 +698,11 @@ bool Frontier::start_expansion() {
         return false;
     }
     record(next.taken, node_id(program), SearchEventKind::expanded);
+    if (hooks_.landed) {
+        std::string context_id;
+        if (std::optional<SolvedLanding> landing = solved_landing(hooks_.node_search(context_id), program))
+            hooks_.landed(std::move(*landing));
+    }
     ExpansionState e;
     e.kind = takeoff_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
     // Ordinary decision: the types yield jump-now children; faster_takeoffs adds run ticks.

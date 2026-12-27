@@ -308,11 +308,12 @@ struct GuideView {
     Scene source;
     Value program_objective(const Program& p) const { return program_objective(p, contact_route(source, p)); }
     // A program without a decision point takes the initial position's, as every frame root does.
-    Value program_objective(const Program& p, const Route& route) const {
+    Value program_objective(const Program& p, const Route& route) const { return to_value(aim(p, route).objective); }
+    ProgramAim aim(const Program& p, const Route& route) const {
         Program decided = p;
         if (!decided.notes.decision_point)
             decided.notes.decision_point = std::vector<double>{source.initial.position[0], source.initial.position[2]};
-        return to_value(scene->program_objective(decided, guide_plan, anchors, route, nullptr));
+        return scene->program_aim(decided, guide_plan, anchors, route, nullptr);
     }
 };
 
@@ -624,6 +625,38 @@ TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {
     set_rectangle(p, 0, {mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1});
     EXPECT_TRUE(json_eq(coasting(onward_objective(view.guide_plan, 0, s.objective)),
                         view.program_objective(p, contact_route(s, p))));
+}
+
+TEST(AnchorPolicyTests, AnAimIsPastATurnaroundFromItsAnchorOrBeforeIt) {
+    const Scene s = scene();
+    GuideView view = guide_view(landing_task(s), s, {"mid"});
+    ASSERT_EQ(1u, view.guide_plan.turns.size());
+    ASSERT_EQ(1, view.guide_plan.turns[0].index);  // at mid
+    const auto past = [&](const std::vector<std::string>& landings) {
+        const Program p = history(s, landings);
+        return view.aim(p, contact_route(s, p)).past_turn;
+    };
+    EXPECT_FALSE(past({"start"}));            // toward mid, the turn's own anchor
+    EXPECT_TRUE(past({"start", "optional"}));  // inside mid's turn, so toward the goal
+    EXPECT_TRUE(past({"start", "mid"}));       // on mid, toward the goal
+    view.guide_plan.turns[0].index = 0;        // the turn is behind mid
+    EXPECT_FALSE(past({"start", "mid"}));
+    view.guide_plan.turns.clear();
+    EXPECT_FALSE(past({"start", "mid"}));
+    // An end point on mid's guide aims onward to the next anchor, across a turn at mid.
+    view = guide_view(landing_task(s), s, {"mid", "optional"});
+    const GuidePoint& mid = view.guide_plan.points.at(1);
+    Program p = history(s, {"start"});
+    set_rectangle(p, 0, {mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1});
+    EXPECT_FALSE(view.aim(p, contact_route(s, p)).past_turn);
+    GuideTurn turn;
+    turn.index = 1;
+    turn.id = "turn";
+    turn.spans = {0, 1};
+    turn.normal = {1., 0.};
+    turn.offset = 1000.;  // no point is inside it
+    view.guide_plan.turns = {turn};
+    EXPECT_TRUE(view.aim(p, contact_route(s, p)).past_turn);
 }
 
 TEST(AnchorPolicyTests, AnEndPointOnTheGoalsEdgeOffTheGoalKeepsTheSceneDirectionAndCoasts) {

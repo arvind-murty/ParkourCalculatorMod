@@ -190,6 +190,7 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("decisionParents", c.decision_parents);
     v.opt("alternatives", c.alternatives);
     v.opt("succeededNodes", c.succeeded_nodes);
+    v.opt("droppedNodes", c.dropped_nodes);
     v.opt("takeoffCandidates", c.takeoff_candidates);
     v.opt("group", c.group);
     v.opt("nodeInFlight", c.node_in_flight);
@@ -432,6 +433,16 @@ void describe(R& w, V& v, ComparisonWork*) {
     v.req("peerChecks", w.peer_checks);
 }
 
+PKC_RECORD(SolvedLanding);
+template <class R, class V>
+void describe(R& l, V& v, SolvedLanding*) {
+    v.req("frame", l.frame);
+    v.req("node", l.node);
+    v.req("face", l.face);
+    v.req("reached", l.reached);
+    v.req("program", l.program);
+}
+
 template <class R, class V>
 void describe(R& i, V& v, Incumbent*) {
     v.req("movementProgram", i.movement_program);
@@ -465,6 +476,7 @@ void describe(R& s, V& v, DfsState*) {
     v.req("observations", s.observations);
     v.req("timeBoundExclusions", s.time_bound_exclusions);
     v.req("minimumRunExclusions", s.minimum_run_exclusions);
+    v.req("landings", s.landings);
     v.opt("comparisonWork", s.comparison_work);
     v.opt("comparisonDecisions", s.comparison_decisions);
     v.opt("pendingGoalOwner", s.pending_goal_owner);

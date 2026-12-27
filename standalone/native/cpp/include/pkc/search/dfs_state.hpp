@@ -224,6 +224,7 @@ struct DfsState {
     Observations observations;
     std::vector<TimeBoundExclusion> time_bound_exclusions;
     std::vector<MinimumRunExclusion> minimum_run_exclusions;
+    std::vector<SolvedLanding> landings;  // every one expanded, in order (NodeSearch::landings)
     std::optional<ComparisonWork> comparison_work;
     std::optional<OrderedMap<ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
     std::optional<std::string> pending_goal_owner;

@@ -99,6 +99,8 @@ NodeSearch FrontierRun::node_search() {
     f.policy_context = policy_context;
     search.gate = &gate;
     search.anchors = &anchors;
+    search.landings = &landings;
+    search.lands_fn = lands;
     search.choices_fn = choices;
     const auto given = screen;
     InteractionGate* const analyses = &gate;
@@ -160,6 +162,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.evaluate_node = evaluate;
     hooks.node_search = [this](std::string&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
+    hooks.landed = [this](SolvedLanding landing) { landings.push_back(std::move(landing)); };
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return std::optional<Termination>{}; };
     if (record) hooks.record = [sink = record](SearchEvent event) {

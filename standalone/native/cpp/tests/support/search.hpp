@@ -100,6 +100,8 @@ struct FrontierRun {
     std::vector<GuidePoint> guide_points;
     std::optional<GuidePlan> guides;  // the whole guide plan, instead of one of `guide_points`
     BackwardRules backward_rules;     // NodeFrame::backward_rules, every rule off
+    std::vector<SolvedLanding> landings;  // DfsState::landings, which the frontier adds to
+    std::function<bool(const Program& faster, const Program& slower)> lands;  // NodeSearch::lands_fn
     std::optional<DecisionPolicy> policy_context = DecisionPolicy{};
     double seconds = 2;
     PriorityHook priority;  // unset: an ordinary decision's queue key

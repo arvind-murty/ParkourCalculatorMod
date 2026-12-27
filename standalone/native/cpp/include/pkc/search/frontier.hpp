@@ -156,6 +156,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<std::optional<std::string>>> decision_parents;
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
+    std::optional<std::vector<std::string>> dropped_nodes;  // a faster landing beat them (O14), or they waited on one
     std::optional<std::vector<TakeoffLog>> takeoff_candidates;
     std::optional<SiblingGroup> group;      // the group being checked or expanded
     std::optional<Program> node_in_flight;  // its member being solved
@@ -200,6 +201,8 @@ struct FrontierHooks {
     std::function<void(const NodeEffects& effects, const std::string& context_id)> apply;
     std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
     std::function<std::optional<Termination>()> termination;  // the work budget's termination
+    // Told every landing the frontier expands (solved_landing), for NodeSearch::landings.
+    std::function<void(SolvedLanding landing)> landed;
     // Writes a search-records event (io/search_records.hpp); empty when records are off.
     std::function<void(SearchEvent event)> record;
 };
@@ -229,8 +232,13 @@ private:
     Program take_ready();  // the first ready program, whose node stays alive until the next restore
     void take_group();     // the first waiting program and every other one with its sibling key
     bool check_member();   // checks the group's next member; false when the search stops in its solve
-    void rank_group();     // keeps the group's competitive solutions, best first, and holds the others behind them
-    bool start_expansion();  // of the group's next kept program, every member checked; false when the filter refuses it
+    // Keeps the group's competitive solutions that no faster landing beats, best first. The others are held behind them,
+    // or dropped when a competitive one was beaten.
+    void rank_group();
+    // Drops a solved landing (O14) and what waits on it; `event` says what beat it or what it waited on.
+    void drop(const SolvedSibling& landing, FateEvent event);
+    // Of the group's next kept program, every member checked; false when none was kept or the filter refuses it.
+    bool start_expansion();
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
     void faster_takeoffs(ExpansionState& e);

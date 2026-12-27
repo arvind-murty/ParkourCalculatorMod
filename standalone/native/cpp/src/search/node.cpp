@@ -7,6 +7,7 @@
 #include <cmath>
 #include <deque>
 
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/heuristics/backward.hpp"
@@ -903,6 +904,83 @@ bool ends_alike(const Program& a, const Program& b) {
             std::abs(p.decision_velocity->at(axis) - q.decision_velocity->at(axis)) > kSameEnd)
             return false;
     return true;
+}
+
+std::optional<SolvedLanding> solved_landing(const NodeSearch& search, const Program& program) {
+    if (!solved(program) || program.profile.duration == 0 || program.notes.takeoff_search ||
+        !program.profile.grounded.back() || program.notes.aims_past_turn.value_or(false))
+        return std::nullopt;
+    const std::optional<EntryKey> face = landing_face(search, program);
+    if (!face) return std::nullopt;
+    // Over the whole route: reached_anchor stops at the frame's group, which an arrival has passed.
+    const std::int64_t reached = search.anchors->audit(program, search.frame.anchors).reached;
+    if (reached + 1 >= static_cast<std::int64_t>(search.frame.guide_plan.points.size())) return std::nullopt;
+    return SolvedLanding{search.frame.frame_id, present(program.notes.decision_node).value_or(kFrameStart), *face, reached,
+                         std::make_shared<Program>(program)};
+}
+
+namespace {
+
+// How close to the slower landing's point the faster path is made to land, in blocks: the solver's precision.
+constexpr double kPin = 1e-3;
+// The speed the faster one may lack: the pin moves its position, and so position plus speed, by that much.
+constexpr double kSpeedSlack = kPin;
+// The same for the sideways speed, whose range carries the pin and the speed's slack at both ends.
+constexpr double kSidewaysSlack = 3 * kPin;
+
+// Whether `faster` can land where `slower` does with at least its speed along (ux, uz) and its speed sideways: its
+// relaxed path solved again, its end held at the slower one's point.
+bool lands_as_fast(const NodeSearch& search, const std::shared_ptr<const Program>& faster, const Program& slower,
+                   double ux, double uz) {
+    const std::vector<double>&at = slower.notes.decision_point.value(), &speed = slower.notes.decision_velocity.value();
+    const std::int64_t end = faster->profile.duration;
+    const Region pin{at.at(0) - kPin, at.at(1) - kPin, at.at(0) + kPin, at.at(1) + kPin};
+    // Position plus speed along a direction, which each solve maximizes.
+    const auto aimed = [&](double x, double z) {
+        return DiskObjective{end, Axis::x, ObjectiveSense::maximize, degrees(std::atan2(-x, z)),
+                             NumericalObjectiveKind::coast, 1.};
+    };
+    const auto along = [&](const std::vector<double>& v, double x, double z) { return x * v[0] + z * v[1]; };
+    for (DiskSpec& spec : search.gate->pinned(faster, finite_rows(1, pin, end))) {
+        search.gate->count("pinnedSolves");
+        spec.objective = aimed(ux, uz);
+        const DiskDecision best = disk_solve(spec, {}, std::nullopt);
+        const double wanted = along(at, ux, uz) + along(speed, ux, uz) - kSpeedSlack;
+        if (best.outcome != DiskOutcome::feasible || best.objective.value() < wanted) continue;
+        const DiskLevel at_least{*spec.objective, wanted};
+        bool within = true;
+        for (const double side : {1., -1.}) {
+            const double x = -side * uz, z = side * ux;
+            search.gate->count("pinnedSolves");
+            spec.objective = aimed(x, z);
+            const DiskDecision most = disk_solve(spec, {}, at_least);
+            within = within && most.outcome == DiskOutcome::feasible &&
+                     along(speed, x, z) <= most.objective.value() - along(at, x, z) + kSidewaysSlack;
+        }
+        if (within) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+const SolvedLanding* beaten_by(const NodeSearch& search, const SolvedLanding& slower) {
+    if (!search.landings) return nullptr;
+    // Toward the next anchor's guide, whatever turn the landing is near.
+    const std::vector<double>& at = slower.program->notes.decision_point.value();
+    const GuidePoint from{at.at(0), 0., at.at(1)};
+    const GuidePoint to = nearest(search.frame.guide_plan.sets.at(static_cast<std::size_t>(slower.reached + 1)), from);
+    const double dx = to[0] - from[0], dz = to[2] - from[2], length = std::hypot(dx, dz);
+    if (length <= 1e-12) return nullptr;
+    for (const SolvedLanding& faster : *search.landings) {
+        if (faster.program->profile.duration >= slower.program->profile.duration || !(faster.face == slower.face) ||
+            faster.reached != slower.reached)
+            continue;
+        if (search.lands_fn ? search.lands_fn(*faster.program, *slower.program)
+                            : lands_as_fast(search, faster.program, *slower.program, dx / length, dz / length))
+            return &faster;
+    }
+    return nullptr;
 }
 
 namespace {

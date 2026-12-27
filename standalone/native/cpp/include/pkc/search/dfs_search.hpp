@@ -147,8 +147,8 @@ private:
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);
     std::optional<Objective> guide_objective(Frame& f);
-    // The program's own objective (AnchorScene::program_objective) over the gate's preparation and analysis of it.
-    Objective program_objective(const Program& program);
+    // What the program's own solve aims at (AnchorScene::program_aim), over the gate's preparation and analysis of it.
+    ProgramAim program_aim(const Program& program);
     std::pair<std::int64_t, std::int64_t> span_info(Frame& f);
     std::tuple<std::int64_t, std::int64_t, std::int64_t> group_span(Frame& f);
     PriorityKey priority(const Program& program, Frame& f, const std::string& identity = "");
@@ -175,7 +175,8 @@ private:
     bool final_frame(const Frame& f) const;
     void generate(Frame& f);
     LegArgs evaluation_args(Frame& f);
-    SolveResult evaluate_leg(Frame& f, const Program& program, const LegArgs& args);  // see DfsHooks::evaluate
+    // See DfsHooks::evaluate. `aims_past_turn`, when given, is set for a leg that aims at its own guide.
+    SolveResult evaluate_leg(Frame& f, const Program& program, const LegArgs& args, bool* aims_past_turn = nullptr);
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);

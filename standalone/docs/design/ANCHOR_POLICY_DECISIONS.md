@@ -1,6 +1,6 @@
 # Anchor search decisions: DFS, binary turns and observability
 
-The policies of the anchor DFS, O1 to O13. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
+The policies of the anchor DFS, O1 to O14. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
 combination, pruning and dispatch table, and [decisions](../DECISIONS_AND_PLANS.md) holds the one-line rulings these
 sections expand. Feasibility scheduling is in [O4](#o4--exact-dfs-node-feasibility-and-solve-cadence); visit scope is
 in [O6](#o6--revisit-generation-deferred-same-block-jumps-required), with the deferred revisit design in its own
@@ -122,7 +122,7 @@ program whose end point is its target (below). Physical landing constraints rema
 progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
 
 A decision check and an anchor arrival optimize the program's
-own objective (`AnchorScene::program_objective`). It aims from the program's end set toward the next required
+own objective (`AnchorScene::program_aim`). It aims from the program's end set toward the next required
 anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
 toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's rectangle (its
 program's rows there) nearest the target, first clipped to the program's reach at the contact's tick. That contact is
@@ -256,7 +256,7 @@ both. The velocity is the kept witness's, from a
 solve that scores speed only through its free tick past the end, not an optimized speed
 ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
-The decision objective (`AnchorScene::program_objective`) reads `decisionPoint` only to break an end edge's tie: before
+The decision objective (`AnchorScene::program_aim`) reads `decisionPoint` only to break an end edge's tie: before
 a node's own solve that is its parent's point.
 
 ### Observability of this preliminary rule
@@ -591,8 +591,9 @@ when both died), then O10's backward variants after the others, then the queue's
 order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
 back onto the face before a full hop. They come back one at a time: the first restored
 keeps its decision live, so the next waits until it dies. A program is restored through at most
-`kMostHeldHops` = 3 held jumps onto one face, pretend faces over it included; the next is refused (`held_hop_limit`), a stopgap (user, 2026-12-25)
-until hop chains are reworked ([S14](../DEFERRED_WORK.md)). Each held jump is logged in
+`kMostHeldHops` = 3 held jumps onto one face, pretend faces over it included; the next is refused (`held_hop_limit`;
+user, 2026-12-25). [O14](#o14--a-landing-a-faster-one-beats-is-dropped) ends most chains before that; at an ordinary
+decision past a turnaround, where it compares nothing, only the limit does. Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, the room
 and travel of the part that does not fit (a ceiling hit's ceiling part first). Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
@@ -691,7 +692,8 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Duplicates**: of competitive solutions that end alike (`ends_alike`: X, Z and both speeds within 1e-3, as two
   overlapping rectangles solved to one point do), the first in rank is expanded and the others are held like a miss, not
   dropped: their rows can allow a later path the first one's do not.
-- **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`). They come back together once
+- **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`), unless a competitive one was beaten
+  by a faster landing: then they go with it ([O14](#o14--a-landing-a-faster-one-beats-is-dropped)). They come back together once
   those branches died, are not solved again, and are ranked again among themselves. An expanded sibling's own fallbacks
   come back before them, and they before their decision's unfit hops and backward moves: a held sibling counts as live
   work at its node. A slower take-off waits for its kept transfers' own nodes, so for a held sibling with a program of
@@ -704,6 +706,39 @@ and faces, so only where they end tells them apart. Once every member is checked
   finish below one of them. They are ranked by the frame's own order (`witness_rank`): all have reached one anchor, so
   the stage's objective compares them. The final frame holds none: a finish that cannot beat the incumbent is not solved
   again there.
+
+## O14 — A landing a faster one beats is dropped
+
+A slower landing is only worth searching when it lands somewhere, or at a speed, that no faster path can. So before a
+solved landing is expanded, it is compared with every landing expanded so far that is on the same face and took fewer
+ticks. If one of those paths can end on the same spot at least as fast, the slower one is dropped
+(`solved_landing` and `beaten_by` in `search/node`, `Frontier::rank_group`; user, 2026-12-26). Under a ceiling this ends
+the chains of hops that only repeat what an earlier hop could do: from a 3-block start, hops 1 to 3 each gain something,
+and hop 4 lands where hop 3 can already land at full speed.
+
+- **Compared**: solved landings that stand on a face with an anchor still to reach. A pretend face
+  ([O9](#o9--faster-take-offs)) is a face of its own, by name and height (user: "Pretend faces are distinct. They are only
+  compared against other arrivals on the same pretend face"). Not a program with no solve of its own, nor a held take-off
+  search.
+- **Not past a turnaround**: a landing whose own solve aimed past a turn neither beats nor is beaten (`aimsPastTurn`, from
+  `AnchorScene::program_aim`): there, being further along the aim is not better. This is what the solve was asked for.
+  `decisionTurnaround` classifies the solved point afterwards and can disagree.
+- **With**: every such landing of the whole search (`DfsState::landings`), whatever its frame or decision, that has
+  strictly fewer ticks, the same face and as many anchors reached. Every program holds its whole path from tick 0, so
+  frames do not matter. It still beats when nothing below it worked: the slower one could do no more. The arrival a frame
+  starts from is one of them.
+- **The comparison** (`lands_as_fast`) solves the faster path again, relaxed, in one piece of each of its own places,
+  with its end held within 0.001 blocks of the slower one's X and Z. Along the direction from there to the next anchor's
+  guide it must reach the slower one's speed, and beside that speed, sideways, the slower one's sideways speed. Only the
+  spot the slower landing was solved at is asked about: a landing that wants to be near the back edge instead is not
+  recognised ([S14](../DEFERRED_WORK.md)). With as many ticks that went wrong on Real11, so ties are not compared.
+- **What goes with it**: everything in reserve that waits on the dropped landing, even if it also waits on others (user:
+  "If a node is dropped, then its entire branch is pruned, and any reserve waiting on it (even partially) is also
+  dropped"), and what waits on those in turn (`Reserves::drop`): the siblings its group would have held (O13), sides held
+  behind it (O12), the next total of its face (O9). Hops back, backward moves and the decision's other faces wait on the
+  decision before, which was not dropped.
+
+A dropped landing never comes back (`droppedNodes`).
 
 ## Heuristics index
 
@@ -720,6 +755,7 @@ the search keeps what needs the guide plan or the frontier.
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 | O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
+| O14 beaten landing | drops a solved landing whose spot a faster one on the same face can reach at least as fast, with what waits on it; not past a turnaround | `solved_landing`, `beaten_by` (`search/node`) | `Frontier::rank_group`, over `DfsState::landings` |
 
 ## Future work
 

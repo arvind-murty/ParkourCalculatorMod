@@ -95,6 +95,9 @@ public:
     std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program);
     // The disk screen's verdict (numerics/disk.hpp) with `extra` rows, or nullopt outside its class.
     std::optional<DiskScreen> relaxation(const GatePrepared& prepared, const std::vector<ConstraintRow>& extra);
+    // The program's relaxed problem with `rows` added, to ask what else its path can do: one for each way to take a
+    // piece of every own place it has, and no objective.
+    std::vector<DiskSpec> pinned(const std::shared_ptr<const Program>& program, const std::vector<ConstraintRow>& rows);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -123,6 +126,7 @@ private:
     // The cache keys prepared() and analyzed() file `program` under.
     std::string prepared_key(const Program& program, bool require_complete) const;
     std::string analysis_key(const GatePrepared& prepared, const Program& program) const;
+    Problem relaxed_problem(const GatePrepared& prepared);  // what the disk screen and pinned solve
 
     Scene scene_;
     std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys

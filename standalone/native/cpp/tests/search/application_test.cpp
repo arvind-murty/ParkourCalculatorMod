@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -15,6 +16,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
+#include "pkc/io/search_records.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/model.hpp"
@@ -30,6 +32,7 @@
 #include "search/result_records.hpp"
 #include "support/compiler.hpp"
 #include "support/numerics.hpp"
+#include "support/process.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -435,6 +438,59 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteSlabBoostsOntoAStepAndJumpsOn) {
     const Value positions = key(key(best, "candidate"), "positions");
     ASSERT_FALSE(items(positions).empty());
     EXPECT_GE(number(items(items(positions).back()).at(0)), 5.7);
+}
+
+// A whole run along X by the anchor mid, from rest at (0.5, 1, 0.5), and how often the limit on held hops refused one.
+struct HopRun {
+    Value result;
+    std::int64_t refused = 0;
+};
+HopRun run_hops(const char* types, const char* blocks) {
+    Object request = fields(test::replaced(boxes(types, blocks), {"initial", "velocity", "0"}, real(0.)));
+    put(request, "geometryBounds", json("[-60, -10, -60, 60, 20, 60]"));
+    put(request, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
+    const Value fixture = object({{"request", object(request)}, {"anchorSearch", json(R"({"anchors": ["mid"]})")},
+                                  {"settings", json(R"({"seconds": 30, "max_solver_calls": 400})")}});
+    const test::TemporaryDirectory directory;
+    const std::string path = (directory.path() / "records.jsonl").string();
+    HopRun out;
+    {
+        SolveCaseOptions options;
+        options.worker = worker();
+        options.records = std::make_shared<SearchRecords>(path, false);
+        out.result = key(to_value(solve_case(fixture, options)), "result");
+    }
+    std::ifstream records(path);
+    for (std::string line; std::getline(records, line);)
+        out.refused += line.find("\"held_hop_limit\"") != std::string::npos;
+    return out;
+}
+
+TEST(RelaxedAutomaticSearchTests, AnImpossibleJumpsHopsEndWithoutTheLimitOnThem) {
+    // The start is 3 long and the anchor out of reach. Each hop of the first few gains something; the one that only
+    // lands where an earlier one can is dropped, which ends the chain.
+    REQUIRE_WORKER();
+    const HopRun run = run_hops(R"(["normal"])", R"([{"id": "start", "boxes": [[0, 0, 0, 3, 1, 1]]},
+                                                     {"id": "mid", "boxes": [[9, 0, 0, 10, 1, 1]]},
+                                                     {"id": "goal", "boxes": [[12, 0, 0, 13, 1, 1]]}])");
+    EXPECT_TRUE(json_eq(text("exhausted"), key(run.result, "termination")));
+    EXPECT_TRUE(is_null(key(run.result, "best")));
+    EXPECT_EQ(0, run.refused);
+}
+
+TEST(RelaxedAutomaticSearchTests, BlipsPastAHalfBlocksCornerDoNotKeepTheSearchFromTheJumpOntoIt) {
+    // The start is as wide as the half block, so every hop on it can also blip past the half block's corner onto a
+    // pretend face, each at a new height. Two jumps do it: onto the half block, then onto the goal.
+    REQUIRE_WORKER();
+    const HopRun run = run_hops(R"(["normal", "stepping"])", R"([{"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]},
+                                                                 {"id": "mid", "boxes": [[1, 0, 0, 1.5, 1.5, 1]]},
+                                                                 {"id": "goal", "boxes": [[2.5, 0, 0, 3.5, 1.5, 1]]}])");
+    EXPECT_TRUE(json_eq(text("exhausted"), key(run.result, "termination")));
+    ASSERT_FALSE(is_null(key(run.result, "best")));
+    EXPECT_TRUE(replays(run.result));
+    std::int64_t jumps = 0;
+    for (const Value& j : items(key(key(key(run.result, "best"), "plan"), "jump"))) jumps += is_truthy(j);
+    EXPECT_EQ(2, jumps);
 }
 
 TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {

@@ -346,6 +346,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
     get_or_insert(state, "timeBoundExclusions", array({}));
     get_or_insert(state, "minimumRunExclusions", array({}));
+    get_or_insert(state, "landings", array({}));
     const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls"));
 
     std::shared_ptr<double> clock = t.clock;
@@ -1892,6 +1893,19 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
         else
             choices = {extend(s, parent, "goal", 20, duration_of(parent) == 11)};
         return cursor_source(generation, std::move(choices));
+    };
+    // The arrival without a sneaked tick ends 0.1 nearer the goal, back toward -X, which arrivals on mid are ranked by.
+    t.evaluate = [](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork&, TreeRun& out) {
+        const std::int64_t n = duration_of(p);
+        if (node)
+            out.nodes.push_back(Leg{support_of(p), n, kNull, p, frame});
+        else if (is_null(get_or_null(fields(options), "finalRoute")))
+            out.legs.push_back(Leg{support_of(p), n, options, p, frame});
+        const double x = sneaks(p) ? 4.5 : 4.4;
+        const auto path = [&](std::int64_t) {
+            return object({{"positions", filled_value(array({real(x), real(.5)}), n + 1)}, {"walls", array({})}});
+        };
+        return stub_answer(stub_best(p, 0., path, false, nullptr), n, 1, kNull);
     };
     const TreeRun r = run_tree(t);
     // The faked source makes no node solves.

@@ -155,6 +155,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         };
     SolveResult result;
     std::optional<Objective> solved_objective;
+    std::optional<bool> aims_past_turn;
     // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
     if (!prepared) fail("A node solve needs its program's preparation");
     if (hooks.solve_override) {
@@ -167,6 +168,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.guide_objective = solve.objective;
         }
         solved_objective = route.guide_objective.value_or(route.objective);
+        aims_past_turn = solve.aims_past_turn;
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
         EvaluateOptions eo;
@@ -231,6 +233,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             kept.notes.decision_point = std::vector<double>{point[0], point[1]};
             kept.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
+            kept.notes.aims_past_turn = aims_past_turn;
             kept.notes.last_move = last_move(source, chosen.candidate);
             kept.notes.decision_point_tick = source.profile.duration;
             kept.notes.decision_point_source = "validated_node";

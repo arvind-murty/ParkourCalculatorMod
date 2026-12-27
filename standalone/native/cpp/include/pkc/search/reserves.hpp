@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -42,6 +43,16 @@ public:
     void finish_at_restore(const NodeId& node);  // work in progress: its children are queued by the next restore
     void hold(const std::string& key, HeldAlternative reserve);  // stores it in state.alternatives
 
+    // A reserve that went with a dropped node: its program, where it is in state.alternatives, and the node it waited on.
+    struct Gone {
+        const Program* program;
+        std::string waited_on;
+    };
+    // The solved landing at `node`, live work until now, left the search for good (O14). Every reserve waiting on it
+    // goes too, even one that also waits on others, and what waits on those in turn. Nothing of theirs ever returns.
+    std::vector<Gone> drop(const std::string& node);
+    bool dropped(const NodeId& node) const;
+
     // Adds the frame's new work, finishes the work in progress, then queues the reserves that can return: the deepest
     // decision's first, its backward variants after its others, then in priority order. Queueing one revives nodes, so
     // reserves that wait on the same decision come back one at a time. Returns the programs queued, in that order, where
@@ -62,10 +73,10 @@ private:
     void add(Node* node);
     void finish(Node* node);
     bool returnable(const HeldAlternative& reserve, const std::string& key) const;
-    // Whether a held side or sibling counts as live work at its node. It stops once an arrival below a node it waits on
-    // was validated: it can never return, and its own decision, not always the arrival's, must not wait for it (user,
-    // 2026-12-07: reserves are dropped once their reservation parent is feasible). Arrivals are only validated between
-    // two Reserves, so counting it, or not, when one is built is enough.
+    // Whether a held side or sibling counts as live work at its node. It stops once a node it waits on was dropped, or
+    // an arrival below one was validated: it can never return, and its own decision, not always the arrival's, must not
+    // wait for it (user, 2026-12-07: reserves are dropped once their reservation parent is feasible). Arrivals are only
+    // validated between two Reserves, so counting it, or not, when one is built is enough.
     bool held_live(const HeldAlternative& reserve, const std::string& key) const;
     Node* living(const HeldAlternative& reserve, const std::string& key);  // a live node it waits on, else null
 
@@ -74,6 +85,7 @@ private:
     std::vector<Node*> died_;         // nodes with reserves that died since the last restore; some may live again
     std::vector<std::size_t> unfiled_;  // reserves not filed under a node yet
     std::vector<NodeId> in_progress_;
+    std::unordered_set<std::string> dropped_;  // state.dropped_nodes
 };
 
 // One restore of a frame whose generation is not running. `frame_work` is all of the frame's own live work.

@@ -32,6 +32,7 @@ struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets
     double seconds = 0;
     std::optional<Objective> objective;  // the node view's objective
+    bool aims_past_turn = false;         // and whether it aims past a turnaround (ProgramAim)
     std::optional<EventCorridor> adapter_identity;  // the node view's corridor
 };
 

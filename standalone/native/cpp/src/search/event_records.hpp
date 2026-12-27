@@ -24,11 +24,12 @@ void describe(R& g, V& v, FaceGoal*) {
 
 template <>
 struct EnumNames<SearchEventKind> {
-    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 37> values{{
+    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 38> values{{
         {SearchEventKind::accepted, "accepted"}, {SearchEventKind::arrival_seen, "arrival_seen"},
         {SearchEventKind::backtrack, "backtrack"}, {SearchEventKind::candidate_exclusion, "candidate_exclusion"},
         {SearchEventKind::choose, "choose"}, {SearchEventKind::descendant_failed, "descendant_failed"},
-        {SearchEventKind::dispatch, "dispatch"}, {SearchEventKind::duplicate, "duplicate"},
+        {SearchEventKind::dispatch, "dispatch"}, {SearchEventKind::dropped, "dropped"},
+        {SearchEventKind::duplicate, "duplicate"},
         {SearchEventKind::emitted, "emitted"}, {SearchEventKind::expanded, "expanded"},
         {SearchEventKind::frame_end_confirmed, "frame_end_confirmed"},
         {SearchEventKind::frame_end_rejected, "frame_end_rejected"}, {SearchEventKind::frame_root, "frame_root"},
@@ -66,6 +67,13 @@ template <class R, class V>
 void describe(R& p, V& v, FrameParent*) {
     v.req("frame", p.frame);
     v.req("candidate", p.candidate);
+}
+
+PKC_RECORD(BeatenBy);
+template <class R, class V>
+void describe(R& b, V& v, BeatenBy*) {
+    v.req("frame", b.frame);
+    v.req("node", b.node);
 }
 
 template <class R, class V>

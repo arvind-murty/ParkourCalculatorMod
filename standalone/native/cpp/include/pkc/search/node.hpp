@@ -82,10 +82,24 @@ struct ScreenBatch {
     std::int64_t screened = 0, policy_rejections = 0;
 };
 
+// A solved landing the search expanded, an anchor arrival whose frame started included: what a slower one is compared
+// with (beaten_by).
+struct SolvedLanding {
+    std::int64_t frame = 0;
+    std::string node;          // its decision node
+    EntryKey face;             // where it stands, a pretend face its own (face_key)
+    std::int64_t reached = 0;  // the anchors it reached, over the whole route
+    std::shared_ptr<Program> program;
+};
+
 struct NodeSearch {
     NodeFrame frame;
     InteractionGate* gate = nullptr;
     const AnchorScene* anchors = nullptr;
+    const std::vector<SolvedLanding>* landings = nullptr;  // every one so far, of any frame; null compares none
+    // Test seam: whether the faster program can land where the slower one does, at least as fast, in place of
+    // beaten_by's solves.
+    std::function<bool(const Program& faster, const Program& slower)> lands_fn;
     // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
     std::function<std::vector<MovementChoice>(MovementType kind, const GenerationContext& context)> choices_fn;
     // Test seam: a proposal's screen proof (none passes it) in place of screen's own checks. Setting it also skips the
@@ -309,7 +323,8 @@ struct ProposalRecord {
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
 };
 
-// A stopgap (user, 2026-12-25): the most jumps back onto one face that do not fit (O11) a program is restored through.
+// The most jumps back onto one face that do not fit (O11) a program is restored through (user, 2026-12-25). Past a
+// turnaround, where no landing is compared with a faster one (O14), nothing else ends a chain of them.
 inline constexpr std::int64_t kMostHeldHops = 3;
 
 // The proposals of `kind` for an expansion of `parent`; an `ordinary` decision also finds each accepted child's landing
@@ -344,5 +359,14 @@ GuideDistance guide_distance(const NodeSearch& search, const Program& program);
 bool solved(const Program& program);
 // Whether two siblings are both solved and end at one point with the same speeds.
 bool ends_alike(const Program& a, const Program& b);
+
+// The program as a landing the search compares by where it can land
+// (docs/design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped); none when it is not compared:
+// unsolved, a held take-off search, standing on no face, with no anchor left, or one whose own solve aimed past a
+// turnaround.
+std::optional<SolvedLanding> solved_landing(const NodeSearch& search, const Program& program);
+// The first landing with fewer ticks, on the same face with the same anchors reached, that can land where `slower` does
+// at least as fast; null when none can.
+const SolvedLanding* beaten_by(const NodeSearch& search, const SolvedLanding& slower);
 
 }  // namespace pkc

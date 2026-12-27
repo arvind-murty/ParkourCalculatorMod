@@ -353,14 +353,14 @@ std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
     return stage(f).objective;
 }
 
-Objective DfsSearch::program_objective(const Program& program) {
+ProgramAim DfsSearch::program_aim(const Program& program) {
     // From the analysis the node solve reads next, so the gate builds it once for both.
     const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
     // The envelopes hold no contradiction: the relaxed solve of its creation screen met every row to within 1e-9
     // (kTickLimitTolerance), and they are padded by more. A frame-end program drops only repair rows, so its envelopes
     // are at least as wide.
-    return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
-                                       &analysis->envelopes);
+    return anchors_->program_aim(program, options_.guide_plan, anchor_names_, prepared->result.route,
+                                 &analysis->envelopes);
 }
 
 std::pair<std::int64_t, std::int64_t> DfsSearch::span_info(Frame& f) {
@@ -457,6 +457,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
     n.caps = options_.caps;
     n.types = options_.cfg.types;
     n.policy_context = policy_context;
+    search.landings = &state_.landings;
     search.records = options_.records != nullptr;
     for (const auto& [frame_id, candidate] : excluded_runs_)
         if (frame_id == f.id) n.excluded_runs.insert(candidate);
@@ -649,6 +650,7 @@ void DfsSearch::generate(Frame& f) {
     h.apply = [this, &f](const NodeEffects& effects, const std::string& context_id) {
         apply(effects, f, context_id);
     };
+    h.landed = [this](SolvedLanding landing) { state_.landings.push_back(std::move(landing)); };
     h.ordinary = [](const Program& p) { return !p.notes.decision_turnaround.value_or(false); };
     h.termination = [this] { return hooks_.termination(); };
     if (options_.records)
@@ -732,7 +734,7 @@ QueryService DfsSearch::node_service(const Program& program, std::int64_t span, 
             options_.comparison_policy};
 }
 
-SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args) {
+SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args, bool* aims_past_turn) {
     const double started = hooks_.monotonic();
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, args.landing);
     // Every program prepares (its vertical schedule is its own trace, gate_prepare), so a missing one is a bug.
@@ -743,7 +745,9 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (args.guide_objective) {
         // The arrival aims from its own end point; arrivals are still ranked on the stage's objective (witness_rank).
         route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
-        route.guide_objective = program_objective(program);
+        const ProgramAim aim = program_aim(program);
+        route.guide_objective = aim.objective;
+        if (aims_past_turn) *aims_past_turn = aim.past_turn;
     }
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
@@ -790,8 +794,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     args.progress = static_cast<bool>(hooks_.progress);
     scoring_ = &f;
     SolveResult result;
+    bool aims_past_turn = false;
     try {
-        result = evaluate_leg(f, *program, args);
+        result = evaluate_leg(f, *program, args, &aims_past_turn);
     } catch (...) {
         scoring_ = nullptr;
         throw;
@@ -868,6 +873,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
         child.notes.decision_point = std::vector<double>{candidate.positions.back()[0], candidate.positions.back()[1]};
         child.notes.decision_velocity = std::vector<double>{candidate.velocity.back()[0], candidate.velocity.back()[1]};
+        child.notes.aims_past_turn = aims_past_turn;
         child.notes.last_move = last_move(*program, candidate);
         child.notes.decision_point_tick = program->profile.duration;
         child.notes.decision_point_source = "validated_anchor";
@@ -987,6 +993,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
     child.notes.decision_point = std::vector<double>{candidate.positions.at(tick)[0], candidate.positions.at(tick)[1]};
     child.notes.decision_velocity = std::vector<double>{candidate.velocity.at(tick)[0], candidate.velocity.at(tick)[1]};
+    if (record.child) child.notes.aims_past_turn = (*record.child)->notes.aims_past_turn;  // one solve found both
     child.notes.last_move = last_move(source_program, candidate);
     child.notes.decision_point_tick = at_tick;
     child.notes.decision_point_source = "validated_anchor";
@@ -1205,7 +1212,9 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.begin_solve = [&] {
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
-        solve.objective = program_objective(program);
+        const ProgramAim aim = program_aim(program);
+        solve.objective = aim.objective;
+        solve.aims_past_turn = aim.past_turn;
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         solve.hooks.debug = debug_sink(f, program, identity);
@@ -1336,6 +1345,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     keep(child.notes.decision_parent, relaxed.notes.decision_parent);
     keep(child.notes.decision_depth, relaxed.notes.decision_depth);
     keep(child.notes.restored_run, relaxed.notes.restored_run);
+    keep(child.notes.aims_past_turn, relaxed.notes.aims_past_turn);
     keep(child.notes.last_move, relaxed.notes.last_move);
     keep(child.notes.decision_point_tick, relaxed.notes.decision_point_tick);
     keep(child.notes.decision_point_source, relaxed.notes.decision_point_source);

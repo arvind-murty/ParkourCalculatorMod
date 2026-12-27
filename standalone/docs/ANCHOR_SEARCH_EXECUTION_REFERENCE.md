@@ -341,7 +341,10 @@ siblings share their ticks and jumps, so only the queue's entries with those are
 best point and its runner-ups to the group's solutions, the runner-ups with no check of their own. Held sides whose
 forwards are solved without slack ([O12](design/ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side))
 join the open group. Then the group is ranked: the competitive solutions that end differently are kept, best first, and the others held behind
-them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). Each kept one is expanded in
+them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). A competitive one that a
+faster landing on the face beats is dropped instead, and the others with it
+([O14](design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)); a solution alone in its group
+is compared too. Each kept one is expanded in
 turn (`start_expansion`), after the program filter once more: an
 arrival of the group may have latched a hard transfer it breaks. A held take-off search is taken alone. A program with
 no node solve of its own (a turnaround's run tick) is expanded unsolved. A sibling that waits only after its group closed

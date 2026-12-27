@@ -37,11 +37,13 @@
 #include "pkc/search/frontier.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/work.hpp"
+#include "search/anchors/policy_internal.hpp"
 #include "search/application_internal.hpp"
 #include "search/comparison_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/node_internal.hpp"
 #include "search/result_records.hpp"
+#include "support/compiler.hpp"
 #include "support/movement.hpp"
 #include "support/process.hpp"
 #include "support/search.hpp"
@@ -153,6 +155,9 @@ struct Options {  // FasterTakeoffTests.frontier's keyword arguments
     std::function<void(const Value& event)> record;  // the search records' sink
     std::int64_t expansions = 1;  // the run stops after this many
     std::function<NodeStatus(const Program&)> evaluate;  // each node solve's status (unset: feasible)
+    // Set: every node is solved, ending where its decision stood, with its aim past a turnaround or not, and every
+    // faster landing on a face can land where a slower one does.
+    std::optional<bool> aims_past_turn;
 };
 
 struct Outcome {
@@ -184,8 +189,15 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [&o, &out](Program& p, OrderedMap<NodeEntry>&) {
         out.taken.push_back(p);
-        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
+        Program answer = p;
+        if (o.aims_past_turn) {
+            answer.notes.decision_point_tick = p.profile.duration;
+            answer.notes.decision_point_source = "validated_node";
+            answer.notes.aims_past_turn = o.aims_past_turn;
+        }
+        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, answer, std::nullopt, true, std::nullopt};
     };
+    if (o.aims_past_turn) run.lands = [](const Program&, const Program&) { return true; };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     run.guide_points = o.guide;
@@ -773,19 +785,25 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     EXPECT_TRUE(items(with_key(built_hop.state, search_key)).empty());
 }
 
-TEST(FasterTakeoffTests, AtMostThreeHeldHopsAreRestoredInARow) {
-    // The goal is never reached and the player never moves, so each hop back onto start misses, is held, and is
-    // restored once everything else below its decision died. Only the cap ends that.
+// The most hops in a row that a search takes when the goal is never reached and the player never moves, and how often the
+// limit on held hops refused one: each hop back onto start misses, is held, and is restored once everything else below
+// its decision died. `aims_past_turn` is Options'.
+struct HopChain {
+    std::int64_t most = 0, refused = 0;
+};
+HopChain hop_chain(std::optional<bool> aims_past_turn) {
     Options o;
+    o.aims_past_turn = aims_past_turn;
     o.guide = {GuidePoint{1., 1., .5}, GuidePoint{4., 2., 0.}};
     o.expansions = 500;
     o.screen = [](const Program& p) {
         return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "no_program"})");
     };
-    std::int64_t refused = 0;
-    o.record = [&refused](const Value& event) {
+    HopChain chain;
+    o.record = [&chain](const Value& event) {
         const Value* proof = get(fields(event), "proof");
-        if (proof && !is_null(*proof) && test::is(get_or_null(fields(*proof), "reason"), "held_hop_limit")) ++refused;
+        if (proof && !is_null(*proof) && test::is(get_or_null(fields(*proof), "reason"), "held_hop_limit"))
+            ++chain.refused;
     };
     o.choices = [](MovementType kind, const GenerationContext& context) {  // the hop onto the start position's rectangle
         std::vector<MovementChoice> kept;
@@ -799,10 +817,23 @@ TEST(FasterTakeoffTests, AtMostThreeHeldHopsAreRestoredInARow) {
     };
     const Outcome out = frontier(step35_from(1.), o);
     EXPECT_EQ(Termination::exhausted, out.termination);
-    std::int64_t most = 0;
-    for (const Program& p : out.taken) most = std::max(most, local_counts(p).J);
-    EXPECT_EQ(kMostHeldHops, most);
-    EXPECT_EQ(1, refused);
+    for (const Program& p : out.taken) chain.most = std::max(chain.most, local_counts(p).J);
+    return chain;
+}
+
+TEST(FasterTakeoffTests, AtMostThreeHeldHopsAreRestoredInARow) {
+    const HopChain chain = hop_chain(std::nullopt);
+    EXPECT_EQ(kMostHeldHops, chain.most);
+    EXPECT_EQ(1, chain.refused);
+}
+
+TEST(FasterTakeoffTests, PastATurnaroundOnlyTheLimitEndsHeldHops) {
+    // The second hop lands where the first can, so it is dropped once solved. Aiming past a turnaround none is compared.
+    const HopChain dropped = hop_chain(false), limited = hop_chain(true);
+    EXPECT_EQ(2, dropped.most);
+    EXPECT_EQ(0, dropped.refused);
+    EXPECT_EQ(kMostHeldHops, limited.most);
+    EXPECT_EQ(1, limited.refused);
 }
 
 // A 1-wide start flush with a half block as wide: a jump can land back on start beside the half block and blip past its
@@ -1899,6 +1930,177 @@ TEST(FasterTakeoffTests, EachFacesQueuedRunTransfersAreItsFewestTotalBelowItsOwn
     EXPECT_GT(without_N, 0u);
     EXPECT_GT(tied_counts, 0u);
     EXPECT_GT(onto_pretend, 0u);
+}
+
+// ---- landings compared by where they can land (solved_landing, beaten_by), with real solves
+
+// `program` with the end its own solve found, going as far as it can along +x, one free tick past its end included.
+Program solved_along_x(const Scene& scene, const Program& program) {
+    Objective ahead = direction_objective(1., 0.);
+    ahead.coast = 1.;
+    return test::node_solve(scene, program, ahead).evaluation.program;
+}
+
+// `like`, a slower program, as if solved to end at `point` with `speed`.
+Program ending(Program like, std::array<double, 2> point, std::array<double, 2> speed) {
+    like.notes.decision_node = std::optional<std::string>{"slower"};
+    like.notes.decision_point = std::vector<double>{point[0], point[1]};
+    like.notes.decision_velocity = std::vector<double>{speed[0], speed[1]};
+    like.notes.decision_point_tick = like.profile.duration;
+    return like;
+}
+
+// A hop on start in 12 ticks, solved, and one after 2 run ticks, beside a guide straight along +x.
+struct TwoHops {
+    Scene scene = test::flat_scene();
+    FrontierRun run{scene};
+    Program faster, slower;
+    std::array<double, 2> at{}, speed{};  // the faster one's end
+
+    TwoHops() {
+        GuidePlan guides;
+        guides.anchors = {"start", "goal"};
+        guides.points = {GuidePoint{.5, 1., .5}, GuidePoint{20., 1., .5}};
+        guides.sets = {{point_box(guides.points[0])}, {NumBox{20., 1., -50., 20., 1., 50.}}};
+        run.guides = guides;
+        faster = solved_along_x(scene, test::generated(scene, {{true, "start"}}));
+        slower = test::generated(scene, {{false, "start"}, {false, "start"}, {true, "start"}});
+        const SearchNotes& n = faster.notes;
+        at = {n.decision_point->at(0), n.decision_point->at(1)};
+        speed = {n.decision_velocity->at(0), n.decision_velocity->at(1)};
+        run.landings = {solved_landing(run.node_search(), faster).value()};
+    }
+    bool beaten(const Program& by) {
+        const NodeSearch search = run.node_search();
+        const std::optional<SolvedLanding> landing = solved_landing(search, by);
+        return landing && beaten_by(search, *landing);
+    }
+};
+
+TEST(BeatenLandingTests, AFasterLandingBeatsOneWhoseEndItsPathReaches) {
+    REQUIRE_WORKER();
+    TwoHops t;
+    const auto [x, z] = t.at;
+    const auto [vx, vz] = t.speed;
+    ASSERT_LT(duration(t.faster), duration(t.slower));
+    // Its own end is one its path reaches.
+    EXPECT_TRUE(t.beaten(ending(t.slower, {x, z}, {vx, vz})));
+    EXPECT_TRUE(t.beaten(ending(t.slower, {x, z}, {vx - .05, vz})));
+    // Its solve found the most position plus speed there is, so nothing further on, or as far and faster, is reached.
+    EXPECT_FALSE(t.beaten(ending(t.slower, {x + .05, z}, {vx, vz})));
+    EXPECT_FALSE(t.beaten(ending(t.slower, {x, z}, {vx + .05, vz})));
+    // Nor is more speed sideways than it can have beside that much along.
+    EXPECT_FALSE(t.beaten(ending(t.slower, {x, z}, {vx, vz + .5})));
+    EXPECT_FALSE(t.beaten(ending(t.slower, {x, z}, {vx, vz - .5})));
+    // Nor a spot off its landing rectangle.
+    EXPECT_FALSE(t.beaten(ending(t.slower, {x, 40.}, {0., 0.})));
+}
+
+TEST(BeatenLandingTests, AFasterLandingStaysInItsOwnPlaces) {
+    REQUIRE_WORKER();
+    TwoHops t;
+    const auto [x, z] = t.at;
+    const Program same = ending(t.slower, t.at, t.speed);
+    const Region here{x - .1, z - .1, x + .1, z + .1}, away{x - 2., z - .1, x - 1., z + .1};
+    Program& faster = *t.run.landings[0].program;
+    faster.own_places = {{duration(faster), {away}}};
+    EXPECT_FALSE(t.beaten(same));
+    faster.own_places = {{duration(faster), {away, here}}};
+    EXPECT_TRUE(t.beaten(same));
+}
+
+TEST(BeatenLandingTests, OnlyLandingsOnOneFaceWithFewerTicksAreCompared) {
+    TwoHops t;
+    std::size_t asked = 0;
+    t.run.lands = [&](const Program&, const Program&) { return ++asked > 0; };
+    const Program same = ending(t.slower, t.at, t.speed);
+    EXPECT_TRUE(t.beaten(same));
+    asked = 0;
+    SolvedLanding& faster = t.run.landings[0];
+    const SolvedLanding kept = faster;
+    faster.face = EntryKey{EntryKind::pretend_face, "start", 1.2};  // over start is not on it
+    EXPECT_FALSE(t.beaten(same));
+    faster = kept;
+    faster.reached = 1;
+    EXPECT_FALSE(t.beaten(same));
+    faster = kept;
+    faster.program = std::make_shared<Program>(same);  // as many ticks
+    EXPECT_FALSE(t.beaten(same));
+    faster = kept;
+    // Programs that are not compared at all.
+    const NodeSearch search = t.run.node_search();
+    const auto not_compared = [&](const std::function<void(Program&)>& change) {
+        Program p = same;
+        change(p);
+        return !solved_landing(search, p) && !t.beaten(p);
+    };
+    EXPECT_TRUE(not_compared([](Program& p) { p.notes.aims_past_turn = true; }));
+    EXPECT_TRUE(not_compared([](Program& p) { p.notes.decision_point_tick = 0; }));  // unsolved: its parent's point
+    EXPECT_TRUE(not_compared([](Program& p) { p.notes.takeoff_search.emplace(); }));
+    EXPECT_TRUE(not_compared([](Program& p) { p.terminal_support.reset(); }));  // on no face
+    EXPECT_FALSE(not_compared([](Program& p) { p.notes.aims_past_turn = false; }));
+    const Program start = annotated(start_on(t.run), t.scene, false);
+    EXPECT_TRUE(solved(start));
+    EXPECT_FALSE(solved_landing(search, start));
+    EXPECT_EQ(0u, asked);
+}
+
+TEST(BeatenLandingTests, APretendFaceIsItsOwnFaceAtItsHeight) {
+    for (const char* name : {"blip_up", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        Program p = test::stepping_program(name, scene);
+        p.notes.decision_point_tick = duration(p);
+        FrontierRun run(scene);
+        run.guide_points = {GuidePoint{0., 0., 0.}, GuidePoint{30., 0., 0.}};
+        const std::optional<Launch> launch = run.anchors.takeoff_launch(p);
+        ASSERT_TRUE(launch && !launch->supported);
+        EXPECT_EQ((EntryKey{EntryKind::pretend_face, launch->face, launch->feet}),
+                  solved_landing(run.node_search(), p).value().face);
+    }
+}
+
+TEST(BeatenLandingTests, AnArrivalOnTheGroupsEndCountsAsReachingIt) {
+    // The frame searches up to its group's end; a landing on that face from the next frame reached as many anchors.
+    TwoHops t;
+    NodeSearch search = t.run.node_search();
+    search.frame.anchors = {"goal"};
+    search.frame.guide_plan.points.push_back(GuidePoint{30., 1., .5});
+    Program arrival = test::generated(t.scene, {{true, "goal"}});
+    arrival.notes.decision_point_tick = duration(arrival);
+    ASSERT_EQ(0, search.frame.group_end);
+    EXPECT_EQ(1, solved_landing(search, arrival).value().reached);
+}
+
+TEST(BeatenLandingTests, TheLaterReal11LandingOnB2IsNotBeaten) {
+    // Onto b2: a jump at tick 8 lands at 17. A hop, then a jump at 12, lands at 21, further along toward b3 and faster:
+    // the best route uses it.
+    REQUIRE_WORKER();
+    const auto [scene, policy, task] = test::real11_anchors();
+    FrontierRun run(scene);
+    run.guides = build_guides(scene, task, policy);
+    NodeSearch search = run.node_search();
+    search.frame.anchors = policy.anchors;
+    std::vector<test::GeneratedMove> early(8, {false, "b1"});
+    early.push_back({true, "b2", 9});
+    const std::vector<test::GeneratedMove> late{{true, "b1", 12}, {true, "b2", 9}};
+    std::vector<SolvedLanding> both;
+    for (const std::vector<test::GeneratedMove>& moves : {early, late}) {
+        const Program p = test::generated(scene, moves);
+        Program at = p;
+        at.notes.decision_point = std::vector<double>{scene.initial.position[0], scene.initial.position[2]};
+        const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(at));
+        const ProgramAim aim = run.anchors.program_aim(at, *run.guides, policy.anchors, prepared->result.route,
+                                                       &analysis->envelopes);
+        EXPECT_FALSE(aim.past_turn);
+        both.push_back(solved_landing(search, test::node_solve(scene, p, aim.objective).evaluation.program).value());
+    }
+    ASSERT_EQ(17, duration(*both[0].program));
+    ASSERT_EQ(21, duration(*both[1].program));
+    ASSERT_TRUE(both[0].face == both[1].face);
+    ASSERT_EQ(both[0].reached, both[1].reached);
+    run.landings = {both[0]};
+    EXPECT_FALSE(beaten_by(search, both[1]));
 }
 
 // A take-off reserve as hold_takeoffs holds it: a copy of the program `expanded` whose take-off search reserved it,
