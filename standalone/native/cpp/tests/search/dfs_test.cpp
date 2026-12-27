@@ -717,9 +717,8 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     t.seconds = 3;
     t.calls = 20;
     const Scene s = prepare_scene(t.request);
-    t.frame_source = [s, rule](const Scene& target_scene, const std::vector<Program>& typed_parents,
-                                    Generation& generation,
-                               const DfsHooks::NodeEvaluator&) {
+    t.frame_source = [s](const Scene& target_scene, const std::vector<Program>& typed_parents, Generation& generation,
+                         const DfsHooks::NodeEvaluator&) {
         const std::vector<Value> parents = values_of(typed_parents);
         std::vector<Value> choices;
         if (target_scene.goal_face == kAnchor) {
