@@ -365,6 +365,15 @@ TEST(EncounterTests, AStepOntoAFaceStartsTheNextJumpsStretch) {
               landing_segments(profile(MovementCase::blip, 4, {true, true, false, false, false, true, true, true, false, false, true},
                                        {{0, "start"}, {5, "top"}, {6, "top"}, {9, "goal"}}),
                                10, "start"));
+    // A step over a notch of the face the player already runs on is a run tick: the jump's stretch holds it. One over a
+    // slightly lower top leaves the player at the old height above it, off the start: a stretch of its own.
+    const std::vector<bool> run_step_jump{true, true, true, true, false, false, false, true};
+    EXPECT_EQ((Segments{{0, 7}}),
+              landing_segments(profile(MovementCase::normal_step, 1, run_step_jump, {{0, "top"}, {2, "top"}, {6, "goal"}}), 7, "top"));
+    EXPECT_EQ((Segments{{0, 2}, {2, 7}}),
+              landing_segments(profile(MovementCase::step_over, 1, {true, true, true, false, false, false, false, true},
+                                       {{0, "start"}, {6, "goal"}}),
+                               7, "start"));
 }
 
 // p3a1/i78's shape: land on B1 at input 10, jump and land on B2 (player-space top X -0.3..1.3, Z 3.7..4.7, cut short
