@@ -487,14 +487,22 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
                                                                      const std::string& start_face) {
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
-    std::string stood = start_face;  // the face last landed on
+    // A normal step ends grounded on its higher top, where the next jump's stretch starts.
+    for (const CaseEvent& c : profile.case_events)
+        if (c.movement_case == MovementCase::normal_step && c.face && c.input + 1 < through) cuts.insert(c.input + 1);
+    std::string stood = start_face;  // the face the player stands on: last landed on, or stepped onto
+    std::int64_t since = 0;
     for (const ContactEvent& e : profile.contact_events) {
         if (!ends_stretch(e)) continue;
+        for (const CaseEvent& c : profile.case_events)
+            if (const Stepping s = stepping(c); s.after == After::top && s.face && since <= s.state && s.state <= e.offset)
+                stood = *s.face, since = s.state;
         // A run tick lands too, on the face the player already stands on: it belongs to the jump it runs up to.
         const auto from = static_cast<std::size_t>(e.offset);
         const bool run = e.role == ContactRole::landing && from < profile.grounded.size() && profile.grounded[from] &&
                          e.face && *e.face == stood;
         stood = e.face.value_or("");
+        since = e.offset + 1;
         if (run) continue;
         const std::int64_t cut = e.offset + 1;
         if (0 < cut && cut < through) cuts.insert(cut);
@@ -530,7 +538,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
         return std::find_if(standing.begin(), standing.end(), [&](const Standing& s) { return s.state == state; });
     };
     // The stepping case ending the hit's stretch, else a ground case ending the next one (the hit is in its jump
-    // before; only at a program's end does a ground case end a stretch).
+    // before): a normal step, or at a program's end any ground case.
     const CaseEvent* step = nullptr;
     std::size_t own = k;  // the case's stretch
     for (const CaseEvent& e : profile.case_events)

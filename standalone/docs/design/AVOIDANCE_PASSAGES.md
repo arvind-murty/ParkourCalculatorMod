@@ -167,8 +167,8 @@ wholly in front of the plane and not past an end.
 
 **The switch window** decides where corners sit (`switch_window`; a top or underside's
 is the hit's stretch). A stretch is one jump (`landing_segments`): from the first grounded
-tick after the landing on the face it leaves, its run ticks there included, through its own
-landing tick. At a landing ending the hit's stretch (the standing at the
+tick on the face it leaves, landed or stepped onto, its run ticks there included, through
+its own landing tick. At a landing ending the hit's stretch (the standing at the
 stretch's end): its rectangle beyond the face, the hit's stretch, corners starting at
 the hit tick and climbing both ways; in front of it (before), the next stretch, starting
 at the landing tick (z-facing) or the one after it (x-facing) and climbing forward only;
@@ -177,8 +177,8 @@ With nothing standing at the stretch's end, or the next stretch past the horizon
 the hit's stretch alone.
 
 At a [stepping case](STEPPING_CASES.md#where-a-case-puts-the-player) with input L
-ending the hit's stretch `[c, L + 1)` (a normal step or flight case at a program's end; inside a program
-only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch; a
+ending the hit's stretch `[c, L + 1)` (a normal step or a flight case: blip, blip-up,
+corner blip and corner blip-up; a
 slab boost's, corner jump cancel's or grind's move goes on to its landing, which ends its stretch, so its hit
 is judged as that landing's),
 or a normal step ending the next
