@@ -521,12 +521,9 @@ bool forms_node(const Program& base, const MovementChoice& choice, const Program
 }
 
 // The face `program` stands on at its end, as the take-off search names landing faces (face_key of
-// AnchorScene::takeoff_launch): none on no face. An arrival that ends above the frame's goal names the goal as its
-// support (compose), but stands on the pretend face over it, as the transfer table has it.
+// AnchorScene::takeoff_launch): none on no face. The goal for every arrival on it, above its top too (compose names it).
 std::optional<EntryKey> landing_face(const NodeSearch& search, const Program& program) {
-    const std::optional<Launch> launch = program.terminal_support == search.frame.goal_face
-                                             ? search.anchors->takeoff_launch(leg_start(program))
-                                             : search.anchors->takeoff_launch(program);
+    const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
     return launch ? std::optional<EntryKey>{face_key(*launch)} : std::nullopt;
 }
 
@@ -548,7 +545,7 @@ FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::opti
 }
 
 // The proposal of `choice` on `parent`, with the decision notes it inherits. Every move ends at its arrival, and one on
-// the frame's goal names the goal as its support (a blip-up names none of its own).
+// the frame's goal names the goal as its support (one that ends on a pretend face above it names none of its own).
 std::optional<Program> compose(const NodeSearch& search, const Program& parent, const MovementChoice& choice) {
     std::optional<Program> out = append_choice(parent, choice);
     if (!out) return out;
@@ -1263,6 +1260,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             (total && child.profile.duration - program.profile.duration != *total))
             fail("A take-off move does not land where its transfer does: " + program_key(child));
     };
+    // The face a transfer lands on: the goal for one ending on a pretend face above it, which arrives on it like one on
+    // its top (owner, 2026-12-27: "landing on a pretend face above the goal counts").
+    const auto arrival_face = [&](const EntryKey& key) {
+        return key.kind == EntryKind::pretend_face && key.name == f.goal_face
+                   ? EntryKey{EntryKind::face, key.name, std::nullopt}
+                   : key;
+    };
     std::map<EntryKey, bool> jumped;
     auto jumped_onto = [&](const EntryKey& face) {
         const auto [at, asked] = jumped.try_emplace(face, false);
@@ -1270,7 +1274,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             for (Item* item : make(
                      bases[0][0],
                      [&](StartClass leaves, const Launch& target, std::int64_t) {
-                         return leaves == StartClass::jumping && face_key(target) == face;
+                         return leaves == StartClass::jumping && arrival_face(face_key(target)) == face;
                      },
                      false)) {
                 require_onto(*item, face, std::nullopt);
@@ -1321,9 +1325,10 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     std::vector<Pair> pairs;
     for (const TakeoffEntry& entry : faster_takeoff_entries(*search.gate, launch, f.types)) {
-        if (held && entry.key != *held->key) continue;
-        if (entry.start == StartClass::walk_off && !jumped_onto(jumped_face(entry.key))) continue;
-        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, entry.key, k});
+        const EntryKey key = arrival_face(entry.key);
+        if (held && key != *held->key) continue;
+        if (entry.start == StartClass::walk_off && !jumped_onto(jumped_face(key))) continue;
+        for (std::int64_t k = entry.first; k <= entry.last; ++k) pairs.push_back({k + entry.airtime, key, k});
     }
     std::sort(pairs.begin(), pairs.end());
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
@@ -1339,7 +1344,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         const auto asked = [&](StartClass leaves, const Launch& target, std::int64_t airtime) {
             const auto [first, last] = takeoff_runs(leaves, pretend);
             return airtime == pair.total - pair.k && pair.k >= first && pair.k <= last &&
-                   face_key(target) == pair.key && (leaves != StartClass::walk_off || walk_offs);
+                   arrival_face(face_key(target)) == pair.key && (leaves != StartClass::walk_off || walk_offs);
         };
         std::vector<Item*> found;
         for (const std::shared_ptr<const Program>& base : bases_at(static_cast<std::size_t>(pair.k)))

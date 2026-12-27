@@ -164,8 +164,8 @@ landing tick generation itself sets), the repair tree's standings and switch win
 case starts and its position after, [avoidance passages](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)), the
 anchor policy's visits (the landing, then the higher top when the position after is on or over it), feet touches and
 the objective's end set (the face's rectangles those rows bound: the higher top, or a corner blip's or corner blip-up's
-lower face; [anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or a blip-up
-above it: `goal_arrival` and the frame solve's final `landing_satisfied`, `search/goals`) and a run-off's first
+lower face; [anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or any
+case ending on a pretend face above it: `goal_arrival` and the frame solve's final `landing_satisfied`, `search/goals`) and a run-off's first
 landing ([obstacle relevance](OBSTACLE_RELEVANCE.md)).
 
 ## Implementation

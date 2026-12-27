@@ -1469,24 +1469,25 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
                      "|jump|start@12", "|jump|start@12"])"},
         {"blip_up", R"(["blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15",
-                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
-                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
+                        "corner_blip_up|jump|goal@15", "corner_blip_up|jump|goal@15", "corner_blip_up|jump|goal@15",
+                        "corner_blip_up|jump|goal@15", "corner_blip_up|jump|goal@15", "corner_blip_up|jump|goal@15",
                         "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15",
                         "|jump|goal@15", "|jump|higher@15", "|jump|start@12", "|run|goal@10",
                         "|run|goal@10", "|run|higher@10"])"},
         {"corner_blip", R"(["blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "corner_blip|jump|@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
-                            "corner_blip|jump|@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
-                            "|jump|goal@14", "|jump|goal@14", "|jump|higher@13", "|jump|start@12",
+                            "corner_blip|jump|goal@14", "corner_blip|jump|goal@14", "corner_blip|jump|goal@14",
+                            "corner_blip|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
+                            "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@13", "|jump|start@12",
                             "|run|goal@8", "|run|goal@8"])"},
         {"corner_blip_up", R"(["blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
-                               "corner_blip_up|jump|@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
+                               "corner_blip_up|jump|goal@14", "corner_blip_up|jump|goal@14",
+                               "corner_blip_up|jump|goal@14", "corner_blip_up|jump|goal@14", "|jump|goal@14",
+                               "|jump|goal@14", "|jump|goal@14",
                                "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@14",
                                "|jump|start@12", "|run|goal@8", "|run|goal@8"])"},
         {"corner_jump_cancel", R"(["blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|goal@12",
                                    "corner_jump_cancel+blip|jump|obstacle@2", "corner_jump_cancel+blip|jump|obstacle@2",
                                    "corner_jump_cancel|jump|goal@2", "corner_jump_cancel|jump|start@2",
                                    "normal_step|run|obstacle@1", "slab_boost|jump|obstacle@2", "|jump|goal@12",
@@ -1522,6 +1523,35 @@ Scene stepping_scene(const std::string& name) {
         object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
 }
 
+TEST(FasterTakeoffTests, AnArrivalAboveTheGoalSetsTheGoalsN) {
+    // The blip-up fixture with the higher face as the goal: jump-now blip-ups end on pretend faces above it. They arrive
+    // on the goal, so the fastest is the goal's N, and the search after run ticks has no entry for a pretend face there.
+    const Scene s = prepare_scene(test::replaced(
+        object(with(fields(stepping_request("blip_up")), "movementSearch",
+                    json(R"({"types": ["normal", "ceiling", "stepping"]})"))),
+        {"goalBlock"}, text("higher")));
+    const Outcome r = frontier(s);
+    std::vector<Program> all = r.emitted;
+    for (const Program& p : waiting(r.state.pending)) all.push_back(p);
+    std::optional<std::int64_t> fastest, above;
+    for (const Program& p : all) {
+        if (support(p) != "higher" || local_counts(p).R || !any_jump(p)) continue;
+        fastest = std::min(fastest.value_or(duration(p)), duration(p));
+        if (has_case(p.profile, MovementCase::blip_up)) above = std::min(above.value_or(duration(p)), duration(p));
+    }
+    ASSERT_TRUE(above);
+    const Array entries = logs(r.state);
+    std::size_t onto_goal = 0;
+    for (const Value& entry : entries) {
+        const std::string face = as_text(key(entry, "key"));
+        EXPECT_EQ(std::string::npos, face.find(R"("pretend_face", "higher")")) << face;
+        if (face != R"(["face", "higher"])") continue;
+        ++onto_goal;
+        EXPECT_TRUE(json_eq(integer_value(*fastest), key(entry, "N")));
+    }
+    EXPECT_GT(onto_goal, 0u);
+}
+
 // Guide points from the start position to the middle of the goal face, so each decision has a natural fit.
 std::vector<GuidePoint> start_to_goal(const Scene& scene) {
     InteractionGate gate(scene);
@@ -1548,20 +1578,20 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
                      "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
         {"blip_up", R"(["|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15",
                         "|jump|goal@15", "|run|goal@10", "|run|goal@10", "|run|higher@10",
-                        "|jump|higher@15", "blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
-                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "|jump|start@12",
-                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15"])"},
+                        "|jump|higher@15", "blip_up|jump|@15", "corner_blip_up|jump|goal@15", "blip_up|jump|@15",
+                        "blip_up|jump|@15", "corner_blip_up|jump|goal@15", "blip_up|jump|@15", "blip_up|jump|@15",
+                        "corner_blip_up|jump|goal@15", "corner_blip_up|jump|goal@15", "blip_up|jump|@15",
+                        "|jump|start@12", "corner_blip_up|jump|goal@15", "corner_blip_up|jump|goal@15"])"},
         {"corner_blip", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                             "|jump|goal@14", "|jump|goal@14", "|run|goal@8", "|run|goal@8", "|jump|higher@13",
-                            "blip|jump|higher@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
+                            "blip|jump|higher@14", "corner_blip|jump|goal@14", "corner_blip|jump|goal@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "|jump|start@12",
-                            "corner_blip|jump|@14", "corner_blip|jump|@14"])"},
+                            "corner_blip|jump|goal@14", "corner_blip|jump|goal@14"])"},
         {"corner_blip_up", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                                "|jump|goal@14", "|jump|goal@14", "|run|goal@8", "|run|goal@8", "|jump|higher@14",
-                               "blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
+                               "blip_up|jump|@14", "corner_blip_up|jump|goal@14", "corner_blip_up|jump|goal@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "|jump|start@12",
-                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14"])"},
+                               "corner_blip_up|jump|goal@14", "corner_blip_up|jump|goal@14"])"},
         {"corner_jump_cancel", R"(["|jump|goal@12", "|jump|goal@12", "corner_jump_cancel+blip|jump|obstacle@2",
                                    "corner_jump_cancel+blip|jump|obstacle@2", "corner_jump_cancel|jump|goal@2",
                                    "corner_jump_cancel|jump|start@2",
@@ -1569,7 +1599,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
                                    "blip|jump|obstacle@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "|jump|start@12", "|jump|start@12", "|jump|start@12",
-                                   "corner_blip|jump|@12"])"},
+                                   "corner_blip|jump|goal@12"])"},
         {"grind", R"(["|jump|goal@12", "grind|jump|goal@2", "grind|jump|start@2", "|jump|start@12"])"},
         {"normal_step", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
                             "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
@@ -1675,8 +1705,11 @@ std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& s
     return out;
 }
 
-// The landing face of a move that ends grounded, as the take-off search keys it; none on no face.
+// The landing face of a move that ends grounded, as the take-off search keys it (the goal for one that ends above it);
+// none on no face.
 std::optional<EntryKey> landing_key(FrontierRun& run, const Program& p) {
+    const Face& goal = run.gate.geometry().goal_face(run.gate.scene());
+    if (goal_arrival(p, goal)) return EntryKey{EntryKind::face, goal.name, std::nullopt};
     const std::optional<Launch> l = run.anchors.takeoff_launch(p);
     return l ? std::optional<EntryKey>{face_key(*l)} : std::nullopt;
 }
@@ -1775,8 +1808,11 @@ ReferenceTransfers reference_transfers(FrontierRun& run, const NodeSearch& searc
                 const bool steps = rise > 0;
                 const bool runs_allowed = jumps ? k >= 1 : rise > f32(.42) ? k <= 1 : k <= cap - 1;
                 if (!runs_allowed || (!jumps && !steps && !jumped.count(*face))) continue;
-                if (screen && !is_null(screen(child))) continue;
-                transfers[*face].emplace_back(duration(child) - duration(root), program_key(child), k);
+                Program named = child;  // an arrival names the goal, as the search composes it
+                const Face& goal = run.gate.geometry().goal_face(run.gate.scene());
+                if (goal_arrival(named, goal)) named.terminal_support = goal.name;
+                if (screen && !is_null(screen(named))) continue;
+                transfers[*face].emplace_back(duration(child) - duration(root), program_key(named), k);
             }
         level = std::move(next);
     }
@@ -1960,7 +1996,8 @@ TEST(FasterTakeoffTests, AskingForOneTransferMakesExactlyItsPartOfFullGeneration
                 for (std::size_t i = 0; i < full.size(); ++i) {
                     const auto& [choice, child] = full[i];
                     if (run_tick(base, choice, child) || leaves_by(choice) != entry.start ||
-                        landing_key(run, child) != entry.key || duration(child) - duration(base) != entry.airtime)
+                        face_key(run.anchors.takeoff_launch(child).value()) != entry.key ||  // the table's own key
+                        duration(child) - duration(base) != entry.airtime)
                         continue;
                     expected.push_back(full[i]);
                     owned[i] = true;

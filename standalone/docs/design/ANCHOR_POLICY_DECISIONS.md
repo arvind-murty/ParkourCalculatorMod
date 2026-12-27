@@ -360,7 +360,9 @@ turnaround (`decisionTurnaround`). Its expansion generates jump-now children onl
 - **Landing faces** (`face_key` of `AnchorScene::takeoff_launch`): a supported face by name; a pretend face (a
   retained height with nothing under the feet, over a blip-up's higher top or a corner blip's or corner blip-up's lower
   face) by name and height, so two pretend
-  faces of one top at different heights are two faces, and a pretend face of L's own top is not L.
+  faces of one top at different heights are two faces, and a pretend face of L's own top is not L. The frame's goal
+  (an anchor or the final goal) is one face at every height: ending on a pretend face above it arrives on it (user,
+  2026-12-27), so such a landing sets its N and its transfers are the goal's.
 - **Airtime** counts the jump input and the air inputs after it through the
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
   the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face

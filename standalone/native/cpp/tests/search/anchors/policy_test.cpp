@@ -1044,11 +1044,11 @@ TEST(AnchorPolicyTests, ARetainedHeightStepLaunchesFromAPretendFaceAndEveryOther
     }
 }
 
-TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
-    // An arrival on a frame's goal names the goal as its support (a blip-up's too), for its completion. The next leg's
-    // root drops a blip-up's, so the next flight launches from the pretend face, as from the move itself. A real landing
-    // keeps it.
-    bool blip_up = false;
+TEST(AnchorPolicyTests, AnArrivalOnAPretendFaceStartsTheNextLegFromIt) {
+    // An arrival on a frame's goal names the goal as its support (one above it too), for its completion. The next leg's
+    // root drops that of one on a pretend face, so the next flight launches from there, as from the move itself. A real
+    // landing keeps it.
+    std::set<std::string> above;
     for (const auto& [name, _] : kLastVisit) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -1059,11 +1059,11 @@ TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
         Program arrival = program;
         arrival.terminal_support = face;
         const Program next = leg_start(arrival);
-        if (name != "blip_up") {
+        if (a.takeoff_launch(program).value().supported) {
             EXPECT_EQ(face, next.terminal_support);
             continue;
         }
-        blip_up = true;
+        above.insert(name);
         ASSERT_TRUE(a.takeoff_launch(arrival)->supported);  // the bug: the goal's plane table
         EXPECT_FALSE(next.terminal_support);
         const std::optional<Launch> pretend = a.takeoff_launch(next);
@@ -1072,7 +1072,7 @@ TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
         EXPECT_EQ(a.takeoff_launch(program), pretend);
         EXPECT_EQ(a.launch_of(program), a.launch_of(next));
     }
-    EXPECT_TRUE(blip_up);
+    EXPECT_EQ((std::set<std::string>{"blip_up", "corner_blip", "corner_blip_up"}), above);
 }
 
 TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
@@ -1164,6 +1164,32 @@ TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItEndsGroundedO
         const bool boost = name == "slab_boost";
         EXPECT_EQ(event.input + (boost ? 2 : 1), program.profile.duration);
         EXPECT_EQ(boost ? LandingPhase::pre : LandingPhase::post, program.profile.landing_phase);
+    }
+}
+
+TEST(AnchorPolicyTests, EndingOnAPretendFaceAboveTheGoalReachesIt) {
+    // Whichever case leaves the player on a pretend face, the face under it is reached (owner, 2026-12-27: "landing on
+    // a pretend face above the goal counts"): a blip-up's higher top, a corner blip's or corner blip-up's lower face.
+    // The next leg still leaves from the pretend face.
+    for (const char* name : {"blip_up", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        const Launch over = retained_launch(event.movement_case, event.face, event.lower_face, event.plane).value();
+        const Face& goal = scene_geometry(scene).face(over.face);
+        VerticalCheck replay;
+        replay.on_ground = program.profile.grounded;
+        replay.y = program.profile.position;
+        ASSERT_EQ(event.input + 1, program.profile.duration);
+        EXPECT_GT(over.feet, goal.plane);
+        EXPECT_TRUE(goal_arrival(program, goal));
+        EXPECT_TRUE(landing_satisfied(goal, program, replay));
+        Program arrival = program;  // as the search names it
+        arrival.terminal_support = goal.name;
+        const std::optional<Launch> next = AnchorScene(scene).takeoff_launch(leg_start(arrival));
+        ASSERT_TRUE(next);
+        EXPECT_EQ(over, *next);
     }
 }
 
