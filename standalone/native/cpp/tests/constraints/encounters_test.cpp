@@ -302,8 +302,32 @@ TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
         {"axis": "Y", "direction": 1, "offset": 1, "role": "ceiling"},
         {"axis": "Y", "direction": -1, "offset": 4, "role": "landing"}])"), "contactEvents");
     using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
-    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(profile, 7));
-    EXPECT_EQ((Segments{{0, 3}}), landing_segments(profile, 3));
+    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(profile, 7, "start"));
+    EXPECT_EQ((Segments{{0, 3}}), landing_segments(profile, 3, "start"));
+}
+
+TEST(EncounterTests, AJumpsStretchHoldsItsRunTicks) {
+    // Two run ticks on the start, a jump landing on "mid" at tick 5, two run ticks there, then a jump landing on "goal" at
+    // tick 11. Each jump's stretch starts at the first grounded tick on the face it leaves. A grounded tick onto another
+    // face is a landing of its own.
+    VariantProfile profile;
+    profile.grounded = {true, true, true, false, false, false, true, true, true, false, false, false, true};
+    const auto lands = [&](std::int64_t offset, const char* face) {
+        ContactEvent e;
+        e.axis = Axis::y;
+        e.direction = -1;
+        e.offset = offset;
+        e.role = ContactRole::landing;
+        e.face = face;
+        profile.contact_events.push_back(std::move(e));
+    };
+    for (const auto& [offset, face] :
+         {std::pair{0, "start"}, {1, "start"}, {5, "mid"}, {6, "mid"}, {7, "mid"}, {11, "goal"}})
+        lands(offset, face);
+    using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
+    EXPECT_EQ((Segments{{0, 6}, {6, 12}}), landing_segments(profile, 12, "start"));
+    profile.contact_events[1].face = "beside";
+    EXPECT_EQ((Segments{{0, 2}, {2, 6}, {6, 12}}), landing_segments(profile, 12, "start"));
 }
 
 // p3a1/i78's shape: land on B1 at input 10, jump and land on B2 (player-space top X -0.3..1.3, Z 3.7..4.7, cut short
@@ -484,7 +508,8 @@ Source stepping_source(const SteppingProfile& s, const Scene& scene, std::int64_
     inputs.start_face = scene_geometry(scene).start_face(scene).name;
     Source out;
     out.envelopes = inputs.envelopes;
-    const Obstacle hit = obstacle_key(s.profile, through, face, tick, hit_point(scene_geometry(scene).face(face)));
+    const Obstacle hit = obstacle_key(s.profile, through, face, tick, hit_point(scene_geometry(scene).face(face)),
+                                      inputs.start_face);
     out.owner = std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{hit}, nullptr);
     return out;
 }

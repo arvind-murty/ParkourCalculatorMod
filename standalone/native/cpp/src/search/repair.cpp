@@ -1129,8 +1129,10 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     // Every clip makes the branch a hit point, which the decision points may expand into a repair node avoiding that
     // face, a face the path already avoids included (an option holds one position, so the player can meet it again).
     // The same face, hit tick and cover rectangle again in one path means the repair did not move the hit: that
-    // branch is pruned (false) and logged in repeatedHits. Without a generator nothing can repair a hit, so it ends its
-    // branch (false).
+    // branch is pruned (false) and logged in repeatedHits, unless the path keeps a corner of the face that can still be
+    // held on through the hit's move (extends_corner: a corner before the hit that its path already met). That holds it
+    // past the hit's tick, so the same hit after it is pruned. Without a generator nothing can repair a hit, so it ends
+    // its branch (false).
     if (!source_) return false;
     const Face& face = scene().face(collision.face.value());
     const std::int64_t rectangle = collision.rectangle.value();
@@ -1140,7 +1142,8 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     const HitPathEntry entry{hit.begin, hit.face, hit.tick, rectangle};
     const std::vector<HitPathEntry> path = b.meta ? b.meta->path : std::vector<HitPathEntry>{};
     const std::string key = branch_key(b.rows);
-    if (std::find(path.begin(), path.end(), entry) != path.end()) {
+    if (std::find(path.begin(), path.end(), entry) != path.end() &&
+        !source_->extends_corner(hit, b.rows, b.meta ? b.meta->turned : std::vector<TurnedSide>{})) {
         repeated_hits_.push_back({entry, path, key});
         return false;
     }
