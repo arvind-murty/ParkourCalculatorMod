@@ -22,6 +22,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
+| The [backward search](design/BACKWARD_SEARCH.md) | `search/backward/`, on courses of two to four faces (`support/backward.hpp`) |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Unplanned contacts: the replay or the take-off check finds a contact the program does not plan and the repair tree avoids it | `search/application_test.cpp` (`UnplannedContactTests`); the take-off check: `search/repair_test.cpp` (`TakeoffCeilingTests`); a take-off's repair ways and the sort toward a case's position after: `constraints/encounters_test.cpp` (`EncounterTests`); grounded moves held over their top, so no unplanned walk-off: `movement/generation_test.cpp` (`GroundedStateTests`) |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |

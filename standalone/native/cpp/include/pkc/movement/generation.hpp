@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -77,6 +78,18 @@ const SceneGeometry& context_geometry(const GenerationContext& context);
 // landing's, run tick's or case position after's there, or on the start face before any, the largest one holding the
 // start point. None when the player does not stand on `face`, or starts in none of its rectangles.
 std::optional<Region> last_held_rectangle(const GenerationContext& context, const Face& face);
+
+// Whether a move's row holds the player on a face's rectangle: a contact's, a case's landing's or its position after's. A
+// corner's tangent rows share the underside's name but hold no rectangle.
+bool holds_rectangle(const Profile& profile, const ConstraintRow& row);
+// A move's rows split into its rectangles (holds_rectangle), by state from its start, and every other row, and the summed
+// area of its rectangles.
+struct RectangleSplit {
+    std::vector<ConstraintRow> others;
+    std::map<std::int64_t, Region> held;
+    double size = 0;
+};
+RectangleSplit split_rectangles(const Profile& profile);
 
 // Which of one ending's or ground move's finished choices are duplicates generation drops, and the kept ones' own places
 // set. Choices whose only difference is their rectangles (owner, 2026-12-26: "we should only consider cases where the

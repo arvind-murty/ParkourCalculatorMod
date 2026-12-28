@@ -68,6 +68,7 @@ Each fact has one owner; other docs link to it instead of restating it:
 | `constraints/` (encounters, variants, avoidance) | [avoidance passages](docs/design/AVOIDANCE_PASSAGES.md) |
 | `reachability/` | [obstacle relevance](docs/design/OBSTACLE_RELEVANCE.md) |
 | `search/dfs`, `search/repair`, dispatch and pruning boundaries | [execution reference](docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) |
+| `search/backward/` | [backward search](docs/design/BACKWARD_SEARCH.md) |
 | `search/comparison`, `search/anchors/`, `search/bounds/`, `heuristics/` | [anchor policy](docs/design/ANCHOR_POLICY_DECISIONS.md) |
 | Node objectives (`search/anchors/policy`, the objective `type` in `numerics/model`) | [search objective](docs/design/SEARCH_OBJECTIVE.md) |
 | Candidate keys and protections (`search/comparison`) | [time-progress frontier](docs/design/TIME_PROGRESS_FRONTIER.md) |

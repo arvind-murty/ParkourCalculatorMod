@@ -39,6 +39,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/TESTING.md](TESTING.md) | Current navigation / implementation or evidence record: Tests and fixtures |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | Design contract: Anchor search decisions: DFS, binary turns and observability |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | Design contract: Geometry-driven avoidance passages |
+| [docs/design/BACKWARD_SEARCH.md](design/BACKWARD_SEARCH.md) | Design contract: The backward search |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | Design contract: Generic movement programs |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | Design contract: Movement units and airborne composition |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | Design contract: Obstacles, contacts and directed blockages |

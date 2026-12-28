@@ -9,7 +9,8 @@ the [runbook](RUNBOOK.md) the entry points. Paths below are under `native/cpp/sr
 The solver's one search is the [anchor DFS](design/ANCHOR_POLICY_DECISIONS.md): caller-declared required anchors,
 or one open span when there are none. Geometry keeps physical contact and passage alternatives; backward soft guide
 objectives and the movement/constraint/numerical pipeline decide feasibility. Inter-block returns are excluded;
-repeated jumps on the current face are generated.
+repeated jumps on the current face are generated. A second search, from the goal back
+([backward search](design/BACKWARD_SEARCH.md), `search/backward/`), is being built beside it; nothing calls it yet.
 
 ## The three layers
 
