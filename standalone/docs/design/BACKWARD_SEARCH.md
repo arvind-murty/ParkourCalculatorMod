@@ -81,11 +81,29 @@ earliest tick their first move can begin. It puts moves in front of those that s
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
 
-The answer has the fewest ticks these moves allow, except for the lists dropped as "always hits" with ticks left out
-(`BackwardCounts::hits_with_ticks_left_out`). So it isn't a proof.
+## What can lose a route
 
-**Not right yet:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
-through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
+can leave out a possible route is listed here. The answer has the fewest ticks the moves allow, except for:
+
+- **The best three ticks past a hit**, in an unfinished list's repair ([above](#repairing-a-list)).
+  `BackwardCounts::hits_with_ticks_left_out` counts the lists dropped with ticks left out.
+- **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
+  backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
+  none of the others is in reach. Without the gate all are in reach, so a launch rectangle with a forward or side edge never
+  gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost that steps up again on its
+  landing. The label ignores how long the fall is, so a long one that comes back past the face is left out. Kept as it is
+  (owner, 2026-12-28).
+- **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`).
+- **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
+  through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+
+So the answer isn't a proof.
+
+Nothing else limits the inputs. Run ticks and jumps follow each other in any order and number, also hops on one face; every
+way onto a step is made; none of the forward search's rules on run-ups, hops, sides or landings apply. What the moves
+themselves don't cover is no route here: intentional wall hits, ladders, water, sneaking, a tick without W or sprint, two
+pretend faces in a row (owner, 2026-12-26), and going back to an anchor already left.
 
 ## In a solve
 
