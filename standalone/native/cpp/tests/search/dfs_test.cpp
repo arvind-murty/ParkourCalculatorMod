@@ -608,6 +608,7 @@ Value setup_arrival(const Scene& prepared) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.scene = scene;
+        context.any_start = true;
         context.launch = AnchorScene(scene->scene).launch_of(parent);
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
@@ -1152,6 +1153,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(rp);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -2178,6 +2180,7 @@ TEST(BeatenArrivalTests, AnArrivalAboveTheAnchorIsComparedOnItsPretendFace) {
             context.state = boundary_state(before);
             context.cases = std::set<MovementCase>{c.kind};
             context.scene = std::make_shared<const GenerationScene>(base);
+            context.any_start = true;
             context.launch = AnchorScene(base).launch_of(before);
             for (const MovementChoice& choice : generate_choices(MovementType::stepping, context))
                 if (std::optional<Program> p = append_choice(before, choice); p && goal_arrival(*p, anchor)) {
@@ -2478,6 +2481,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.scene = generation_scene;
+        c.any_start = true;
         c.launch = AnchorScene(generation_scene->scene).launch_of(p);
         c.decision_point = decision_point;
         return c;

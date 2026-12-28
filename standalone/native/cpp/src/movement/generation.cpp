@@ -54,7 +54,7 @@ std::vector<T> concat(std::vector<T> a, const std::vector<T>& b) {
 bool enabled(const GenerationContext& context, MovementCase c) { return !context.cases || context.cases->count(c); }
 
 // The launch's transfer table, which every choice from a grounded state is read from (a grounded state is a transfer's
-// state 0, so its rows apply with no tick shift): the gate's, one per launch; without a gate (unit tests only), one
+// state 0, so its rows apply with no tick shift): the gate's, one per launch; without a gate (any_start), one
 // built into `own` from the context's own scene.
 const TransferTable& transfers(const GenerationContext& context, std::optional<TransferTable>& own) {
     if (context.gate) return context.gate->transfers(context.launch);
@@ -938,6 +938,7 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
     if (kind != MovementType::normal && kind != MovementType::stepping && kind != MovementType::ceiling)
         fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
+    if (!context.gate && !context.any_start) fail("Generation without a reachability gate needs any_start");
     // Every choice is built from a grounded state, from the launch's transfer table, and ends grounded (a ceiling hit,
     // grind or corner jump cancel is built whole), so nothing generates from mid-air: asking is a bug. Production
     // always has a launch (it is unset only after a ladder tick, which gives no choice).

@@ -356,6 +356,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(program);
     std::map<std::string, std::int64_t> found;
     for (MovementType kind : domain.types)
@@ -428,6 +429,7 @@ TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(root);
     std::optional<Program> decision;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context)) {

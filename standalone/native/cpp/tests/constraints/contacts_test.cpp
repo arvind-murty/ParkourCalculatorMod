@@ -103,6 +103,7 @@ GenerationContext landing_context(const Scene& scene, double feet = 1.2) {
         started.initial.position = {(r[0] + r[2]) / 2, feet, (r[1] + r[3]) / 2};
     }
     c.scene = std::make_shared<const GenerationScene>(started);
+    c.any_start = true;
     return c;
 }
 
@@ -304,6 +305,7 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     c.state = boundary_state(program);
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = !gate;
     c.launch = AnchorScene(scene).launch_of(program);
     return c;
 }

@@ -185,6 +185,7 @@ std::vector<Program> children(const Scene& base, const Program& parent, bool jum
     context.state = boundary_state(parent);
     context.gate = gate;
     if (!gate) context.scene = std::make_shared<const GenerationScene>(base);
+    context.any_start = !gate;
     context.launch = AnchorScene(base).launch_of(parent);
     std::vector<Program> out;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))

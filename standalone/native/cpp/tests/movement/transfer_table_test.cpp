@@ -68,6 +68,7 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
+        c.any_start = true;
         c.launch = AnchorScene(s).launch_of(p);
         std::vector<std::pair<MovementChoice, Program>> out;
         for (const MovementType kind : types)
@@ -408,6 +409,7 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
             if (!gated) {
                 c.gate = nullptr;
                 c.scene = generation_scene;
+                c.any_start = true;
             }
             c.launch = anchors.launch_of(p);
             for (const MovementChoice& choice : generate_choices(kind, c))
@@ -1081,6 +1083,7 @@ TEST(TransferTableTests, APretendFacesJumpsAndWalkOffsAreTheGeneratorsLandingsFr
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.scene = std::make_shared<const GenerationScene>(scene);  // no gate
+        c.any_start = true;
         c.launch = AnchorScene(scene).launch_of(program);
         std::set<StartKind> compared;
         for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {

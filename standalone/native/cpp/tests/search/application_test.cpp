@@ -763,6 +763,7 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.launch = AnchorScene(scene).launch_of(start);
@@ -1048,6 +1049,7 @@ Program stepped(const Scene& scene, const Program& parent, MovementCase kind, co
                 const std::function<bool(const Program&)>& wanted = [](const Program&) { return true; }) {
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.program = std::make_shared<const Program>(parent);
     context.state = boundary_state(parent);
     context.launch = AnchorScene(scene).launch_of(parent);

@@ -103,6 +103,7 @@ struct Ceiling {
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
         c.scene = scene;
+        c.any_start = true;
         c.launch = test::launch_at(scene->scene);
         return c;
     }
@@ -1023,8 +1024,24 @@ GenerationContext at_start(InteractionGate& gate, bool gated = true) {
     if (!gated) {
         c.gate = nullptr;
         c.scene = std::make_shared<const GenerationScene>(gate.scene());
+        c.any_start = true;
     }
     return c;
+}
+
+TEST(GenerationTests, GenerationWithoutAGateNeedsAnyStart) {
+    // A search that forgot its gate would silently get moves nothing can reach, so no gate has to be asked for.
+    const Scene scene = standing_on({{"start", json("[-2, 0, -2, 2, 1, 2]")}, {"next", json("[3, 0, -2, 6, 1, 2]")}}, 0., 0.);
+    InteractionGate gate(scene);
+    GenerationContext c = at_start(gate, false);
+    for (const MovementType type : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
+        c.any_start = true;
+        EXPECT_NO_THROW(generate_choices(type, c));
+        c.any_start = false;
+        EXPECT_THROW(generate_choices(type, c), std::invalid_argument);
+    }
+    EXPECT_FALSE(at_start(gate).any_start);
+    EXPECT_FALSE(generate_choices(MovementType::normal, at_start(gate)).empty());
 }
 
 // The rectangle of the last contact of a choice, which lands on or hits a face of several.

@@ -28,6 +28,7 @@ TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLanding) {
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);

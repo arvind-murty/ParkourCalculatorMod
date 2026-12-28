@@ -253,6 +253,7 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
         context.state = boundary_state(program);
         context.cases = std::set<MovementCase>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
+        context.any_start = true;
         context.launch = AnchorScene(scene).launch_of(program);
         std::optional<MovementChoice> choice;
         for (const MovementChoice& c :
@@ -402,6 +403,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
             GenerationContext ungated = context;
             ungated.gate = nullptr;
             ungated.scene = generation_scene;
+            ungated.any_start = true;
             return generate_choices(kind, ungated);
         };
         search.screen_fn = [](Program&, NodeEffects&) -> std::optional<ScreenProof> { return std::nullopt; };
@@ -491,6 +493,7 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.launch = AnchorScene(scene).launch_of(program);
     for (const MovementChoice& choice : generate_choices(kind, context)) {
         if (!predicate(to_value(choice))) continue;

@@ -61,6 +61,7 @@ GenerationContext rest_context(const Value& solids, MovementCase kind) {
     c.state = ScalarState{true, 1., false, rest_carry};
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene_of(solids));
+    c.any_start = true;
     c.launch = launch_at(c.scene->scene);
     return c;
 }
@@ -185,6 +186,7 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
     context.state = boundary_state(program);
     context.cases = std::set<MovementCase>{kind};
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.launch = AnchorScene(scene).launch_of(program);
     if (gate) context.gate = &*gate;
     for (const MovementChoice& c :
@@ -230,6 +232,7 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.scene = generation_scene;
+        c.any_start = true;
         c.launch = AnchorScene(scene).launch_of(program);
         return c;
     };

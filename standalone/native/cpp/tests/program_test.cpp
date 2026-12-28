@@ -231,6 +231,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.scene = generation_scene;
+        context.any_start = true;
         context.launch = AnchorScene(generation_scene->scene).launch_of(program);
         const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
         const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
@@ -288,6 +289,7 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.launch = AnchorScene(scene).launch_of(start);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {
@@ -440,6 +442,7 @@ TEST(ProgramLengthTests, AProgramHasNoLengthLimit) {
                       {{"start", json("[-5, 0, -5, 5, 1, 5]")}, {"goal", json("[10, 0, 0, 11, 1, 1]")}}));
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     const auto floor_choice = [&](const Program& program, std::int64_t ticks) {
         context.state = boundary_state(program);
         ChoiceParts parts;

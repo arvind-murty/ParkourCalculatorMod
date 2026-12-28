@@ -546,6 +546,7 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     context.state = boundary_state(root);
     context.cases = std::set<MovementCase>{MovementCase::blip_up};
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(root);
     std::optional<MovementChoice> blip_up;
     for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
@@ -1191,6 +1192,7 @@ SideRun side_frontier(const SideOptions& o) {
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(start);
     std::optional<Program> root;
     // The run tick that stays in a rectangle holding the start point (a run may also cross into one meeting it).
