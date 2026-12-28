@@ -961,7 +961,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
         } else {
             if (Continuation* continuation = f.generation.continuation()) {
                 Program linked = p;
-                if (!linked.notes.sibling) linked.notes.sibling = sibling_key(linked);  // reserved before it was linked
+                if (!linked.notes.sibling) linked.notes.sibling = sibling_key(*anchors_, linked);  // not linked before
                 if (!p.notes.decision_node) {
                     // Screened before it was linked: its subtree keeps the node that reserved it from being exhausted.
                     const std::string node =

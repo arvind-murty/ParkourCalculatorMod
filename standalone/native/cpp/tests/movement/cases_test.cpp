@@ -35,6 +35,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/node.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
 #include "scene/static_collision_internal.hpp"
@@ -954,7 +955,7 @@ TEST(RowPartTests, EveryRowAStepGeneratesIsAVariantRow) {
 }
 
 // A step's choices of one move (its entry edges, corners, lower and position-after rectangles) are variants: they share
-// a sibling key; and over every program, the keys follow the content.
+// a sibling key; and over every program, the program keys follow the content.
 TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
     std::map<std::string, std::size_t> largest;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
@@ -966,19 +967,21 @@ TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
         for (const auto& [move, program] :
              case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case")))
             programs.push_back(program);
+        const AnchorScene anchors(scene);
         std::map<std::string, std::size_t> groups;
-        for (const Program& p : programs) largest[name] = std::max(largest[name], ++groups[sibling_key(p)]);
+        for (const Program& p : programs) largest[name] = std::max(largest[name], ++groups[sibling_key(anchors, p)]);
         const std::vector<std::string> disagreements = test::key_disagreements(programs);
         EXPECT_TRUE(disagreements.empty()) << disagreements.front();
     }
     // Entry edges (blip, blip-up) and corners (corner blip, corner blip-up) of one move; the other fixtures record one.
     for (const char* name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) EXPECT_GE(largest[name], 2u) << name;
     // A corner jump cancel's corners onto the open target (AFlushSeamIsNotACorner's scene).
-    const std::vector<Program> corners = test::stepping_case_programs(
-        array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]")}), MovementCase::corner_jump_cancel);
+    const Value solids = array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]")});
+    const std::vector<Program> corners = test::stepping_case_programs(solids, MovementCase::corner_jump_cancel);
+    const AnchorScene anchors(test::scene_of(solids));
     std::map<std::string, std::size_t> groups;
     std::size_t corner_group = 0;
-    for (const Program& p : corners) corner_group = std::max(corner_group, ++groups[sibling_key(p)]);
+    for (const Program& p : corners) corner_group = std::max(corner_group, ++groups[sibling_key(anchors, p)]);
     EXPECT_GE(corner_group, 2u);
     const std::vector<std::string> disagreements = test::key_disagreements(corners);
     EXPECT_TRUE(disagreements.empty()) << disagreements.front();

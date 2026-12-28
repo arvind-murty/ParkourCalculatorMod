@@ -61,7 +61,8 @@ struct ScalarState {  // program initial state, boundary_state()
 enum class Comparison { equal, greater_equal, less_equal };
 enum class RowOperation { minus, plus };
 enum class RouteRowPhase { departure, run };
-// The program-key part a row belongs to; a row with none is shared, the part siblings have in common.
+// The program-key part a row belongs to; a row with none is in the shared part, which a move's variants and repairs have
+// in common.
 enum class RowPart { variant, repair };
 enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
@@ -404,7 +405,7 @@ struct SearchNotes {
     std::optional<std::int64_t> decision_depth, last_solved_depth;
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
-    std::optional<std::string> sibling;  // the program's sibling_key, set when it is linked to its decision
+    std::optional<std::string> sibling;  // its sibling_key (search/node.hpp), set when it is linked to its decision
     std::optional<std::string> search_parent, alternative_of;
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
@@ -519,20 +520,9 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program key's shared part: everything about the program from tick 0 but its variant and repair rows and its
-// corner turns. Two programs share it exactly when they differ only in those, so siblings (variants and repairs of one
-// move) share it, and so do their children that append the same move. The frontier takes the siblings waiting in its
-// queue together (SiblingGroup).
-std::string sibling_key(const Program& program);
-
-// The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0.
+// The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0. The
+// shared part is everything but its variant and repair rows and its corner turns.
 std::string program_key(const Program& program);
-
-// Both keys from one walk of the program's chains.
-struct ProgramKeys {
-    std::string program, sibling;
-};
-ProgramKeys program_keys(const Program& program);
 
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact
 // events, and the position rows it adds. Variants of one move (a step entering a face from different sides) differ only

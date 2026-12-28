@@ -275,7 +275,7 @@ GuidePlan guide_plan(const Value& stub) {
 
 MotionBound motion(const Value& stub) { return codec::from_value<MotionBound>(stub, "motion"); }
 
-Value key_content(const Program& program, bool sibling) {
+Value key_content(const Program& program) {
     Program p = program;
     p.last_tick.reset();
     p.profile.generated_units.clear();
@@ -284,12 +284,10 @@ Value key_content(const Program& program, bool sibling) {
     p.parent_ticks.reset();
     p.prefix_chain.reset();
     p.notes = SearchNotes{};
-    if (sibling) p.turned.reset();
     const std::vector<ConstraintRow>& rows = program.profile.position_constraints;
     const std::vector<std::int64_t> owners = program.profile.constraint_owners.value_or(std::vector<std::int64_t>{});
     std::vector<std::pair<std::string, std::pair<ConstraintRow, std::int64_t>>> kept;
     for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (sibling && rows[i].part) continue;
         ConstraintRow row = rows[i];
         row.name.reset();
         const std::int64_t owner = i < owners.size() ? owners[i] : 0;
@@ -307,29 +305,22 @@ Value key_content(const Program& program, bool sibling) {
 
 std::vector<std::string> key_disagreements(const std::vector<Program>& programs) {
     struct Keys {
-        std::string sibling, program, physics, sibling_content, content;
+        std::string program, physics, content;
     };
     std::vector<Keys> keys;
     std::vector<std::string> out;
     for (std::size_t i = 0; i < programs.size(); ++i) {
         const Program& p = programs[i];
-        keys.push_back({sibling_key(p), program_key(p), program_physics_key(p), canonical_json(key_content(p, true)),
-                        canonical_json(key_content(p, false))});
-        const ProgramKeys both = program_keys(p);
-        if (both.sibling != keys.back().sibling || both.program != keys.back().program)
-            out.push_back("program " + std::to_string(i) + ": program_keys differs from the single keys");
+        keys.push_back({program_key(p), program_physics_key(p), canonical_json(key_content(p))});
         Program fresh = p;
         fresh.prefix_chain.reset();
-        if (sibling_key(fresh) != keys.back().sibling || program_key(fresh) != keys.back().program ||
-            program_physics_key(fresh) != keys.back().physics)
+        if (program_key(fresh) != keys.back().program || program_physics_key(fresh) != keys.back().physics)
             out.push_back("program " + std::to_string(i) + ": a key differs hashed from tick 0");
     }
     for (std::size_t i = 0; i < keys.size(); ++i)
         for (std::size_t j = i + 1; j < keys.size(); ++j) {
             const Keys &a = keys[i], &b = keys[j];
             const std::string pair = "programs " + std::to_string(i) + ", " + std::to_string(j) + ": ";
-            if ((a.sibling == b.sibling) != (a.sibling_content == b.sibling_content))
-                out.push_back(pair + "sibling key disagrees with sibling content");
             if ((a.program == b.program) != (a.content == b.content))
                 out.push_back(pair + "program key disagrees with content");
             if (a.program == b.program && a.physics != b.physics) out.push_back(pair + "one program, two physics keys");

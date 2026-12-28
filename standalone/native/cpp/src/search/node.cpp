@@ -8,8 +8,10 @@
 #include <deque>
 
 #include "../angles.hpp"
+#include "../key_bytes.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
+#include "pkc/canonical.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/heuristics/stepping.hpp"
@@ -557,9 +559,9 @@ struct Checked {  // check_child: both screens and acceptance, without frontier 
     // of a program the check reserved.
     std::optional<ScreenProof> proof;
     std::optional<std::string> reserve;
-    // The program's keys, once it passes the screens (accepted or seen). Linking the child changes only its search
-    // notes, which the keys leave out, so whoever queues, holds or records it reads them here.
-    std::optional<ProgramKeys> keys;
+    // The program's key, once it passes the screens (accepted or seen). Linking the child changes only its search notes,
+    // which the key leaves out, so whoever queues, holds or records it reads it here.
+    std::optional<std::string> key;
 };
 
 // `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later.
@@ -596,8 +598,8 @@ Checked check(const NodeSearch& search, std::optional<Program>& proposal, const 
         out.outcome = CheckedOutcome::rejected;
         out.proof = std::move(*refused);
     } else {
-        out.keys = program_keys(*proposal);
-        const std::string& identity = out.keys->program;
+        out.key = program_key(*proposal);
+        const std::string& identity = *out.key;
         out.outcome = seen.count(identity) || (queued && queued->count(identity)) ? CheckedOutcome::seen
                                                                                   : CheckedOutcome::accepted;
     }
@@ -643,9 +645,8 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
             event.movement.sides.push_back(crossing.side);
     if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
-        const ProgramKeys keys = checked.keys ? *checked.keys : program_keys(*program);
-        event.candidate = keys.program;
-        event.sibling = keys.sibling;
+        event.candidate = checked.key ? *checked.key : program_key(*program);
+        event.sibling = sibling_key(*search.anchors, *program);
         event.node = node(*program);
         event.movement.target = program->terminal_support;
         event.move_key = move_key(parent, *program);
@@ -660,20 +661,20 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
 }
 
 
-// Links the child, whose keys are `keys`, to its decision: its sibling key and its decision fields (set only when
+// Links the child, whose program key is `key`, to its decision: its sibling key and its decision fields (set only when
 // absent).
-void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, const ProgramKeys& keys,
+void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, const std::string& key,
           bool complete) {
     const SearchNotes& from = parent.notes;
     SearchNotes& notes = child.notes;
-    notes.sibling = keys.sibling;
+    notes.sibling = sibling_key(*search.anchors, child);
     // A parent note not yet set counts as none.
     if (!notes.decision_depth) notes.decision_depth = from.decision_depth.value_or(0) + (meaningful ? 1 : 0);
     if (!notes.last_solved_depth) notes.last_solved_depth = from.last_solved_depth.value_or(0);
     if (!notes.decision_parent) notes.decision_parent = present(meaningful ? from.decision_node : from.decision_parent);
     if (!notes.decision_node)
         notes.decision_node = meaningful
-                                  ? std::optional<std::string>{node_identity(keys.program, search.frame.policy_context)}
+                                  ? std::optional<std::string>{node_identity(key, search.frame.policy_context)}
                                   : present(from.decision_node);
     if (meaningful && !complete) notes.needs_node_solve = true;
 }
@@ -723,8 +724,8 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
             // screened when taken (search/frontier.cpp): it has no landings, sets no face's N and makes nothing ready.
             Program child = std::move(*proposal);
             record.meaningful = forms_node(*parent, choices[ordinal], child);
-            record.identity = checked.keys.value().program;
-            link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
+            record.identity = checked.key.value();
+            link(search, *parent, record.meaningful, child, *checked.key, complete(child));
             child.notes.held_backward = backward;
             added.insert(record.identity);
             record.outcome = ProposalOutcome::held_backward;
@@ -771,8 +772,8 @@ std::vector<ProposalRecord> expand_type(const NodeSearch& search, const Program&
             } else {
                 record.meaningful = forms_node(*parent, choices[ordinal], child);
                 record.side_variant = choices[ordinal].side_variant;
-                record.identity = checked.keys.value().program;
-                link(search, *parent, record.meaningful, child, *checked.keys, complete(child));
+                record.identity = checked.key.value();
+                link(search, *parent, record.meaningful, child, *checked.key, complete(child));
                 added.insert(record.identity);
                 const bool held = fit && !hop_fits(*fit);
                 if (held) child.notes.held_hops = HeldHops{fit->face, held_hops + 1};
@@ -1072,6 +1073,21 @@ EntryKey face_key(const Launch& launch) {
     return EntryKey{EntryKind::pretend_face, launch.face, launch.feet};
 }
 
+std::string sibling_key(const AnchorScene& anchors, const Program& program) {
+    const Profile& p = program.profile;
+    codec::KeyBytes key;
+    key.add(p.grounded);
+    key.add(p.ladder_ticks);
+    key.add(p.jump);
+    key.add(p.sneak);
+    // The height tells a pretend face from the top under it, and an arrival above an anchor, which names the anchor as
+    // its support, from one on it.
+    const std::optional<Launch> landing = anchors.takeoff_launch(program);
+    key.add(landing ? std::optional<std::string>{landing->face} : std::nullopt);
+    key.add(p.position.back());
+    return sha256_hex(key.bytes);
+}
+
 std::pair<std::int64_t, std::int64_t> takeoff_runs(StartClass start, bool pretend) {
     using Runs = std::pair<std::int64_t, std::int64_t>;
     const std::int64_t cap = max_takeoff_run_ticks();
@@ -1168,8 +1184,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
             if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
-                item.identity = c.keys.value().program;
-                link(search, program, forms_node(*item.base, item.choice, *item.proposal), *item.proposal, *c.keys,
+                item.identity = c.key.value();
+                link(search, program, forms_node(*item.base, item.choice, *item.proposal), *item.proposal, *c.key,
                      complete(*item.proposal));
             }
             item.outcome = c.outcome;
@@ -1262,9 +1278,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                         check_item(item, TakeoffRole::base, bases.size() - 1);
                     } else {
                         // Unchecked: each transfer built after it is checked whole, its run ticks included.
-                        const ProgramKeys keys = program_keys(*item.proposal);
-                        item.identity = keys.program;
-                        link(search, program, false, *item.proposal, keys, complete(*item.proposal));
+                        item.identity = program_key(*item.proposal);
+                        link(search, program, false, *item.proposal, item.identity, complete(*item.proposal));
                         item.has_child = true;
                     }
                     if (item.has_child && ids.insert(item.identity).second)

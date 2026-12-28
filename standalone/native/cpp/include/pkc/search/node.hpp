@@ -254,6 +254,11 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
 // A landing face's key: a supported face by name, a pretend face by name and height.
 EntryKey face_key(const Launch& launch);
 
+// What siblings have in common: the same inputs from tick 0 (grounded, ladder, jump and sneak of every tick) and the same
+// landing, its face and exact height. They may launch from different faces and heights: each program keeps its own. The
+// frontier takes the siblings waiting in its queue together (SiblingGroup).
+std::string sibling_key(const AnchorScene& anchors, const Program& program);
+
 // The run counts a transfer of `start` may have before it (first > last: none). An ordinary decision's own expansion
 // builds the jumps at 0 run ticks, so a jumping transfer has 1 to max_takeoff_run_ticks(); a walk-off's walk-off
 // input is a grounded input, so 0 to one less, and a low step-up's the same; a higher step-up 0 or 1, since more run-up

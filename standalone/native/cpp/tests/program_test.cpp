@@ -322,10 +322,9 @@ TEST(ProgramKeyTests, AChildIsOneProgramWhateverItsParentsRepairState) {
     }
 }
 
-// Each field of a program is in one part of its key, checked by changing it alone: a shared field changes the sibling
-// key and so the program key; a variant or repair row, its owner or a corner turn changes only the program key; a
-// field the key leaves out changes neither. A row's order does not matter (owner: "thats intended").
-TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
+// Each field of a program is in its key or left out of it, checked by changing it alone. A row's order does not matter
+// (owner: "thats intended").
+TEST(ProgramKeyTests, EveryFieldIsInTheKeyOrLeftOut) {
     const Scene scene = test::flat_scene();
     const Program parent = test::generated(scene, {{false, "start"}});
     const std::vector<Program> jumps = test::children(scene, parent, true, "goal");
@@ -351,73 +350,72 @@ TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
     owners.push_back(0);
     const std::size_t kept = rows.size() - 2, shared = rows.size() - 1;
     ASSERT_FALSE(base.profile.contact_events.empty());
-    enum class Changes { both, program, neither };
+    enum class Changes { key, nothing };
     const auto check = [&](const char* what, Changes changes, const std::function<void(Program&)>& change) {
         Program p = base;
         change(p);
-        EXPECT_EQ(changes == Changes::both, sibling_key(p) != sibling_key(base)) << what;
-        EXPECT_EQ(changes != Changes::neither, program_key(p) != program_key(base)) << what;
+        EXPECT_EQ(changes == Changes::key, program_key(p) != program_key(base)) << what;
     };
     // Shared: the chain's ticks (the last, which a child always hashes itself) and the walked fields.
-    check("position", Changes::both, [](Program& p) { p.profile.position.back() += .1; });
-    check("velocity", Changes::both, [](Program& p) { p.profile.velocity.back() += .1; });
-    check("grounded", Changes::both, [](Program& p) { p.profile.grounded.back() = !p.profile.grounded.back(); });
-    check("ladder", Changes::both, [](Program& p) { p.profile.ladder_ticks.back() = !p.profile.ladder_ticks.back(); });
-    check("jump", Changes::both, [](Program& p) { p.profile.jump.back() = !p.profile.jump.back(); });
-    check("sneak", Changes::both, [](Program& p) { p.profile.sneak.back() = !p.profile.sneak.back(); });
-    check("contact", Changes::both, [n](Program& p) { p.profile.contacts.push_back(VerticalContact{n, -1, 1.}); });
-    check("contact event face", Changes::both, [](Program& p) { p.profile.contact_events.back().face = "start"; });
-    check("event avoid row", Changes::both, [n](Program& p) {
+    check("position", Changes::key, [](Program& p) { p.profile.position.back() += .1; });
+    check("velocity", Changes::key, [](Program& p) { p.profile.velocity.back() += .1; });
+    check("grounded", Changes::key, [](Program& p) { p.profile.grounded.back() = !p.profile.grounded.back(); });
+    check("ladder", Changes::key, [](Program& p) { p.profile.ladder_ticks.back() = !p.profile.ladder_ticks.back(); });
+    check("jump", Changes::key, [](Program& p) { p.profile.jump.back() = !p.profile.jump.back(); });
+    check("sneak", Changes::key, [](Program& p) { p.profile.sneak.back() = !p.profile.sneak.back(); });
+    check("contact", Changes::key, [n](Program& p) { p.profile.contacts.push_back(VerticalContact{n, -1, 1.}); });
+    check("contact event face", Changes::key, [](Program& p) { p.profile.contact_events.back().face = "start"; });
+    check("event avoid row", Changes::key, [n](Program& p) {
         p.profile.contact_events.back().avoid_after =
             std::vector<ConstraintRow>{{Comparison::greater_equal, ConstraintMode::x, "avoid", 1., n}};
     });
-    check("case event", Changes::both, [n](Program& p) {
+    check("case event", Changes::key, [n](Program& p) {
         CaseEvent e;
         e.input = n - 1;
         p.profile.case_events.push_back(e);
     });
-    check("shared row", Changes::both, [shared](Program& p) { p.profile.position_constraints[shared].rhs += .1; });
-    check("shared row owner", Changes::both, [shared](Program& p) { (*p.profile.constraint_owners)[shared] = 1; });
-    check("initial collision", Changes::both, [](Program& p) {
+    check("shared row", Changes::key, [shared](Program& p) { p.profile.position_constraints[shared].rhs += .1; });
+    check("shared row owner", Changes::key, [shared](Program& p) { (*p.profile.constraint_owners)[shared] = 1; });
+    check("initial collision", Changes::key, [](Program& p) {
         p.initial.previous_horizontal_collision = !p.initial.previous_horizontal_collision;
     });
-    check("landing phase", Changes::both, [](Program& p) {
+    check("landing phase", Changes::key, [](Program& p) {
         p.profile.landing_phase = p.profile.landing_phase == LandingPhase::pre ? LandingPhase::post : LandingPhase::pre;
     });
-    check("profile threshold", Changes::both, [](Program& p) { p.profile.threshold = .25; });
-    check("threshold", Changes::both, [](Program& p) { p.threshold = .25; });
-    check("terminal support", Changes::both, [](Program& p) { p.terminal_support = "start"; });
-    check("ladder events", Changes::both, [](Program& p) { p.ladder_events.emplace_back(); });
-    check("committed through", Changes::both, [](Program& p) { p.committed_through = 5; });
+    check("profile threshold", Changes::key, [](Program& p) { p.profile.threshold = .25; });
+    check("threshold", Changes::key, [](Program& p) { p.threshold = .25; });
+    check("terminal support", Changes::key, [](Program& p) { p.terminal_support = "start"; });
+    check("ladder events", Changes::key, [](Program& p) { p.ladder_events.emplace_back(); });
+    check("committed through", Changes::key, [](Program& p) { p.committed_through = 5; });
     // Variant and repair: rows with their owners, and the corner turns.
-    check("variant row", Changes::program, [variant](Program& p) { p.profile.position_constraints[variant].rhs += .1; });
+    check("variant row", Changes::key, [variant](Program& p) { p.profile.position_constraints[variant].rhs += .1; });
     // Their chains hash only the ticks with such rows, so the tick itself must count.
-    check("variant row tick", Changes::program, [variant, n](Program& p) {
+    check("variant row tick", Changes::key, [variant, n](Program& p) {
         ConstraintRow& row = p.profile.position_constraints[variant];
         row.t1 = row.t1 == n ? n - 1 : n;
         row.t2.reset();
     });
-    check("repair row tick", Changes::program,
+    check("repair row tick", Changes::key,
           [kept, n](Program& p) { p.profile.position_constraints[kept].t1 = n - 1; });
-    check("variant owner", Changes::program, [variant](Program& p) { (*p.profile.constraint_owners)[variant] += 1; });
-    check("repair row", Changes::program, [kept](Program& p) { p.profile.position_constraints[kept].rhs += .1; });
-    check("repair owner", Changes::program, [kept](Program& p) { (*p.profile.constraint_owners)[kept] = 1; });
-    check("variant to repair", Changes::program,
+    check("variant owner", Changes::key, [variant](Program& p) { (*p.profile.constraint_owners)[variant] += 1; });
+    check("repair row", Changes::key, [kept](Program& p) { p.profile.position_constraints[kept].rhs += .1; });
+    check("repair owner", Changes::key, [kept](Program& p) { (*p.profile.constraint_owners)[kept] = 1; });
+    check("variant to repair", Changes::key,
           [variant](Program& p) { p.profile.position_constraints[variant].part = RowPart::repair; });
-    check("turned", Changes::program, [](Program& p) { p.turned = std::vector<TurnedSide>{{"goal", "start"}}; });
+    check("turned", Changes::key, [](Program& p) { p.turned = std::vector<TurnedSide>{{"goal", "start"}}; });
     // Left out.
-    check("row order", Changes::neither, [kept, shared](Program& p) {
+    check("row order", Changes::nothing, [kept, shared](Program& p) {
         std::swap(p.profile.position_constraints[kept], p.profile.position_constraints[shared]);
         std::swap((*p.profile.constraint_owners)[kept], (*p.profile.constraint_owners)[shared]);
     });
-    check("row name", Changes::neither, [variant](Program& p) { p.profile.position_constraints[variant].name = "x"; });
-    check("last tick", Changes::neither, [](Program& p) { p.last_tick.reset(); });
-    check("generated units", Changes::neither, [](Program& p) { p.profile.generated_units.clear(); });
-    check("warm yaw", Changes::neither, [](Program& p) { p.guide_seed_yaw = std::vector<double>{1.}; });
-    check("repair state", Changes::neither, [](Program& p) { p.repair_state = std::make_shared<RepairState>(); });
+    check("row name", Changes::nothing, [variant](Program& p) { p.profile.position_constraints[variant].name = "x"; });
+    check("last tick", Changes::nothing, [](Program& p) { p.last_tick.reset(); });
+    check("generated units", Changes::nothing, [](Program& p) { p.profile.generated_units.clear(); });
+    check("warm yaw", Changes::nothing, [](Program& p) { p.guide_seed_yaw = std::vector<double>{1.}; });
+    check("repair state", Changes::nothing, [](Program& p) { p.repair_state = std::make_shared<RepairState>(); });
     // The stored parent chains are only a speed-up: ParentExtensionTests folds every key from scratch.
-    check("parent ticks", Changes::neither, [](Program& p) { p.parent_ticks = 99; });
-    check("a note", Changes::neither, [](Program& p) { p.notes.decision_node = std::optional<std::string>("node:1"); });
+    check("parent ticks", Changes::nothing, [](Program& p) { p.parent_ticks = 99; });
+    check("a note", Changes::nothing, [](Program& p) { p.notes.decision_node = std::optional<std::string>("node:1"); });
 }
 
 // A row's part says which part of the program key it belongs to, not what it constrains: records keep it, comparison

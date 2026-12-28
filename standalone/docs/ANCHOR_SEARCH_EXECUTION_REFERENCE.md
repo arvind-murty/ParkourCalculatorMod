@@ -333,15 +333,18 @@ finish order once the original's subtree is done.
 
 ### Sibling groups
 
-Siblings are programs with one `sibling_key`: the same inputs, contacts, cases and faces, differing only in variant rows
-(rectangle, edge, corner, walk-off side), repair rows and facings. They can come from different decisions, themselves
-siblings. The frontier takes the first waiting program with every other waiting sibling (`Frontier::take_group`;
+Siblings are programs with one `sibling_key`: the same inputs from tick 0 (jumps, sneaks, ticks on the ground) and the
+same landing, its face and exact height. They differ in variant rows (rectangle, edge, corner, walk-off side), repair
+rows and facings, or in what they launched from and touched on the way: a jump from a top and one from the pretend face
+beside it that land in the same place on the same tick are siblings, each with its own heights and rows. A pretend face
+at another height is another landing, and so is an arrival above an anchor beside one on its top. Siblings can come from
+different decisions. The frontier takes the first waiting program with every other waiting sibling (`Frontier::take_group`;
 siblings share their ticks and jumps, so only the queue's entries with those are searched) and checks them all before it expands any
 (`check_member`): the program filter, a restored backward variant's screen, the node solve. Each feasible solve adds its
 best point and its runner-ups to the group's solutions, the runner-ups with no check of their own. Held sides whose
 forwards are solved without slack ([O12](design/ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side))
-join the open group. Then the group is ranked: the competitive solutions that end differently are kept, best first, and the others held behind
-them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). A competitive one that a
+join the open group. Then the group is ranked, the solutions with each guide apart: the competitive ones that end
+differently are kept, best first, and the others with that guide held behind them ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)). A competitive one that a
 faster landing on the face beats is dropped instead, and the others with it
 ([O14](design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)); a solution alone in its group
 is compared too. Each kept one is expanded in
