@@ -128,7 +128,14 @@ public:
         options.geometry = collision_;
         options.faces = borrowed(geometry_);
         options.vertical_check = [this](const Route&, const Profile&, const Plan&) { return program_->ready.vertical; };
-        options.route_search = [this, &hooks](const Route& branch, const SolveHooks&, const RouteSearch&, bool) { return solved(branch, hooks); };
+        options.route_search = [this, &hooks](const Route& branch, const SolveHooks&, const RouteSearch&, bool) {
+            try {
+                return solved(branch, hooks);
+            } catch (const Timeout&) {
+                stopped_ = std::current_exception();
+                throw;
+            }
+        };
 
         const SolveResult result = solve_contact_branches(route, hooks, options, root_.get());
         // The loop ends as if done when a Timeout comes while it re-opens a corner.
@@ -151,12 +158,7 @@ public:
 
 private:
     SolveResult solved(const Route& branch, const SolveHooks& hooks) {
-        try {
-            check_();
-        } catch (const Timeout&) {
-            stopped_ = std::current_exception();
-            throw;
-        }
+        check_();
         --tries_;
         const std::vector<ConstraintRow> rows(branch.constraints.begin() + static_cast<std::ptrdiff_t>(own_rows_), branch.constraints.end());
         SolveResult out;
@@ -226,7 +228,7 @@ private:
     std::size_t own_rows_ = 0;        // the route's rows before any repair's
     Path last_;                       // the path the loop checks now
     std::optional<Path> clear_;
-    std::exception_ptr stopped_;  // the Timeout `check_` threw
+    std::exception_ptr stopped_;  // the Timeout a solve threw: the run is out of time or work, or cancelled
 };
 
 }  // namespace

@@ -932,6 +932,9 @@ def render(report, requests, routes, stop, trees):
 
 
 def write(directory, report, requests):
+    if report.get('result',report).get('backwardSearch'):
+        from tools.profiling import backward  # it renders with this module's helpers
+        return backward.write(directory,report)
     state = report.get('result',report)['searchState']
     owners = request_owners(state)
     for request in requests:
@@ -947,7 +950,7 @@ def write(directory, report, requests):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Write routes.json, nodes.json and report.md for a finished solve.')
+    parser = argparse.ArgumentParser(description='Write routes.json, nodes.json (a forward solve only) and report.md for a finished solve.')
     parser.add_argument('source',type=Path,help='profiled run directory, or a saved solve report')
     parser.add_argument('--output',type=Path,help='directory for routes.json, nodes.json and report.md (default: the run directory)')
     parser.add_argument('--report-tool',type=Path,default=REPORT_TOOL,help='the pkc_report executable')

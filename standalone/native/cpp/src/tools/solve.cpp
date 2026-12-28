@@ -1,4 +1,5 @@
-// pkc_solve: one task through the solve entry (search/application.hpp). The report is a checkpoint store at --output;
+// pkc_solve: one task through the solve entry (search/application.hpp), with the search --search names (forward unless
+// it says backward, which takes none of the options below). The report is a checkpoint store at --output;
 // --resume continues from a report saved with --save-progress (io/store.hpp read_report); --records writes the search
 // records (io/search_records.hpp), appending to them on --resume, and --debug adds the debug events (pkc/debug.hpp) to
 // them.
@@ -29,6 +30,8 @@ extern "C" void on_signal(int) { cancel = true; }
 int usage(const std::string& message) {
     std::cerr << "usage: pkc_solve --input CASE.json --output REPORT.json.gz [--resume REPORT] [--save-progress] "
                  "[--seconds S] [--max-solver-calls N] [--records RECORDS.jsonl [--debug]]\n"
+                 "       pkc_solve --search backward --input CASE.json --output REPORT.json.gz [--seconds S] "
+                 "[--max-solver-calls N]\n"
               << message << "\n";
     return 2;
 }
@@ -49,6 +52,10 @@ int main(int argc, char** argv) {
             input = next();
         } else if (arg == "--output") {
             output = next();
+        } else if (arg == "--search") {
+            const std::string search = next().value_or("");
+            if (search != "forward" && search != "backward") return usage("--search is forward or backward");
+            options.search = search == "backward" ? pkc::SearchDirection::backward : pkc::SearchDirection::forward;
         } else if (arg == "--save-progress") {
             options.save_progress = true;
         } else if (arg == "--seconds") {
@@ -72,6 +79,8 @@ int main(int argc, char** argv) {
         }
     }
     if (!input || !output) return usage("--input and --output are required");
+    if (options.search == pkc::SearchDirection::backward && (options.save_progress || resume || records || options.debug))
+        return usage("--search backward takes no --resume, --save-progress, --records or --debug");
     if (options.debug && !records) return usage("--debug writes into the search records: it needs --records");
     std::ifstream in(*input, std::ios::binary);
     if (!in) return usage("cannot read " + *input);

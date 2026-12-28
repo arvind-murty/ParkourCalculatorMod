@@ -156,6 +156,23 @@ The `Disk-relaxation pre-checks` line under it counts the run's disk-relaxation 
 holds the `candidate` counts): solved and infeasible. The trace is a pure
 function of the saved search state, so regenerating it never changes a run.
 
+### Backward reports
+
+A [backward solve](design/BACKWARD_SEARCH.md) (`--search backward`) has no tree of partial routes. Its report holds the answer
+where a forward one does (`best`, `task`, `faces`, `work`, `termination`), a null `searchState`, and `backwardSearch`: the
+answer's moves (`route`), each anchor's earliest tick, the whole routes left open, the counts of what was tried, also by face,
+and the seconds. `termination` is `first_feasible` with a route, `search_exhausted` with nothing left, or what stopped it.
+
+`tools.profiling.run` and `tools.profiling.trace` write for it (`tools/profiling/backward.py`):
+
+| File | Contents |
+| --- | --- |
+| `report.md` | One page: the outcome and what keeps it from being a proof, the route move by move with its anchors' earliest ticks, the faces it is kept off, the whole routes not settled, what was tried by face, and the blocks. |
+| `routes.json` | The answer's moves and every tick of it, and the open routes. The facings are the solver's own, not exact enough to play. |
+| `summary.json` | As for a forward solve, with `backwardSearch`'s counts. |
+
+There is no `nodes.json`, and the report can't be resumed.
+
 ## Failure investigation workflow
 
 1. Fix the claim and context: cold discovery, seeded control, prefix, terminal objective or actual replay? Record fixture revision, allowed choices and source hash.

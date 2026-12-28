@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <set>
 #include <utility>
 #include <vector>
@@ -100,7 +101,7 @@ private:
         std::int64_t beyond = 0;                                   // where the rows stopped
     };
     void make_from(int source, std::int64_t rows);
-    void look_beyond(int source, std::vector<Row> waiting, std::map<int, std::int64_t>& visited);
+    void look_beyond(int source, std::priority_queue<Row>& waiting, std::map<int, std::int64_t>& visited);
     void reach(PlaceState state, std::int64_t tick) {
         std::int64_t& at = states_[state];
         at = std::max(at, tick);

@@ -225,9 +225,7 @@ void EarliestTicks::make_from(int source, std::int64_t rows) {
         }
     }
     own.beyond = queue.empty() ? kNever : base + at;
-    std::vector<Row> waiting;
-    for (; !queue.empty(); queue.pop()) waiting.push_back(queue.top());
-    look_beyond(source, std::move(waiting), visited);
+    look_beyond(source, queue, visited);
 
     for (std::size_t r = static_cast<std::size_t>(source) + 1; r < all_.anchors.size(); ++r) {
         if (on_anchor_[r])
@@ -238,7 +236,7 @@ void EarliestTicks::make_from(int source, std::int64_t rows) {
 }
 
 // Past where the rows stopped: from those still waiting, every further move takes at least its own ticks.
-void EarliestTicks::look_beyond(int source, std::vector<Row> waiting, std::map<int, std::int64_t>& visited) {
+void EarliestTicks::look_beyond(int source, std::priority_queue<Row>& waiting, std::map<int, std::int64_t>& visited) {
     Source& own = sources_[static_cast<std::size_t>(source)];
     const std::int64_t base = anchors_[static_cast<std::size_t>(source)];
     using Next = std::pair<std::int64_t, PlaceState>;
@@ -247,7 +245,8 @@ void EarliestTicks::look_beyond(int source, std::vector<Row> waiting, std::map<i
         std::int64_t& first = visited.try_emplace(anchor, kNever).first->second;
         first = std::min(first, ticks);
     };
-    for (const Row& row : waiting) {
+    for (; !waiting.empty(); waiting.pop()) {  // there can be very many: never copied
+        const Row& row = waiting.top();
         if (row.passes) visit(row.passes, row.ticks);
         else further.push({row.ticks, row.state});
     }

@@ -31,6 +31,9 @@
 
 namespace pkc {
 
+// Full-strength solves have no deadline (user, 2026-11-23); this only bounds a hung one, and a work-only run lifts it.
+inline constexpr double kFrameEndSeconds = 600.;
+
 // One leg solve's arguments: the landing block, the solve policy, the guide objective (or null) and the budget. A
 // frame-end re-solve runs on its own work with its own candidate budget and repairs the witness's route (else null).
 struct LegArgs {

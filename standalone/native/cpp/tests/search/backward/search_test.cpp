@@ -29,7 +29,7 @@ NumericalResult relaxed(const Problem& problem) {
     services.remember = [](const std::string&, const std::string&, const NumericalResult&) {};
     return relaxed_dispatch(problem, INFINITY, false, DispatchMode::solve, {}, services);
 }
-BackwardServices services() { return {relaxed, [] {}}; }
+BackwardServices services() { return {relaxed, [] {}, [] {}, {}}; }
 
 // From `start` past a post that is too wide to jump round, over `aside` to `goal`.
 Scene detour() {
@@ -157,16 +157,59 @@ TEST(BackwardSearchTests, NothingLeftIsNoRoute) {
 
 TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
     // Wherever the run's limit falls: in the setup, while a list is repaired or between two of them.
+    // It gives back what it had.
     int asked = 0;
     BackwardServices counting = services();
-    counting.check = [&] { ++asked; };
-    ASSERT_TRUE(search(detour(), {}, {}, counting).route);
+    counting.check = counting.before_solve = [&] { ++asked; };
+    const BackwardResult whole = search(detour(), {}, {}, counting);
+    ASSERT_TRUE(whole.route);
+    EXPECT_EQ(Termination::first_feasible, whole.ending.termination);
+    std::int64_t judged = 0;
     for (const int most : {0, asked / 4, asked / 2, asked - 1}) {
+        SCOPED_TRACE(std::to_string(most) + " of " + std::to_string(asked));
         int left = most;
         BackwardServices limited = services();
-        limited.check = [&] { if (!left--) throw Timeout(Termination::deadline); };
-        EXPECT_THROW(search(detour(), {}, {}, limited), Timeout) << most << " of " << asked;
+        limited.check = limited.before_solve = [&] { if (!left--) throw Timeout(Termination::deadline, "a test's"); };
+        const BackwardResult stopped = search(detour(), {}, {}, limited);
+        EXPECT_FALSE(stopped.route);
+        EXPECT_EQ(Termination::deadline, stopped.ending.termination);
+        EXPECT_EQ("a test's", stopped.ending.message);
+        EXPECT_LE(stopped.total, whole.route->ticks);
+        EXPECT_GE(stopped.counts.taken, judged);
+        EXPECT_FALSE(stopped.moves.places.empty());
+        judged = stopped.counts.taken;
     }
+    EXPECT_GT(judged, 0);
+}
+
+TEST(BackwardSearchTests, ARouteTheCaseDoesNotAllowIsPassedOver) {
+    // A case may name the inputs the first jump may come on (initialJumpInputs).
+    const auto first_jump = [](const Program& program) {
+        return std::find(program.profile.jump.begin(), program.profile.jump.end(), true) - program.profile.jump.begin();
+    };
+    const BackwardResult any = search(stairs());
+    const auto fastest = first_jump(any.route.value().program);
+    BackwardServices later = services();
+    later.allowed = [&](const Program& program) { return first_jump(program) == fastest + 3; };
+    const BackwardResult result = search(stairs(), {}, {}, later);
+    ASSERT_TRUE(result.route);
+    EXPECT_EQ(fastest + 3, first_jump(result.route->program));
+    EXPECT_GE(result.route->ticks, any.route->ticks);
+    EXPECT_GT(result.counts.routes_not_allowed, 0);
+}
+
+TEST(BackwardSearchTests, EveryListJudgedIsCountedOnItsPlace) {
+    const BackwardResult result = search(detour());
+    PlaceCounts sum;
+    for (const PlaceCounts& c : result.by_place)
+        sum.clear += c.clear, sum.impossible += c.impossible, sum.hits += c.hits, sum.undecided += c.undecided;
+    EXPECT_EQ(result.counts.impossible + result.counts.known_impossible, sum.impossible);
+    EXPECT_EQ(result.counts.hits, sum.hits);
+    EXPECT_EQ(result.counts.undecided, sum.undecided);
+    EXPECT_EQ(result.counts.taken, sum.clear + sum.impossible + sum.hits + sum.undecided + 1);  // and the answer
+    EXPECT_EQ(result.moves.places.size(), result.by_place.size());
+    ASSERT_EQ(2u, result.earliest.size());
+    EXPECT_LE(result.earliest.back(), result.route->ticks);
 }
 
 TEST(BackwardSearchTests, TwoRunsAreTheSame) {

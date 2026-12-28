@@ -1,7 +1,9 @@
 # The backward search
 
 A second way to search a course: from the goal back to the player's start, over the whole course at once. Code:
-`search/backward/`. **Nothing calls it yet**; `pkc_solve` runs the [anchor DFS](ANCHOR_POLICY_DECISIONS.md) only.
+`search/backward/`. `pkc_solve --search backward` (`SolveCaseOptions::search`) runs it instead of the
+[anchor DFS](ANCHOR_POLICY_DECISIONS.md), which is the default. One never follows the other (owner, 2026-12-28: "no
+fallback").
 
 ## Places and moves
 
@@ -82,8 +84,18 @@ earliest tick their first move can begin. It puts moves in front of those that s
 The answer has the fewest ticks these moves allow, except for the lists dropped as "always hits" with ticks left out
 (`BackwardCounts::hits_with_ticks_left_out`). So it isn't a proof.
 
-**Not right yet:**
+**Not right yet:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
+through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 
-- An anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route through one can
-  be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
-- A case's `initialJumpInputs` isn't read.
+## In a solve
+
+`search/application` gives the search its services and turns its answer into the run's incumbent, which the same final
+replay (`replay_witness`) checks as a forward one.
+
+- **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
+  solves of the limits aren't calls.
+- **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
+  `totalTicks` was judged.
+- **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).
+- **Refused with it:** `--resume`, `--save-progress`, `--records` and `--debug`. The search keeps no state to go on from.
+- [What its report holds](../RESULTS_AND_DEBUGGING.md#backward-reports).

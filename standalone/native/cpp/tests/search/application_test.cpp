@@ -43,6 +43,7 @@ namespace {
 
 using test::expected;
 using test::identical;
+using test::is;
 using test::key;
 
 // Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/transfers.json.gz), not maintained; the
@@ -129,6 +130,100 @@ Value search_fixture(const Object& extra_settings = {}) {
 
 Value search(const Object& extra_settings = {}, const Value& resume_state = kNull) {
     return key(run_case(search_fixture(extra_settings), resume_state), "result");
+}
+
+// ---- the backward search as the case's search (SolveCaseOptions::search)
+
+// search_fixture's case solved backward, its first jump on any input unless `extra` names some.
+Value backward_fixture(const Object& extra = {}, const Object& settings = {}) {
+    Object fixture = fields(search_fixture({{"max_solver_calls", integer_value(2000)}}));
+    erase(fixture, "initialJumpInputs");
+    for (const auto& [k, v] : extra) put(fixture, k, v);
+    Object own = fields(key(object(fixture), "settings"));
+    for (const auto& [k, v] : settings) put(own, k, v);
+    put(fixture, "settings", object(own));
+    return object(fixture);
+}
+
+SolveCaseOptions backward_options() {
+    SolveCaseOptions options;
+    options.search = SearchDirection::backward;
+    options.worker = worker();
+    return options;
+}
+
+std::int64_t best_ticks(const Value& result) { return as_int(key(key(key(result, "best"), "plan"), "ticks")); }
+
+TEST(BackwardSolveTests, TheOptionPicksTheSearch) {
+    REQUIRE_WORKER();
+    const Value run = to_value(solve_case(backward_fixture(), backward_options())), result = key(run, "result");
+    EXPECT_TRUE(is(key(result, "status"), "feasible"));
+    EXPECT_TRUE(is(key(result, "termination"), "first_feasible"));
+    EXPECT_TRUE(is_null(key(result, "searchState")));
+    // The answer is where a forward solve has it, and passes the same replay.
+    ASSERT_EQ(1u, items(key(run, "validation")).size());
+    EXPECT_TRUE(is_truthy(key(items(key(run, "validation"))[0], "passed")));
+    EXPECT_TRUE(replays(result));
+    const Value search = key(result, "backwardSearch");
+    const Array& moves = items(key(search, "route"));
+    EXPECT_TRUE(json_eq(integer_value(best_ticks(result)), items(key(moves.back(), "ticks"))[1]));
+    EXPECT_TRUE(is(key(key(moves.back(), "to"), "face"), "goal"));
+    EXPECT_GT(number(key(key(result, "work"), "solverCalls")), 0);
+    EXPECT_GT(number(key(key(result, "work"), "frameEnds")), 0);
+    // The forward search is the default, says nothing of the other one, and is no faster here.
+    const Value forward = key(to_value(solve_case(backward_fixture(), [] {
+        SolveCaseOptions options;
+        options.worker = worker();
+        return options;
+    }())), "result");
+    EXPECT_EQ(nullptr, get(fields(forward), "backwardSearch"));
+    ASSERT_FALSE(is_null(key(forward, "best")));
+    EXPECT_LE(best_ticks(result), best_ticks(forward));
+}
+
+TEST(BackwardSolveTests, TheFirstJumpComesOnAnInputTheCaseAllows) {
+    REQUIRE_WORKER();
+    const Value result = key(to_value(solve_case(backward_fixture({{"initialJumpInputs", json("[3]")}}), backward_options())), "result");
+    ASSERT_FALSE(is_null(key(result, "best")));
+    const Array& moves = items(key(key(result, "backwardSearch"), "route"));
+    const auto first = std::find_if(moves.begin(), moves.end(), [](const Value& m) { return !is_truthy(key(m, "run")); });
+    ASSERT_NE(moves.end(), first);
+    EXPECT_TRUE(json_eq(integer_value(3), items(key(*first, "ticks"))[0]));
+}
+
+TEST(BackwardSolveTests, AStoppedRunReportsWhatItHad) {
+    // Out of solver calls, out of time and cancelled: no route, and never the other search instead.
+    const auto stopped = [](const Object& settings, const std::function<bool()>& cancelled, const char* status, const char* termination) {
+        SolveCaseOptions options = backward_options();
+        options.cancelled = cancelled;
+        const Value run = to_value(solve_case(backward_fixture({}, settings), options)), result = key(run, "result");
+        EXPECT_TRUE(is(key(result, "status"), status));
+        EXPECT_TRUE(is(key(result, "termination"), termination));
+        EXPECT_TRUE(is_null(key(result, "best")));
+        EXPECT_TRUE(items(key(run, "validation")).empty());
+        EXPECT_GT(number(key(key(result, "backwardSearch"), "moves")), 0);
+    };
+    stopped({{"max_solver_calls", integer_value(1)}}, {}, "unknown", "numerical_call_limit");
+    stopped({{"seconds", real(1e-9)}}, {}, "unknown", "deadline");
+    stopped({}, [] { return true; }, "cancelled", "cancelled");
+}
+
+TEST(BackwardSolveTests, NothingLeftEndsWithoutARoute) {
+    Object request = flat_request();
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[15, 0, -1, 16, 1, 1]]}])"));
+    const Value result = key(to_value(solve_case(backward_fixture({{"request", object(request)}}), backward_options())), "result");
+    EXPECT_TRUE(is(key(result, "status"), "unknown"));
+    EXPECT_TRUE(is(key(result, "termination"), "search_exhausted"));
+    EXPECT_TRUE(is_null(key(result, "best")));
+}
+
+TEST(BackwardSolveTests, WhatOnlyTheForwardSearchHasIsRefused) {
+    SolveCaseOptions saves = backward_options(), debugs = backward_options(), resumes = backward_options();
+    saves.save_progress = true;
+    debugs.debug = true;
+    resumes.load_resume_state = [] { return EventSearchState{}; };
+    for (const SolveCaseOptions* options : {&saves, &debugs, &resumes})
+        EXPECT_THROW(solve_case(backward_fixture(), *options), std::invalid_argument);
 }
 
 TEST(RelaxedAutomaticSearchTests, AlarmsAreTheOnlyInterimIpoptAndThePublishedRouteIsPhysical) {

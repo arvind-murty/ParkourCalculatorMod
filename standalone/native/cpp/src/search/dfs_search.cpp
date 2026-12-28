@@ -31,10 +31,6 @@
 namespace pkc {
 namespace {
 
-// FRAME_END_SECONDS: frame-end re-solves have no deadline (user, 2026-11-23); this only bounds a hung solve, and a
-// work-only run lifts it.
-const double kFrameEndSeconds = 600.;
-
 // The scene with `face` as its goal face.
 Scene with_goal(Scene scene, const std::string& face) {
     scene.goal_face = face;

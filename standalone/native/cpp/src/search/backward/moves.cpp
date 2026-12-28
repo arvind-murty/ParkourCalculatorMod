@@ -502,6 +502,11 @@ std::string in_words(const PlaceMoves& all, const std::vector<int>& moves, std::
     int runs = 0;
     std::size_t shown = 0;
     const auto add = [&](const std::string& text) { out += (out.empty() ? "" : ", ") + text; };
+    const auto onto = [](const Place& place) {
+        char height[40] = "";
+        if (place.pretend()) std::snprintf(height, sizeof height, "^%.3f", place.launch.feet);
+        return ">" + place.launch.face + height;
+    };
     const auto add_runs = [&] {
         if (runs) add("run " + std::to_string(runs));
         runs = 0;
@@ -514,7 +519,7 @@ std::string in_words(const PlaceMoves& all, const std::vector<int>& moves, std::
         }
         add_runs();
         if (++shown > most) return out + ", ...";
-        add(m.name + (m.from == m.to ? "" : ">" + all.place(m.to).name()));
+        add(m.name + (m.from == m.to ? "" : onto(all.place(m.to))));
     }
     add_runs();
     return out;
