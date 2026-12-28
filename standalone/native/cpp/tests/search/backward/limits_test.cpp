@@ -1,0 +1,143 @@
+#include "pkc/search/backward/limits.hpp"
+
+#include <cmath>
+#include <optional>
+#include <set>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "support/backward.hpp"
+
+namespace pkc::backward {
+namespace {
+
+using test::course;
+using test::face_place;
+using test::moves_between;
+using test::stairs;
+
+void nothing() {}
+
+struct Limits {
+    Scene scene;
+    PlaceMoves all;
+    ListSolver solver;
+    ImpossibleRuns impossible;
+    explicit Limits(Scene from, const std::vector<std::string>& anchors = {"start", "goal"})
+        : scene(std::move(from)), all(place_moves(scene, anchors)), solver(scene, all),
+          impossible(all, solver, fastest_arrivals(all, {}, nothing), {}) {}
+};
+
+// Every row of moves from the player's start of at most `ticks` ticks that is possible, whatever it hits, in the anchors'
+// order; at most `most` of them.
+std::vector<std::vector<int>> possible_rows(Limits& c, std::int64_t ticks, std::size_t most) {
+    struct Row {
+        std::vector<int> moves;
+        std::int64_t ticks;
+        PlaceState at;
+    };
+    std::vector<Row> rows{{{}, 0, {c.all.start, 0}}};
+    std::vector<std::vector<int>> out;
+    for (std::size_t i = 0; i < rows.size() && out.size() < most; ++i)
+        for (const int id : c.all.out_of[static_cast<std::size_t>(rows[i].at.place)]) {
+            Row next = rows[i];
+            next.moves.push_back(id);
+            next.ticks += c.all.move(id).ticks;
+            const std::optional<int> reached = anchor_after(c.all, c.all.move(id), next.at.reached);
+            if (!reached || next.ticks > ticks || !c.solver.possible(next.moves, players_begin(c.all))) continue;
+            next.at = {c.all.move(id).to, *reached};
+            out.push_back(next.moves);
+            rows.push_back(std::move(next));
+        }
+    return out;
+}
+
+TEST(BackwardLimitsTests, NothingArrivesFasterThanTheLimit) {
+    Limits c(stairs());
+    int checked = 0, close = 0;
+    for (const std::vector<int>& row : possible_rows(c, 30, 400)) {
+        const std::optional<ListEnd> end = c.solver.end_of(row, players_begin(c.all));
+        const int place = c.all.move(row.back()).to;
+        if (place == c.all.goal) continue;
+        const double speed = std::hypot(end->speed[0], end->speed[1]);
+        EXPECT_LE(speed, c.impossible.fastest(place) + 1e-9) << in_words(c.all, row);
+        ++checked;
+        close += speed > c.impossible.fastest(place) / 2;
+    }
+    EXPECT_GT(checked, 50);
+    EXPECT_GT(close, 0);
+    EXPECT_LT(c.impossible.fastest(face_place(c.all, "low")), kFastest);
+}
+
+TEST(BackwardLimitsTests, NoEarliestTickIsLaterThanASolvedRoutes) {
+    // With few rows and with many; the more rows, the later the ticks.
+    for (const std::vector<std::string>& anchors : {std::vector<std::string>{"start", "goal"}, {"start", "high", "goal"}}) {
+        Limits c(stairs(), anchors);
+        const std::vector<std::vector<int>> rows = possible_rows(c, 40, 400);
+        EarliestTicks earliest(c.all, c.solver, c.impossible, nothing);
+        std::int64_t before = 0;
+        for (const std::int64_t count : {1, 10, 100, 2000}) {
+            earliest.make(count);
+            for (const std::vector<int>& row : rows) {
+                PlaceState at{c.all.start, 0};
+                std::int64_t tick = 0;
+                for (const int id : row) {
+                    ASSERT_LE(earliest.at(at), tick) << count << ": " << in_words(c.all, row);
+                    ASSERT_LE(earliest.begins(at, id), tick) << count << ": " << in_words(c.all, row);
+                    at = {c.all.move(id).to, *anchor_after(c.all, c.all.move(id), at.reached)};
+                    tick += c.all.move(id).ticks;
+                }
+                ASSERT_LE(earliest.at(at), tick) << count << ": " << in_words(c.all, row);
+            }
+            const std::int64_t goal = earliest.at({c.all.goal, static_cast<int>(anchors.size()) - 1});
+            EXPECT_GE(goal, before);
+            before = goal;
+        }
+        EXPECT_GT(before, 10);
+    }
+}
+
+TEST(BackwardLimitsTests, AnImpossibleRunIsLearnedFromTheWholeRowOnly) {
+    // The last move alone may only say yes, so whatever is remembered is impossible as a row of its own, from the fastest
+    // arrival there, and nothing shorter in it is.
+    Limits c(course({{"start", {-1, 0, -1, 1, 1, 1}}, {"near", {4, 0, -1, 5, 1, 1}}, {"aside", {5, 0, 4, 6, 1, 6}}, {"goal", {9, 0, -1, 10, 1, 1}}}));
+    EarliestTicks(c.all, c.solver, c.impossible, nothing).make(500);
+    ASSERT_FALSE(c.impossible.runs().empty());
+    for (const std::vector<int>& run : c.impossible.runs()) {
+        const Begin begin{c.all.move(run.front()).from, c.impossible.fastest(c.all.move(run.front()).from)};
+        EXPECT_FALSE(c.solver.possible(run, begin)) << in_words(c.all, run);
+        if (run.size() > 1) EXPECT_TRUE(c.solver.possible({run.begin() + 1, run.end()}, {c.all.move(run[1]).from, c.impossible.fastest(c.all.move(run[1]).from)}));
+    }
+}
+
+TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {
+    Limits c(stairs());
+    const int run = test::run_tick(c.all, c.all.start);
+    // Standing still on the start face for one tick and then the far jump: not enough speed for the goal.
+    ImpossibleRuns known(c.all, c.solver, std::vector<double>(c.all.places.size(), 0.), {});
+    const std::vector<int> jumps = moves_between(c.all, face_place(c.all, "low"), c.all.goal);
+    ASSERT_FALSE(jumps.empty());
+    const int jump = jumps.front(), before = moves_between(c.all, c.all.start, face_place(c.all, "low")).front();
+    ASSERT_FALSE(c.solver.possible({jump}, {face_place(c.all, "low"), 0.}));
+    known.learn_beginning({jump, run});
+    EXPECT_EQ((std::set<std::vector<int>>{{jump}}), known.runs());
+    const auto none = std::make_shared<const MoveList>();
+    EXPECT_TRUE(known.begins_impossible(jump, none.get()));
+    EXPECT_TRUE(known.ends_impossible(jump, longer(before, none, 0).get()));
+    EXPECT_FALSE(known.begins_impossible(before, none.get()));
+}
+
+TEST(BackwardLimitsTests, OnlyMovesThatHitAloneAreLeftOut) {
+    // A post across the whole way from `start` to `goal`; `aside` leads round it.
+    Limits c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
+    const std::set<int> hits = moves_that_hit_alone(c.scene, c.all, c.solver, nothing);
+    EXPECT_TRUE(hits.count(moves_between(c.all, c.all.start, c.all.goal).front()));
+    for (const int id : c.all.out_of[static_cast<std::size_t>(c.all.start)])
+        if (c.all.move(id).run) EXPECT_FALSE(hits.count(id));
+    const std::vector<int> round = moves_between(c.all, face_place(c.all, "aside"), c.all.goal);
+    EXPECT_TRUE(std::any_of(round.begin(), round.end(), [&](int id) { return !hits.count(id); }));
+}
+
+}  // namespace
+}  // namespace pkc::backward

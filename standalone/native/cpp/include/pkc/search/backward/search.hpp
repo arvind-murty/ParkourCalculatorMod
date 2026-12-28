@@ -1,0 +1,83 @@
+// The backward search over a whole course (docs/design/BACKWARD_SEARCH.md).
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "pkc/gate.hpp"
+#include "pkc/numerics/solver.hpp"
+#include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
+#include "pkc/search/backward/limits.hpp"
+#include "pkc/search/backward/list_repair.hpp"
+#include "pkc/search/backward/moves.hpp"
+
+namespace pkc::backward {
+
+// The rules that leave lists out or put them later, each off only to test that it loses no route.
+struct BackwardOptions {
+    bool drop_moves_that_hit_alone = true;
+    bool lower_arrivals = true;     // fastest_arrivals, else kFastest everywhere
+    bool learn_impossible = true;   // ImpossibleRuns
+    bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
+    bool repair_lists = true;       // an unfinished list that always hits is dropped
+    std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
+};
+
+struct BackwardServices {
+    std::function<NumericalResult(const Problem&)> full_strength;  // of a whole route; brings its own time limit
+    std::function<void()> check;  // throws a Timeout when the run is out of time, out of calls or cancelled
+};
+
+// A whole route solved at full strength.
+struct BackwardRoute {
+    std::vector<int> moves;  // of BackwardResult::moves
+    std::int64_t ticks = 0;
+    Program program;
+    Route route;  // with its repair's rows
+    Plan plan;
+    Problem problem;
+    Candidate candidate;
+};
+
+// A whole route that isn't the answer but may be possible.
+struct OpenRoute {
+    std::vector<int> moves;
+    std::int64_t ticks = 0;
+    bool undecided = false;  // its repair ended undecided; else a clear way was found and none solved at full strength
+};
+
+struct BackwardCounts {
+    std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
+    std::int64_t hits_with_ticks_left_out = 0;                                              // among `hits`
+    std::int64_t routes_that_hit = 0;                                                       // whole ones
+    std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
+};
+
+struct BackwardResult {
+    PlaceMoves moves;
+    std::optional<BackwardRoute> route;  // the first that works, so the fewest ticks these moves allow; none: nothing is left
+    std::vector<OpenRoute> open;
+    std::int64_t total = 0;  // the least ticks of any list still waiting at the end
+    BackwardCounts counts;
+};
+
+// What the search does, for the tests and the port's comparison; every one may be empty.
+struct BackwardEvents {
+    std::function<void(const EarliestTicks& earliest, const ImpossibleRuns& impossible, std::int64_t rows)> made_rows;
+    // A list judged: how, and what its repair found (none for `whole`, `impossible` and `known impossible`).
+    std::function<void(PlaceState begins, std::int64_t total, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict,
+                       const RepairedList* repair)>
+        judged;
+};
+
+// Lists of moves that end on the goal are taken by the least total they could still have: their own ticks and the earliest
+// tick their first move can begin. Nothing is left out but the impossible and what always hits, so the first route from the
+// player's own start that works at full strength is the fastest one. A Timeout from `check` passes through.
+BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
+                               const BackwardServices& services, const BackwardEvents& events = {});
+
+}  // namespace pkc::backward

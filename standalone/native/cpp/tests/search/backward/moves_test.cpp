@@ -16,12 +16,7 @@ namespace {
 
 using test::course;
 using test::face_place;
-
-// `high` is half a block taller than `low` and flush with it. A flight that meets a corner of `high` keeps its height over
-// `low`: a corner blip, which ends on a pretend face.
-Scene stairs() {
-    return course({{"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.5, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}}});
-}
+using test::stairs;
 
 std::vector<const PlaceMove*> between(const PlaceMoves& all, int from, int to) {
     std::vector<const PlaceMove*> out;
@@ -86,8 +81,8 @@ TEST(BackwardMovesTests, ARunTickIsOfferedInEveryRectangle) {
     std::array<double, 2> high{-kOpen, -kOpen};
     for (const Limit& l : (*run)->limits)
         if (l.high < kOpen) high[static_cast<std::size_t>(l.axis)] = std::max(high[static_cast<std::size_t>(l.axis)], l.high);
-    EXPECT_NEAR(6.3, high[0], 1e-6);
-    EXPECT_NEAR(6.3, high[1], 1e-6);
+    EXPECT_NEAR(6.3, high[0], 1e-3);  // less the rows' margin
+    EXPECT_NEAR(6.3, high[1], 1e-3);
 }
 
 TEST(BackwardMovesTests, MovesAlikeButForTheirRectanglesAreOne) {

@@ -26,3 +26,64 @@ A second way to search a course: from the goal back to the player's start, over 
 
 The order of places and moves is part of the contract, as ties between rows go by it: places in the order they are found,
 those with the fewest pretend faces first; a place's moves in the generator's order.
+
+## Lists
+
+A **list** (`backward/list`) is a row of moves from some place on, solved by the [tick solver](../reference/NUMERICAL_SOLVER.md#tick-solver)
+with an open start: anywhere its arrival's tick can begin and end, at any speed up to the fastest arrival there. Two made-up
+ticks in front of the list hold that start. A list from the player's own start is solved from that exact place and speed
+instead, never with limits that close on one point: those leave the solver no room and it gives up on lists that are possible.
+
+Each list's problem is the solver's own for the same moves as one program. Only a solve of the whole list may call it
+impossible; solving its last move alone from where the shorter list ended can only say yes.
+
+## Repairing a list
+
+`backward/list_repair` runs the solver's [repair loop](AVOIDANCE_PASSAGES.md#the-repair-tree) with an open start; a wall hit and
+missing floor are hits alike. Three verdicts:
+
+- **Clear:** one arrival gives a path that gets past the scene.
+- **Always hits:** the loop ended without one. For an unfinished list this is as good as the forward search's verdict and no
+  proof: like there, only the best three ticks of each way past a hit are followed, ranked by how far back the list can start
+  (`way_back`). A lone move and a whole route have every tick tried.
+- **Undecided:** the tries ran out, a check failed for another reason than a hit, or the moves don't compose. An undecided
+  list is kept.
+
+A wall hit in an unfinished list's first jump **waits** for the move put in front when the player may begin on either side of
+that wall (owner, 2026-12-27); from the landing on, the scene is still checked.
+
+Running out of time or being cancelled is never a verdict: the `Timeout` passes through the loop.
+
+## Limits
+
+What rules a list out without a repair, or puts it later in the queue (`backward/limits`). Each only ever leaves out what no
+route can use:
+
+- **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried.
+- **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows.
+- **Impossible runs of moves**, the shortest found, of at most eight moves.
+- **Earliest ticks** for each place and each move: rows of moves from the player's own start and from each anchor on, without
+  the scene. They are cut after a number of rows; a cut only makes a tick too early.
+
+## The search
+
+`backward/search` takes the lists that end on the goal by the least total they could still have: their own ticks plus the
+earliest tick their first move can begin. It puts moves in front of those that stay.
+
+- A list makes only the longer lists of the total at hand and comes back for the next total, so few lists wait.
+- **A list's verdict never depends on the earliest ticks**, only on the list, its place and the fastest arrival there. So
+  verdicts are kept when the search makes more rows for later ticks and starts over from the goal.
+- More rows are made by counts of work, never by the clock, so a run repeats exactly.
+- A list that reaches the player's own start is a **whole route** and is solved at full strength. That path goes back into the
+  repair loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
+- The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
+  such routes (`BackwardResult::open`).
+
+The answer has the fewest ticks these moves allow, except for the lists dropped as "always hits" with ticks left out
+(`BackwardCounts::hits_with_ticks_left_out`). So it isn't a proof.
+
+**Not right yet:**
+
+- An anchor's rows for the earliest ticks start on its face only, not on a pretend face over it. A move that ends on one
+  reaches the anchor there, so what lies behind it gets a tick that is too late or none, and a route through it can be missed.
+- A case's `initialJumpInputs` isn't read.

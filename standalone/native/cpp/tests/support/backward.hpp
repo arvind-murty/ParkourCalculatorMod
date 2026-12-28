@@ -29,11 +29,32 @@ inline Scene course(const std::vector<std::pair<std::string, std::array<double, 
     return prepare_scene(object(request));
 }
 
+// From `start` to `goal` over a step: `high` is half a block taller than `low` and flush with it. A flight that meets a
+// corner of `high` keeps its height over `low`: a corner blip, which ends on a pretend face.
+inline Scene stairs() {
+    return course({{"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.5, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}}});
+}
+
 // The place that is face `name`.
 inline int face_place(const backward::PlaceMoves& all, const std::string& name) {
     for (std::size_t i = 0; i < all.places.size(); ++i)
         if (!all.places[i].pretend() && all.places[i].launch.face == name) return static_cast<int>(i);
     throw std::out_of_range("no place on " + name);
+}
+
+// The moves from one place to another, in their order.
+inline std::vector<int> moves_between(const backward::PlaceMoves& all, int from, int to) {
+    std::vector<int> out;
+    for (const int id : all.out_of.at(static_cast<std::size_t>(from)))
+        if (all.move(id).to == to) out.push_back(id);
+    return out;
+}
+
+// The plain run tick on a place.
+inline int run_tick(const backward::PlaceMoves& all, int place) {
+    for (const int id : moves_between(all, place, place))
+        if (all.move(id).run && all.move(id).choice->profile.case_events.empty()) return id;
+    throw std::out_of_range("no run tick on " + all.place(place).name());
 }
 
 }  // namespace pkc::test

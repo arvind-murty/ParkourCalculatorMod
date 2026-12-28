@@ -107,8 +107,9 @@ struct RepairOptions {
         candidate_filter;
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
     DebugSink debug;  // the solve, confirmation, climb, walk and decision debug events; empty emits none
-    // Test seams: route_search replaces find_route (`confirmation` is true for the confirmation walk's call, whose
-    // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
+    // For the backward search, whose lists have an open start (search/backward/list_repair), and tests: route_search
+    // replaces find_route (`confirmation` is true for the confirmation walk's call, whose numerical solve is `confirm`)
+    // and vertical_check validate_vertical_schedule; empty runs the real ones.
     std::function<SolveResult(const Route& route, const SolveHooks& hooks, const RouteSearch& search,
                              bool confirmation)>
         route_search;
