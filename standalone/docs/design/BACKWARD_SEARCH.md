@@ -84,6 +84,6 @@ The answer has the fewest ticks these moves allow, except for the lists dropped 
 
 **Not right yet:**
 
-- An anchor's rows for the earliest ticks start on its face only, not on a pretend face over it. A move that ends on one
-  reaches the anchor there, so what lies behind it gets a tick that is too late or none, and a route through it can be missed.
+- An anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route through one can
+  be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 - A case's `initialJumpInputs` isn't read.
