@@ -80,6 +80,9 @@ The table stores each face's properties once, when it is built, and they point i
   step's take-off included). Stepping entries (a step's, slab boost's, blip's, blip-up's and grind's) come in by a way
   instead: each way that shares an edge exposed at the feet with the rectangle entered (`borders`), that edge's row first.
 - `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
+- `SceneGeometry::missing_floor`: for a top that is no plain rectangle, the low walls on its edges beside the parts of its
+  box with no floor, and those parts as tops ([missing floor](AVOIDANCE_PASSAGES.md#missing-floor)). They are found by
+  name but are in no list, reach table or table id.
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
   on each axis it overlaps a cover rectangle's open interval or meets a closed edge (all edges open: Minecraft's

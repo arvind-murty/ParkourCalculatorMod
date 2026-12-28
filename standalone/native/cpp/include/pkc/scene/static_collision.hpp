@@ -45,7 +45,8 @@ enum class SceneCheckReason {
     scene_collision,
     scene_query,
     takeoff_ceiling,  // a low ceiling over a step's take-off (takeoff_ceiling, search/repair), not a replay result
-    unplanned_step
+    unplanned_step,
+    missing_floor  // a grounded tick that starts where its top has no floor (missing_floor, search/repair), not a replay result
 };
 
 struct SceneCheck {

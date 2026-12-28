@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -21,6 +22,7 @@
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/search/identity.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -217,6 +219,80 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
         checked.position = clip.position;
     }
     return checked;
+}
+
+std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
+                                             const std::string& start_top, const Candidate& candidate) {
+    // The tops stood on, by state: a grounded tick's Y move comes first, so floor is needed where it starts.
+    std::map<std::int64_t, const Face*> stood;
+    const auto on = [&](std::int64_t state, const std::optional<std::string>& name) {
+        const Face* top = name ? faces.find_face(*name) : nullptr;
+        if (top && state >= 0 && state < static_cast<std::int64_t>(candidate.positions.size())) stood.emplace(state, top);
+    };
+    for (const ContactEvent& e : profile.contact_events)
+        if (e.axis == Axis::y && e.direction == -1 && e.role == ContactRole::landing) on(e.offset, e.face);
+    for (const CaseEvent& c : profile.case_events) {
+        const Stepping s = stepping(c);
+        if (s.landing) on(s.landing->input, s.landing->face);
+        if (s.after == After::top) on(s.state, s.face);
+    }
+    if (!profile.grounded.empty() && profile.grounded[0]) on(0, start_top);
+    constexpr double kSlack = 1e-6;  // a solve meets its rows to less than this
+    for (const auto& [state, top] : stood) {
+        const SceneGeometry::MissingFloor* missing = faces.missing_floor(top->name);
+        if (!missing) continue;
+        const std::array<double, 2>& at = candidate.positions[static_cast<std::size_t>(state)];
+        if (std::any_of(top->regions.begin(), top->regions.end(), [&](const Rect& r) {
+                return r[0] - kSlack <= at[0] && at[0] <= r[2] + kSlack && r[1] - kSlack <= at[1] && at[1] <= r[3] + kSlack;
+            }))
+            continue;
+        const auto hit = [&](std::int64_t tick, const Face& face, std::array<double, 2> where, std::int64_t direction) {
+            MissingFloorHit out;
+            out.state = state;
+            out.check.tick = tick;
+            out.check.reason = SceneCheckReason::missing_floor;
+            out.check.face = face.name;
+            out.check.rectangle = 0;
+            out.check.axis = face.axis;
+            out.check.direction = direction;
+            out.check.position = std::array<double, 3>{where[0], top->plane, where[1]};
+            out.check.clips = std::vector<SceneClip>{{face.name, 0, face.axis, direction, *out.check.position}};
+            return out;
+        };
+        // The edge crossed first since the tick before, which stood on the same top.
+        if (const auto before = stood.find(state - 1); before != stood.end() && before->second == top) {
+            const std::array<double, 2>& from = candidate.positions[static_cast<std::size_t>(state - 1)];
+            const Face* crossed = nullptr;
+            double first = INFINITY;
+            for (const Face& edge : missing->edges) {
+                const std::size_t across = edge.axis == 0 ? 0 : 1, along = 1 - across;
+                const auto in_front = [&](const std::array<double, 2>& p) {
+                    return static_cast<double>(edge.sign) * (p[across] - edge.plane) - kSolverMargin;
+                };
+                const double a = in_front(from), b = in_front(at);
+                if (a < -kSlack || b >= -kSlack) continue;
+                const double part = std::max(a, 0.) / (std::max(a, 0.) - b);
+                const double u = from[along] + part * (at[along] - from[along]);
+                const auto [y0, y1, lo, hi] = side_extent(edge, 0);
+                if (u < lo - kSolverMargin || u > hi + kSolverMargin || part >= first) continue;
+                first = part;
+                crossed = &edge;
+            }
+            if (crossed) {
+                const std::array<double, 2> where{from[0] + first * (at[0] - from[0]), from[1] + first * (at[1] - from[1])};
+                return hit(state - 1, *crossed, where, -crossed->sign);
+            }
+        }
+        const Face* part = nullptr;
+        double nearest = INFINITY;
+        for (const Face& f : missing->tops)
+            for (const Rect& r : f.cover) {
+                const double off = std::max({r[0] - at[0], at[0] - r[2], 0.}) + std::max({r[1] - at[1], at[1] - r[3], 0.});
+                if (off < nearest) nearest = off, part = &f;
+            }
+        if (part) return hit(state, *part, at, -1);
+    }
+    return std::nullopt;
 }
 
 std::optional<SceneCheck> takeoff_ceiling(const SceneGeometry& faces, const Profile& profile,
@@ -896,7 +972,12 @@ const SceneGeometry& RepairLoop::scene() {
 
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
+    // Missing floor is a hit like a wall, whichever comes first. The replay can't begin where the start has none.
+    const std::optional<MissingFloorHit> no_floor =
+        o_.missing_floor ? missing_floor(scene(), route_.profile.profile, *o_.missing_floor, candidate) : std::nullopt;
+    if (no_floor && no_floor->state == 0) return no_floor->check;
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
+    if (no_floor && (checked.feasible || !checked.tick || *checked.tick >= no_floor->state)) return no_floor->check;
     // A step taking off under a low ceiling: the replay sees the step stopped but blames another face (the take-off top
     // or the step's side) or a rise's swept box, so the take-off check names the ceiling, unless the replay failed
     // earlier. A top or underside: never deferred.

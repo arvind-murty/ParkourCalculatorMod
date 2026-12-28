@@ -106,6 +106,14 @@ struct Piece {
     std::array<bool, 2> closed{};    // a side face's: whether its lower and upper height edges are closed
 };
 
+// The states at which tick `tick`'s move at `phase` is held to a side of `face` bounded on `axis`: phase_states, or for
+// a floor edge, which nobody runs into, where the tick starts in front of it and where it ends past its end. That is
+// a Z face's corner whichever way the edge faces (user, 2026-12-27).
+std::vector<std::int64_t> held_states(const Face& face, std::int64_t tick, MovementPhase phase, Axis axis) {
+    if (!face.floor_edge) return phase_states(tick, phase, axis);
+    return {static_cast<int>(axis) == face.axis ? tick : tick + 1};
+}
+
 std::vector<Piece> pieces_of(const Face& face) {
     const double plane = face.plane;
     std::vector<Piece> out;
@@ -337,7 +345,7 @@ std::optional<Rehit> rehit_of(const ConstraintVariants& owner, const Face& face,
         const double u = position[bound.axis == Axis::x ? 0 : 2];
         if (static_cast<double>(bound.direction) * (u - bound.plane) > kEdgeTolerance) continue;  // beyond the edge
         const std::optional<std::int64_t> held = last_held(owner, face.name, bound);
-        const std::vector<std::int64_t> states = phase_states(hit, along, bound.axis);
+        const std::vector<std::int64_t> states = held_states(face, hit, along, bound.axis);
         const std::int64_t reads = *std::min_element(states.begin(), states.end());
         if (held && *held < reads && (!out || *held > out->held)) out = Rehit{t.face, bound, *held, reads};
     }
@@ -537,6 +545,16 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     while (k + 1 < stretches.size() && stretches[k].second <= hit) ++k;
     const std::int64_t begin = stretches.at(k).first, end = stretches.at(k).second;
     if (face.axis == 1) return {begin, end - 1, hit, false, false, {}};  // a top or underside: the hit's stretch
+    if (face.floor_edge) {  // the ticks on the ground of its top around the hit's, from the hit both ways
+        const auto grounded = [&](std::int64_t tick) {
+            const Interval& y = envelopes.phases.at(static_cast<std::size_t>(tick)).x.y;
+            return at_height(face, 0, y[0], y[1]);
+        };
+        std::int64_t lo = hit, hi = hit;
+        while (lo > 0 && grounded(lo - 1)) --lo;
+        while (hi + 1 < through && grounded(hi + 1)) ++hi;
+        return {lo, hi, hit, false, false, start_face};
+    }
     const auto stretch_end = [&](std::int64_t b) -> std::optional<std::int64_t> {  // of the stretch starting at b
         for (const auto& [sb, se] : stretches)
             if (sb == b) return se;
@@ -729,6 +747,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         for (int p = 0; p < 3; ++p) {
             const MovementPhase phase = kPhases[p];
             if (face.axis == 1 && p != 0) continue;  // only a Y move crosses a top or underside
+            if (face.floor_edge && p == 0) continue;  // a jump's rise leaves the top before it moves over the edge
             if (extra && (p != along || tick < lo || tick > hi)) continue;
             owner.check();
             owner.metric("phaseChecks");
@@ -780,7 +799,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 owner.metric("excludedPhases");
                 continue;
             }
-            const auto states_x = phase_states(tick, phase, Axis::x), states_z = phase_states(tick, phase, Axis::z);
+            const auto states_x = held_states(face, tick, phase, Axis::x),
+                       states_z = held_states(face, tick, phase, Axis::z);
             std::vector<std::pair<std::int64_t, std::vector<ConstraintRow>>> faces;
             std::vector<Rect> reachable_cover;
             for (const auto& r : reachable) reachable_cover.push_back(r.rect);
@@ -850,6 +870,10 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         GapNumbers numbers;
         for (std::int64_t tick = lo; tick <= hi; ++tick) {
             owner.check();
+            if (face.floor_edge) {  // feet off the top don't meet it
+                const auto [y_lo, y_hi] = range_of(along_move(tick), ConstraintMode::y);
+                if (active(face, pieces, kPhases[along], y_lo, y_hi).empty()) continue;
+            }
             const std::vector<FaceSide> now = openings_at(tick);
             const std::vector<std::int64_t> ordinals = numbers.next(now);
             const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
@@ -1023,16 +1047,16 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         return !interaction_reachability(envelopes, {rows, {}, {}}).ruled_out;
     };
     const std::string& face = item.faces->at(0);
+    const Face& hit_face = owner.geometry().face(face);
     // A side's bounds on the one position where tick k's move along `axis` starts.
     auto corner_rows = [&](std::int64_t side, std::int64_t tick, MovementPhase move) {
         std::vector<ConstraintRow> rows;
         for (const SideBound& bound : side_at(item, side).bounds) {
-            const auto states = phase_states(tick, move, bound.axis);
+            const auto states = held_states(hit_face, tick, move, bound.axis);
             rows.push_back(owner.face_row(bound, *std::min_element(states.begin(), states.end()), face));
         }
         return canonical_rows(rows);
     };
-    const Face& hit_face = owner.geometry().face(face);
     const std::optional<Rehit> rehit =
         item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick, *item.hit_position) : std::nullopt;
     if (!item.stay_back) {
@@ -1074,7 +1098,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (std::int64_t s = rehit->held + 1; s <= rehit->reads; ++s)
             rows.push_back(owner.face_row(rehit->bound, s, face));
         const MovementPhase along = hit_face.axis == 0 ? MovementPhase::x : MovementPhase::z;
-        const std::vector<std::int64_t> lag = phase_states(0, along, rehit->bound.axis);
+        const std::vector<std::int64_t> lag = held_states(hit_face, 0, along, rehit->bound.axis);
         const std::int64_t offset = *std::min_element(lag.begin(), lag.end());
         const std::int64_t p = hit_face.axis == 0 ? 1 : 2;
         Spans spans;
@@ -1108,7 +1132,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             std::int64_t first = *own.front().t1;
             for (const ConstraintRow& r : own) first = std::min(first, *r.t1);
             for (std::int64_t s = *onto.held + 1; s < first; ++s)  // the move ending at state s, or the one starting there
-                if (beside(s - 1) || beside(s)) out.push_back(owner.face_row(own_bound(hit_face), s, face));
+                if ((!hit_face.floor_edge && beside(s - 1)) || beside(s)) out.push_back(owner.face_row(own_bound(hit_face), s, face));
             return out;
         };
         if (debug && onto.held)
@@ -1173,6 +1197,17 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             const std::vector<ConstraintRow> more = extension(rows);
             if (!more.empty()) paid += violation(owner, more, envelopes);
             add(joined(rows, more), spans_now(), paid, 1, std::numeric_limits<std::int64_t>::max());
+        }
+        // Already behind the wall when the stretch begins, and still at the hit: only a start that is open may be there.
+        if (owner.inputs().open_start && !hit_face.floor_edge) {
+            const SideBound own_side = own_bound(hit_face);
+            const auto [lo, hi] = range_of(envelopes.states.at(*item.begin), coordinate_mode(own_side.axis));
+            if (own_side.direction > 0 ? lo < own_side.plane : hi > own_side.plane) {
+                std::vector<ConstraintRow> behind;
+                for (std::int64_t t = *item.begin; t <= *item.hit_tick; ++t)
+                    behind.push_back(owner.face_row({own_side.axis, -own_side.direction, own_side.plane}, t, face));
+                add(behind, {}, violation(owner, behind, envelopes), 3, -1);  // tried last
+            }
         }
         std::optional<std::int64_t> h_side;
         for (std::size_t s = 0; s < item.sides->size(); ++s)

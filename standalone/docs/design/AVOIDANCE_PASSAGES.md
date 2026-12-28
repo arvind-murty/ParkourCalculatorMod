@@ -233,6 +233,26 @@ A segment wholly over or under the face emits no horizontal rows. Mixed
 horizontal/vertical and interleaved obstacles use the same representation, one
 encounter per hit face.
 
+### Missing floor
+
+A top that is no plain rectangle leaves parts of the box around it without floor. A program held to one of the top's
+rectangles never meets them, and every program the search generates is. One held to the whole box can ask its repair to
+treat them as hits (`RepairOptions::missing_floor`; only the backward-search research does). Only the detection is
+special, the repair is a wall's:
+
+- Floor is needed where a grounded tick starts, since its Y move comes first. `missing_floor` (`search/repair`) finds the
+  first landing, run tick or step that starts over a missing part. It counts when it comes before the replay's own hit.
+- Each edge of the top beside a missing part is a wall just above and below the top's height
+  (`SceneGeometry::missing_floor`), so only feet on the top meet it: a jump passes over it. An end with no floor beyond
+  is closed. The hit is on the edge crossed by the tick before.
+- Nobody runs into such an edge, so both axes use a Z face's corner (`held_states`): stay back holds the start of every
+  grounded tick, never the state the player jumps from, and going past at tick k is in front of the edge at state k and past
+  its end at k + 1. The switch window is the ticks on the ground around the hit.
+- A player who lands on a missing part, or starts there, hits that part's own top: one way off per side.
+
+`VariantInputs::open_start` is for the same research: a program that may start anywhere its reach holds gets one more
+option per wall hit, already behind the wall from the stretch's first tick through the hit.
+
 ## Exact phase rows and conditional traversal
 
 `phase_states` (`constraints/avoidance`) owns the ordinary Y/X/Z state-coordinate handoffs:

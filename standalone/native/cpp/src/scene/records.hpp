@@ -161,13 +161,14 @@ PKC_RECORD(SceneClip);
 
 template <>
 struct EnumNames<SceneCheckReason> {
-    inline static constexpr std::array<std::pair<SceneCheckReason, std::string_view>, 6> values{{
+    inline static constexpr std::array<std::pair<SceneCheckReason, std::string_view>, 7> values{{
         {SceneCheckReason::initial_ladder_membership, "initial_ladder_membership"},
         {SceneCheckReason::ladder_cap_contract, "ladder_cap_contract"},
         {SceneCheckReason::scene_collision, "scene_collision"},
         {SceneCheckReason::scene_query, "scene_query"},
         {SceneCheckReason::takeoff_ceiling, "takeoff_ceiling"},
-        {SceneCheckReason::unplanned_step, "unplanned_step"}}};
+        {SceneCheckReason::unplanned_step, "unplanned_step"},
+        {SceneCheckReason::missing_floor, "missing_floor"}}};
 };
 
 PKC_RECORD(SceneCheck);

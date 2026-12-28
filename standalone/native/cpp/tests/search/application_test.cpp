@@ -1139,6 +1139,101 @@ TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired
     }
 }
 
+// An L-shaped start top (cover x -.3..5.3 by z -.3..1.3 and x -.3..1.3 by z -.3..5.3) with a goal past it. The program
+// runs four ticks on it, held to the box around the L, and jumps.
+struct OnAnL {
+    Scene scene;
+    Program program;
+    std::string top;
+};
+OnAnL on_an_l() {
+    Object request = flat_request();
+    put(request, "geometryBounds", json("[-10, -5, -10, 20, 12, 20]"));
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[0, 0, 0, 5, 1, 1]]},
+                                    {"id": "arm", "boxes": [[0, 0, 1, 1, 1, 5]]},
+                                    {"id": "goal", "boxes": [[1, -1, 4, 5, 0, 9]]}])"));
+    put(request, "initial", json(R"({"yaw": 0, "position": [1.2, 1, 1.1], "velocity": [0, -0.0784000015258789, 0]})"));
+    Scene scene = prepare_scene(object(request));
+    const std::string top = scene_geometry(scene).block_top("start").name, goal = scene_geometry(scene).block_top("goal").name;
+    Program program = test::generated(scene, {{false, top}, {false, top}, {false, top}, {false, top}, {true, goal}});
+    std::vector<ConstraintRow> kept;
+    for (const ConstraintRow& r : program.profile.position_constraints)
+        if (r.name != std::string("contact:region") || *r.t1 > 4) kept.push_back(r);
+    program.profile.position_constraints = kept;
+    program.profile.constraint_owners = std::vector<std::int64_t>(kept.size(), program.profile.duration);
+    return {std::move(scene), std::move(program), top};
+}
+Candidate at_positions(std::vector<std::array<double, 2>> positions) {
+    Candidate out;
+    out.positions = std::move(positions);
+    return out;
+}
+
+TEST(MissingFloorTests, OnlyWhereAGroundedTickStartsIsFloorNeeded) {
+    const OnAnL l = on_an_l();
+    const SceneGeometry& geometry = scene_geometry(l.scene);
+    // Grounded ticks 0 to 3; the jump is tick 4. Its start may be over the notch.
+    EXPECT_FALSE(missing_floor(geometry, l.program.profile, l.top, at_positions({{.9, .9}, {1, 1}, {1.1, 1.1}, {1.2, 1.2}, {1.5, 1.5}})));
+    // Round the corner in one tick, over the notch: both ticks start on floor.
+    EXPECT_FALSE(missing_floor(geometry, l.program.profile, l.top, at_positions({{.9, .9}, {1.2, 1.4}, {1.4, 1.2}, {1.6, 1.2}, {1.8, 1.2}})));
+    // Tick 2 starts over it, out of the arm across x 1.3.
+    const std::optional<MissingFloorHit> hit =
+        missing_floor(geometry, l.program.profile, l.top, at_positions({{.9, 1.5}, {1.2, 1.6}, {1.5, 1.7}, {1.8, 1.8}, {2, 2}}));
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(2, hit->state);
+    EXPECT_EQ(std::optional<std::int64_t>(1), hit->check.tick);
+    EXPECT_EQ(std::optional<std::string>(l.top + " floor X-#1"), hit->check.face);
+    EXPECT_NEAR(1.3, (*hit->check.position)[0], 1e-3);
+    // Standing there from the first tick on: no edge was crossed.
+    const std::optional<MissingFloorHit> there =
+        missing_floor(geometry, l.program.profile, l.top, at_positions({{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}}));
+    ASSERT_TRUE(there);
+    EXPECT_EQ(std::optional<std::string>(l.top + " floor missing#1"), there->check.face);
+    EXPECT_EQ(std::optional<std::int64_t>(0), there->check.tick);
+}
+
+// The solver's own ways past the notch's edge: stay back holds the start of every grounded tick and no later state; go
+// past at tick k is in front of the edge at state k and past its end at k + 1, a Z face's corner though this is an X edge.
+TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
+    const OnAnL l = on_an_l();
+    const auto geometry = std::shared_ptr<const SceneGeometry>(std::shared_ptr<void>(), &scene_geometry(l.scene));
+    const Preparation ready = gate_prepare(l.scene, *geometry, l.program, false);
+    Model model = analysis_model(ready, compile_coefficients(coefficient_request(ready.route, ready.plan)));
+    VariantInputs inputs;
+    inputs.route = ready.route;
+    inputs.profile = variant_profile(l.program.profile);
+    inputs.geometry = geometry;
+    inputs.through = l.program.profile.duration;
+    inputs.envelopes = reachable_envelopes(model, ready.vertical.y, std::nullopt);
+    inputs.envelopes.model = std::move(model);
+    inputs.reference = std::vector<std::array<double, 2>>(static_cast<std::size_t>(inputs.through) + 1, {1.2, 1.5});
+    inputs.start_face = l.top;
+    const std::string edge = l.top + " floor X-#1";
+    ConstraintVariants owner(std::move(inputs), Obstacles{{0, edge, 1, {1.3, 1., 1.5}}}, nullptr);
+    std::vector<std::int64_t> back;
+    std::set<std::int64_t> past;
+    while (const std::optional<Variant> way = owner.next()) {
+        std::map<ConstraintMode, std::vector<std::int64_t>> states;
+        for (const ConstraintRow& r : way->rows) {
+            states[r.mode].push_back(*r.t1);
+            EXPECT_EQ(Comparison::less_equal, r.cmp);
+            EXPECT_NEAR(1.3 - kSolverMargin, r.rhs, 1e-6);
+        }
+        if (!states.count(ConstraintMode::z)) {
+            back = states[ConstraintMode::x];
+            continue;
+        }
+        ASSERT_EQ(1u, states[ConstraintMode::x].size());
+        ASSERT_EQ(1u, states[ConstraintMode::z].size());
+        EXPECT_EQ(states[ConstraintMode::x][0] + 1, states[ConstraintMode::z][0]);
+        past.insert(states[ConstraintMode::x][0]);
+    }
+    for (std::int64_t state : back) EXPECT_LE(state, 3) << "the jump's start needs no floor";
+    EXPECT_FALSE(back.empty());
+    EXPECT_TRUE(past.count(1));
+    for (std::int64_t tick : past) EXPECT_LE(tick, 3);
+}
+
 // `runs` run ticks on the start top, then a jump past the end of a tall wall onto a goal behind it. The wall faces -z at
 // z 0.7 and ends at x 0.3; the player starts beside its end, in front of it. The jump's first tick is tick `runs`.
 struct PastTheEnd {

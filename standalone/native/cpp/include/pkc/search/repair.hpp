@@ -32,6 +32,16 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
 // step rises from the take-off box, so the ceiling stops the step. None: no case takes off under a ceiling.
 std::optional<SceneCheck> takeoff_ceiling(const SceneGeometry& faces, const Profile& profile,
                                           const Candidate& candidate, const VerticalCheck& vertical);
+// The first state at which a landing, a run tick or a step stands on no part of its top (SceneGeometry::missing_floor),
+// as a hit: on the low wall of the edge crossed by the tick before it when that one stood on the same top, else, for a
+// player who arrives there, on the missing part itself. `tick` is the movement hit. A grounded start stands on
+// `start_top`. None: every one has floor.
+struct MissingFloorHit {
+    std::int64_t state = 0;
+    SceneCheck check;
+};
+std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
+                                             const std::string& start_top, const Candidate& candidate);
 
 struct RepairScope {
     std::string solve_identity;
@@ -81,6 +91,9 @@ struct RepairOptions {
     // A clip the next movement repairs is accepted (its switch window reaches past the program's end): every solve but
     // the route's final arrival, with a generator (it reads the program's reach).
     bool defer_last_movement = false;
+    // Set, a grounded tick that starts where its top has no floor is a hit too (missing_floor), for a program held to the
+    // box around a top's rectangles: the top the program starts on. A program held to one rectangle never has one.
+    std::optional<std::string> missing_floor;
     // The frame-end re-solve: the route is a chosen witness's branch, so the loop starts at it and the generator only
     // builds its hit nodes, never the program's route variants the witness already chose among.
     bool fixed_branch = false;

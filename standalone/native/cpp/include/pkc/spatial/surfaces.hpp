@@ -93,6 +93,10 @@ struct Face {
     // of this top's (a ground step's decision point is up to one air tick off the top, then a jump tick). The
     // generators' own height and reach tests stay exact; this only skips tops no step can reach.
     std::vector<const Face*> step_neighbours;
+    // An edge of a top over missing floor, stood up as a wall so low that only feet on the top meet it
+    // (SceneGeometry::floor_edges). It is crossed between two ticks' starts, not run into: floor is needed only where a
+    // grounded tick starts.
+    bool floor_edge = false;
 };
 
 enum class FaceTableKind { ceiling, landing, reach, walk_off };
@@ -221,6 +225,15 @@ public:
     const std::shared_ptr<const Trace>& free_trace(double feet, bool jumping) const;
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
+    // The parts of the box around a top's cover that the cover leaves out, where the player has no floor. `edges`: a low
+    // wall on each edge of the top beside one, facing the floor (Face::floor_edge), closed at an end with no floor
+    // beyond. `tops`: one top per connected part, its edges only those with floor beyond, for a player who lands there.
+    // Found by name like any face, but in no list, reach table or table id: only a repair that asks for missing floor
+    // (RepairOptions::missing_floor) meets them. Null for a top that is one rectangle.
+    struct MissingFloor {
+        std::vector<Face> edges, tops;
+    };
+    const MissingFloor* missing_floor(const std::string& top) const;
     const Face* face_by_id(const std::string& id) const;
     // The top face holding a block's top. Anchors, the start and the goal are declared as blocks and are assumed to
     // sit on different faces, each face possibly merged but never split; same-face anchors may be supported later.
@@ -238,6 +251,7 @@ public:
 private:
     void build_faces();
     void build_properties();  // each face's edges with their sides and walls, and its touching faces
+    void build_missing_floor();
     void build_reach();       // each top's step neighbours and reachable-faces table (spatial/reach.cpp)
     // The reachable-faces table of a flight from `launch` with the feet at `feet`, given the plain jump's and the
     // walk-off's vertical replays from those feet.
@@ -257,6 +271,8 @@ private:
     std::array<std::vector<const Face*>, 6> contact_faces_;        // into faces_
     std::map<std::string, std::pair<std::size_t, std::size_t>> by_name_, by_id_;  // (direction, index)
     std::map<std::string, FaceTable> reach_;                       // by launch top
+    std::map<std::string, MissingFloor> missing_floor_;            // by top
+    std::map<std::string, const Face*> missing_by_name_;           // into missing_floor_
     std::vector<Projected> projected_;                             // every face, for table_at
     double lowest_top_ = 0.;                                       // the lowest top's plane, for table_at
     // Pretend faces' tables by (face, feet), built on first use (the search is single-threaded; nodes stay put).

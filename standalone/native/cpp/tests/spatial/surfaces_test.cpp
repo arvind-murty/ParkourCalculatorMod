@@ -236,6 +236,33 @@ TEST(WaysOffTests, ANotchIsOneWayBoundedOnEverySide) {
               way_texts(ways_off(you)));
 }
 
+TEST(MissingFloorTests, AnLsNotchHasALowWallPerInnerEdge) {
+    // L: cover x -.3..3.3 by z -.3..1.3 and x -.3..1.3 by z -.3..3.3. The notch's edges face the floor at x 1.3 and z 1.3.
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [0, 0, 1, 1, 1, 3]]"));
+    const SceneGeometry::MissingFloor* missing = geometry.missing_floor("b0+b1");
+    ASSERT_TRUE(missing);
+    ASSERT_EQ(2u, missing->edges.size());
+    const Face& x = geometry.face("b0+b1 floor X-#1");
+    EXPECT_TRUE(x.floor_edge);
+    EXPECT_NEAR(1.3, x.plane, 1e-6);
+    EXPECT_EQ(-1, x.sign);
+    // The low end has floor round it (z below 1.3), the high one is the top's own end.
+    EXPECT_EQ((Openings{{"Z <= 1.3000"}}), openings_at(x, 1.));
+    EXPECT_EQ((Openings{{"X <= 1.3000"}}), openings_at(geometry.face("b0+b1 floor Z-#1"), 1.));
+    // Feet off the top don't meet it.
+    EXPECT_TRUE(openings_at(x, 1.42).empty());
+    EXPECT_TRUE(openings_at(x, .9).empty());
+    // Landing in the notch: back onto either arm.
+    ASSERT_EQ(1u, missing->tops.size());
+    EXPECT_EQ(sorted({{"X <= 1.3000"}, {"Z <= 1.3000"}}), way_texts(ways_off(missing->tops.front())));
+    // No list, reach table or id knows them.
+    for (const Face& f : geometry.all_faces()) EXPECT_FALSE(f.floor_edge) << f.name;
+}
+
+TEST(MissingFloorTests, APlainTopHasNone) {
+    EXPECT_FALSE(named(json("[[0, 0, 0, 3, 1, 1]]")).missing_floor("b0"));
+}
+
 TEST(WaysOffTests, AClosedEdgeIsNoWay) {
     // A taller neighbour clips a corner (cover less x >= .7, z <= .8): both clipped edges are closed at the plane.
     const SceneGeometry corner = named(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 3, 0.5]]"));
