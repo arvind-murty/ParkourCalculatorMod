@@ -480,6 +480,12 @@ std::vector<std::size_t> top_points(const std::vector<CandidateRank>& points, do
     return out;
 }
 
+// Whether a point that ranks `rank` could still be one of the top clean points, now `top` (best first). A point is ranked
+// before its later hits add rows, so only a clean one can rule it out.
+bool contends(const CandidateRank& rank, const std::vector<CandidateRank>& top) {
+    return top.empty() || (competitive(rank, top[0]) && !(top.size() == kKept && rank_less(top.back(), rank)));
+}
+
 // Whether a family point is one of its family's kKept best solved timings (hit or clean) that haven't failed; a point
 // outside a family (no meta, or no climb) always is.
 bool kept_timing(const RepairFamily* family, const std::optional<BranchMeta>& meta) {
@@ -628,6 +634,7 @@ private:
     Decision next_expansion() const;
     bool expand();
     std::vector<AcceptedVariant> top_clean() const;  // the bar's clean points, best first
+    std::vector<CandidateRank> top_ranks() const;    // their ranks
     // A corner to re-open: the hit point rounding it, which of its switches, and the rows each branch below it that asks
     // for it adds to its path.
     struct Reopening {
@@ -1351,15 +1358,13 @@ RepairLoop::Decision RepairLoop::next_expansion() const {
     // its descendants only add rows, so a dropped one cannot produce a clean point in the top points. The next to
     // expand is a candidate competing with the best point overall (clean or candidate), from the most recently expanded
     // node first (a DFS), best first.
-    std::vector<CandidateRank> top;
-    for (const AcceptedVariant& v : top_clean()) top.push_back(candidate_rank(v.best, sense()));
+    const std::vector<CandidateRank> top = top_ranks();
     Decision out;
     std::vector<std::pair<CandidateRank, std::size_t>> candidates;
     for (std::size_t i = 0; i < hit_points_.size(); ++i) {
         const HitPoint& p = hit_points_[i];
         if (p.serial || p.dropped) continue;
-        if (kept(p.meta) &&
-            (top.empty() || (competitive(p.rank, top[0]) && !(top.size() == kKept && rank_less(top.back(), p.rank)))))
+        if (kept(p.meta) && contends(p.rank, top))
             candidates.emplace_back(p.rank, i);
         else
             out.dropped.push_back(i);
@@ -1426,6 +1431,12 @@ std::vector<AcceptedVariant> RepairLoop::top_clean() const {
     return out;
 }
 
+std::vector<CandidateRank> RepairLoop::top_ranks() const {
+    std::vector<CandidateRank> out;
+    for (const AcceptedVariant& v : top_clean()) out.push_back(candidate_rank(v.best, sense()));
+    return out;
+}
+
 std::optional<RepairLoop::Reopening> RepairLoop::next_reopening() const {
     // A corner with ticks the climb left untried (note_untried) is asked for again when a hit below it turned out to need
     // an earlier one (user, 2026-12-27): no branch round it is clean, whatever its timing, and one of the ways past a hit
@@ -1486,10 +1497,10 @@ std::optional<RepairLoop::Reopening> RepairLoop::next_reopening() const {
 
 bool RepairLoop::reopen() {
     // Climb back from the corner's timing after all, now with the rows of the branches that ask for it on: its held
-    // earlier ticks, the nearest first, while they compete with the family's best on their own rows. Those that have a
-    // path are queued as any climbed timing is, with their own rows only, up to the first whose corner isn't tight, where
-    // the climb now ends. Nothing is changed before all solves are done, so a run that ends in one asks again when it is
-    // resumed.
+    // earlier ticks, the nearest first, while they could still be a top clean point on their own rows (contends): the
+    // family's better timings that failed are no competition (user, 2026-12-28). Those that have a path are queued as any
+    // climbed timing is, with their own rows only, up to the first whose corner isn't tight, where the climb now ends.
+    // Nothing is changed before all solves are done, so a run that ends in one asks again when it is resumed.
     while (const std::optional<Reopening> found = next_reopening()) {
         const HitPoint& corner = hit_points_[found->point];
         const std::string name = corner.meta->family;
@@ -1498,9 +1509,7 @@ bool RepairLoop::reopen() {
         const auto at = static_cast<std::int64_t>(found->at);
         std::vector<std::int64_t> switches = timing.switches;
         std::vector<Member*> opened;
-        CandidateRank best_rank = timing.rank.value();
-        for (const auto& m : f.points)
-            if (m->rank && rank_less(*m->rank, best_rank)) best_rank = *m->rank;
+        const std::vector<CandidateRank> top = top_ranks();
         Array reserves;  // for the debug event
         for (bool tight = true; tight;) {
             --switches[found->at];
@@ -1510,7 +1519,7 @@ bool RepairLoop::reopen() {
             for (const RepairBranch& b : earlier->held)
                 if (const std::optional<RouteBest> best = solve_unchecked(b.rows, b.warm_yaw))
                     if (const CandidateRank rank = candidate_rank(*best, sense()); !own || rank_less(rank, *own)) own = rank;
-            const bool competes = own && competitive(*own, best_rank);
+            const bool competes = own && contends(*own, top);
             bool path = false;
             // The later hit can come sooner by as many ticks as the corner does.
             const std::int64_t sooner = timing.switches[found->at] - switches[found->at];

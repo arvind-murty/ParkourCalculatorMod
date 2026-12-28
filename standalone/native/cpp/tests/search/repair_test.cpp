@@ -1249,6 +1249,7 @@ struct Corners {
     using Ticks = std::vector<std::int64_t>;
     std::vector<double> half{.2, .6};
     std::function<std::optional<Rounded>(const Ticks&)> path;
+    std::optional<double> low_end;  // the way past the first wall's Z- end instead, which meets no other wall
     std::int64_t later = 5;  // the tick the walls after the first are hit at
     double push = 1.;        // the model's acceleration, which bounds the reach
     std::int64_t solves = 1000;
@@ -1294,6 +1295,12 @@ struct Corners {
         }
         return out;
     }
+    bool past_low_end(const Value& constraints) const {
+        const std::vector<ConstraintRow> rows = constraint_rows_from_value(constraints);
+        return low_end && std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow& r) {
+                   return r.mode == ConstraintMode::z && std::abs(r.rhs + half[0] + .3) < .01;
+               });
+    }
     void run(const Value& resume_state = kNull) {
         const std::unique_ptr<ConstraintVariants> root =
             source(is_null(resume_state) ? kNull : key(resume_state, "constraintGeneration"));
@@ -1310,7 +1317,7 @@ struct Corners {
             if (std::string(kind) == "reopen") reopenings.push_back(object(std::move(fields)));
         };
         o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
-            for (std::size_t k = 0; k < half.size(); ++k)
+            for (std::size_t k = 0; k < half.size() && !past_low_end(last); ++k)
                 if (!avoids(last, static_cast<int>(k))) {
                     Clip hit = near_side(static_cast<int>(k));
                     hit.tick = k ? later : 3;
@@ -1322,7 +1329,10 @@ struct Corners {
             ++requests;
             last = key(request, "constraints");
             const std::optional<Ticks> ticks = rounds(last);
-            const std::optional<Rounded> found = ticks && !confirmation ? path(*ticks) : std::nullopt;
+            const std::optional<Rounded> found = confirmation         ? std::nullopt
+                                                 : ticks              ? path(*ticks)
+                                                 : past_low_end(last) ? std::optional<Rounded>(Rounded{*low_end})
+                                                                      : std::nullopt;
             if (ticks && !confirmation) asked.push_back(*ticks);
             if (!found) return json(kUnknown);
             Object answer = fields(confirm ? relaxed_answer(found->value, std::to_string(requests), true)
@@ -1492,11 +1502,11 @@ TEST(ReopenTests, TheClimbBackSkipsATickWithoutAPathAndGoesOnWhileTight) {
 
 TEST(ReopenTests, TheNextHitMayComeSoonerByAsManyTicksAsTheCorner) {
     // The generator rounds wall 1 at tick 1 at the earliest, and nothing gets past it. Asking for tick 2, a tick
-    // sooner, tries wall 1 a tick sooner too, at 0; no tick below 3 asks for that.
+    // sooner, tries wall 1 a tick sooner too, at 0; no tick below 3 asks for that. Tick 1 has no path by itself.
     Corners c;
     c.path = [&](const Corners::Ticks& t) -> std::optional<Rounded> {
-        if (t.size() == 1) return Rounded{t[0] == 3 ? 10. : t[0] == 2 ? 9.9 : 5.};
-        return std::nullopt;
+        if (t.size() > 1 || t[0] == 1) return std::nullopt;
+        return Rounded{t[0] == 3 ? 10. : t[0] == 2 ? 9.9 : 5.};
     };
     c.run();
     EXPECT_EQ(0, c.times({3, 0}));
@@ -1505,8 +1515,8 @@ TEST(ReopenTests, TheNextHitMayComeSoonerByAsManyTicksAsTheCorner) {
     EXPECT_FALSE(c.repaired({1}));
 }
 
-TEST(ReopenTests, ATickMoreThanTheGapBehindIsNoReserve) {
-    // Tick 2 has the only path past wall 1 but is 0.4 behind 3 by itself: not solved with wall 1's rows, nor opened.
+TEST(ReopenTests, ATickThatFailedRulesNoOtherOneOut) {
+    // Tick 2 has the only path past wall 1 and is 0.4 behind 3 by itself. 3 has failed, so 2 is opened all the same.
     Corners c;
     c.path = [](const Corners::Ticks& t) -> std::optional<Rounded> {
         if (t.size() == 1) return Rounded{t[0] == 3 ? 10. : t[0] == 2 ? 9.6 : 5.};
@@ -1514,11 +1524,64 @@ TEST(ReopenTests, ATickMoreThanTheGapBehindIsNoReserve) {
         return std::nullopt;
     };
     c.run();
-    EXPECT_FALSE(c.clean());
+    ASSERT_TRUE(c.clean());
+    EXPECT_EQ(9.5, objective_of(c.result));
+    EXPECT_EQ(std::vector<std::int64_t>{2}, c.opened());
+}
+
+TEST(ReopenTests, ACleanRouteRulesOutATickMoreThanTheGapBehindIt) {
+    // As above, with a clean route past wall 0's other end. 0.35 ahead of tick 2, 2 isn't solved with wall 1's rows, nor
+    // opened; 0.2 behind it, 2 is opened, though it's still 0.4 behind 3.
+    for (const double other : {9.95, 9.4}) {
+        SCOPED_TRACE(other);
+        const bool out = other > 9.6;
+        Corners c;
+        c.low_end = other;
+        c.path = [](const Corners::Ticks& t) -> std::optional<Rounded> {
+            if (t.size() == 1) return Rounded{t[0] == 3 ? 10. : t[0] == 2 ? 9.6 : 5.};
+            if (t[0] == 2) return Rounded{9.5};
+            return std::nullopt;
+        };
+        c.run();
+        EXPECT_EQ(out ? 9.95 : 9.5, objective_of(c.result));
+        EXPECT_EQ(out ? std::vector<std::int64_t>{} : std::vector<std::int64_t>{2}, c.opened());
+        EXPECT_EQ(out ? 1 : 2, c.times({2}));
+        EXPECT_EQ(!out, c.repaired({2}));
+        EXPECT_EQ(1u, c.reopenings.size()) << "asked once";
+    }
+}
+
+TEST(ReopenTests, ACleanTightRouteRulesOutAnEarlierTickMoreThanTheGapBehindIt) {
+    // The clean route below tick 3 (9.9) is tight at the corner, but tick 2 (9.5) can't catch up with it.
+    Corners c;
+    c.path = [](const Corners::Ticks& t) -> std::optional<Rounded> {
+        if (t.size() == 1) return Rounded{t[0] == 3 ? 10. : t[0] == 2 ? 9.5 : 5.};
+        return t[0] == 2 ? Rounded{9.4} : Rounded{9.9, true};
+    };
+    c.run();
+    EXPECT_EQ(9.9, objective_of(c.result));
     EXPECT_TRUE(c.opened().empty());
-    EXPECT_EQ(1, c.times({2}));
-    EXPECT_FALSE(c.repaired({2}));
-    EXPECT_EQ(1u, c.reopenings.size()) << "asked once";
+    EXPECT_EQ(1u, c.reopenings.size());
+}
+
+TEST(ReopenTests, WithNothingCleanTheClimbBackEndsAtATickWithoutAPath) {
+    // Ticks 2 and 1 fall further and further behind 3, which failed, and stay tight: both are opened. Unless 1 has no
+    // path by itself: then it isn't tried with wall 1's rows either.
+    for (const bool path : {true, false}) {
+        SCOPED_TRACE(path);
+        Corners c;
+        c.path = [&](const Corners::Ticks& t) -> std::optional<Rounded> {
+            if (t[0] == 1 && !path) return std::nullopt;
+            if (t.size() == 1) return Rounded{t[0] == 3 ? 10. : t[0] == 2 ? 9.5 : t[0] == 1 ? 9. : 5.};
+            if (t[0] == 2) return Rounded{9.4, true};
+            if (t[0] == 1) return Rounded{8.9, true};
+            return std::nullopt;
+        };
+        c.run();
+        EXPECT_EQ(9.4, objective_of(c.result));
+        EXPECT_EQ(path ? (std::vector<std::int64_t>{2, 1}) : std::vector<std::int64_t>{2}, c.opened());
+        EXPECT_EQ(path, c.repaired({1}));
+    }
 }
 
 TEST(ReopenTests, TheOpenedTickTakesOverTheShortcut) {

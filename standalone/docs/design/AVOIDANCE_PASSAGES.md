@@ -423,7 +423,9 @@ asked for again when either
 - a top clean point below it is tight at the corner.
 
 The most recently expanded corner is asked first. Its held earlier ticks are solved nearest
-first, by themselves while they compete with the family's best (0.3), then with the asking ways' rows
+first, by themselves while they could still be among the top points (`contends`, the decision point's rule: a timing is
+ranked before its later hits add rows, so only a clean point rules it out, never a better timing that failed; without a
+clean point none is), then with the asking ways' rows
 on, at their ticks or up to as many ticks sooner as the corner is. Those with a path are
 queued as any climbed timing is, with their own rows only, up to the first that isn't tight,
 where the climb now ends. These solves see no scene check. A timing none of whose branches
