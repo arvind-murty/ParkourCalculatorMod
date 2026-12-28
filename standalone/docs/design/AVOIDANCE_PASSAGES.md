@@ -408,6 +408,27 @@ recently expanded node first, best first; one node runs at a time, and the loop 
 when no candidate is left. Without a clean point every hit point is a candidate, so
 expansion goes on until a subtree yields one or none is left.
 
+Before the loop ends, a corner whose shortcut a later hit overtook is **re-opened**
+(`RepairLoop::reopen`; user, 2026-12-27). The climb skips an earlier tick of a corner when the player
+isn't tight in front of the hit face there: rounding the corner sooner can't help that path. It
+can help once a later hit adds its rows, as the player stays in front of the first face through
+the corner's tick. So the climbed timing keeps the switch as a shortcut (`RepairMember::shortcuts`), and it's
+asked for again when either
+
+- no branch through the timing is clean, and one of the ways past a hit below it that have no
+  path (`HitPoint::blocked`: solved without one, or ruled out by the node's reach) works against the corner
+  (`opposes_corner`): it asks the player beyond the hit face, or further past the corner's end
+  than the corner does; or
+- a top clean point below it is tight at the corner.
+
+The most recently expanded corner is asked first. Its held earlier ticks are solved nearest
+first, by themselves while they compete with the timing (0.3), then with the asking ways' rows
+on, at their ticks or up to as many ticks sooner as the corner is. Those with a path are
+queued as any climbed timing is, with their own rows only, up to the first that isn't tight,
+which takes over the shortcut. These solves see no scene check. A timing none of whose branches
+is clean or was dropped has `failed` and leaves its place among its family's best 3. A frame-end re-solve
+re-opens nothing.
+
 Faces no solve touches never get items: the optimum without them bounds every variant, so they can be
 ignored safely. Partial combinations are screened by intervals only, because every
 branch is solved and the solve is the relaxation check. Up-front enumeration of every
@@ -424,8 +445,8 @@ unrelated movement/wall-hit domain settings keep their separate meanings.
 The frontier saves a selected option before interruptible analysis, publishes a
 complete expansion atomically and retains untried siblings. The repair tree's hit
 points and running node (with its generator cursor) survive JSON/checkpoint
-persistence (repair state version 8: `hitPoints` with their solved paths, `node`,
-`expansionDue`); ephemeral
+persistence (repair state version 9: `hitPoints` with their solved paths, `node`,
+`expansionDue`, which a corner still to re-open sets too); ephemeral
 infinity-containing envelopes are rebuilt. A running node or a due expansion counts
 as pending in outcome classification.
 Completed exact requests are not dispatched again unless explicitly retrying
@@ -441,7 +462,7 @@ leg) `solve_contact_branches` solves a family's first arrival (its start), then 
 held variants one switch input away from its best point (only the later one for a
 `forward` family, or for a switch whose hit-face rows the best point's solve keeps more
 than `kSideSlack` (1e-3) from binding: that switch does not bind, so an earlier one
-cannot do better), until neither neighbour improves; a family without a feasible
+cannot do better, unless a later hit asks for one: [re-opening](#the-repair-tree)), until neither neighbour improves; a family without a feasible
 point visits its next held point in arrival order, and an unknown outcome counts as
 infeasible; a hit point ranks by its objective. Variants never visited are counted as
 `heldUnsolved`. A family of a repair node is keyed with that node and climbs
@@ -522,13 +543,13 @@ options built (`optionsBuilt`), taken (`optionLeaves`), ruled out when taken
 The state also lists what those counts summarize: `encounterLog` holds each
 prepared encounter's sides, possible, covered and vertical-clear phases and the
 sides its reachability screen excluded at each phase; `droppedOptions` holds each duplicate
-option with its rows; a `screenExclusions` entry for a rejected option
+and each ruled-out option with its rows; a `screenExclusions` entry for a rejected option
 names the item it assigned, the option rows and the passage.
 Timings distinguish preparation, generation and conditional analysis; inclusive
 times overlap. `avoidanceMetrics` combines the root's, the finished nodes' and the
 running node's metrics, and counts the tree: `hitPoints`, `repairNodes` (expanded hit
 points), `droppedHits` (dropped unexpanded), `repeatedHits` (pruned repeats of a path's
-hit) and `heldUnsolved`.
+hit), `heldUnsolved`, and once a corner was asked for again `reopenedTimings` and `reopenSolves`.
 `tools.profiling` records conditional propagation/relaxation screen calls, copies/persistence,
 solver wrappers/workers and instrumentation overhead. Do not exhaust a lazy
 catalogue just to count its hypothetical size.

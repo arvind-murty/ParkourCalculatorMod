@@ -1021,6 +1021,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         EncounterOption option;
     };
     std::vector<Built> built;
+    std::vector<DroppedOption> dropped;  // logged once the build is whole: an interrupted one runs again
     const bool debug = static_cast<bool>(owner.inputs().debug);
     Object debug_fields;  // the encounter debug event's build-specific fields
     auto add = [&](const std::vector<ConstraintRow>& rows, Spans spans, double cost, int sides, std::int64_t switch_at,
@@ -1247,6 +1248,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (std::size_t c = 0; c < corners.size(); ++c) {
             if (checks[c].ruled_out) {
                 owner.metric("optionsRuledOut");
+                dropped.push_back({*item.faces, {*item.begin, *item.end}, DropReason::ruled_out, corners[c].rows});
                 if (debug)
                     ruled_out.push_back(object({{"tick", integer_value(corners[c].at / 3)},
                                                 {"direction", integer_value(corners[c].direction)},
@@ -1310,6 +1312,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (auto& f : debug_fields) fields.push_back(std::move(f));
         owner.inputs().debug("encounter", std::move(fields));
     }
+    auto& log = owner.mutable_state().dropped_options;
+    log.insert(log.end(), std::make_move_iterator(dropped.begin()), std::make_move_iterator(dropped.end()));
     std::vector<EncounterOption> out;
     for (auto& b : built) out.push_back(std::move(b.option));
     return out;
@@ -1349,6 +1353,8 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
         }
         if (interaction_reachability(envelopes, {next.rows, {}, {}}).ruled_out) {
             owner.metric("optionsRuledOut");
+            state.dropped_options.push_back(
+                {*item.faces, {*item.begin, *item.end}, DropReason::ruled_out, next.rows});
             leaf(next, "ruled_out");
             continue;
         }

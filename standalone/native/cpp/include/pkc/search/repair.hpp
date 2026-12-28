@@ -46,7 +46,7 @@ std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const P
 struct RepairScope {
     std::string solve_identity;
     SolvePolicy solve_policy;
-    std::int64_t assembly_version = 14;
+    std::int64_t assembly_version = 15;
 };
 
 // The route fields a compatible repair cannot change; retimed profiles and added constraints are checked separately.
@@ -68,7 +68,7 @@ struct RepairContextPolicy {
 struct RepairContextScope {
     std::optional<RepairScope> scope;
     RepairContextPolicy solve_policy;
-    std::int64_t avoidance_policy = 14;
+    std::int64_t avoidance_policy = 15;
 };
 
 struct RepairContext {
@@ -190,6 +190,11 @@ inline constexpr double kSideSlack = 1e-3;
 // How far inside its bound `positions` (per state, [x, z]) keep a horizontal row; negative when they break it.
 double row_slack(const ConstraintRow& row, const std::vector<std::array<double, 2>>& positions);
 
+// Whether one of the `added` rows works against a corner, so that rounding it earlier can help: it asks the player
+// beyond the hit face (`hit`, the rows holding them in front of it) or further past the corner's end than `past` does.
+bool opposes_corner(const std::vector<ConstraintRow>& added, const std::vector<ConstraintRow>& hit,
+                    const std::vector<ConstraintRow>& past);
+
 // One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
 struct RepairMember {
     std::vector<std::int64_t> switches;
@@ -197,6 +202,10 @@ struct RepairMember {
     std::optional<CandidateRank> rank;
     std::optional<double> objective;
     std::vector<std::int64_t> slack;  // the switches (by index) whose hit-face rows its best solve left slack
+    // The slack switches the climb stopped at with an earlier tick held, and those of them already re-opened: a later
+    // hit's rows can make one bind after all (RepairLoop::reopen).
+    std::vector<std::int64_t> shortcuts, reopened;
+    bool failed = false;  // no branch through it is clean or still open: it takes none of the family's kept places
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;
     std::vector<std::string> keys;
@@ -233,6 +242,8 @@ struct HitPoint {
     CandidateRank rank;
     std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded
     bool dropped = false;                // a decision point dropped it unexpanded
+    // The branches past its hit that have no path, by all their rows: solved without one, or ruled out before a solve.
+    std::vector<std::vector<ConstraintRow>> blocked;
 };
 
 // A pruned hit: the same face, tick and cover rectangle again in one path, so the repair did not move it.
@@ -264,9 +275,10 @@ struct CompletedBranch {
     std::optional<std::vector<AttemptCertificate>> certificates;
 };
 
-// What the repair loop did: its queue, tree and logs. `expansion_due`: a decision point would still expand a hit point.
+// What the repair loop did: its queue, tree and logs. `expansion_due`: a decision point would still expand a hit point
+// or re-open a corner.
 struct RepairLog {
-    std::int64_t version = 8;
+    std::int64_t version = 9;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;
     std::vector<RepeatedHit> repeated_hits;

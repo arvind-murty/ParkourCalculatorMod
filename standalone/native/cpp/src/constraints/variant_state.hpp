@@ -165,7 +165,7 @@ struct EncounterLogEntry {
     std::vector<std::array<std::int64_t, 2>> excluded_faces, vertical_clear;
 };
 
-enum class DropReason { dominated, duplicate };
+enum class DropReason { dominated, duplicate, ruled_out };  // ruled out: the reach on its path never meets its rows
 
 // An encounter option the walk dropped, and why.
 struct DroppedOption {
@@ -217,8 +217,10 @@ namespace pkc::codec {
 
 template <>
 struct EnumNames<DropReason> {
-    inline static constexpr std::array<std::pair<DropReason, std::string_view>, 2> values{{
-        {DropReason::dominated, "dominated"}, {DropReason::duplicate, "duplicate"}}};
+    inline static constexpr std::array<std::pair<DropReason, std::string_view>, 3> values{{
+        {DropReason::dominated, "dominated"},
+        {DropReason::duplicate, "duplicate"},
+        {DropReason::ruled_out, "ruled_out"}}};
 };
 
 PKC_RECORD(Obstacle);
