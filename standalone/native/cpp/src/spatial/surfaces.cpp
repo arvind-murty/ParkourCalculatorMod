@@ -441,7 +441,91 @@ void SceneGeometry::build_faces() {
         for (const Face& f : faces_[d])
             if (!f.regions.empty()) contact_faces_[d].push_back(&f);
     build_properties();
+    build_missing_floor();
     build_reach();
+}
+
+void SceneGeometry::build_missing_floor() {
+    constexpr double kLow = 1e-3;     // a floor edge's height either way: less than any retained height above a top
+    constexpr double kBeside = .01;   // past an edge's end or line, wider than kEdgeTolerance
+    for (const Face& top : faces_[direction(1, 1)]) {
+        if (top.cover.size() < 2) continue;
+        Rect box = top.cover.front();
+        for (const Rect& r : top.cover)
+            box = {min_of(box[0], r[0]), min_of(box[1], r[1]), max_of(box[2], r[2]), max_of(box[3], r[3])};
+        const auto on_floor = [&](double x, double z) {
+            return std::any_of(top.cover.begin(), top.cover.end(),
+                               [&](const Rect& r) { return r[0] < x && x < r[2] && r[1] < z && z < r[3]; });
+        };
+        const auto outer = [&](const Edge& e) {  // on the box itself: past it there is nothing to go round
+            const std::size_t side = (e.axis == 0 ? 0 : 1) + (e.sign > 0 ? 2 : 0);
+            return std::fabs(e.coordinate - box[side]) <= kEdgeTolerance;
+        };
+        MissingFloor missing;
+        std::map<std::string, int> count;
+        for (const Edge& e : top.edges) {
+            if (outer(e)) continue;
+            static const char* const kSides[2][2] = {{" floor X+", " floor X-"}, {" floor Z+", " floor Z-"}};
+            Face wall;
+            wall.floor_edge = true;
+            wall.name = top.name + kSides[e.axis == 0 ? 0 : 1][e.sign > 0];
+            wall.name += "#" + std::to_string(++count[wall.name]);
+            wall.axis = e.axis;
+            wall.sign = -e.sign;  // toward the floor
+            wall.plane = e.coordinate;
+            // An end is a way past when there is floor beyond it on the missing side of the line.
+            const auto closed = [&](double end, double way) {
+                const double across = e.coordinate + static_cast<double>(e.sign) * kBeside, along = end + way * kBeside;
+                return e.axis == 0 ? !on_floor(across, along) : !on_floor(along, across);
+            };
+            const bool lo = closed(e.lo, -1.), hi = closed(e.hi, 1.);
+            const double under = top.plane - kLow, over = top.plane + kLow;
+            wall.cover = {e.axis == 0 ? Rect{under, e.lo, over, e.hi} : Rect{e.lo, under, e.hi, over}};
+            wall.closed = {e.axis == 0 ? std::array<bool, 4>{true, lo, true, hi} : std::array<bool, 4>{lo, true, hi, true}};
+            missing.edges.push_back(std::move(wall));
+        }
+        // The parts left out, as the cells of the cover's own lines.
+        std::vector<double> xs, zs;
+        for (const Rect& r : top.cover) {
+            xs.insert(xs.end(), {r[0], r[2]});
+            zs.insert(zs.end(), {r[1], r[3]});
+        }
+        xs = sorted_set(xs);
+        zs = sorted_set(zs);
+        std::vector<Fragment> cells;
+        for (std::size_t i = 0; i + 1 < xs.size(); ++i)
+            for (std::size_t j = 0; j + 1 < zs.size(); ++j)
+                if (!thin(xs[i + 1] - xs[i]) && !thin(zs[j + 1] - zs[j]) &&
+                    !on_floor((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2))
+                    cells.push_back({0, {xs[i], zs[j], xs[i + 1], zs[j + 1]}});
+        for (auto& [cover_rects, _] : components(cells)) {
+            Face part;
+            part.name = top.name + " floor missing#" + std::to_string(missing.tops.size() + 1);
+            part.axis = 1;
+            part.sign = 1;
+            part.plane = top.plane;
+            part.cover = maximal_rectangles(cover_rects);
+            part.closed.assign(part.cover.size(), {});
+            for (Edge& e : pkc::edges(part))
+                if (!outer(e)) part.edges.push_back(std::move(e));
+            missing.tops.push_back(std::move(part));
+        }
+        if (missing.edges.empty()) continue;
+        MissingFloor& kept = missing_floor_.emplace(top.name, std::move(missing)).first->second;
+        const auto line = [](const Face& f) {  // [x0, z0, x1, z1]
+            const auto [y0, y1, lo, hi] = side_extent(f, 0);
+            return f.axis == 0 ? Rect{f.plane, lo, f.plane, hi} : Rect{lo, f.plane, hi, f.plane};
+        };
+        for (Face& a : kept.edges)
+            for (const Face& b : kept.edges) {
+                const Rect p = line(a), q = line(b);
+                if (&a != &b && thin(std::max(p[0], q[0]) - std::min(p[2], q[2])) &&
+                    thin(std::max(p[1], q[1]) - std::min(p[3], q[3])))
+                    a.touching.push_back(&b);
+            }
+        for (const Face& f : kept.edges) missing_by_name_.emplace(f.name, &f);
+        for (const Face& f : kept.tops) missing_by_name_.emplace(f.name, &f);
+    }
 }
 
 namespace {
@@ -555,7 +639,14 @@ const std::vector<const Face*>& SceneGeometry::contact_faces(int axis, std::int6
 
 const Face* SceneGeometry::find_face(const std::string& name) const {
     const auto found = by_name_.find(name);
-    return found == by_name_.end() ? nullptr : &faces_[found->second.first][found->second.second];
+    if (found != by_name_.end()) return &faces_[found->second.first][found->second.second];
+    const auto missing = missing_by_name_.find(name);
+    return missing == missing_by_name_.end() ? nullptr : missing->second;
+}
+
+const SceneGeometry::MissingFloor* SceneGeometry::missing_floor(const std::string& top) const {
+    const auto found = missing_floor_.find(top);
+    return found == missing_floor_.end() ? nullptr : &found->second;
 }
 
 const Face& SceneGeometry::face(const std::string& name) const {

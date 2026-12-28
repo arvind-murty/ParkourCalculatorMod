@@ -890,8 +890,86 @@ Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOpti
     return out;
 }
 
+namespace {
+
+Value backward_report(const BackwardSearchResult& result, const Settings& settings) {
+    const Ending& ending = result.search.ending;
+    const NumericalStatus status = result.best                                         ? NumericalStatus::feasible
+                                   : ending.termination == Termination::cancelled ? NumericalStatus::cancelled
+                                                                                  : NumericalStatus::unknown;
+    WorkCounts work;
+    for (const char* name : {"solverCalls", "workerLaunches", "frameEnds", "frameEndRejections", "frameEndIpoptCalls"}) work[name] = 0;
+    for (const auto& [name, n] : result.work.counts.items) work[name] = n;
+    if (settings.max_solver_calls) work["maxSolverCalls"] = *settings.max_solver_calls;
+    Object report{{"status", codec::encode(status)},
+                  {"termination", codec::encode(ending.termination)},
+                  {"best", codec::encode(result.best)},
+                  {"searchState", kNull},
+                  {"backwardSearch", backward::to_value(result.search)},
+                  {"task", codec::encode(result.task)},
+                  {"faces", codec::encode(scene_geometry(result.task.scene).all_faces())},
+                  {"work", codec::encode(work)},
+                  {"elapsedSeconds", real(result.elapsed_seconds)},
+                  {"compiler", codec::encode(result.compiler)},
+                  {"backend", text("backward_v1")},
+                  {"coverageProven", boolean(false)},
+                  {"objectiveOptimalityProven", boolean(false)},
+                  {"minimumTicksProven", boolean(false)},
+                  {"routeGeneration", kNull}};
+    if (ending.message) put(report, "message", text(*ending.message));
+    return object(std::move(report));
+}
+
+// The backward search over the task (search/backward), on the run's time, solver calls and cancellation.
+BackwardSearchResult search_backward_routes(Run& run, const SearchTask& task, const Settings& settings) {
+    const double started = seconds_now();
+    SearchWork work(settings.max_solver_calls, started + settings.seconds);
+    const auto unless_cancelled = [&run] {
+        if (run.cancelled()) throw Timeout(Termination::cancelled);
+    };
+    RelaxedServices relaxed;
+    relaxed.full = run.full_solve();
+    relaxed.cancelled = [&run] { return run.cancelled(); };
+    relaxed.answer = [](const std::string&, const std::string&) -> const NumericalResult* { return nullptr; };
+    relaxed.remember = [](const std::string&, const std::string&, const NumericalResult&) {};
+    if (run.options.alarm_fraction) relaxed.alarm_fraction = *run.options.alarm_fraction;
+    backward::BackwardServices services;
+    services.check = [&] { unless_cancelled(), work.check(); };
+    services.before_solve = [&] { unless_cancelled(), work.before_solve(); };
+    services.allowed = [&task](const Program& program) { return within_caps(task.caps, program); };
+    services.full_strength = [&](const Problem& problem) {
+        NumericalResult result =
+            relaxed_dispatch(problem, work_only() ? INFINITY : kFrameEndSeconds, false, DispatchMode::full_strength, {}, relaxed);
+        work.count("frameEnds");
+        work.count("frameEndRejections", !result.feasible);
+        work.count("workerLaunches", result.worker_launched);
+        work.count("frameEndIpoptCalls", result.worker_launched);
+        return result;
+    };
+    const std::vector<std::string> anchors = build_guides(task.scene, task.goal, settings.anchor_policy).anchors;
+    BackwardSearchResult out;
+    out.search = backward::search_backward(task.scene, anchors, {}, services);
+    if (const auto& route = out.search.route) {
+        RouteBest best;
+        best.candidate = route->candidate;
+        best.plan = route->plan;
+        best.route = route->route;
+        out.best = Incumbent{std::make_shared<Program>(commit_arrival(route->program, best, &route->program)),
+                             {anchors.front(), anchors.back()},
+                             std::move(best)};
+    }
+    out.task = task;
+    out.work = work.summary();
+    out.compiler = run.counted.summary();
+    out.elapsed_seconds = seconds_now() - started;
+    return out;
+}
+
+}  // namespace
+
 Value to_value(const CaseSearchResult& result, const Settings& settings) {
     if (const auto* search = std::get_if<EventSearchResult>(&result)) return event_report(*search, settings);
+    if (const auto* search = std::get_if<BackwardSearchResult>(&result)) return backward_report(*search, settings);
     const auto& stopped = std::get<InterruptedSearchResult>(result);
     const bool cancelled = stopped.ending.termination == Termination::cancelled;
     Object report{{"status", codec::encode(cancelled ? NumericalStatus::cancelled : NumericalStatus::unknown)},
@@ -911,9 +989,13 @@ Value to_value(const CaseSearchResult& result, const Settings& settings) {
     return object(std::move(report));
 }
 
-// The checkpoint route search for a run with an initial-jump domain.
+// The route search the run asks for (SolveCaseOptions::search).
 CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
                             const std::optional<CheckpointIdentity>& checkpoint_identity) {
+    if (run.options.search == SearchDirection::backward) {
+        const WorkOnlyMode mode(settings.work_only);
+        return search_backward_routes(run, task, settings);
+    }
     const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
     const auto unfinished = [&](Ending ending) {
@@ -1076,6 +1158,9 @@ SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& option
     const Object& fixture = fields(fixture_value);
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not supported");
+    if (options.search == SearchDirection::backward &&
+        (options.save_progress || options.load_resume_state || options.records || options.debug))
+        throw std::invalid_argument("The backward search has no progress to save or resume, no records and no debug events");
     const SearchTask task = prepare_search_task(fixture_value);
     const CheckpointIdentity identity{task.caps.initial_jump_inputs};
     const Settings settings = prepare_search_settings(fixture_value, options, task);
@@ -1089,9 +1174,12 @@ SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& option
     CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
     std::vector<WitnessReplay> validation;
     auto* search = std::get_if<EventSearchResult>(&result);
-    if (search && search->state.best) {
+    const auto* backward_search = std::get_if<BackwardSearchResult>(&result);
+    const std::optional<Incumbent> none;
+    const std::optional<Incumbent>& best = search ? search->state.best : backward_search ? backward_search->best : none;
+    if (best) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
-        const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best->witness);
+        const WitnessReplay checked = replay_witness(search ? search->state.task.scene : task.scene, best->witness);
         validation.push_back(checked);
         if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");

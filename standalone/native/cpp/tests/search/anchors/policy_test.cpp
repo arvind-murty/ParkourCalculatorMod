@@ -1369,6 +1369,7 @@ std::set<Transfer> generated_transfers(const Scene& s, const Program& root, cons
     c.program = std::make_shared<const Program>(root);
     c.state = boundary_state(root);
     c.scene = std::make_shared<const GenerationScene>(s);
+    c.any_start = true;
     c.launch = a.launch_of(root);
     const EntryKey own = face_key(a.takeoff_launch(root).value());
     std::set<Transfer> out;
@@ -1419,6 +1420,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
+        c.any_start = true;
         c.launch = AnchorScene(s).launch_of(p);
         std::vector<MovementChoice> out;
         for (const auto& kind : kinds)

@@ -130,13 +130,6 @@ struct SiblingGroup {
     std::vector<SolvedSibling> solutions, kept;
 };
 
-// A ranked group whose solutions had different guides, for the solve's state: only those with the furthest one were
-// ranked (rank_group).
-struct MixedGuides {
-    std::string sibling;
-    std::vector<std::tuple<std::string, std::string>> guides;  // each solution's node and its guide's face
-};
-
 // Programs waiting to be taken, the smallest key first and equal keys in the order they were added. A key is set once
 // (PriorityHook): it reads only the program and its frame's span start, which stay the same while the program waits.
 using ProgramQueue = std::multimap<PriorityKey, Program>;
@@ -162,7 +155,6 @@ struct Continuation {  // persistent_programs' state
     std::optional<Program> node_in_flight;  // its member being solved
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
-    std::optional<std::vector<MixedGuides>> mixed_guides;
 };
 
 struct GenerationReport {  // the frontier's progress, rewritten at each update
@@ -232,8 +224,8 @@ private:
     Program take_ready();  // the first ready program, whose node stays alive until the next restore
     void take_group();     // the first waiting program and every other one with its sibling key
     bool check_member();   // checks the group's next member; false when the search stops in its solve
-    // Keeps the group's competitive solutions that no faster landing beats, best first. The others are held behind them,
-    // or dropped when a competitive one was beaten.
+    // Of the group's solutions with each guide, keeps the competitive ones that no faster landing beats, best first. The
+    // others with that guide are held behind them, or dropped when a competitive one was beaten.
     void rank_group();
     // Drops a solved landing (O14) and what waits on it; `event` says what beat it or what it waited on.
     void drop(const SolvedSibling& landing, FateEvent event);

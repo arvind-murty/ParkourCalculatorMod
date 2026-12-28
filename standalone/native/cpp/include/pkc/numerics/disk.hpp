@@ -212,7 +212,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
                                  const std::function<void(const Candidate& candidate)>& on_incumbent,
                                  const RelaxedServices& services);
 
-// The numerical result of an answer Clarabel decided; `started` is seconds_now()'s clock.
+// The numerical result of a relaxed dispatch or post-alarm pipeline answer; `started` is seconds_now()'s clock.
 NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
                                const std::optional<Candidate>& candidate, NumericalTermination termination,
                                const std::optional<std::string>& solver_status,

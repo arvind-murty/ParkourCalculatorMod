@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tools.profiling.trace import face_text, rows_text
 
-KINDS = ('solve', 'confirmation', 'climb', 'walk', 'decision', 'encounter', 'option')
+KINDS = ('solve', 'confirmation', 'climb', 'reopen', 'walk', 'decision', 'encounter', 'option')
 AXES = 'XYZ'
 PHASES = ('Y', 'X', 'Z')  # a phase index's move: 3 * tick + this index
 
@@ -165,6 +165,19 @@ def climb_lines(event, states):
     return lines
 
 
+def reopen_lines(event, states):
+    lines = [f'  family {short(event["family"])}, hit point {short(event["hitPoint"])} at switches {event["switches"]}, '
+             f'switch {event["switch"]}']
+    lines += [f'  asked by {named_rows(rows)}' for rows in event['added']]
+    for r in event['reserves']:
+        alone = f'{rank_text(r["rank"])}{"" if r["competes"] else ", too far behind"}' if r['rank'] else 'no path'
+        then = ('' if not r['competes'] else
+                ', no path past the hit' if not r['path'] else f', {"tight" if r["tight"] else "loose"} past the hit')
+        lines.append(f'  switches {r["switches"]}: {alone}{then}')
+    lines.append(f'  opens {event["opened"] or "none"}')
+    return lines
+
+
 def walk_lines(event, states):
     lines = []
     for i, p in enumerate(event['order'], 1):
@@ -223,8 +236,12 @@ def option_lines(event, states):
     return [f'  {", ".join(map(face_text, event["faces"]))}: {event["fate"]}: {named_rows(event["rows"])}']
 
 
-LINES = dict(solve=solve_lines, confirmation=confirmation_lines, climb=climb_lines, walk=walk_lines,
-             decision=decision_lines, encounter=encounter_lines, option=option_lines)
+LINES = dict(solve=solve_lines, confirmation=confirmation_lines, climb=climb_lines, reopen=reopen_lines,
+             walk=walk_lines, decision=decision_lines, encounter=encounter_lines, option=option_lines)
+
+
+def rows_of(event):
+    return event.get('rows', []) + [row for rows in event.get('added', []) for row in rows]
 
 
 def faces_of(event):
@@ -234,13 +251,13 @@ def faces_of(event):
             names.add(hit['face'])
     for p in event.get('candidates', []) + event.get('dropped', []):
         names.add(p['hit']['face'])
-    for row in event.get('rows', []):
+    for row in rows_of(event):
         names.add(row.get('name', '').partition(':')[2])
     return names
 
 
 def ticks_of(event):
-    ticks = {r['t1'] for r in event.get('rows', [])}
+    ticks = {r['t1'] for r in rows_of(event)}
     for hit in (event.get('hit'), event.get('sceneCheck')):
         if hit and hit.get('tick') is not None:
             ticks.add(hit['tick'])

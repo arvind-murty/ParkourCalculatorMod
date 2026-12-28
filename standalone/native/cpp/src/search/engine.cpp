@@ -135,7 +135,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.geometry = scene.collision_scene;
     repair.faces = scene.geometry;
     repair.resume_state = program.repair_state;
-    repair.repair_scope = RepairScope{identity, policy, 14};
+    repair.repair_scope = RepairScope{identity, policy};
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;
     repair.on_progress = hooks.on_progress;

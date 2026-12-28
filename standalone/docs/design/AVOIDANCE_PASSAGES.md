@@ -90,7 +90,12 @@ Z face, Y for a top or underside). The options (`build_options`):
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
-  first. A corner family is one opening, named by its place on the face wherever the hit
+  first. H at k is where tick k-1's A move ended: made with the face at the player's height, it
+  stayed in front, or it went through the opening and that is an earlier corner. Made above or below the
+  face it could cross the plane anywhere and has no corner of its own, so tick k's corner then holds E's
+  bounds alone (user, 2026-12-28), and has no hit rows. A Z face's player still short of the
+  end at k comes down on the block's top, a hit of its own. At tick 0 and at a missing floor's
+  edge H is always held. A corner family is one opening, named by its place on the face wherever the hit
   is: past the low end (`direction` -1), past the high end (1) or a gap (0, numbered by
   `ordinal`). At each tick it sits in that opening at the
   height of that tick's A move, so an end that moves as the player rises over one of
@@ -232,6 +237,26 @@ requirements decide whether another exit face is needed.
 A segment wholly over or under the face emits no horizontal rows. Mixed
 horizontal/vertical and interleaved obstacles use the same representation, one
 encounter per hit face.
+
+### Missing floor
+
+A top that is no plain rectangle leaves parts of the box around it without floor. A program held to one of the top's
+rectangles never meets them, and every program the search generates is. One held to the whole box can ask its repair to
+treat them as hits (`RepairOptions::missing_floor`; only the backward-search research does). Only the detection is
+special, the repair is a wall's:
+
+- Floor is needed where a grounded tick starts, since its Y move comes first. `missing_floor` (`search/repair`) finds the
+  first landing, run tick or step that starts over a missing part. It counts when it comes before the replay's own hit.
+- Each edge of the top beside a missing part is a wall just above and below the top's height
+  (`SceneGeometry::missing_floor`), so only feet on the top meet it: a jump passes over it. An end with no floor beyond
+  is closed. The hit is on the edge crossed by the tick before.
+- Nobody runs into such an edge, so both axes use a Z face's corner (`held_states`): stay back holds the start of every
+  grounded tick, never the state the player jumps from, and going past at tick k is in front of the edge at state k and past
+  its end at k + 1. The switch window is the ticks on the ground around the hit.
+- A player who lands on a missing part, or starts there, hits that part's own top: one way off per side.
+
+`VariantInputs::open_start` is for the same research: a program that may start anywhere its reach holds gets one more
+option per wall hit, already behind the wall from the stretch's first tick through the hit.
 
 ## Exact phase rows and conditional traversal
 
@@ -388,6 +413,30 @@ recently expanded node first, best first; one node runs at a time, and the loop 
 when no candidate is left. Without a clean point every hit point is a candidate, so
 expansion goes on until a subtree yields one or none is left.
 
+Before the loop ends, a corner a later hit needs sooner is **re-opened**
+(`RepairLoop::reopen`; user, 2026-12-27). The climb leaves the ticks before the earliest one it solved
+untried, as the player isn't tight in front of the hit face there or it ranks below the best:
+rounding the corner sooner can't help that path. It
+can help once a later hit adds its rows, as the player stays in front of the first face through
+the corner's tick. So that timing keeps the switch (`RepairMember::untried`), and it's
+asked for again when either
+
+- no branch round the corner is clean, whatever its timing, and one of the ways past a hit below it that have no
+  path (`HitPoint::blocked`: solved without one, or ruled out by the node's reach) works against the corner
+  (`opposes_corner`): it asks the player beyond the hit face, or further past the corner's end
+  than the corner does; or
+- a top clean point below it is tight at the corner.
+
+The most recently expanded corner is asked first. Its held earlier ticks are solved nearest
+first, by themselves while they could still be among the top points (`contends`, the decision point's rule: a timing is
+ranked before its later hits add rows, so only a clean point rules it out, never a better timing that failed; without a
+clean point none is), then with the asking ways' rows
+on, at their ticks or up to as many ticks sooner as the corner is. Those with a path are
+queued as any climbed timing is, with their own rows only, up to the first that isn't tight,
+where the climb now ends. These solves see no scene check. A timing none of whose branches
+is clean or was dropped has `failed` and leaves its place among its family's best 3. A frame-end re-solve
+re-opens nothing.
+
 Faces no solve touches never get items: the optimum without them bounds every variant, so they can be
 ignored safely. Partial combinations are screened by intervals only, because every
 branch is solved and the solve is the relaxation check. Up-front enumeration of every
@@ -404,8 +453,8 @@ unrelated movement/wall-hit domain settings keep their separate meanings.
 The frontier saves a selected option before interruptible analysis, publishes a
 complete expansion atomically and retains untried siblings. The repair tree's hit
 points and running node (with its generator cursor) survive JSON/checkpoint
-persistence (repair state version 8: `hitPoints` with their solved paths, `node`,
-`expansionDue`); ephemeral
+persistence (repair state version 9: `hitPoints` with their solved paths, `node`,
+`expansionDue`, which a corner still to re-open sets too); ephemeral
 infinity-containing envelopes are rebuilt. A running node or a due expansion counts
 as pending in outcome classification.
 Completed exact requests are not dispatched again unless explicitly retrying
@@ -421,7 +470,7 @@ leg) `solve_contact_branches` solves a family's first arrival (its start), then 
 held variants one switch input away from its best point (only the later one for a
 `forward` family, or for a switch whose hit-face rows the best point's solve keeps more
 than `kSideSlack` (1e-3) from binding: that switch does not bind, so an earlier one
-cannot do better), until neither neighbour improves; a family without a feasible
+cannot do better, unless a later hit asks for one: [re-opening](#the-repair-tree)), until neither neighbour improves; a family without a feasible
 point visits its next held point in arrival order, and an unknown outcome counts as
 infeasible; a hit point ranks by its objective. Variants never visited are counted as
 `heldUnsolved`. A family of a repair node is keyed with that node and climbs
@@ -502,13 +551,13 @@ options built (`optionsBuilt`), taken (`optionLeaves`), ruled out when taken
 The state also lists what those counts summarize: `encounterLog` holds each
 prepared encounter's sides, possible, covered and vertical-clear phases and the
 sides its reachability screen excluded at each phase; `droppedOptions` holds each duplicate
-option with its rows; a `screenExclusions` entry for a rejected option
+and each ruled-out option with its rows; a `screenExclusions` entry for a rejected option
 names the item it assigned, the option rows and the passage.
 Timings distinguish preparation, generation and conditional analysis; inclusive
 times overlap. `avoidanceMetrics` combines the root's, the finished nodes' and the
 running node's metrics, and counts the tree: `hitPoints`, `repairNodes` (expanded hit
 points), `droppedHits` (dropped unexpanded), `repeatedHits` (pruned repeats of a path's
-hit) and `heldUnsolved`.
+hit), `heldUnsolved`, and once a corner was asked for again `reopenedTimings` and `reopenSolves`.
 `tools.profiling` records conditional propagation/relaxation screen calls, copies/persistence,
 solver wrappers/workers and instrumentation overhead. Do not exhaust a lazy
 catalogue just to count its hypothetical size.

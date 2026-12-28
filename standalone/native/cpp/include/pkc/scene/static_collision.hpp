@@ -45,7 +45,8 @@ enum class SceneCheckReason {
     scene_collision,
     scene_query,
     takeoff_ceiling,  // a low ceiling over a step's take-off (takeoff_ceiling, search/repair), not a replay result
-    unplanned_step
+    unplanned_step,
+    missing_floor  // a grounded tick that starts where its top has no floor (missing_floor, search/repair), not a replay result
 };
 
 struct SceneCheck {
@@ -67,8 +68,14 @@ struct SceneCheck {
     std::optional<std::string> deferred;
 };
 
+// A replay that can't begin: the player starts inside a solid, or grounded with no top under them.
+struct StartHasNoPlace : std::invalid_argument {
+    using std::invalid_argument::invalid_argument;
+};
+
 // The replay of `request` on `scene`, colliding with `geometry`'s face table (built from the scene's solids);
-// `seconds` is the budget left when the call starts. Invalid requests throw std::invalid_argument.
+// `seconds` is the budget left when the call starts. Invalid requests throw std::invalid_argument, StartHasNoPlace among
+// them.
 SceneCheck check_scene(const SceneGeometry& geometry, const CollisionScene& scene, const SceneCheckRequest& request,
                        std::optional<double> seconds);
 // The answer to one `sceneCheck` bridge message on the face table of its scene's solids.

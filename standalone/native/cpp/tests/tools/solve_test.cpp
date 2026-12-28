@@ -14,6 +14,7 @@
 #include "pkc/spatial/surfaces.hpp"
 #include "schema.hpp"
 #include "support/process.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -187,6 +188,25 @@ TEST(SolveToolTests, AResumedRunReachesTheUninterruptedBest) {
                                                                  "--resume", full});
     EXPECT_EQ(2, refused.code);
     EXPECT_NE(std::string::npos, refused.err.find("saved without --save-progress and cannot be resumed")) << refused.err;
+}
+
+TEST(SolveToolTests, SearchBackwardSavesAReport) {
+#ifndef PKC_NUMERICS_WORKER
+    GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
+#endif
+    test::TemporaryDirectory directory;
+    const std::string case_path = (directory.path() / "case.json").string(), report = (directory.path() / "report.json.gz").string();
+    write(case_path, object({{"request", object(test::flat_request())}, {"anchorSearch", test::json("{}")},
+                             {"settings", test::json(R"({"work_only": true})")}}));
+    const Value native = solved({"--search", "backward", "--input", case_path, "--output", report}, report);
+    EXPECT_FALSE(is_null(key(key(native, "result"), "best")));
+    EXPECT_FALSE(is_null(key(key(native, "result"), "backwardSearch")));
+    EXPECT_TRUE(is_truthy(key(items(key(native, "validation")).at(0), "passed")));
+    for (const std::vector<std::string>& more : {std::vector<std::string>{"--save-progress"}, {"--records", "r.jsonl"}, {"--resume", report}, {"--search", "sideways"}}) {
+        std::vector<std::string> arguments{"--search", "backward", "--input", case_path, "--output", (directory.path() / "other.json.gz").string()};
+        arguments.insert(arguments.end(), more.begin(), more.end());
+        EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, arguments).code) << more.front();
+    }
 }
 
 }  // namespace

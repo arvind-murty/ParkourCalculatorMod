@@ -179,7 +179,7 @@ bool StaticScene::occupied(const Aabb& point, const FaceLists& faces) const {
 
 Vector StaticScene::start(const Vector& p, const FaceLists& faces) const {
     if (!contains_box(bounds_, body(point_region(p)))) fail("Player starts outside scene bounds");
-    if (inside(p, faces)) fail("Player starts inside a solid");
+    if (inside(p, faces)) throw StartHasNoPlace("Player starts inside a solid");
     return p;
 }
 
@@ -442,7 +442,7 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
     Vector point = scene.start(first, launch ? geometry.reachable(launch->name).reach_faces : scene.every_face());
     if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
         return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
-    if (expected_ground[0] && !scene.ladder(point) && !launch) fail("Scene check: no top under the start point");
+    if (expected_ground[0] && !scene.ladder(point) && !launch) throw StartHasNoPlace("Scene check: no top under the start point");
     // Set while the flight leaves a pretend face (a retained-height step's, from its case contact): `launch` is then
     // that face and its table is the one from the retained height.
     std::optional<Launch> pretend;

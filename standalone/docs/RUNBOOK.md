@@ -84,6 +84,9 @@ python -B -m tools.profiling.trace runs/<run-name>
 python -B -m tools.profiling.trace /path/to/report.json.gz --output /path/to/dir
 ```
 
+Add `--search backward` to solve from the goal back ([backward search](design/BACKWARD_SEARCH.md)); it takes `--seconds` and
+`--max-solver-calls` but none of the options below.
+
 Add `--records` to also write the [search records](design/SEARCH_RECORDS.md) of every checked candidate to
 `records.jsonl`, and check them against the run with `python -B -m tools.profiling.records RUN/records.jsonl
 RUN/report.json.gz`. Add `--debug` for the [debug events](design/SEARCH_RECORDS.md#debug-events) too (every repair
@@ -99,6 +102,7 @@ ignores its own `seconds`). `pkc_report` prints a saved report as JSON.
 build/native/cpp/pkc_solve --input cases/real11/physical-anchors.json --output /path/to/report.json.gz \
   [--resume /path/to/earlier.json.gz] [--save-progress] [--seconds S] [--max-solver-calls N] \
   [--records /path/to/records.jsonl [--debug]]
+build/native/cpp/pkc_solve --search backward --input CASE.json --output /path/to/report.json.gz [--seconds S] [--max-solver-calls N]
 build/native/cpp/pkc_report /path/to/report.json.gz [--output /path/to/report.json]
 ```
 

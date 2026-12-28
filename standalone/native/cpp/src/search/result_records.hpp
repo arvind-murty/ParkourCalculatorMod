@@ -352,6 +352,9 @@ void describe(R& m, V& v, RepairMember*) {
     v.req("rank", m.rank);
     v.req("objective", m.objective);
     v.req("slack", m.slack);
+    v.req("untried", m.untried);
+    v.req("reopened", m.reopened);
+    v.req("failed", m.failed);
     v.req("held", m.held);
     v.req("pending", m.pending);
     v.req("keys", m.keys);
@@ -381,6 +384,7 @@ void describe(R& p, V& v, HitPoint*) {
     v.req("rank", p.rank);
     v.req("serial", p.serial);
     v.req("dropped", p.dropped);
+    v.req("blocked", p.blocked);
 }
 
 template <class R, class V>

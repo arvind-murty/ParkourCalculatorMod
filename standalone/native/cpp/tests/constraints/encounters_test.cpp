@@ -2260,8 +2260,9 @@ TEST(EncounterTests, AHitOnAFaceAKeptCornerTurnedOntoHoldsItsSideFromThatCorner)
 }
 
 TEST(EncounterTests, ATurnedOntoSideIsHeldAtBothEndsOfAMoveAtTheFacesHeight) {
-    // As above, with the feet above B2's top (4) in ticks 2 and 3's moves: state 2, where tick 1's move ends, and state 4,
-    // where tick 4's starts, are held; state 3, between two moves above the face, is not.
+    // As above, with the feet above B2's top (4) in ticks 2 and 3's moves: state 2, where tick 1's move ends, is held;
+    // state 3, between two moves above the face, is not, nor state 4, where the corner starts: the player comes down to
+    // the face's height there, and past its end is enough.
     Args a = b1_and_b2(std::vector<double>{1.42, 1.42, 1.42, 4.5, 4.5, 1.42});
     a.turned = {{"b1 Z-", "b0+b1 X+"}};
     Source s;
@@ -2270,10 +2271,83 @@ TEST(EncounterTests, ATurnedOntoSideIsHeldAtBothEndsOfAMoveAtTheFacesHeight) {
     for (const Value& option : options_of(*node)) {
         if (!has(option, "family")) continue;
         EXPECT_EQ(4, as_int(items(key(option, "switches")).at(0)));
-        EXPECT_EQ((std::set<RowKey>{{"X", "GE", 2}, {"X", "GE", 4}, {"Z", "GE", 4}}), row_keys(option));
+        EXPECT_EQ((std::set<RowKey>{{"X", "GE", 2}, {"Z", "GE", 4}}), row_keys(option));
         ++corners;
     }
     EXPECT_EQ(1, corners);
+}
+
+// Each corner option's rows on a hit on `face` at `tick`, by its switch tick; the ends' or gap's options of one tick
+// joined. `hit_rows` collects the ticks whose corners hold the hit face's own side.
+std::map<std::int64_t, std::set<RowKey>> corner_rows_of(Args a, const char* face, std::int64_t tick,
+                                                        const std::array<double, 3>& position,
+                                                        std::set<std::int64_t>& hit_rows) {
+    a.obstacles = Obstacles{{0, face, tick, position}};
+    Source s = source(a);
+    std::map<std::int64_t, std::set<RowKey>> out;
+    for (const Value& option : options_of(s)) {
+        if (!has(option, "family")) continue;
+        const std::int64_t at = as_int(items(key(option, "switches")).at(0));
+        for (const RowKey& row : row_keys(option)) out[at].insert(row);
+        if (has(option, "hitRows") && !items(key(option, "hitRows")).empty()) hit_rows.insert(at);
+    }
+    return out;
+}
+
+TEST(EncounterTests, ACornerIsInFrontOnlyWhenTheMoveBeforeWasAtTheFacesHeight) {
+    // The player comes down beside a wall (top 3) and is at its height from tick 2's move on. Above it nothing keeps them
+    // in front of the face, so tick 2's corner only holds them past the end; tick 3's also in front, where tick 2's move
+    // ended. The same coming up beside a wall that hangs (bottom 3, reached with the feet at 1.2).
+    struct Case {
+        const char* name;
+        Box6 box;
+        std::vector<double> y;
+    };
+    for (const Case& c : {Case{"down", {0., 0., -.2, 1., 3., .2}, {4., 4., 3.5, 2.5, 2.5, 2.5}},
+                          Case{"up", {0., 3., -.2, 1., 6., .2}, {0., 0., .8, 1.6, 1.6, 1.6}}}) {
+        SCOPED_TRACE(c.name);
+        Args a;
+        a.n = 5;
+        a.friction = 0.;
+        a.y = c.y;
+        a.boxes = {c.box};
+        std::set<std::int64_t> in_front;
+        auto rows = corner_rows_of(a, "b0 X-", 2, {-.3, c.y[3], 0.}, in_front);
+        EXPECT_EQ((std::set<RowKey>{{"Z", "LE", 2}, {"Z", "GE", 2}}), rows[2]);
+        EXPECT_EQ((std::set<RowKey>{{"X", "LE", 3}, {"Z", "LE", 3}, {"Z", "GE", 3}}), rows[3]);
+        EXPECT_EQ(0u, rows.count(1));
+        EXPECT_EQ(0u, in_front.count(2));
+        EXPECT_EQ(1u, in_front.count(3));
+        // The Z- face: x moves before z, so past the end is a state later.
+        a.position = {.5, -1.};
+        a.boxes = {{.3, c.box[1], 0., .7, c.box[4], 1.}};
+        in_front.clear();
+        rows = corner_rows_of(a, "b0 Z-", 2, {.5, c.y[3], -.3}, in_front);
+        EXPECT_EQ((std::set<RowKey>{{"X", "LE", 3}, {"X", "GE", 3}}), rows[2]);
+        EXPECT_EQ((std::set<RowKey>{{"Z", "LE", 3}, {"X", "LE", 4}, {"X", "GE", 4}}), rows[3]);
+        EXPECT_EQ(0u, in_front.count(2));
+    }
+}
+
+TEST(EncounterTests, AGapThePlayerDropsIntoHoldsThemBetweenItsWallsOnly) {
+    // From above the wall (tops 2) into its gap (z 1.3-2.7) in tick 2: both walls' bounds, and x only from tick 3 on.
+    Args a = pillars({{0., 1., 2.}, {1., 3., .5}, {3., 4., 2.}}, {3., 3., 2.5, 1., 1., 1.}, 2.);
+    for (const std::int64_t t : {1, 2, 3}) hold(a, t, "Z", 1.8, 2.2);
+    std::set<std::int64_t> in_front;
+    auto rows = corner_rows_of(a, "b0+b1+b2 X-", 4, {-.3, 1., 2.8}, in_front);
+    EXPECT_EQ((std::set<RowKey>{{"Z", "LE", 2}, {"Z", "GE", 2}}), rows[2]);
+    EXPECT_EQ(1u, rows[3].count({"X", "LE", 3}));
+    EXPECT_EQ(1u, rows[4].count({"X", "LE", 4}));
+}
+
+TEST(EncounterTests, AFaceIsAtThePlayersHeightWhenAnyPartOfItIs) {
+    // Beside tall b0 all along, the player comes down to low b1's height (top 1) in tick 2: they had to stay in front of
+    // b0 before, so tick 2's corner holds them in front too.
+    Args a = pillars({{0., 1., 6.}, {1., 3., 1.}}, {1.6, 1.6, 1.4, .8, .8, .8}, .5);
+    std::set<std::int64_t> in_front;
+    auto rows = corner_rows_of(a, "b0+b1 X-", 2, {-.3, .8, .5}, in_front);
+    EXPECT_EQ(1u, rows[2].count({"X", "LE", 2}));
+    EXPECT_EQ(1u, in_front.count(2));
 }
 
 TEST(EncounterTests, StayingBackHoldsATurnedOntoSideBeforeItsOwnFirstRow) {

@@ -671,17 +671,21 @@ alternative entry); the solve report lists them under the decision's expansion.
 
 ## O13 — Only competitive siblings are expanded
 
-The solutions of a [sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups) share their inputs, contacts
-and faces, so only where they end tells them apart. Once every member is checked (`Frontier::rank_group`):
+The solutions of a [sibling group](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#sibling-groups) have the same inputs and the
+same landing, so they are compared by where on it they end. They can have launched from different faces and heights
+(user, 2026-12-27: "the pretend one just has the extra constraints. so this would be another type of variant"); each
+keeps its own path, constraints and wall checks. Inside a turnaround the rule is the same. Once every member is checked
+(`Frontier::rank_group`):
 
 - **Score** (`guide_distance`, `search/node`): the straight horizontal distance from one free tick past the solution's
   end (`decision_point` plus `decision_velocity`, the point its solve scored) to the nearest point of its guide's set.
   The free tick keeps a speed difference that a held last position hides (a walking step's, the blip family's). Its
   guide is its next anchor's set or, solved inside that anchor's turn (O5), the set of the anchor after it, judged at the
   solved position. The solves' own values are not compared: each solves toward its own aim.
-- **Different guides**: distances to different anchors do not compare. Only the solutions with the guide furthest along
-  the route are ranked; the others are held, however near. Each such group is logged in the frame's continuation
-  (`mixedGuides`: its sibling key, each solution's node and guide).
+- **Different guides**: distances to different anchors do not compare, so a solution is ranked, held and dropped only with
+  those that have its guide, as if each guide's solutions were a group of their own (user, 2026-12-27). Being
+  inside the turn is no advantage by itself: of two landings on Real11's b19, the one already inside b20's turn, aiming at
+  b22, lay further back and reached b20 a tick later than the one still aiming at b20.
 - **Cut**: every solution within `kCompetitiveGap` (0.3 blocks, the repair's gap) of the best is expanded, best first,
   with no limit on their number. A group with one solution is not ranked, and a program with no solve of its own (a
   turnaround's run tick) is always expanded.
@@ -691,9 +695,11 @@ and faces, so only where they end tells them apart. Once every member is checked
 - **Hold**: the others wait in `alternatives`, watching every expanded one (`behind`), unless a competitive one was beaten
   by a faster landing: then they go with it ([O14](#o14--a-landing-a-faster-one-beats-is-dropped)). They come back together once
   those branches died, are not solved again, and are ranked again among themselves. An expanded sibling's own fallbacks
-  come back before them, and they before their decision's unfit hops and backward moves: a held sibling counts as live
-  work at its node. A slower take-off waits for its kept transfers' own nodes, so for a held sibling with a program of
-  its own, but not for a held one that is another top point of a kept transfer's solve.
+  come back before them, also when the held one took more moves (its run-up stepped onto the next face where the other's
+  ran on): its reserve counts as deep as the shallowest of the group's expanded ones and itself. They come back before
+  their decision's unfit hops and backward moves: a held sibling counts as live work at its node. A slower take-off
+  waits for its kept transfers' own nodes, so for a held sibling with a program of its own, but not for a held one that
+  is another top point of a kept transfer's solve.
 - **Drop**: a validated group-end arrival below an expanded one drops them. They can no longer return, so they stop
   counting as live work: siblings can have different decisions, and the held one's own decision must not wait for it.
 - **Arrivals at an anchor** have no decision check, so the frame applies the same rule to them when it chooses
@@ -760,7 +766,7 @@ the search keeps what needs the guide plan or the frontier.
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_rectangle` (`movement/cases`) for landings and ceiling hits (`movement/generation`), and through `after_rectangle` for stepping cases' tops and undersides; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
-| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best, with a nearer guide than another's, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
+| O13 sibling cut | holds the solved siblings more than 0.3 blocks behind the best one with their guide, or ending like an expanded one | `guide_distance` (`search/node`), `competitive` (`search/ordered_route`) | `Frontier::rank_group`; also at a turnaround. An anchor's arrivals: `DfsSearch::rank_arrivals`, ranked by `witness_rank` |
 | O14 beaten landing | drops a solved landing whose spot a faster one on the same face can reach at least as fast, with what waits on it; not past a turnaround | `solved_landing`, `beaten_by` (`search/node`) | `Frontier::rank_group`, over `DfsState::landings`. An anchor's arrivals: `DfsSearch::drop_beaten` |
 
 ## Future work

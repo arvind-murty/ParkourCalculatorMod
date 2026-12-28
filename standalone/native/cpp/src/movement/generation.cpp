@@ -54,7 +54,7 @@ std::vector<T> concat(std::vector<T> a, const std::vector<T>& b) {
 bool enabled(const GenerationContext& context, MovementCase c) { return !context.cases || context.cases->count(c); }
 
 // The launch's transfer table, which every choice from a grounded state is read from (a grounded state is a transfer's
-// state 0, so its rows apply with no tick shift): the gate's, one per launch; without a gate (unit tests only), one
+// state 0, so its rows apply with no tick shift): the gate's, one per launch; without a gate (any_start), one
 // built into `own` from the context's own scene.
 const TransferTable& transfers(const GenerationContext& context, std::optional<TransferTable>& own) {
     if (context.gate) return context.gate->transfers(context.launch);
@@ -462,31 +462,6 @@ Rows edge_rows(const Face& face) {
 // The side an entry row crosses.
 AxisSide entered_side(const ConstraintRow& row) {
     return axis_side(row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::less_equal ? -1 : 1);
-}
-
-// A move's rows split into those holding the player on a face's rectangle (a contact's, a case's landing's or its
-// position after's; a corner's tangent rows share the underside's name but hold no rectangle) and every other row, and
-// the summed area of its rectangles.
-struct RectangleSplit {
-    Rows others;
-    std::map<std::int64_t, Region> held;  // by state
-    double size = 0;
-};
-
-RectangleSplit split_rectangles(const Profile& profile) {
-    std::set<std::int64_t> undersides;  // the states of the positions after under one
-    for (const CaseEvent& e : profile.case_events)
-        if (const Stepping s = stepping(e); s.after == After::underside) undersides.insert(s.state);
-    std::map<std::int64_t, Rows> rectangles;
-    RectangleSplit out;
-    for (const ConstraintRow& r : profile.position_constraints) {
-        const bool rectangle =
-            r.name == kContactRows || r.name == kLandingRows || r.name == region_rows(After::top) ||
-            (r.name == region_rows(After::underside) && undersides.count(r.t1.value()));
-        (rectangle ? rectangles[r.t1.value()] : out.others).push_back(r);
-    }
-    for (const auto& [state, rows] : rectangles) out.size += area(out.held[state] = rows_region(rows));
-    return out;
 }
 
 // One crossing the side release judges: its entry row (the row keeping the player outside the edge it crosses, or a
@@ -935,9 +910,28 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
     return dropped;
 }
 
+bool holds_rectangle(const Profile& profile, const ConstraintRow& row) {
+    if (row.name == kContactRows || row.name == kLandingRows || row.name == region_rows(After::top)) return true;
+    return row.name == region_rows(After::underside) &&
+           std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& e) {
+               const Stepping s = stepping(e);
+               return s.after == After::underside && s.state == row.t1;
+           });
+}
+
+RectangleSplit split_rectangles(const Profile& profile) {
+    std::map<std::int64_t, Rows> rectangles;
+    RectangleSplit out;
+    for (const ConstraintRow& r : profile.position_constraints)
+        (holds_rectangle(profile, r) ? rectangles[r.t1.value()] : out.others).push_back(r);
+    for (const auto& [state, rows] : rectangles) out.size += area(out.held[state] = rows_region(rows));
+    return out;
+}
+
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
     if (kind != MovementType::normal && kind != MovementType::stepping && kind != MovementType::ceiling)
         fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
+    if (!context.gate && !context.any_start) fail("Generation without a reachability gate needs any_start");
     // Every choice is built from a grounded state, from the launch's transfer table, and ends grounded (a ceiling hit,
     // grind or corner jump cancel is built whole), so nothing generates from mid-air: asking is a bug. Production
     // always has a launch (it is unset only after a ladder tick, which gives no choice).

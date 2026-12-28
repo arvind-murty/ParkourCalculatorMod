@@ -30,6 +30,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/node.hpp"
 #include "pkc/vertical.hpp"
 #include "gate_internal.hpp"
 #include "program_records.hpp"
@@ -103,6 +104,7 @@ GenerationContext landing_context(const Scene& scene, double feet = 1.2) {
         started.initial.position = {(r[0] + r[2]) / 2, feet, (r[1] + r[3]) / 2};
     }
     c.scene = std::make_shared<const GenerationScene>(started);
+    c.any_start = true;
     return c;
 }
 
@@ -166,11 +168,12 @@ TEST(ExposedTopTests, ALandingOnTheClippedLIsOneChoicePerRectangle) {
     EXPECT_EQ(std::set<Region>(floor.regions.begin(), floor.regions.end()), held);
     // The rectangles of one landing (same inputs) are variants of one move: one sibling key, one program each.
     const Program start = *landing_context(scene).program;
+    const AnchorScene anchors(scene);
     std::map<std::string, std::set<std::string>> landings;  // sibling key -> program keys
     for (const MovementChoice& choice : walk) {
         const std::optional<Program> program = append_choice(start, choice);
         ASSERT_TRUE(program);
-        landings[sibling_key(*program)].insert(program_key(*program));
+        landings[sibling_key(anchors, *program)].insert(program_key(*program));
     }
     EXPECT_TRUE(std::any_of(landings.begin(), landings.end(), [](const auto& l) { return l.second.size() == 2; }));
 }
@@ -304,6 +307,7 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     c.state = boundary_state(program);
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = !gate;
     c.launch = AnchorScene(scene).launch_of(program);
     return c;
 }

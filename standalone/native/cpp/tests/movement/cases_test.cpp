@@ -35,6 +35,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/node.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
 #include "scene/static_collision_internal.hpp"
@@ -104,6 +105,7 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = true;
     c.launch = AnchorScene(scene).launch_of(program);
     return c;
 }
@@ -200,6 +202,7 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     if (forward) turnaround = forward->point;
     if (turnaround) c.decision_point = std::vector<double>{(*turnaround)[0], (*turnaround)[1]};
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = true;
     c.launch = test::launch_at(scene);
     std::vector<Side> found;
     const SceneGeometry& geometry = scene_geometry(scene);
@@ -952,7 +955,7 @@ TEST(RowPartTests, EveryRowAStepGeneratesIsAVariantRow) {
 }
 
 // A step's choices of one move (its entry edges, corners, lower and position-after rectangles) are variants: they share
-// a sibling key; and over every program, the keys follow the content.
+// a sibling key; and over every program, the program keys follow the content.
 TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
     std::map<std::string, std::size_t> largest;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
@@ -964,19 +967,21 @@ TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
         for (const auto& [move, program] :
              case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case")))
             programs.push_back(program);
+        const AnchorScene anchors(scene);
         std::map<std::string, std::size_t> groups;
-        for (const Program& p : programs) largest[name] = std::max(largest[name], ++groups[sibling_key(p)]);
+        for (const Program& p : programs) largest[name] = std::max(largest[name], ++groups[sibling_key(anchors, p)]);
         const std::vector<std::string> disagreements = test::key_disagreements(programs);
         EXPECT_TRUE(disagreements.empty()) << disagreements.front();
     }
     // Entry edges (blip, blip-up) and corners (corner blip, corner blip-up) of one move; the other fixtures record one.
     for (const char* name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) EXPECT_GE(largest[name], 2u) << name;
     // A corner jump cancel's corners onto the open target (AFlushSeamIsNotACorner's scene).
-    const std::vector<Program> corners = test::stepping_case_programs(
-        array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]")}), MovementCase::corner_jump_cancel);
+    const Value solids = array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]")});
+    const std::vector<Program> corners = test::stepping_case_programs(solids, MovementCase::corner_jump_cancel);
+    const AnchorScene anchors(test::scene_of(solids));
     std::map<std::string, std::size_t> groups;
     std::size_t corner_group = 0;
-    for (const Program& p : corners) corner_group = std::max(corner_group, ++groups[sibling_key(p)]);
+    for (const Program& p : corners) corner_group = std::max(corner_group, ++groups[sibling_key(anchors, p)]);
     EXPECT_GE(corner_group, 2u);
     const std::vector<std::string> disagreements = test::key_disagreements(corners);
     EXPECT_TRUE(disagreements.empty()) << disagreements.front();
@@ -1032,6 +1037,7 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = true;
     c.launch = test::launch_at(scene);
     std::vector<Row> rows;
     for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
@@ -1090,6 +1096,7 @@ GenerationContext split_l_context(const Scene& scene) {
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = true;
     c.launch = test::launch_at(scene);
     return c;
 }
@@ -1127,6 +1134,7 @@ TEST(ExposureTests, ANotchEntryThroughARealGateKeepsTheWaysInReach) {
         GenerationContext open = c;
         open.gate = nullptr;
         open.scene = std::make_shared<const GenerationScene>(scene);
+        open.any_start = true;
         EXPECT_EQ(split_l_entries(),
                   entries_by_rectangle(generate_choices(MovementType::stepping, open), kind, "case:outside", "case:region"));
     }
@@ -1265,6 +1273,7 @@ TEST(GenerationReachTests, AGrindUnderASplitUndersideOffersEachRectangle) {
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = true;
     c.launch = test::launch_at(scene);
     std::vector<const Face*> undersides;  // the ceiling's, not the floor's
     for (const Face* face : scene_geometry(scene).contact_faces(1, -1))
@@ -1305,6 +1314,7 @@ TEST(GenerationReachTests, ASlabBoostOntoASplitTopOffersEachRectangleOnce) {
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.any_start = true;
     c.launch = test::launch_at(scene);
     const Face* top = nullptr;
     for (const Face* face : scene_geometry(scene).contact_faces(1, 1))
@@ -1415,6 +1425,7 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyDuplicatesAndOptionsTheScree
         GenerationContext ungated = gated;
         ungated.gate = nullptr;
         ungated.scene = std::make_shared<const GenerationScene>(scene);
+        ungated.any_start = true;
         const auto all = options(ungated);
         const auto kept = options(gated);
         ASSERT_FALSE(kept.empty());
@@ -1476,6 +1487,7 @@ TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
     GenerationContext ungated = gated;
     ungated.gate = nullptr;
     ungated.scene = std::make_shared<const GenerationScene>(scene);
+    ungated.any_start = true;
     auto crosses = [](const MovementChoice& choice) {
         const CaseEvent& e = choice.profile.case_events.back();
         bool enters = false, leaves = false;
@@ -1563,6 +1575,7 @@ TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
     GenerationContext ungated = gated;
     ungated.gate = nullptr;
     ungated.scene = std::make_shared<const GenerationScene>(scene);
+    ungated.any_start = true;
     gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::blip};
     const std::vector<Region> all{left, bottom, right};
     auto within = [](const Lands& part, const Lands& whole) {
@@ -1881,6 +1894,7 @@ TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
         c.program = std::make_shared<const Program>(scalar_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
         c.scene = std::make_shared<const GenerationScene>(ceiling);
+        c.any_start = true;
         c.launch = test::launch_at(ceiling);
         c.forward = judging_forward(at, target);
         std::vector<MovementChoice> out;

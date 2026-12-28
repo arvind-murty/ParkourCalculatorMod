@@ -110,6 +110,8 @@ struct VariantInputs {
     std::vector<TurnedSide> turned;
     // The scene's start face: the launch face of a ground stepping case nothing was stood on before (user).
     std::string start_face;
+    // The program's start is not one place but any its reach holds, so the player may begin already behind a wall.
+    bool open_start = false;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     DebugSink debug;  // the encounter and option debug events; empty emits none

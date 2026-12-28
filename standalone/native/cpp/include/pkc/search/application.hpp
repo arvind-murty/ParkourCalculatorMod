@@ -55,7 +55,14 @@ struct EventSearchState {
     std::optional<GuidePlan> guide_plan;
 };
 
+// Which search solves the case: the anchor DFS from the start on, or the backward search from the goal back
+// (search/backward/search.hpp). Never one after the other (owner, 2026-12-28: "no fallback").
+enum class SearchDirection { forward, backward };
+
 struct SolveCaseOptions {
+    // The backward search keeps no state to resume and writes no records: with it, saving progress, resuming, records and
+    // debug events are invalid.
+    SearchDirection search = SearchDirection::forward;
     std::optional<double> seconds;                  // settings.seconds override
     std::optional<std::int64_t> max_solver_calls;   // settings.max_solver_calls override
     std::string worker;                             // the pkc_numerics_worker executable

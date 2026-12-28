@@ -30,6 +30,7 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
     const Scene scene = prepare_scene(object(request));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
+    base.any_start = true;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());
@@ -74,6 +75,7 @@ TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
     const Scene scene = prepare_scene(object(request));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
+    base.any_start = true;
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());

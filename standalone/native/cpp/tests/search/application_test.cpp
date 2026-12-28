@@ -43,6 +43,7 @@ namespace {
 
 using test::expected;
 using test::identical;
+using test::is;
 using test::key;
 
 // Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/transfers.json.gz), not maintained; the
@@ -129,6 +130,100 @@ Value search_fixture(const Object& extra_settings = {}) {
 
 Value search(const Object& extra_settings = {}, const Value& resume_state = kNull) {
     return key(run_case(search_fixture(extra_settings), resume_state), "result");
+}
+
+// ---- the backward search as the case's search (SolveCaseOptions::search)
+
+// search_fixture's case solved backward, its first jump on any input unless `extra` names some.
+Value backward_fixture(const Object& extra = {}, const Object& settings = {}) {
+    Object fixture = fields(search_fixture({{"max_solver_calls", integer_value(2000)}}));
+    erase(fixture, "initialJumpInputs");
+    for (const auto& [k, v] : extra) put(fixture, k, v);
+    Object own = fields(key(object(fixture), "settings"));
+    for (const auto& [k, v] : settings) put(own, k, v);
+    put(fixture, "settings", object(own));
+    return object(fixture);
+}
+
+SolveCaseOptions backward_options() {
+    SolveCaseOptions options;
+    options.search = SearchDirection::backward;
+    options.worker = worker();
+    return options;
+}
+
+std::int64_t best_ticks(const Value& result) { return as_int(key(key(key(result, "best"), "plan"), "ticks")); }
+
+TEST(BackwardSolveTests, TheOptionPicksTheSearch) {
+    REQUIRE_WORKER();
+    const Value run = to_value(solve_case(backward_fixture(), backward_options())), result = key(run, "result");
+    EXPECT_TRUE(is(key(result, "status"), "feasible"));
+    EXPECT_TRUE(is(key(result, "termination"), "first_feasible"));
+    EXPECT_TRUE(is_null(key(result, "searchState")));
+    // The answer is where a forward solve has it, and passes the same replay.
+    ASSERT_EQ(1u, items(key(run, "validation")).size());
+    EXPECT_TRUE(is_truthy(key(items(key(run, "validation"))[0], "passed")));
+    EXPECT_TRUE(replays(result));
+    const Value search = key(result, "backwardSearch");
+    const Array& moves = items(key(search, "route"));
+    EXPECT_TRUE(json_eq(integer_value(best_ticks(result)), items(key(moves.back(), "ticks"))[1]));
+    EXPECT_TRUE(is(key(key(moves.back(), "to"), "face"), "goal"));
+    EXPECT_GT(number(key(key(result, "work"), "solverCalls")), 0);
+    EXPECT_GT(number(key(key(result, "work"), "frameEnds")), 0);
+    // The forward search is the default, says nothing of the other one, and is no faster here.
+    const Value forward = key(to_value(solve_case(backward_fixture(), [] {
+        SolveCaseOptions options;
+        options.worker = worker();
+        return options;
+    }())), "result");
+    EXPECT_EQ(nullptr, get(fields(forward), "backwardSearch"));
+    ASSERT_FALSE(is_null(key(forward, "best")));
+    EXPECT_LE(best_ticks(result), best_ticks(forward));
+}
+
+TEST(BackwardSolveTests, TheFirstJumpComesOnAnInputTheCaseAllows) {
+    REQUIRE_WORKER();
+    const Value result = key(to_value(solve_case(backward_fixture({{"initialJumpInputs", json("[3]")}}), backward_options())), "result");
+    ASSERT_FALSE(is_null(key(result, "best")));
+    const Array& moves = items(key(key(result, "backwardSearch"), "route"));
+    const auto first = std::find_if(moves.begin(), moves.end(), [](const Value& m) { return !is_truthy(key(m, "run")); });
+    ASSERT_NE(moves.end(), first);
+    EXPECT_TRUE(json_eq(integer_value(3), items(key(*first, "ticks"))[0]));
+}
+
+TEST(BackwardSolveTests, AStoppedRunReportsWhatItHad) {
+    // Out of solver calls, out of time and cancelled: no route, and never the other search instead.
+    const auto stopped = [](const Object& settings, const std::function<bool()>& cancelled, const char* status, const char* termination) {
+        SolveCaseOptions options = backward_options();
+        options.cancelled = cancelled;
+        const Value run = to_value(solve_case(backward_fixture({}, settings), options)), result = key(run, "result");
+        EXPECT_TRUE(is(key(result, "status"), status));
+        EXPECT_TRUE(is(key(result, "termination"), termination));
+        EXPECT_TRUE(is_null(key(result, "best")));
+        EXPECT_TRUE(items(key(run, "validation")).empty());
+        EXPECT_GT(number(key(key(result, "backwardSearch"), "moves")), 0);
+    };
+    stopped({{"max_solver_calls", integer_value(1)}}, {}, "unknown", "numerical_call_limit");
+    stopped({{"seconds", real(1e-9)}}, {}, "unknown", "deadline");
+    stopped({}, [] { return true; }, "cancelled", "cancelled");
+}
+
+TEST(BackwardSolveTests, NothingLeftEndsWithoutARoute) {
+    Object request = flat_request();
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[15, 0, -1, 16, 1, 1]]}])"));
+    const Value result = key(to_value(solve_case(backward_fixture({{"request", object(request)}}), backward_options())), "result");
+    EXPECT_TRUE(is(key(result, "status"), "unknown"));
+    EXPECT_TRUE(is(key(result, "termination"), "search_exhausted"));
+    EXPECT_TRUE(is_null(key(result, "best")));
+}
+
+TEST(BackwardSolveTests, WhatOnlyTheForwardSearchHasIsRefused) {
+    SolveCaseOptions saves = backward_options(), debugs = backward_options(), resumes = backward_options();
+    saves.save_progress = true;
+    debugs.debug = true;
+    resumes.load_resume_state = [] { return EventSearchState{}; };
+    for (const SolveCaseOptions* options : {&saves, &debugs, &resumes})
+        EXPECT_THROW(solve_case(backward_fixture(), *options), std::invalid_argument);
 }
 
 TEST(RelaxedAutomaticSearchTests, AlarmsAreTheOnlyInterimIpoptAndThePublishedRouteIsPhysical) {
@@ -763,6 +858,7 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
     const Program start = empty_program(scene.initial, kVerticalThreshold);
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.launch = AnchorScene(scene).launch_of(start);
@@ -1048,6 +1144,7 @@ Program stepped(const Scene& scene, const Program& parent, MovementCase kind, co
                 const std::function<bool(const Program&)>& wanted = [](const Program&) { return true; }) {
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.any_start = true;
     context.program = std::make_shared<const Program>(parent);
     context.state = boundary_state(parent);
     context.launch = AnchorScene(scene).launch_of(parent);
@@ -1137,6 +1234,101 @@ TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired
         for (const ConstraintRow& r : *rows)
             EXPECT_EQ(std::optional<std::int64_t>(input), r.t1) << canonical_json(to_value(r));
     }
+}
+
+// An L-shaped start top (cover x -.3..5.3 by z -.3..1.3 and x -.3..1.3 by z -.3..5.3) with a goal past it. The program
+// runs four ticks on it, held to the box around the L, and jumps.
+struct OnAnL {
+    Scene scene;
+    Program program;
+    std::string top;
+};
+OnAnL on_an_l() {
+    Object request = flat_request();
+    put(request, "geometryBounds", json("[-10, -5, -10, 20, 12, 20]"));
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[0, 0, 0, 5, 1, 1]]},
+                                    {"id": "arm", "boxes": [[0, 0, 1, 1, 1, 5]]},
+                                    {"id": "goal", "boxes": [[1, -1, 4, 5, 0, 9]]}])"));
+    put(request, "initial", json(R"({"yaw": 0, "position": [1.2, 1, 1.1], "velocity": [0, -0.0784000015258789, 0]})"));
+    Scene scene = prepare_scene(object(request));
+    const std::string top = scene_geometry(scene).block_top("start").name, goal = scene_geometry(scene).block_top("goal").name;
+    Program program = test::generated(scene, {{false, top}, {false, top}, {false, top}, {false, top}, {true, goal}});
+    std::vector<ConstraintRow> kept;
+    for (const ConstraintRow& r : program.profile.position_constraints)
+        if (r.name != std::string("contact:region") || *r.t1 > 4) kept.push_back(r);
+    program.profile.position_constraints = kept;
+    program.profile.constraint_owners = std::vector<std::int64_t>(kept.size(), program.profile.duration);
+    return {std::move(scene), std::move(program), top};
+}
+Candidate at_positions(std::vector<std::array<double, 2>> positions) {
+    Candidate out;
+    out.positions = std::move(positions);
+    return out;
+}
+
+TEST(MissingFloorTests, OnlyWhereAGroundedTickStartsIsFloorNeeded) {
+    const OnAnL l = on_an_l();
+    const SceneGeometry& geometry = scene_geometry(l.scene);
+    // Grounded ticks 0 to 3; the jump is tick 4. Its start may be over the notch.
+    EXPECT_FALSE(missing_floor(geometry, l.program.profile, l.top, at_positions({{.9, .9}, {1, 1}, {1.1, 1.1}, {1.2, 1.2}, {1.5, 1.5}})));
+    // Round the corner in one tick, over the notch: both ticks start on floor.
+    EXPECT_FALSE(missing_floor(geometry, l.program.profile, l.top, at_positions({{.9, .9}, {1.2, 1.4}, {1.4, 1.2}, {1.6, 1.2}, {1.8, 1.2}})));
+    // Tick 2 starts over it, out of the arm across x 1.3.
+    const std::optional<MissingFloorHit> hit =
+        missing_floor(geometry, l.program.profile, l.top, at_positions({{.9, 1.5}, {1.2, 1.6}, {1.5, 1.7}, {1.8, 1.8}, {2, 2}}));
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(2, hit->state);
+    EXPECT_EQ(std::optional<std::int64_t>(1), hit->check.tick);
+    EXPECT_EQ(std::optional<std::string>(l.top + " floor X-#1"), hit->check.face);
+    EXPECT_NEAR(1.3, (*hit->check.position)[0], 1e-3);
+    // Standing there from the first tick on: no edge was crossed.
+    const std::optional<MissingFloorHit> there =
+        missing_floor(geometry, l.program.profile, l.top, at_positions({{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}}));
+    ASSERT_TRUE(there);
+    EXPECT_EQ(std::optional<std::string>(l.top + " floor missing#1"), there->check.face);
+    EXPECT_EQ(std::optional<std::int64_t>(0), there->check.tick);
+}
+
+// The solver's own ways past the notch's edge: stay back holds the start of every grounded tick and no later state; go
+// past at tick k is in front of the edge at state k and past its end at k + 1, a Z face's corner though this is an X edge.
+TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
+    const OnAnL l = on_an_l();
+    const auto geometry = std::shared_ptr<const SceneGeometry>(std::shared_ptr<void>(), &scene_geometry(l.scene));
+    const Preparation ready = gate_prepare(l.scene, *geometry, l.program, false);
+    Model model = analysis_model(ready, compile_coefficients(coefficient_request(ready.route, ready.plan)));
+    VariantInputs inputs;
+    inputs.route = ready.route;
+    inputs.profile = variant_profile(l.program.profile);
+    inputs.geometry = geometry;
+    inputs.through = l.program.profile.duration;
+    inputs.envelopes = reachable_envelopes(model, ready.vertical.y, std::nullopt);
+    inputs.envelopes.model = std::move(model);
+    inputs.reference = std::vector<std::array<double, 2>>(static_cast<std::size_t>(inputs.through) + 1, {1.2, 1.5});
+    inputs.start_face = l.top;
+    const std::string edge = l.top + " floor X-#1";
+    ConstraintVariants owner(std::move(inputs), Obstacles{{0, edge, 1, {1.3, 1., 1.5}}}, nullptr);
+    std::vector<std::int64_t> back;
+    std::set<std::int64_t> past;
+    while (const std::optional<Variant> way = owner.next()) {
+        std::map<ConstraintMode, std::vector<std::int64_t>> states;
+        for (const ConstraintRow& r : way->rows) {
+            states[r.mode].push_back(*r.t1);
+            EXPECT_EQ(Comparison::less_equal, r.cmp);
+            EXPECT_NEAR(1.3 - kSolverMargin, r.rhs, 1e-6);
+        }
+        if (!states.count(ConstraintMode::z)) {
+            back = states[ConstraintMode::x];
+            continue;
+        }
+        ASSERT_EQ(1u, states[ConstraintMode::x].size());
+        ASSERT_EQ(1u, states[ConstraintMode::z].size());
+        EXPECT_EQ(states[ConstraintMode::x][0] + 1, states[ConstraintMode::z][0]);
+        past.insert(states[ConstraintMode::x][0]);
+    }
+    for (std::int64_t state : back) EXPECT_LE(state, 3) << "the jump's start needs no floor";
+    EXPECT_FALSE(back.empty());
+    EXPECT_TRUE(past.count(1));
+    for (std::int64_t tick : past) EXPECT_LE(tick, 3);
 }
 
 // `runs` run ticks on the start top, then a jump past the end of a tall wall onto a goal behind it. The wall faces -z at

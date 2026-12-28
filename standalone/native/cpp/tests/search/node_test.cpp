@@ -356,6 +356,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(program);
     std::map<std::string, std::int64_t> found;
     for (MovementType kind : domain.types)
@@ -428,6 +429,7 @@ TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.any_start = true;
     context.launch = AnchorScene(s).launch_of(root);
     std::optional<Program> decision;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context)) {
@@ -575,9 +577,10 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
             if (!is_null(key(event, "candidate")))
                 siblings[as_text(key(event, "candidate"))] = as_text(key(event, "sibling"));
         }
+    const AnchorScene anchors(s);
     for (const Program& p : waiting(on.state.pending)) {
-        EXPECT_EQ(sibling_key(p), siblings[program_key(p)]);
-        EXPECT_EQ(std::optional<std::string>(sibling_key(p)), p.notes.sibling);  // every queued child carries it
+        EXPECT_EQ(sibling_key(anchors, p), siblings[program_key(p)]);
+        EXPECT_EQ(std::optional<std::string>(sibling_key(anchors, p)), p.notes.sibling);  // every queued child carries it
     }
 }
 
@@ -842,13 +845,14 @@ TEST(FasterTakeoffTests, PastATurnaroundOnlyTheLimitEndsHeldHops) {
 }
 
 // A 1-wide start flush with a half block as wide: a jump can land back on start beside the half block and blip past its
-// corner, which leaves the player on a pretend face over start.
-Scene half_block() {
+// corner, which leaves the player on a pretend face over start. `lid`: a ceiling over it all.
+Scene half_block(double goal = 1.5, std::optional<double> lid = std::nullopt) {
+    Array blocks{block("start", box({0, 0, 0, 1, 1, 1})), block("mid", box({1, 0, 0, 1.5, 1.5, 1})),
+                 block("goal", box({2.5, 0, 0, 3.5, goal, 1}))};
+    if (lid) blocks.push_back(block("lid", box({-5, *lid, -5, 10, *lid + 1, 5})));
     return prepare_scene(request("[-10, -5, -10, 20, 12, 10]",
                                  R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
-                                 {block("start", box({0, 0, 0, 1, 1, 1})), block("mid", box({1, 0, 0, 1.5, 1.5, 1})),
-                                  block("goal", box({2.5, 0, 0, 3.5, 1.5, 1}))},
-                                 R"({"types": ["normal", "stepping"]})"));
+                                 blocks, R"({"types": ["normal", "stepping"]})"));
 }
 
 bool ends_on_pretend_start(const AnchorScene& anchors, const Program& p) {
@@ -911,6 +915,113 @@ TEST(FasterTakeoffTests, HopsOverTheLaunchFaceCountTowardTheThreeHeldHops) {
     for (const Program& p : out.taken)
         if (ends_on_pretend_start(anchors, p)) most = std::max(most, local_counts(p).J);
     EXPECT_EQ(kMostHeldHops, most);
+}
+
+// One hop on start with the same inputs ends on start itself (`on`) or on the pretend face over it (`over`), 0.104
+// higher. The goal is as high as start, so a jump from either lands on it in 12 ticks.
+struct TwoLaunches {
+    Scene scene = half_block(1.);
+    InteractionGate gate{scene};
+    AnchorScene anchors{scene};
+    Program on, over;
+
+    TwoLaunches() {
+        Program start = empty_program(scene.initial, kVerticalThreshold);
+        start.terminal_support = "start";
+        on = jump(start, "start", true);
+        over = jump(start, "start", false);
+    }
+    // The first generated jump from `p` that ends on `face` or, not `supported`, on a pretend face over it.
+    Program jump(const Program& p, const std::string& face, bool supported = true) {
+        for (const MovementType kind : {MovementType::normal, MovementType::stepping})
+            for (const MovementChoice& choice : generate_choices(kind, test::context(p, gate))) {
+                if (!choice.profile.jump.at(0)) continue;
+                const std::optional<Program> child = append_choice(p, choice);
+                const std::optional<Launch> landing = child ? anchors.takeoff_launch(*child) : std::nullopt;
+                if (landing && landing->face == face && landing->supported == supported) return *child;
+            }
+        throw std::runtime_error("no jump onto " + face);
+    }
+    double height(const Program& p, const Program& at) const { return p.profile.position.at(at.profile.duration); }
+};
+
+TEST(SiblingTests, LaunchesAtTwoHeightsWithTheSameInputsAreSiblingsOnTheNextLanding) {
+    TwoLaunches t;
+    ASSERT_EQ(duration(t.on), duration(t.over));
+    EXPECT_NE(sibling_key(t.anchors, t.on), sibling_key(t.anchors, t.over));  // two landings: two heights
+    Program from_on = t.jump(t.on, "goal"), from_over = t.jump(t.over, "goal");
+    for (int moves = 0; moves < 2; ++moves) {  // the landings after the two launches, then those after one more jump
+        SCOPED_TRACE(moves);
+        EXPECT_EQ(duration(from_on), duration(from_over));
+        EXPECT_EQ(sibling_key(t.anchors, from_on), sibling_key(t.anchors, from_over));
+        EXPECT_NE(program_key(from_on), program_key(from_over));
+        EXPECT_EQ(1., t.height(from_on, t.on));  // each keeps the height it launched from
+        EXPECT_NEAR(1.104, t.height(from_over, t.over), 1e-3);
+        from_on = t.jump(from_on, "goal");
+        from_over = t.jump(from_over, "goal");
+    }
+}
+
+TEST(SiblingTests, SiblingsHaveTheSameInputsAndLandingAndNothingElseInCommon) {
+    TwoLaunches t;
+    const Program base = t.jump(t.over, "goal");
+    const auto same = [&](const std::function<void(Program&)>& change) {
+        Program p = base;
+        change(p);
+        return sibling_key(t.anchors, p) == sibling_key(t.anchors, base);
+    };
+    const auto flip = [](std::vector<bool>& ticks) { ticks.at(3) = !ticks.at(3); };
+    EXPECT_FALSE(same([&](Program& p) { flip(p.profile.jump); }));
+    EXPECT_FALSE(same([&](Program& p) { flip(p.profile.sneak); }));
+    EXPECT_FALSE(same([&](Program& p) { flip(p.profile.grounded); }));
+    EXPECT_FALSE(same([&](Program& p) { flip(p.profile.ladder_ticks); }));
+    EXPECT_FALSE(same([](Program& p) { p.terminal_support = "mid"; }));
+    // An arrival above an anchor names it as its support too.
+    EXPECT_FALSE(same([](Program& p) { p.profile.position.back() += .1; }));
+    const std::vector<Program> run = test::children(t.scene, base, false, "goal");  // one more tick
+    ASSERT_FALSE(run.empty());
+    EXPECT_NE(sibling_key(t.anchors, run.front()), sibling_key(t.anchors, base));
+
+    EXPECT_TRUE(same([](Program& p) { p.profile.position.at(3) += .1; }));
+    EXPECT_TRUE(same([](Program& p) { p.profile.velocity.at(3) += .1; }));
+    EXPECT_TRUE(same([](Program& p) { p.profile.contact_events.front().face = "mid"; }));
+    EXPECT_TRUE(same([](Program& p) { p.profile.case_events.clear(); }));
+    EXPECT_TRUE(same([](Program& p) { p.profile.position_constraints.pop_back(); }));
+    EXPECT_TRUE(same([](Program& p) { p.notes.decision_node = std::optional<std::string>{"other"}; }));
+}
+
+TEST(SiblingTests, TheNextLandingsOfTwoLaunchesWaitTogether) {
+    // Both landings of the hop are expanded before a next landing of either is taken: they end on fewer ticks.
+    TwoLaunches t;
+    t.on.notes.decision_node = std::optional<std::string>{"on"};
+    t.over.notes.decision_node = std::optional<std::string>{"over"};
+    Options o;
+    o.initial = std::vector<Program>{t.on, t.over};
+    o.expansions = 2;
+    const Outcome r = frontier(t.scene, o);
+    EXPECT_EQ(2, r.state.expanded);
+    std::map<std::string, std::set<std::string>> parents;  // sibling key -> the launches its waiting landings are from
+    for (const Program& p : waiting(r.state.pending))
+        if (!p.notes.takeoff_search)  // a copy of its launch
+            parents[p.notes.sibling.value()].insert(p.notes.decision_parent.value().value());
+    EXPECT_TRUE(std::any_of(parents.begin(), parents.end(), [](const auto& group) {
+        return group.second == std::set<std::string>{"on", "over"};
+    }));
+}
+
+TEST(SiblingTests, EachSiblingMeetsTheCeilingAtItsOwnHeight) {
+    // A jump's head peaks at 4.049 from start and at 4.153 from the pretend face over it. The lid starts at 4.1.
+    REQUIRE_WORKER();
+    TwoLaunches t;
+    const Program from_on = t.jump(t.on, "goal"), from_over = t.jump(t.over, "goal");
+    const auto status = [](const Scene& scene, const Program& p) {
+        return test::node_solve(scene, p).evaluation.status;
+    };
+    EXPECT_EQ(NodeStatus::feasible, status(t.scene, from_on));
+    EXPECT_EQ(NodeStatus::feasible, status(t.scene, from_over));
+    const Scene lidded = half_block(1., 4.1);
+    EXPECT_EQ(NodeStatus::feasible, status(lidded, from_on));
+    EXPECT_NE(NodeStatus::feasible, status(lidded, from_over));
 }
 
 TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {

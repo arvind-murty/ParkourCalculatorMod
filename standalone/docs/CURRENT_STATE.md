@@ -13,9 +13,12 @@ solver's own.
 - Search: a depth-first search over decision nodes along a guide plan of automatically found
   [encounter groups](design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups); each frame examines its whole queue,
   then chooses by ticks and objective ([execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
+- A second search, `pkc_solve --search backward`: rows of moves from the goal back to the start, by the fewest ticks they
+  could have ([backward search](design/BACKWARD_SEARCH.md)). Never both in one run.
 - Generation: every move is one choice from the ground to its landing, taken from its launch's
   [transfer table](design/OBSTACLE_RELEVANCE.md#selected-shared-interface); each rectangle and edge it can use is its
-  own program. Those siblings are solved together and only the competitive ones expanded
+  own program. Programs with the same inputs and landing are siblings, whatever they launched from: they are solved
+  together and only the competitive ones expanded
   ([O13](design/ANCHOR_POLICY_DECISIONS.md#o13--only-competitive-siblings-are-expanded)), and a solved landing that a
   faster one on the same face can match is dropped
   ([O14](design/ANCHOR_POLICY_DECISIONS.md#o14--a-landing-a-faster-one-beats-is-dropped)).

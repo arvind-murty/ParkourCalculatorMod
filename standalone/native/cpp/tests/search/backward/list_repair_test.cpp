@@ -1,0 +1,176 @@
+#include "pkc/search/backward/list_repair.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "pkc/search/repair.hpp"
+#include "pkc/work.hpp"
+#include "support/backward.hpp"
+
+namespace pkc::backward {
+namespace {
+
+using test::course;
+using test::face_place;
+using test::moves_between;
+
+struct Course {
+    Scene scene;
+    PlaceMoves all;
+    ListSolver solver;
+    explicit Course(Scene from, const std::vector<std::string>& anchors = {"start", "goal"})
+        : scene(std::move(from)), all(place_moves(scene, anchors)), solver(scene, all) {}
+
+    int jump(int from, int to) const {
+        for (const int id : moves_between(all, from, to))
+            if (all.move(id).name == "jump") return id;
+        throw std::out_of_range("no jump from " + all.place(from).name() + " to " + all.place(to).name());
+    }
+    RepairedList repair(const ListRepair& list, const std::function<void()>& check = [] {}) { return repair_list(scene, all, solver, list, check); }
+};
+
+// A jump over a gap with a post in it, four tall and `wide` blocks to each side of z 0.
+Course gap_with_post(double wide) {
+    return Course(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -wide, 3.5, 5, wide}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
+}
+
+TEST(BackwardRepairTests, AListThatAlwaysHitsIsDropped) {
+    // The post is wider than any jump goes round.
+    Course c = gap_with_post(12.);
+    const ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+    ASSERT_TRUE(c.solver.possible(list.moves, list.begin));
+    const RepairedList repaired = c.repair(list);
+    EXPECT_EQ(Verdict::hits, repaired.verdict);
+    EXPECT_FALSE(repaired.path);
+    EXPECT_GT(repaired.checks, 0);
+}
+
+TEST(BackwardRepairTests, AListThatGetsRoundAWallIsClear) {
+    Course c = gap_with_post(.5);
+    const ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+    const RepairedList repaired = c.repair(list);
+    ASSERT_EQ(Verdict::clear, repaired.verdict);
+    // Beside the post, half a player away from it, wherever the path passes it.
+    for (const auto& q : repaired.path->positions)
+        if (q[0] > 2.7 + 1e-3 && q[0] < 3.8 - 1e-3) EXPECT_GE(std::fabs(q[1]), .8 - 1e-3);
+}
+
+TEST(BackwardRepairTests, OutOfTriesIsUndecided) {
+    // Never dropped: with more tries the same list is clear, or known to hit.
+    for (const double wide : {.5, 12.}) {
+        Course c = gap_with_post(wide);
+        ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+        list.begin.players_start = true;  // one start, in the middle of the post
+        list.begin.speed = players_begin(c.all).speed;
+        list.moves.insert(list.moves.begin(), 6, test::run_tick(c.all, c.all.start));
+        ASSERT_NE(Verdict::undecided, c.repair(list).verdict) << wide;
+        list.tries = 1;
+        EXPECT_EQ(Verdict::undecided, c.repair(list).verdict) << wide;
+    }
+}
+
+// `middle` has a post on it, four tall, across all but a narrow way along each side.
+Course post_on_the_way() {
+    return Course(course({{"start", {-2, 0, -2, 2, 1, 2}}, {"middle", {4, 0, -2, 9, 1, 2}}, {"post", {6.9, 1, -1.5, 7.1, 5, 1.5}}, {"goal", {10.5, 0, -2, 13, 1, 2}}}));
+}
+
+TEST(BackwardRepairTests, AStartBehindTheWallNeedsNoWayAround) {
+    // From the middle of `middle`'s z the post can't be passed, but the list may begin past it or beside it.
+    Course c = post_on_the_way();
+    const int middle = face_place(c.all, "middle");
+    const RepairedList repaired = c.repair({{c.jump(middle, c.all.goal)}, {middle, .3}});
+    ASSERT_EQ(Verdict::clear, repaired.verdict);
+    const std::array<double, 2>& begin = repaired.path->positions.front();
+    EXPECT_TRUE(begin[0] >= 7.4 - 1e-3 || std::fabs(begin[1]) >= 1.8 - 1e-3) << begin[0] << ' ' << begin[1];
+}
+
+TEST(BackwardRepairTests, AHitTheNextMoveCouldAvoidIsLeftToIt) {
+    // Ranked by how far back it starts, the list wants to begin in front of the post, where the jump hits it. On which side
+    // the player stands is the business of the move that brings them here, so the hit waits.
+    Course c = post_on_the_way();
+    const int middle = face_place(c.all, "middle");
+    ListRepair list{{c.jump(middle, c.all.goal)}, {middle, .4}};
+    list.aim = way_back(c.scene, c.all, {middle, 0});
+    EXPECT_NEAR(-1., (*list.aim)[0], 1e-9);
+    const RepairedList waits = c.repair(list);
+    EXPECT_EQ(Verdict::clear, waits.verdict);
+    EXPECT_GT(waits.waited, 0);
+    // A lone move or a whole route has nothing in front that could avoid it.
+    list.aim.reset();
+    EXPECT_EQ(0, c.repair(list).waited);
+}
+
+TEST(BackwardRepairTests, AHitWaitsOnlyWhenTheStartingSideIsUnclear) {
+    // The post stands past the end of the face the list begins on: whoever comes, they come from in front of it.
+    Course c = gap_with_post(12.);
+    ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+    list.aim = way_back(c.scene, c.all, {c.all.start, 0});
+    const RepairedList repaired = c.repair(list);
+    EXPECT_EQ(Verdict::hits, repaired.verdict);
+    EXPECT_EQ(0, repaired.waited);
+}
+
+TEST(BackwardRepairTests, ARunGoesPastMissingFloorAtAnyTick) {
+    // The start face is an L. Its two rectangles share one run tick, held to the box around them, so the shortest way from one
+    // end to the other cuts the corner where there is no floor.
+    const Scene scene = course({{"start", {0, 0, 0, 6, 1, 1}}, {"arm", {0, 0, 1, 1, 1, 6}}, {"goal", {0, 0, 8.5, 1, 1, 10}}}, {4.5, .5});
+    const std::string face = scene_geometry(scene).start_face(scene).name;
+    Course c(scene, {face, "goal"});
+    ListRepair list{std::vector<int>(34, test::run_tick(c.all, c.all.start)), players_begin(c.all)};
+    list.moves.push_back(c.jump(c.all.start, c.all.goal));
+    const Arrival& own = c.all.player_start;
+    const std::optional<Path> straight = c.solver.solve(list.moves, own, list.begin.speed);
+    ASSERT_TRUE(straight);
+    const auto no_floor = [&](const Path& path) {
+        ListProgram program = c.solver.program(list.moves, own, path).value();
+        return missing_floor(scene_geometry(c.scene), program.program.profile, own.over, candidate_of(program, own, path)).has_value();
+    };
+    ASSERT_TRUE(no_floor(*straight));
+    const RepairedList repaired = c.repair(list);
+    ASSERT_EQ(Verdict::clear, repaired.verdict);
+    EXPECT_FALSE(no_floor(*repaired.path));
+}
+
+TEST(BackwardRepairTests, RunningOutOfTimeIsNoVerdict) {
+    // Whichever solve the run's limit falls on, it passes through.
+    Course c = gap_with_post(.5);
+    ListRepair list{std::vector<int>(6, test::run_tick(c.all, c.all.start)), players_begin(c.all)};
+    list.moves.push_back(c.jump(c.all.start, c.all.goal));
+    int solves = 0;
+    const RepairedList whole = c.repair(list, [&] { ++solves; });
+    ASSERT_NE(Verdict::undecided, whole.verdict);
+    ASSERT_GT(solves, 1);
+    for (int most = 0; most < solves; ++most) {
+        int left = most;
+        EXPECT_THROW(c.repair(list, [&] { if (!left--) throw Timeout(Termination::deadline); }), Timeout) << most;
+    }
+}
+
+TEST(BackwardRepairTests, AWholeRouteIsClearOnlyAtFullStrength) {
+    Course c = gap_with_post(.5);
+    ListRepair list{std::vector<int>(6, test::run_tick(c.all, c.all.start)), players_begin(c.all)};
+    list.moves.push_back(c.jump(c.all.start, c.all.goal));
+    int asked = 0;
+    list.at_full_strength = [&](const Path&, const std::vector<ConstraintRow>&) { return ++asked, std::optional<Path>(); };
+    EXPECT_NE(Verdict::clear, c.repair(list).verdict);
+    EXPECT_GT(asked, 0);
+    list.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>&) { return std::optional<Path>(relaxed); };
+    EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
+}
+
+TEST(BackwardRepairTests, TheWayBackLeadsToTheAnchorBefore) {
+    Course c(test::stairs(), {"start", "high", "goal"});
+    const int high = face_place(c.all, "high"), low = face_place(c.all, "low");
+    EXPECT_NEAR(-1., way_back(c.scene, c.all, {high, 1})[0], 1e-9);  // on the anchor: to the one before
+    EXPECT_NEAR(1., way_back(c.scene, c.all, {low, 1})[0], 1e-9);    // past it: back to it
+    EXPECT_NEAR(-1., way_back(c.scene, c.all, {low, 0})[0], 1e-9);
+}
+
+}  // namespace
+}  // namespace pkc::backward

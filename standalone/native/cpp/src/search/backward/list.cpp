@@ -1,0 +1,207 @@
+// A list's tick problem, its solve and its program.
+#include "pkc/search/backward/list.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "pkc/numerics/builders.hpp"
+#include "pkc/numerics/disk.hpp"
+#include "pkc/validation/numerical.hpp"
+
+namespace pkc::backward {
+namespace {
+
+// The made-up ticks in front of a list, and the first one's reach: farther than any place is wide.
+constexpr std::size_t kMadeUp = 2;
+constexpr double kFirstReach = 60.;
+// Room for the player's own speed against rounding.
+constexpr double kSpeedRoom = 1e-9;
+// How sure the solve is that no start is further along the aim, in blocks.
+constexpr double kAimGap = 1e-3;
+
+bool one_place(const Rect& r) { return r[0] == r[2] && r[1] == r[3]; }
+
+// Moves on by a tick's push.
+void step(std::array<double, 2>& at, std::array<double, 2>& speed, const std::array<double, 2>& push, double friction) {
+    for (std::size_t a = 0; a < 2; ++a) {
+        const double moved = speed[a] + push[a];
+        at[a] += moved;
+        speed[a] = moved * friction;
+    }
+}
+
+Path path_of(const ListProblem& problem, const TickAnswer& answer) {
+    const std::vector<double>& friction = problem.ticks.friction;
+    Path out;
+    out.keeps = friction[1];
+    std::array<double, 2> at = problem.origin, speed{};
+    for (std::size_t t = 0; t < answer.pushes.size(); ++t) {
+        if (t == 1) out.stood = at, out.stepped = answer.pushes[t];
+        if (t >= kMadeUp) out.positions.push_back(at);
+        step(at, speed, answer.pushes[t], friction[t]);
+        if (t >= kMadeUp) out.pushes.push_back(answer.pushes[t]);
+    }
+    out.positions.push_back(at);
+    out.leaves = speed;
+    return out;
+}
+
+}  // namespace
+
+Begin players_begin(const PlaceMoves& all) { return {all.start, all.player_speed + kSpeedRoom, true}; }
+
+ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, const Arrival& arrival, double speed,
+                         const std::vector<Limit>& more) {
+    const Rect &stood = arrival.stood, &begin = arrival.begin;
+    ListProblem out;
+    out.origin = {(stood[0] + stood[2]) / 2, (stood[1] + stood[3]) / 2};
+    TickProblem& p = out.ticks;
+    p.radius = {kFirstReach, speed / arrival.keeps};
+    p.friction = {0., arrival.keeps};
+    for (const int id : moves) {
+        const PlaceMove& m = all.move(id);
+        for (const double r : m.pushes) p.radius.push_back(r + kDiskAllowance);
+        p.friction.insert(p.friction.end(), m.frictions.begin(), m.frictions.end());
+    }
+    const std::size_t states = p.radius.size() + 1;
+    for (std::size_t a = 0; a < 2; ++a) {
+        p.low[a].assign(states, -kOpen);
+        p.high[a].assign(states, kOpen);
+        p.low[a][1] = stood[a] - out.origin[a];
+        p.high[a][1] = stood[a + 2] - out.origin[a];
+        p.low[a][2] = begin[a] - out.origin[a];
+        p.high[a][2] = begin[a + 2] - out.origin[a];
+    }
+    const auto add = [&](const Limit& l, std::int64_t from) {
+        const auto a = static_cast<std::size_t>(l.axis), state = static_cast<std::size_t>(from + l.state);
+        if (state >= states) return;  // a move's last rows can reach past its end
+        p.low[a][state] = std::max(p.low[a][state], l.low - out.origin[a]);
+        p.high[a][state] = std::min(p.high[a][state], l.high - out.origin[a]);
+    };
+    std::int64_t from = kMadeUp;
+    for (const int id : moves) {
+        for (const Limit& l : all.move(id).limits) add(l, from);
+        from += all.move(id).ticks;
+    }
+    for (const Limit& l : more) add(l, kMadeUp);
+    return out;
+}
+
+TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
+    const TickProblem& p = problem.ticks;
+    const Rect &stood = arrival.stood, &begin = arrival.begin;
+    if (!one_place(stood) || !one_place(begin)) return solve_ticks(p);
+    TickAnswer none;
+    none.verdict = TickVerdict::infeasible;
+    const std::array<double, 2> to{stood[0] - problem.origin[0], stood[1] - problem.origin[1]}, moved{begin[0] - stood[0], begin[1] - stood[1]};
+    if (std::hypot(moved[0], moved[1]) > p.radius[1]) return none;  // faster than allowed
+    TickProblem q;
+    q.radius.assign(p.radius.begin() + kMadeUp, p.radius.end());
+    q.friction.assign(p.friction.begin() + kMadeUp, p.friction.end());
+    q.gap_wanted = p.gap_wanted;
+    for (std::size_t a = 0; a < 2; ++a) {
+        for (const std::size_t s : {std::size_t{1}, std::size_t{2}})
+            if (p.low[a][s] > p.high[a][s]) return none;  // the list's own limits leave the start out
+        const double at = begin[a] - problem.origin[a];
+        q.velocity[a] = moved[a] * p.friction[1];
+        for (std::size_t s = kMadeUp; s < p.low[a].size(); ++s) {
+            q.low[a].push_back(s == kMadeUp ? -kOpen : p.low[a][s] - at);
+            q.high[a].push_back(s == kMadeUp ? kOpen : p.high[a][s] - at);
+        }
+    }
+    const auto pulls = [](const std::array<double, 2>& v) { return v[0] != 0. || v[1] != 0.; };
+    if (p.pull.size() > kMadeUp && std::any_of(p.pull.begin() + kMadeUp, p.pull.end(), pulls))
+        q.pull.assign(p.pull.begin() + kMadeUp, p.pull.end());
+    TickAnswer out = solve_ticks(q);
+    if (out.verdict == TickVerdict::feasible) out.pushes.insert(out.pushes.begin(), {to, moved});
+    return out;
+}
+
+const std::vector<Arrival>& ListSolver::arrivals(const Begin& begin) const {
+    return begin.players_start ? players_ : all_.place(begin.place).arrivals;
+}
+
+std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more,
+                                      const std::optional<std::array<double, 2>>& aim) {
+    ListProblem problem = list_problem(all_, moves, arrival, speed, more);
+    TickProblem& p = problem.ticks;
+    for (std::size_t a = 0; a < 2; ++a)
+        for (std::size_t s = 0; s < p.low[a].size(); ++s)
+            if (p.low[a][s] > p.high[a][s]) return std::nullopt;
+    if (aim) {  // the first push alone says where the tick in front starts
+        p.pull.assign(p.radius.size(), {0., 0.});
+        p.pull[0] = *aim;
+        p.gap_wanted = kAimGap;
+    }
+    ++solves_;
+    const TickAnswer answer = solve_list(problem, arrival);
+    if (answer.verdict != TickVerdict::feasible) return std::nullopt;
+    Path out = path_of(problem, answer);
+    if (aim) out.score = answer.pushes[0][0] * (*aim)[0] + answer.pushes[0][1] * (*aim)[1];
+    return out;
+}
+
+std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin) {
+    for (const Arrival& arrival : arrivals(begin))
+        if (const std::optional<Path> path = solve(moves, arrival, begin.speed)) return ListEnd{path->positions.back(), path->leaves};
+    return std::nullopt;
+}
+
+std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove& move) {
+    TickProblem p;
+    p.velocity = from.speed;
+    for (const double r : move.pushes) p.radius.push_back(r + kDiskAllowance);
+    p.friction = move.frictions;
+    const std::size_t ticks = p.radius.size();
+    for (std::size_t a = 0; a < 2; ++a) p.low[a].assign(ticks + 1, -kOpen), p.high[a].assign(ticks + 1, kOpen);
+    for (const Limit& l : move.limits) {
+        const auto a = static_cast<std::size_t>(l.axis), s = static_cast<std::size_t>(l.state);
+        if (s > ticks) continue;
+        p.low[a][s] = std::max(p.low[a][s], l.low - from.at[a]);
+        p.high[a][s] = std::min(p.high[a][s], l.high - from.at[a]);
+        // The solver doesn't move the first state, so its limits are checked here.
+        if (p.low[a][s] > p.high[a][s] || (s == 0 && (p.low[a][s] > 0. || p.high[a][s] < 0.))) return std::nullopt;
+    }
+    ++solves_;
+    const TickAnswer answer = solve_ticks(p);
+    if (answer.verdict != TickVerdict::feasible) return std::nullopt;
+    ListEnd out = from;
+    for (std::size_t t = 0; t < ticks; ++t) step(out.at, out.speed, answer.pushes[t], p.friction[t]);
+    return out;
+}
+
+std::optional<ListProgram> ListSolver::program(const std::vector<int>& moves, const Arrival& arrival, const Path& path) const {
+    // The solver prepares a program only from a face; a start in the air is put over it by the replay.
+    const SceneGeometry& geometry = scene_geometry(scene_);
+    const Rect& over = geometry.face(arrival.over).regions.front();
+    const std::array<double, 2> at = arrival.front ? path.stood : path.positions.at(0), speed = arrival.front ? path.stepped : path.carried();
+    const Scene own = scene_from(scene_, arrival.over, {std::clamp(at[0], over[0], over[2]), std::clamp(at[1], over[1], over[3])}, speed);
+    std::optional<Program> program = arrival.front ? append_choice(*arrival.program, *arrival.front) : std::optional<Program>(*arrival.program);
+    for (const int id : moves)
+        if (program) program = append_choice(*program, *all_.move(id).choice);
+    if (!program) return std::nullopt;
+    Preparation ready = gate_prepare(own, geometry, *program, false);
+    Coefficients compiled = compile_coefficients(coefficient_request(ready.route, ready.plan));
+    Problem problem = numerical_problem(ready.route, ready.plan, compiled, nullptr);
+    return ListProgram{std::move(*program), std::move(ready), std::move(compiled), std::move(problem)};
+}
+
+Candidate candidate_of(ListProgram& list, const Arrival& arrival, const Path& path) {
+    std::vector<std::array<double, 2>> pushes;
+    list.problem.position = path.positions.at(0);
+    list.problem.velocity = path.carried();
+    if (arrival.front) {  // its movement is the start's speed
+        list.problem.position = path.stood;
+        list.problem.velocity = path.stepped;
+        pushes.push_back({0., 0.});
+    }
+    pushes.insert(pushes.end(), path.pushes.begin(), path.pushes.end());
+    Candidate out = validate_controls(list.problem, pushes);
+    out.raw_movement = raw_movement(list.problem, out);
+    out.friction = list.problem.friction;
+    out.objective = path.score;
+    return out;
+}
+
+}  // namespace pkc::backward

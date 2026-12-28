@@ -6,10 +6,12 @@ The solver is the C++ under `native/cpp`; nothing in it depends on the working d
 the [runbook](RUNBOOK.md) the entry points. Paths below are under `native/cpp/src` (headers under
 `native/cpp/include/pkc`).
 
-The solver's one search is the [anchor DFS](design/ANCHOR_POLICY_DECISIONS.md): caller-declared required anchors,
+The solver's search is the [anchor DFS](design/ANCHOR_POLICY_DECISIONS.md): caller-declared required anchors,
 or one open span when there are none. Geometry keeps physical contact and passage alternatives; backward soft guide
 objectives and the movement/constraint/numerical pipeline decide feasibility. Inter-block returns are excluded;
-repeated jumps on the current face are generated.
+repeated jumps on the current face are generated. `pkc_solve --search backward` runs the
+[backward search](design/BACKWARD_SEARCH.md) (`search/backward/`) instead: the whole course at once, from the goal back,
+with the same generators, repair loop, tick solver and final replay. A run uses one search, never one after the other.
 
 ## The three layers
 

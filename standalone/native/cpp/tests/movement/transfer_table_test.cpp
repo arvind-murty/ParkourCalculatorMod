@@ -68,6 +68,7 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
+        c.any_start = true;
         c.launch = AnchorScene(s).launch_of(p);
         std::vector<std::pair<MovementChoice, Program>> out;
         for (const MovementType kind : types)
@@ -408,6 +409,7 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
             if (!gated) {
                 c.gate = nullptr;
                 c.scene = generation_scene;
+                c.any_start = true;
             }
             c.launch = anchors.launch_of(p);
             for (const MovementChoice& choice : generate_choices(kind, c))
@@ -485,7 +487,7 @@ std::vector<Generated> generated_ends(const Scene& scene, const Program& root, i
                               end.profile.position_constraints.end());
                     for (ConstraintRow& row : rows)
                         if (row.t1) *row.t1 -= base.profile.duration;
-                    out.push_back({path, end.profile.duration - base.profile.duration, end, rows, sibling_key(base)});
+                    out.push_back({path, end.profile.duration - base.profile.duration, end, rows, sibling_key(anchors, base)});
                 }
             }
         bases = std::move(next);
@@ -1081,6 +1083,7 @@ TEST(TransferTableTests, APretendFacesJumpsAndWalkOffsAreTheGeneratorsLandingsFr
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.scene = std::make_shared<const GenerationScene>(scene);  // no gate
+        c.any_start = true;
         c.launch = AnchorScene(scene).launch_of(program);
         std::set<StartKind> compared;
         for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
@@ -1358,21 +1361,27 @@ TEST(TransferTableTests, AnLShapedFaceListsBothArms) {
 
 TEST(TransferTableTests, OnePathsVariantsAreOneSiblingGroup) {
     // The moves generation builds along one path from one base (up to its variant rows) differ only in their variant
-    // rows: one sibling key per path and base, a program key per distinct set of rows, and no sibling key shared by two
-    // paths or bases.
+    // rows: one sibling key per path and base and a program key per distinct set of rows. Two paths or bases share a
+    // sibling key exactly when they have the same inputs, landing face and end height.
     std::size_t groups_of_two = 0;
     for (const Scene& s : {ell_course(), blip_course(1.7, 2, "")}) {
         std::map<std::pair<std::string, Path>, std::vector<const Generated*>> groups;
         const std::vector<Generated> ends = generated_ends(s, on_start(s), 8);
         for (const Generated& g : ends) groups[{g.base, g.path}].push_back(&g);
-        std::set<std::string> owned;  // the groups' sibling keys
+        const AnchorScene anchors(s);
+        using Shared = std::tuple<std::vector<bool>, std::vector<bool>, std::vector<bool>, std::string, double>;
+        std::map<std::string, Shared> shared;     // sibling key -> what its groups share
+        std::map<Shared, std::string> sibling_of;  // and back
         for (const auto& [key, members] : groups) {
             SCOPED_TRACE(trace_of(key.second));
-            const std::string sibling = sibling_key(members.front()->end);
-            EXPECT_TRUE(owned.insert(sibling).second) << "a sibling key shared by two paths or bases";
+            const std::string sibling = sibling_key(anchors, members.front()->end);
+            const Profile& p = members.front()->end.profile;
+            const Shared same{p.jump, p.sneak, p.grounded, key.second.target.face, p.position.back()};
+            EXPECT_EQ(same, shared.emplace(sibling, same).first->second);
+            EXPECT_EQ(sibling, sibling_of.emplace(same, sibling).first->second);
             std::map<std::multiset<ConstraintRow>, std::string> keyed;  // each distinct row set's program key
             for (const Generated* g : members) {
-                EXPECT_EQ(sibling, sibling_key(g->end));
+                EXPECT_EQ(sibling, sibling_key(anchors, g->end));
                 const std::multiset<ConstraintRow> rows(g->end.profile.position_constraints.begin(),
                                                         g->end.profile.position_constraints.end());
                 keyed.emplace(rows, program_key(g->end));

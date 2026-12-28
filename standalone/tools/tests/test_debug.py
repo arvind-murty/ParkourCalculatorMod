@@ -67,6 +67,10 @@ class DebugReaderTests(unittest.TestCase):
                   members=[dict(switches=[56], status='settled', objective=19.5, slack=[0]),
                            dict(switches=[57], status='held', objective=None, slack=[])],
                   skipped=[dict(switch=0, reason='slack')]),
+            event('reopen', family='22e53b66aa', hitPoint='4f53cda1cc', switches=[56], switch=0, added=[[CORNER]],
+                  reserves=[dict(switches=[55], rank=[10, -19.4], competes=True, path=False, tight=True),
+                            dict(switches=[54], rank=[10, -19.3], competes=True, path=True, tight=False)],
+                  opened=[[54]]),
             event('walk', order=[dict(branch='93aaadf4dd', rows=[ROW], objective=19.5, alarmed=True,
                                       confirmed=None)], examined=1, stop='end', incumbent=None),
             event('decision', top=[dict(rank=[10, -19.4])], candidates=[hit_point], dropped=[],
@@ -86,9 +90,13 @@ class DebugReaderTests(unittest.TestCase):
             event('encounter', faces=['b6+b7 X+'], hitTick=69, hitPosition=[1.3, 1.42, 17.6], stretch=[69, 81],
                   window=[69, 80], start=69, forward=False, turnedOnto=dict(corner='b7 Z-', held=69), options=[]),
         ]
-        climb, walk, decision, encounter, rehit, turned = (text(e).splitlines() for e in events)
+        climb, reopen, walk, decision, encounter, rehit, turned = (text(e).splitlines() for e in events)
         self.assertIn('  family 22e53b66 from the root generator', climb)
         self.assertIn('  no back step on switch 0 (slack)', climb)
+        self.assertIn('  asked by B7 Z-: X ≥ 1.3001 at t57', reopen)
+        self.assertTrue(any(line.startswith('  switches [55]: ') and line.endswith(', no path past the hit') for line in reopen))
+        self.assertTrue(any(line.startswith('  switches [54]: ') and line.endswith(', loose past the hit') for line in reopen))
+        self.assertIn('  opens [[54]]', reopen)
         self.assertIn('  examined 1, stopped: end, incumbent -', walk)
         self.assertIn('  expands 4f53cda1', decision)
         self.assertIn('  stay back run: tick 56 phase X to tick 58 phase Z', encounter)

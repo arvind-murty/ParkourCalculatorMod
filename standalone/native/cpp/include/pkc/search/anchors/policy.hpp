@@ -26,7 +26,7 @@
 namespace pkc {
 
 inline constexpr std::int64_t kHardJumpPolicyVersion = 5;  // the hard jump policy version
-inline constexpr std::int64_t kSearchPolicyVersion = 24;   // semantic_settings' searchPolicyVersion
+inline constexpr std::int64_t kSearchPolicyVersion = 25;  // semantic_settings' searchPolicyVersion
 
 using Visit = std::pair<std::int64_t, std::string>;  // (tick, face name)
 

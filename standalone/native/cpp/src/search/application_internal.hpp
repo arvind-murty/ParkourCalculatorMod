@@ -31,6 +31,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/search/application.hpp"
+#include "pkc/search/backward/search.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
@@ -289,7 +290,17 @@ struct InterruptedSearchResult {
     double elapsed_seconds = 0;
 };
 
-using CaseSearchResult = std::variant<EventSearchResult, InterruptedSearchResult>;
+// The backward search's result (SolveCaseOptions::search), also when it was stopped.
+struct BackwardSearchResult {
+    backward::BackwardResult search;
+    std::optional<Incumbent> best;
+    SearchTask task;
+    WorkSummary work;
+    CompilerSummary compiler;
+    double elapsed_seconds = 0;
+};
+
+using CaseSearchResult = std::variant<EventSearchResult, InterruptedSearchResult, BackwardSearchResult>;
 Value to_value(const CaseSearchResult& result, const Settings& settings);  // its searchState entry null
 
 // The empty program at a scene's vector initial state.

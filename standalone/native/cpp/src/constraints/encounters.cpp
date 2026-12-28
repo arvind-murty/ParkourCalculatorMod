@@ -106,6 +106,14 @@ struct Piece {
     std::array<bool, 2> closed{};    // a side face's: whether its lower and upper height edges are closed
 };
 
+// The states at which tick `tick`'s move at `phase` is held to a side of `face` bounded on `axis`: phase_states, or for
+// a floor edge, which nobody runs into, where the tick starts in front of it and where it ends past its end. That is
+// a Z face's corner whichever way the edge faces (user, 2026-12-27).
+std::vector<std::int64_t> held_states(const Face& face, std::int64_t tick, MovementPhase phase, Axis axis) {
+    if (!face.floor_edge) return phase_states(tick, phase, axis);
+    return {static_cast<int>(axis) == face.axis ? tick : tick + 1};
+}
+
 std::vector<Piece> pieces_of(const Face& face) {
     const double plane = face.plane;
     std::vector<Piece> out;
@@ -337,7 +345,7 @@ std::optional<Rehit> rehit_of(const ConstraintVariants& owner, const Face& face,
         const double u = position[bound.axis == Axis::x ? 0 : 2];
         if (static_cast<double>(bound.direction) * (u - bound.plane) > kEdgeTolerance) continue;  // beyond the edge
         const std::optional<std::int64_t> held = last_held(owner, face.name, bound);
-        const std::vector<std::int64_t> states = phase_states(hit, along, bound.axis);
+        const std::vector<std::int64_t> states = held_states(face, hit, along, bound.axis);
         const std::int64_t reads = *std::min_element(states.begin(), states.end());
         if (held && *held < reads && (!out || *held > out->held)) out = Rehit{t.face, bound, *held, reads};
     }
@@ -537,6 +545,16 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     while (k + 1 < stretches.size() && stretches[k].second <= hit) ++k;
     const std::int64_t begin = stretches.at(k).first, end = stretches.at(k).second;
     if (face.axis == 1) return {begin, end - 1, hit, false, false, {}};  // a top or underside: the hit's stretch
+    if (face.floor_edge) {  // the ticks on the ground of its top around the hit's, from the hit both ways
+        const auto grounded = [&](std::int64_t tick) {
+            const Interval& y = envelopes.phases.at(static_cast<std::size_t>(tick)).x.y;
+            return at_height(face, 0, y[0], y[1]);
+        };
+        std::int64_t lo = hit, hi = hit;
+        while (lo > 0 && grounded(lo - 1)) --lo;
+        while (hi + 1 < through && grounded(hi + 1)) ++hi;
+        return {lo, hi, hit, false, false, start_face};
+    }
     const auto stretch_end = [&](std::int64_t b) -> std::optional<std::int64_t> {  // of the stretch starting at b
         for (const auto& [sb, se] : stretches)
             if (sb == b) return se;
@@ -729,6 +747,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         for (int p = 0; p < 3; ++p) {
             const MovementPhase phase = kPhases[p];
             if (face.axis == 1 && p != 0) continue;  // only a Y move crosses a top or underside
+            if (face.floor_edge && p == 0) continue;  // a jump's rise leaves the top before it moves over the edge
             if (extra && (p != along || tick < lo || tick > hi)) continue;
             owner.check();
             owner.metric("phaseChecks");
@@ -780,7 +799,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 owner.metric("excludedPhases");
                 continue;
             }
-            const auto states_x = phase_states(tick, phase, Axis::x), states_z = phase_states(tick, phase, Axis::z);
+            const auto states_x = held_states(face, tick, phase, Axis::x),
+                       states_z = held_states(face, tick, phase, Axis::z);
             std::vector<std::pair<std::int64_t, std::vector<ConstraintRow>>> faces;
             std::vector<Rect> reachable_cover;
             for (const auto& r : reachable) reachable_cover.push_back(r.rect);
@@ -850,6 +870,10 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         GapNumbers numbers;
         for (std::int64_t tick = lo; tick <= hi; ++tick) {
             owner.check();
+            if (face.floor_edge) {  // feet off the top don't meet it
+                const auto [y_lo, y_hi] = range_of(along_move(tick), ConstraintMode::y);
+                if (active(face, pieces, kPhases[along], y_lo, y_hi).empty()) continue;
+            }
             const std::vector<FaceSide> now = openings_at(tick);
             const std::vector<std::int64_t> ordinals = numbers.next(now);
             const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
@@ -967,7 +991,8 @@ Passage describe(const VariantItem& item, const Spans& spans) {
 //   (`past_at`, or H unreachable or not offered).
 // - Go past one corner at tick k: where tick k's A move starts, the player both in front of the face (H) and in one of
 //   its openings at that move's height (an edge side E: past an end or in a gap), overshooting an end allowed. The two
-//   sides' bounds on that one position, nothing before or after.
+//   sides' bounds on that one position, nothing before or after. E's alone when tick k-1's A move was above or below
+//   the face, where nothing kept the player in front.
 // - A top or underside (no H): beside it, one option per side, at its first Y move that crosses it and that the
 //   envelope does not already settle.
 // Corners are climbed families on the item's switch window (prepare_encounter). A corner family is one opening of the
@@ -997,6 +1022,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         EncounterOption option;
     };
     std::vector<Built> built;
+    std::vector<DroppedOption> dropped;  // logged once the build is whole: an interrupted one runs again
     const bool debug = static_cast<bool>(owner.inputs().debug);
     Object debug_fields;  // the encounter debug event's build-specific fields
     auto add = [&](const std::vector<ConstraintRow>& rows, Spans spans, double cost, int sides, std::int64_t switch_at,
@@ -1023,16 +1049,16 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         return !interaction_reachability(envelopes, {rows, {}, {}}).ruled_out;
     };
     const std::string& face = item.faces->at(0);
+    const Face& hit_face = owner.geometry().face(face);
     // A side's bounds on the one position where tick k's move along `axis` starts.
     auto corner_rows = [&](std::int64_t side, std::int64_t tick, MovementPhase move) {
         std::vector<ConstraintRow> rows;
         for (const SideBound& bound : side_at(item, side).bounds) {
-            const auto states = phase_states(tick, move, bound.axis);
+            const auto states = held_states(hit_face, tick, move, bound.axis);
             rows.push_back(owner.face_row(bound, *std::min_element(states.begin(), states.end()), face));
         }
         return canonical_rows(rows);
     };
-    const Face& hit_face = owner.geometry().face(face);
     const std::optional<Rehit> rehit =
         item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick, *item.hit_position) : std::nullopt;
     if (!item.stay_back) {
@@ -1074,7 +1100,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (std::int64_t s = rehit->held + 1; s <= rehit->reads; ++s)
             rows.push_back(owner.face_row(rehit->bound, s, face));
         const MovementPhase along = hit_face.axis == 0 ? MovementPhase::x : MovementPhase::z;
-        const std::vector<std::int64_t> lag = phase_states(0, along, rehit->bound.axis);
+        const std::vector<std::int64_t> lag = held_states(hit_face, 0, along, rehit->bound.axis);
         const std::int64_t offset = *std::min_element(lag.begin(), lag.end());
         const std::int64_t p = hit_face.axis == 0 ? 1 : 2;
         Spans spans;
@@ -1108,7 +1134,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             std::int64_t first = *own.front().t1;
             for (const ConstraintRow& r : own) first = std::min(first, *r.t1);
             for (std::int64_t s = *onto.held + 1; s < first; ++s)  // the move ending at state s, or the one starting there
-                if (beside(s - 1) || beside(s)) out.push_back(owner.face_row(own_bound(hit_face), s, face));
+                if ((!hit_face.floor_edge && beside(s - 1)) || beside(s)) out.push_back(owner.face_row(own_bound(hit_face), s, face));
             return out;
         };
         if (debug && onto.held)
@@ -1174,6 +1200,17 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             if (!more.empty()) paid += violation(owner, more, envelopes);
             add(joined(rows, more), spans_now(), paid, 1, std::numeric_limits<std::int64_t>::max());
         }
+        // Already behind the wall when the stretch begins, and still at the hit: only a start that is open may be there.
+        if (owner.inputs().open_start && !hit_face.floor_edge) {
+            const SideBound own_side = own_bound(hit_face);
+            const auto [lo, hi] = range_of(envelopes.states.at(*item.begin), coordinate_mode(own_side.axis));
+            if (own_side.direction > 0 ? lo < own_side.plane : hi > own_side.plane) {
+                std::vector<ConstraintRow> behind;
+                for (std::int64_t t = *item.begin; t <= *item.hit_tick; ++t)
+                    behind.push_back(owner.face_row({own_side.axis, -own_side.direction, own_side.plane}, t, face));
+                add(behind, {}, violation(owner, behind, envelopes), 3, -1);  // tried last
+            }
+        }
         std::optional<std::int64_t> h_side;
         for (std::size_t s = 0; s < item.sides->size(); ++s)
             if (region_within(half, region(side_at(item, static_cast<std::int64_t>(s))))) h_side = static_cast<std::int64_t>(s);
@@ -1190,6 +1227,9 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             if (!h_side) break;
             owner.check();
             const std::int64_t tick = move.at / 3;
+            // In front of the face is where the move before ended. Made above or below it, that move could cross the
+            // plane, and no earlier corner stands for that: past the end is all this one asks (user, 2026-12-28).
+            const bool in_front = tick == 0 || hit_face.floor_edge || beside(tick - 1);
             for (const CornerOpening& o : move.openings) {
                 // Not back round a corner that turned onto this face.
                 const std::vector<SideBound>& bounds = side_at(item, o.side).bounds;
@@ -1199,8 +1239,9 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                     }))
                     continue;
                 std::vector<ConstraintRow> hit_rows = corner_rows(*h_side, tick, axis);
-                std::vector<ConstraintRow> corner =
-                    joined(joined(hit_rows, corner_rows(o.side, tick, axis)), extension(hit_rows));
+                const std::vector<ConstraintRow> held = extension(hit_rows);  // from an earlier corner up to this one
+                if (!in_front) hit_rows.clear();
+                std::vector<ConstraintRow> corner = joined(joined(hit_rows, corner_rows(o.side, tick, axis)), held);
                 queries.push_back({corner, {}, {}});
                 corners.push_back({o.direction, o.ordinal, move.at, o.side, std::move(corner), std::move(hit_rows)});
             }
@@ -1212,6 +1253,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (std::size_t c = 0; c < corners.size(); ++c) {
             if (checks[c].ruled_out) {
                 owner.metric("optionsRuledOut");
+                dropped.push_back({*item.faces, {*item.begin, *item.end}, DropReason::ruled_out, corners[c].rows});
                 if (debug)
                     ruled_out.push_back(object({{"tick", integer_value(corners[c].at / 3)},
                                                 {"direction", integer_value(corners[c].direction)},
@@ -1236,8 +1278,10 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             const WayPastFamily family{WayPastKind::corner, side_at(item, *h_side).key, direction, ordinal};
             for (const Corner* c : ticks) {
                 if (ahead && c->at < first->at) continue;
-                add(c->rows, {{c->at, c->at, *h_side}, {c->at, c->at, c->side}}, violation(owner, c->rows, envelopes),
-                    2, c->at, family, c == first, ahead, c->hit_rows);
+                Spans spans{{c->at, c->at, c->side}};
+                if (!c->hit_rows.empty()) spans.insert(spans.begin(), {c->at, c->at, *h_side});
+                add(c->rows, std::move(spans), violation(owner, c->rows, envelopes), 2, c->at, family, c == first,
+                    ahead, c->hit_rows);
             }
         }
     }
@@ -1275,6 +1319,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (auto& f : debug_fields) fields.push_back(std::move(f));
         owner.inputs().debug("encounter", std::move(fields));
     }
+    auto& log = owner.mutable_state().dropped_options;
+    log.insert(log.end(), std::make_move_iterator(dropped.begin()), std::make_move_iterator(dropped.end()));
     std::vector<EncounterOption> out;
     for (auto& b : built) out.push_back(std::move(b.option));
     return out;
@@ -1314,6 +1360,8 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
         }
         if (interaction_reachability(envelopes, {next.rows, {}, {}}).ruled_out) {
             owner.metric("optionsRuledOut");
+            state.dropped_options.push_back(
+                {*item.faces, {*item.begin, *item.end}, DropReason::ruled_out, next.rows});
             leaf(next, "ruled_out");
             continue;
         }
@@ -1326,7 +1374,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             option.switches = std::vector<std::int64_t>{next.switch_tick};
             option.forward = next.forward;
             option.hit_rows = next.hit_rows;
-            // A corner's spans: its face's own side, then the side it turns onto.
+            // A corner's spans: its face's own side where it holds it, then the side it turns onto.
             const std::array<std::int64_t, 3>& onto = next.spans.back();
             option.turned =
                 turned_faces(owner.geometry().face(item.faces->at(0)), side_at(item, onto[2]), onto[0], envelopes);

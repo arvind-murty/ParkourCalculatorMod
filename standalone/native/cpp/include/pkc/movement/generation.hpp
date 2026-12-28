@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -49,7 +50,10 @@ struct GenerationContext {
     std::optional<std::vector<double>> decision_point;
     std::optional<std::string> deferred_side;  // SearchNotes::deferred_side of the decision
     std::optional<std::int64_t> frame_id;  // the expanding frame's
-    InteractionGate* gate = nullptr;  // null: no reachability gate
+    InteractionGate* gate = nullptr;  // null: no reachability gate, for a context with any_start only
+    // The moves are wanted from anywhere on the launch at any speed, so there is no reach to judge them by: the backward
+    // search, and tests. Without a gate and without this, generation throws.
+    bool any_start = false;
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once
     // The transfer-table moves asked for, by how each leaves, its target and its airtime (unset: every one), and
@@ -75,6 +79,18 @@ const SceneGeometry& context_geometry(const GenerationContext& context);
 // start point. None when the player does not stand on `face`, or starts in none of its rectangles.
 std::optional<Region> last_held_rectangle(const GenerationContext& context, const Face& face);
 
+// Whether a move's row holds the player on a face's rectangle: a contact's, a case's landing's or its position after's. A
+// corner's tangent rows share the underside's name but hold no rectangle.
+bool holds_rectangle(const Profile& profile, const ConstraintRow& row);
+// A move's rows split into its rectangles (holds_rectangle), by state from its start, and every other row, and the summed
+// area of its rectangles.
+struct RectangleSplit {
+    std::vector<ConstraintRow> others;
+    std::map<std::int64_t, Region> held;
+    double size = 0;
+};
+RectangleSplit split_rectangles(const Profile& profile);
+
 // Which of one ending's or ground move's finished choices are duplicates generation drops, and the kept ones' own places
 // set. Choices whose only difference is their rectangles (owner, 2026-12-26: "we should only consider cases where the
 // only difference is rectangles") are alternatives, first those the landing rules do not call backward, then the
@@ -88,7 +104,7 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
                                   const std::vector<MovementChoice*>& moves);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context` that it asks for (`wanted`), in
-// generation order. A context checkBudget that throws stops it.
+// generation order. A context checkBudget that throws stops it. Throws without a gate unless the context says any_start.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
 }  // namespace pkc

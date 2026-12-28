@@ -1,0 +1,146 @@
+#include "pkc/search/backward/list.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "pkc/numerics/disk.hpp"
+#include "support/backward.hpp"
+
+namespace pkc::backward {
+namespace {
+
+using test::course;
+using test::face_place;
+using test::moves_between;
+using test::stairs;
+
+TEST(BackwardListTests, ARowOfMovesIsTheSolversOwnProblem) {
+    // A list is glued from moves made once per place: its pushes, frictions and limits are those of the solver's problem for
+    // the same moves as one program.
+    const Scene scene = stairs();
+    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    ListSolver solver(scene, all);
+    int compared = 0;
+    for (std::size_t first = 0; first < all.moves.size(); ++first)
+        for (int k = 0; k < 3; ++k) {
+            std::vector<int> moves{static_cast<int>(first)};
+            while (moves.size() < 5) {
+                const std::vector<int>& next = all.out_of[static_cast<std::size_t>(all.move(moves.back()).to)];
+                if (next.empty()) break;
+                moves.push_back(next[(static_cast<std::size_t>(moves.back()) * 7 + moves.size() * 13 + static_cast<std::size_t>(k) * 31) % next.size()]);
+            }
+            const std::vector<Arrival>& arrivals = all.place(all.moves[first].from).arrivals;
+            const Arrival& arrival = arrivals[(first + static_cast<std::size_t>(k)) % arrivals.size()];
+            Path at;
+            at.stood = {(arrival.stood[0] + arrival.stood[2]) / 2, (arrival.stood[1] + arrival.stood[3]) / 2};
+            at.positions = {at.stood};
+            const std::optional<ListProgram> program = solver.program(moves, arrival, at);
+            ASSERT_TRUE(program) << in_words(all, moves);
+            const std::optional<DiskSpec> spec = disk_spec(program->problem, {}, nullptr, false);
+            ASSERT_TRUE(spec);
+            const TickProblem theirs = tick_problem(*spec);
+            const ListProblem ours = list_problem(all, moves, arrival, .4);
+            // Two made-up ticks in front of ours; the arrival's own is in their program, with its real push.
+            const auto lead = static_cast<std::size_t>(arrival.lead()), skip = 2 - lead;
+            ASSERT_EQ(theirs.radius.size() + skip, ours.ticks.radius.size()) << in_words(all, moves);
+            for (std::size_t t = 0; t < theirs.radius.size(); ++t) {
+                if (t >= lead) EXPECT_EQ(theirs.radius[t], ours.ticks.radius[t + skip]);
+                EXPECT_EQ(theirs.friction[t], ours.ticks.friction[t + skip]);
+            }
+            const auto same = [](double a, double b) { return a == b || std::fabs(a - b) < 1e-9; };
+            for (std::size_t a = 0; a < 2; ++a)
+                for (std::size_t s = 1; s < theirs.low[a].size(); ++s) {
+                    EXPECT_TRUE(same(theirs.low[a][s] + spec->position[a], ours.ticks.low[a][s + skip] + ours.origin[a])) << in_words(all, moves);
+                    EXPECT_TRUE(same(theirs.high[a][s] + spec->position[a], ours.ticks.high[a][s + skip] + ours.origin[a])) << in_words(all, moves);
+                }
+            ++compared;
+        }
+    EXPECT_GT(compared, 100);
+}
+
+TEST(BackwardListTests, AMoveOnlyALandingCanStartIsPossible) {
+    // No run tick ends on a pretend face, so a list from one begins behind the blip that got there, or it never would.
+    const Scene scene = stairs();
+    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    ListSolver solver(scene, all);
+    int possible = 0;
+    for (std::size_t i = 0; i < all.places.size(); ++i) {
+        if (!all.places[i].pretend()) continue;
+        EXPECT_FALSE(all.places[i].arrivals.front().run);
+        for (const int id : all.out_of[i]) {
+            bool any = false;
+            for (const Arrival& a : all.places[i].arrivals) any = any || solver.solve({id}, a, .3).has_value();
+            EXPECT_EQ(any, solver.possible({id}, {static_cast<int>(i), .3}));
+            possible += any;
+        }
+    }
+    EXPECT_GT(possible, 0);
+}
+
+TEST(BackwardListTests, ThePlayersStartLeavesTheSolverItsRoom) {
+    // Many run ticks from one exact place and speed: given as limits instead of a start, the solver gave up on such rows.
+    const Scene scene = course({{"start", {-3, 0, -2, 1, 1, 2}}, {"goal", {2, 0, -2, 4, 1, 2}}});
+    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    ListSolver solver(scene, all);
+    const int run = test::run_tick(all, all.start), jump = moves_between(all, all.start, all.goal).front();
+    for (const std::size_t ticks : {0u, 1u, 12u, 24u, 40u}) {
+        std::vector<int> moves(ticks, run);
+        moves.push_back(jump);
+        const std::optional<Path> path = solver.solve(moves, all.player_start, players_begin(all).speed);
+        ASSERT_TRUE(path) << ticks;
+        EXPECT_NEAR(0., path->positions.front()[0], 1e-9);
+        EXPECT_NEAR(0., path->positions.front()[1], 1e-9);
+        EXPECT_EQ(static_cast<std::int64_t>(ticks) + all.move(jump).ticks + 1, static_cast<std::int64_t>(path->positions.size()));
+    }
+}
+
+TEST(BackwardListTests, TheStartsSpeedCounts) {
+    // How far a jump from the player's own place gets, still and at .2 blocks a tick toward the goal.
+    const auto farthest = [](double speed) {
+        double out = 0;
+        for (double edge = 1.; edge < 7.; edge += .1) {
+            const Scene scene = course({{"start", {-2, 0, -2, .1, 1, 2}}, {"goal", {edge, 0, -2, edge + 1, 1, 2}}}, {0., 0.}, {speed, 0.});
+            const PlaceMoves all = place_moves(scene, {"start", "goal"});
+            ListSolver solver(scene, all);
+            for (const int jump : moves_between(all, all.start, all.goal))
+                if (solver.possible({jump}, players_begin(all))) out = edge;
+        }
+        return out;
+    };
+    const double still = farthest(0.), moving = farthest(.2);
+    EXPECT_GT(still, 1.);
+    EXPECT_GT(moving, still + .5);
+}
+
+TEST(BackwardListTests, OneMoreMoveAgreesWithTheWholeRow) {
+    // A yes from the end of the shorter row is a yes for the longer one; a no says nothing.
+    const Scene scene = stairs();
+    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    ListSolver solver(scene, all);
+    int yes = 0;
+    for (const int first : all.out_of[static_cast<std::size_t>(all.start)]) {
+        const std::optional<ListEnd> end = solver.end_of({first}, players_begin(all));
+        if (!end) continue;
+        for (const int second : all.out_of[static_cast<std::size_t>(all.move(first).to)]) {
+            const std::optional<ListEnd> after = solver.one_more(*end, all.move(second));
+            if (!after) continue;
+            ++yes;
+            EXPECT_TRUE(solver.possible({first, second}, players_begin(all))) << in_words(all, {first, second});
+            for (const Limit& l : all.move(second).limits)
+                if (l.state == all.move(second).ticks) {
+                    EXPECT_GE(after->at[static_cast<std::size_t>(l.axis)], l.low - 1e-6);
+                    EXPECT_LE(after->at[static_cast<std::size_t>(l.axis)], l.high + 1e-6);
+                }
+        }
+    }
+    EXPECT_GT(yes, 0);
+}
+
+}  // namespace
+}  // namespace pkc::backward
