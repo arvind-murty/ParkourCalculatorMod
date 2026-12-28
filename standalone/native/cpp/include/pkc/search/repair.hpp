@@ -68,7 +68,7 @@ struct RepairContextPolicy {
 struct RepairContextScope {
     std::optional<RepairScope> scope;
     RepairContextPolicy solve_policy;
-    std::int64_t avoidance_policy = 16;
+    std::int64_t avoidance_policy = 17;
 };
 
 struct RepairContext {

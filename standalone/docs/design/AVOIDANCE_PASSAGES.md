@@ -90,7 +90,12 @@ Z face, Y for a top or underside). The options (`build_options`):
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
-  first. A corner family is one opening, named by its place on the face wherever the hit
+  first. H at k is where tick k-1's A move ended: made with the face at the player's height, it
+  stayed in front, or it went through the opening and that is an earlier corner. Made above or below the
+  face it could cross the plane anywhere and has no corner of its own, so tick k's corner then holds E's
+  bounds alone (user, 2026-12-28), and has no hit rows. A Z face's player still short of the
+  end at k comes down on the block's top, a hit of its own. At tick 0 and at a missing floor's
+  edge H is always held. A corner family is one opening, named by its place on the face wherever the hit
   is: past the low end (`direction` -1), past the high end (1) or a gap (0, numbered by
   `ordinal`). At each tick it sits in that opening at the
   height of that tick's A move, so an end that moves as the player rises over one of

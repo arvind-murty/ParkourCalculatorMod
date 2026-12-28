@@ -991,7 +991,8 @@ Passage describe(const VariantItem& item, const Spans& spans) {
 //   (`past_at`, or H unreachable or not offered).
 // - Go past one corner at tick k: where tick k's A move starts, the player both in front of the face (H) and in one of
 //   its openings at that move's height (an edge side E: past an end or in a gap), overshooting an end allowed. The two
-//   sides' bounds on that one position, nothing before or after.
+//   sides' bounds on that one position, nothing before or after. E's alone when tick k-1's A move was above or below
+//   the face, where nothing kept the player in front.
 // - A top or underside (no H): beside it, one option per side, at its first Y move that crosses it and that the
 //   envelope does not already settle.
 // Corners are climbed families on the item's switch window (prepare_encounter). A corner family is one opening of the
@@ -1226,6 +1227,9 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             if (!h_side) break;
             owner.check();
             const std::int64_t tick = move.at / 3;
+            // In front of the face is where the move before ended. Made above or below it, that move could cross the
+            // plane, and no earlier corner stands for that: past the end is all this one asks (user, 2026-12-28).
+            const bool in_front = tick == 0 || hit_face.floor_edge || beside(tick - 1);
             for (const CornerOpening& o : move.openings) {
                 // Not back round a corner that turned onto this face.
                 const std::vector<SideBound>& bounds = side_at(item, o.side).bounds;
@@ -1235,8 +1239,9 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                     }))
                     continue;
                 std::vector<ConstraintRow> hit_rows = corner_rows(*h_side, tick, axis);
-                std::vector<ConstraintRow> corner =
-                    joined(joined(hit_rows, corner_rows(o.side, tick, axis)), extension(hit_rows));
+                const std::vector<ConstraintRow> held = extension(hit_rows);  // from an earlier corner up to this one
+                if (!in_front) hit_rows.clear();
+                std::vector<ConstraintRow> corner = joined(joined(hit_rows, corner_rows(o.side, tick, axis)), held);
                 queries.push_back({corner, {}, {}});
                 corners.push_back({o.direction, o.ordinal, move.at, o.side, std::move(corner), std::move(hit_rows)});
             }
@@ -1273,8 +1278,10 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             const WayPastFamily family{WayPastKind::corner, side_at(item, *h_side).key, direction, ordinal};
             for (const Corner* c : ticks) {
                 if (ahead && c->at < first->at) continue;
-                add(c->rows, {{c->at, c->at, *h_side}, {c->at, c->at, c->side}}, violation(owner, c->rows, envelopes),
-                    2, c->at, family, c == first, ahead, c->hit_rows);
+                Spans spans{{c->at, c->at, c->side}};
+                if (!c->hit_rows.empty()) spans.insert(spans.begin(), {c->at, c->at, *h_side});
+                add(c->rows, std::move(spans), violation(owner, c->rows, envelopes), 2, c->at, family, c == first,
+                    ahead, c->hit_rows);
             }
         }
     }
@@ -1367,7 +1374,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             option.switches = std::vector<std::int64_t>{next.switch_tick};
             option.forward = next.forward;
             option.hit_rows = next.hit_rows;
-            // A corner's spans: its face's own side, then the side it turns onto.
+            // A corner's spans: its face's own side where it holds it, then the side it turns onto.
             const std::array<std::int64_t, 3>& onto = next.spans.back();
             option.turned =
                 turned_faces(owner.geometry().face(item.faces->at(0)), side_at(item, onto[2]), onto[0], envelopes);
