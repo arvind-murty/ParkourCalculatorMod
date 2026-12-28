@@ -1398,6 +1398,37 @@ TEST(ReopenTests, ACornerWhoseNextHitHasNoWayPastIsRoundedEarlier) {
     EXPECT_TRUE(found);
 }
 
+TEST(ReopenTests, ATickTheClimbStoppedBeforeIsOpenedToo) {
+    // Tight at tick 3 (10), the climb tries 2 (9.9) and stops, as it's worse. Wall 1 is passed from neither, but from 1
+    // (9.8): the climb goes on from 2.
+    Corners c;
+    c.path = [](const Corners::Ticks& t) -> std::optional<Rounded> {
+        if (t.size() == 1) return t[0] == 3 ? Rounded{10., true} : Rounded{t[0] == 2 ? 9.9 : t[0] == 1 ? 9.8 : 5.};
+        if (t[0] == 1) return Rounded{9.7};
+        return std::nullopt;
+    };
+    c.run();
+    ASSERT_TRUE(c.clean());
+    EXPECT_EQ(9.7, objective_of(c.result));
+    EXPECT_EQ(std::vector<std::int64_t>{1}, c.opened());
+    ASSERT_EQ(1u, c.reopenings.size());
+    EXPECT_EQ(2, as_int(items(key(c.reopenings[0], "switches")).at(0)));
+}
+
+TEST(ReopenTests, ACornerWithACleanTimingIsNotAskedForByAnotherOne) {
+    // As above, but wall 1 is passed from tick 3, a clean loose route: that 2 has no way past it opens nothing.
+    Corners c;
+    c.path = [](const Corners::Ticks& t) -> std::optional<Rounded> {
+        if (t.size() == 1) return t[0] == 3 ? Rounded{10., true} : Rounded{t[0] == 2 ? 9.9 : t[0] == 1 ? 9.8 : 5.};
+        if (t[0] == 3) return Rounded{9.7};
+        return std::nullopt;
+    };
+    c.run();
+    EXPECT_EQ(9.7, objective_of(c.result));
+    EXPECT_TRUE(c.repaired({2}));
+    EXPECT_TRUE(c.reopenings.empty());
+}
+
 TEST(ReopenTests, OnlyAWayThatAsksForMoreThanTheCornerReopensIt) {
     // Wall 1 is no wider than wall 0: past its end is no further than past wall 0's, and staying in front of it is
     // still in front of wall 0's face. An earlier corner can't be what its ways need.

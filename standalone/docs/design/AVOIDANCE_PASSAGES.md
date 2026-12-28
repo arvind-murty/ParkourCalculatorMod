@@ -408,24 +408,25 @@ recently expanded node first, best first; one node runs at a time, and the loop 
 when no candidate is left. Without a clean point every hit point is a candidate, so
 expansion goes on until a subtree yields one or none is left.
 
-Before the loop ends, a corner whose shortcut a later hit overtook is **re-opened**
-(`RepairLoop::reopen`; user, 2026-12-27). The climb skips an earlier tick of a corner when the player
-isn't tight in front of the hit face there: rounding the corner sooner can't help that path. It
+Before the loop ends, a corner a later hit needs sooner is **re-opened**
+(`RepairLoop::reopen`; user, 2026-12-27). The climb leaves the ticks before the earliest one it solved
+untried, as the player isn't tight in front of the hit face there or it ranks below the best:
+rounding the corner sooner can't help that path. It
 can help once a later hit adds its rows, as the player stays in front of the first face through
-the corner's tick. So the climbed timing keeps the switch as a shortcut (`RepairMember::shortcuts`), and it's
+the corner's tick. So that timing keeps the switch (`RepairMember::untried`), and it's
 asked for again when either
 
-- no branch through the timing is clean, and one of the ways past a hit below it that have no
+- no branch round the corner is clean, whatever its timing, and one of the ways past a hit below it that have no
   path (`HitPoint::blocked`: solved without one, or ruled out by the node's reach) works against the corner
   (`opposes_corner`): it asks the player beyond the hit face, or further past the corner's end
   than the corner does; or
 - a top clean point below it is tight at the corner.
 
 The most recently expanded corner is asked first. Its held earlier ticks are solved nearest
-first, by themselves while they compete with the timing (0.3), then with the asking ways' rows
+first, by themselves while they compete with the family's best (0.3), then with the asking ways' rows
 on, at their ticks or up to as many ticks sooner as the corner is. Those with a path are
 queued as any climbed timing is, with their own rows only, up to the first that isn't tight,
-which takes over the shortcut. These solves see no scene check. A timing none of whose branches
+where the climb now ends. These solves see no scene check. A timing none of whose branches
 is clean or was dropped has `failed` and leaves its place among its family's best 3. A frame-end re-solve
 re-opens nothing.
 

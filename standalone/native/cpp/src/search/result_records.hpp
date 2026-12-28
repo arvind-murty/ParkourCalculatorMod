@@ -352,7 +352,7 @@ void describe(R& m, V& v, RepairMember*) {
     v.req("rank", m.rank);
     v.req("objective", m.objective);
     v.req("slack", m.slack);
-    v.req("shortcuts", m.shortcuts);
+    v.req("untried", m.untried);
     v.req("reopened", m.reopened);
     v.req("failed", m.failed);
     v.req("held", m.held);

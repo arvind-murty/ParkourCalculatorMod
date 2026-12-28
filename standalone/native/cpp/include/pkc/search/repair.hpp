@@ -202,9 +202,9 @@ struct RepairMember {
     std::optional<CandidateRank> rank;
     std::optional<double> objective;
     std::vector<std::int64_t> slack;  // the switches (by index) whose hit-face rows its best solve left slack
-    // The slack switches the climb stopped at with an earlier tick held, and those of them already re-opened: a later
-    // hit's rows can make one bind after all (RepairLoop::reopen).
-    std::vector<std::int64_t> shortcuts, reopened;
+    // The switches whose earlier ticks the climb left untried here, and those of them already re-opened: a later hit's
+    // rows can make an earlier one the better after all (RepairLoop::reopen).
+    std::vector<std::int64_t> untried, reopened;
     bool failed = false;  // no branch through it is clean or still open: it takes none of the family's kept places
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;

@@ -598,6 +598,7 @@ private:
     bool exhausted(const Family& family) const;
     void visit(Member& member);
     void advance(const std::string& name);
+    static void note_untried(Family& f, Member& best);
     // The climb's debug event for one step of `name`: its members, the best, the timings it visits now and the back
     // steps it skipped.
     void debug_climb(const std::string& name, const Family& family, const Member* best,
@@ -718,10 +719,10 @@ private:
             out.push_back(p);
         return out;
     }
-    // Whether a branch is one of a family's timing, or below one.
-    bool through(const std::optional<BranchMeta>& meta, const std::string& name, const Member& timing) const {
+    // Whether a branch is of a family's timing (null: any), or below one.
+    bool through(const std::optional<BranchMeta>& meta, const std::string& name, const Member* timing) const {
         const auto of = [&](const std::optional<BranchMeta>& m) {
-            return m && m->family == name && m->switches == timing.switches;
+            return m && m->family == name && (!timing || m->switches == timing->switches);
         };
         const std::vector<const HitPoint*> path = path_to(meta);
         return of(meta) || std::any_of(path.begin(), path.end(), [&](const HitPoint* p) { return of(p->meta); });
@@ -805,8 +806,7 @@ void RepairLoop::visit(Member& member) {
 void RepairLoop::advance(const std::string& name) {
     // The objective is unimodal in each switch tick: climb from the best point to its held +-1 neighbours. It never
     // steps a switch back from a point whose hit-face rows its solve left slack there: the switch does not bind, so an
-    // earlier one cannot do better (user, 2026-12-07). That holds until a later hit adds rows, so the point keeps the
-    // switch as a shortcut, which reopen() can take back.
+    // earlier one cannot do better (user, 2026-12-07). Where it stops holds until a later hit adds rows (note_untried).
     Family& f = *family(name);
     const bool was_done = f.done;  // a stop is a debug event once, when the family becomes done
     while (true) {
@@ -844,9 +844,6 @@ void RepairLoop::advance(const std::string& name) {
                     if (o_.debug)
                         skipped.push_back(object({{"switch", integer_value(at)},
                                                   {"reason", text(f.forward ? "forward" : "slack")}}));
-                    const Member* earlier = f.point(moved);  // none: it may still arrive
-                    if (!f.forward && (!earlier || earlier->status == MemberStatus::held) && !holds(best->shortcuts, at))
-                        best->shortcuts.push_back(at);
                     continue;
                 }
                 neighbours.push_back(std::move(moved));
@@ -859,10 +856,24 @@ void RepairLoop::advance(const std::string& name) {
                                  [&](const auto& k) { return f.point(k) != nullptr; }) ||
                      exhausted(f);
             if (f.done && !was_done) debug_climb(name, f, best, {}, std::move(skipped));
+            if (exhausted(f) && !f.forward) note_untried(f, *best);
             return;
         }
         debug_climb(name, f, best, held, std::move(skipped));
         for (Member* m : held) visit(*m);
+    }
+}
+
+void RepairLoop::note_untried(Family& f, Member& best) {
+    // The climb is over, and per switch it left the ticks before the earliest one it solved: that timing didn't bind
+    // there, or ranked below the best. Both read the path as it is now, before a later hit's rows (reopen()).
+    for (std::size_t i = 0; i < best.switches.size(); ++i) {
+        const auto at = static_cast<std::int64_t>(i);
+        Member* earliest = &best;
+        std::vector<std::int64_t> moved = best.switches;
+        Member* before = nullptr;
+        while (--moved[i], (before = f.point(moved)) && before->rank) earliest = before;
+        if (before && before->status == MemberStatus::held && !holds(earliest->untried, at)) earliest->untried.push_back(at);
     }
 }
 
@@ -1416,20 +1427,18 @@ std::vector<AcceptedVariant> RepairLoop::top_clean() const {
 }
 
 std::optional<RepairLoop::Reopening> RepairLoop::next_reopening() const {
-    // A corner the climb took a shortcut at (advance) is asked for again when a hit below it turned out to need an
-    // earlier tick (user, 2026-12-27): no branch through its timing is clean, and one of the ways past a hit below it
-    // that have no path works against the corner (opposes_corner); or a top clean point below it is tight there. The most
-    // recently expanded corner comes first. A frame-end re-solve holds its one route.
+    // A corner with ticks the climb left untried (note_untried) is asked for again when a hit below it turned out to need
+    // an earlier one (user, 2026-12-27): no branch round it is clean, whatever its timing, and one of the ways past a hit
+    // below it that have no path works against it (opposes_corner); or a top clean point below it is tight there. The
+    // most recently expanded corner comes first. A frame-end re-solve holds its one route.
     if (!climbing_ || o_.fixed_branch) return std::nullopt;
     std::vector<std::size_t> order;
     for (std::size_t i = 0; i < hit_points_.size(); ++i) {
         const HitPoint& p = hit_points_[i];
         if (!p.serial || !p.meta) continue;
-        const Family* f = family(p.meta->family);
-        const auto timing = f ? std::find_if(f->points.begin(), f->points.end(),
-                                             [&](const auto& m) { return m->switches == p.meta->switches; })
-                              : std::vector<std::shared_ptr<Member>>::const_iterator{};
-        if (f && timing != f->points.end() && (*timing)->shortcuts.size() > (*timing)->reopened.size()) order.push_back(i);
+        Family* f = family(p.meta->family);
+        const Member* timing = f ? f->point(p.meta->switches) : nullptr;
+        if (timing && timing->untried.size() > timing->reopened.size()) order.push_back(i);
     }
     if (order.empty()) return std::nullopt;
     std::sort(order.begin(), order.end(),
@@ -1446,9 +1455,9 @@ std::optional<RepairLoop::Reopening> RepairLoop::next_reopening() const {
         const std::vector<ConstraintRow> own =
             added_rows(corner.rows, above ? above->rows : std::vector<ConstraintRow>{});
         const bool clear = std::any_of(clean.begin(), clean.end(), [&](const AcceptedVariant& v) {
-            return through(v.state.meta, meta.family, timing);
+            return through(v.state.meta, meta.family, nullptr);
         });
-        for (std::int64_t at : timing.shortcuts) {
+        for (std::int64_t at : timing.untried) {
             if (holds(timing.reopened, at)) continue;
             Reopening out{index, static_cast<std::size_t>(at), {}};
             for (const AcceptedVariant& v : top)
@@ -1477,10 +1486,10 @@ std::optional<RepairLoop::Reopening> RepairLoop::next_reopening() const {
 
 bool RepairLoop::reopen() {
     // Climb back from the corner's timing after all, now with the rows of the branches that ask for it on: its held
-    // earlier ticks, the nearest first, while they compete with it on their own rows (else the climb would have had none
-    // to skip). Those that have a path are queued as any climbed timing is, with their own rows only, up to the first
-    // whose corner isn't tight, which takes over the shortcut. Nothing is changed before all solves are done, so a run
-    // that ends in one asks again when it is resumed.
+    // earlier ticks, the nearest first, while they compete with the family's best on their own rows. Those that have a
+    // path are queued as any climbed timing is, with their own rows only, up to the first whose corner isn't tight, where
+    // the climb now ends. Nothing is changed before all solves are done, so a run that ends in one asks again when it is
+    // resumed.
     while (const std::optional<Reopening> found = next_reopening()) {
         const HitPoint& corner = hit_points_[found->point];
         const std::string name = corner.meta->family;
@@ -1489,6 +1498,9 @@ bool RepairLoop::reopen() {
         const auto at = static_cast<std::int64_t>(found->at);
         std::vector<std::int64_t> switches = timing.switches;
         std::vector<Member*> opened;
+        CandidateRank best_rank = timing.rank.value();
+        for (const auto& m : f.points)
+            if (m->rank && rank_less(*m->rank, best_rank)) best_rank = *m->rank;
         Array reserves;  // for the debug event
         for (bool tight = true; tight;) {
             --switches[found->at];
@@ -1498,7 +1510,7 @@ bool RepairLoop::reopen() {
             for (const RepairBranch& b : earlier->held)
                 if (const std::optional<RouteBest> best = solve_unchecked(b.rows, b.warm_yaw))
                     if (const CandidateRank rank = candidate_rank(*best, sense()); !own || rank_less(rank, *own)) own = rank;
-            const bool competes = own && competitive(*own, timing.rank.value());
+            const bool competes = own && competitive(*own, best_rank);
             bool path = false;
             // The later hit can come sooner by as many ticks as the corner does.
             const std::int64_t sooner = timing.switches[found->at] - switches[found->at];
@@ -1540,11 +1552,11 @@ bool RepairLoop::reopen() {
         const std::vector<AcceptedVariant> clean = usable(accepted_variants_);
         for (const auto& m : f.points)
             m->failed = m->rank && std::none_of(clean.begin(), clean.end(), [&](const AcceptedVariant& v) {
-                return through(v.state.meta, name, *m);
+                return through(v.state.meta, name, m.get());
             }) && std::none_of(hit_points_.begin(), hit_points_.end(), [&](const HitPoint& p) {
-                return p.dropped && through(p.meta, name, *m);
+                return p.dropped && through(p.meta, name, m.get());
             });
-        if (!holds(opened.back()->shortcuts, at)) opened.back()->shortcuts.push_back(at);
+        if (!holds(opened.back()->untried, at)) opened.back()->untried.push_back(at);
         for (Member* m : opened) visit(*m);
         if (!queue_.empty()) return true;
     }
