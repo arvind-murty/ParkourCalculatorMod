@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -19,7 +20,7 @@ namespace pkc::backward {
 // once, from the exact start and without the scene.
 class Beginnings {
 public:
-    // Moves `without` are left out. `check` is asked before each solve and may throw.
+    // Moves `without` are left out. `check` is asked before each solve and each new request, and may throw.
     Beginnings(const PlaceMoves& all, ListSolver& solver, const std::set<int>& without, const EarliestTicks& earliest,
                std::function<void()> check);
 
@@ -27,7 +28,8 @@ public:
         PlaceState state;
         std::int64_t tick = 0;
     };
-    // A row that can still be of use to this request may be made longer from now on.
+    // A row that can still be of use to this request may be made longer from now on. Many lists ask for the same: only the
+    // first time takes any work.
     void ask(const Request& request, std::int64_t cut);
     // No row is of use any more until something is asked again. The rows made are kept.
     void forget_requests();
@@ -58,6 +60,7 @@ private:
     std::function<void()> check_;
     std::vector<Row> rows_;
     std::map<std::pair<PlaceState, std::int64_t>, std::vector<int>> ending_;  // rows by where and when they end
+    std::set<std::tuple<PlaceState, std::int64_t, std::int64_t>> asked_;  // each request's state, tick and cut
     std::map<PlaceState, std::int64_t> useful_;     // the last tick at which a row that ends there is of use
     std::map<PlaceState, std::vector<int>> waiting_;  // rows not made longer yet, of no use so far
     std::vector<int> next_;                           // rows to make longer

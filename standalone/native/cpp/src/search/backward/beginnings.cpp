@@ -22,6 +22,8 @@ void Beginnings::add(Row row) {
 }
 
 void Beginnings::ask(const Request& request, std::int64_t cut) {
+    if (!asked_.insert({request.state, request.tick, cut}).second) return;
+    check_();
     // The latest ticks first, so a state is looked at again only when a later tick turns up.
     std::priority_queue<std::pair<std::int64_t, PlaceState>> later;
     const auto use = [&](const PlaceState& state, std::int64_t tick) {
@@ -54,6 +56,7 @@ void Beginnings::ask(const Request& request, std::int64_t cut) {
 }
 
 void Beginnings::forget_requests() {
+    asked_.clear();
     useful_.clear();
     for (const int number : next_) waiting_[row(number).at].push_back(number);
     next_.clear();
