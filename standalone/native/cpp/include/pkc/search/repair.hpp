@@ -82,12 +82,19 @@ struct RepairContext {
     std::vector<ConstraintRow> probe_constraints;
 };
 
+struct HitPoint;
+
 struct RepairOptions {
     double seconds = 0, candidate_seconds = 0;
     std::int64_t retries = 0;
     bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
+    // Set, the ways past a hit, each as the rows it adds, in place of the generator's; none: this hit gets the generator's.
+    // For a solve that only asks whether any path is clear (search/backward/list_repair): no way is left out, and hits and
+    // the ways past them wait in one order, by how far their rows moved the path in all, the least first. Not with
+    // climb_families, which ranks ways by the objective and keeps the best.
+    std::function<std::optional<std::vector<std::vector<ConstraintRow>>>(const HitPoint& hit)> ways_past;
     // A clip the next movement repairs is accepted (its switch window reaches past the program's end): every solve but
     // the route's final arrival, with a generator (it reads the program's reach).
     bool defer_last_movement = false;

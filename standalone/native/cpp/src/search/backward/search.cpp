@@ -18,6 +18,7 @@ namespace {
 // The rows of EarliestTicks are made again, this many times more, once the lists judged since the last time cost as much as
 // that would: a list costs about as much as this many rows.
 constexpr std::int64_t kMoreRows = 4, kRowsPerList = 100;
+constexpr int kListTries = 5000;  // an undecided list is made longer, which costs more than settling it
 
 enum class Finish { works, not_proven, hits, undecided, not_allowed };
 
@@ -137,6 +138,7 @@ private:
         wanted.moves = moves;
         wanted.begin = begin;
         wanted.aim = way_back(scene_, all_, list.state);
+        wanted.tries = kListTries;
         if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
         RepairedList repaired = repair(wanted);
         if (!repaired.way.empty()) ways_[moves] = std::move(repaired.way);
@@ -145,7 +147,6 @@ private:
         if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
         if (repaired.verdict != Verdict::hits) return true;
         ++out_.counts.hits, ++here.hits;
-        out_.counts.hits_with_ticks_left_out += repaired.ticks_left_out;
         return false;
     }
 

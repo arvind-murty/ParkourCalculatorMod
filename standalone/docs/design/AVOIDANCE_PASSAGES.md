@@ -367,6 +367,9 @@ and once the corner is held that far, it is pruned
 investigation. Going on round a block's second corner is a hit on its next face. The
 switch climb ranks a hit point by its own objective, as a clean one.
 
+The backward search's unfinished lists give the loop their own ways past a side face (`RepairOptions::ways_past`,
+[repairing a list](BACKWARD_SEARCH.md#repairing-a-list)) and nothing is ranked or dropped there. No other solve sets it.
+
 ### Deferred clips
 
 A solve that a later movement follows (every node and leg solve but the route's final

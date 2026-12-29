@@ -81,7 +81,6 @@ Value to_value(const BackwardResult& result) {
                    {"lists", object({{"tried", n(c.taken)},
                                      {"impossible", n(c.impossible + c.known_impossible)},
                                      {"hits", n(c.hits)},
-                                     {"hitsWithTicksLeftOut", n(c.hits_with_ticks_left_out)},
                                      {"undecided", n(c.undecided)}})},
                    {"wholeRoutes", object({{"work", n(result.route.has_value())},
                                            {"open", n(static_cast<std::int64_t>(result.open.size()))},

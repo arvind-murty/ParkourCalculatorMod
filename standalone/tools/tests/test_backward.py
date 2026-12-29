@@ -9,7 +9,7 @@ def move(begin, end, name, onto, run=False, visits=(), keeps=None):
     return dict(ticks=[begin, end], name=name, run=run, to=to, visits=[dict(tick=t, face=f) for t, f in visits], **{'from': dict(face='b1')})
 
 
-def report(termination='first_feasible', route=True, open_routes=(), left_out=0, total=6):
+def report(termination='first_feasible', route=True, open_routes=(), total=6):
     """A saved backward solve: two run ticks and a jump onto b2, past b3's Z- side and a hole in b2's floor."""
     moves = [move(0, 1, 'run', 'b1', True), move(1, 2, 'run', 'b1', True), move(2, 6, 'jump', 'b2', visits=[(6, 'b2')])]
     best = dict(plan=dict(ticks=6), candidate=dict(positions=[[t, -t] for t in range(7)], velocity=[[.3, .4]]*7, yaw=[90.]*6),
@@ -20,7 +20,7 @@ def report(termination='first_feasible', route=True, open_routes=(), left_out=0,
         task=dict(scene=dict(blocks=[dict(id='b1', solidIndex=0)], collisionScene=dict(solids=[[0, 0, 0, 1, 1, 1]]))),
         backwardSearch=dict(totalTicks=total, anchors=[dict(face='b1', earliestTick=0), dict(face='b2', earliestTick=5)],
                             route=moves if route else None, openRoutes=list(open_routes), moves=12, places=3, movesThatHitAlone=4,
-                            lists=dict(tried=7, impossible=2, hits=3, hitsWithTicksLeftOut=left_out, undecided=1),
+                            lists=dict(tried=7, impossible=2, hits=3, undecided=1),
                             wholeRoutes=dict(work=int(route), open=len(open_routes), hit=2, notAllowed=0), solves=30, sceneChecks=20,
                             byFace=[dict(face='b1', clear=1, impossible=2, hits=0, undecided=1), dict(face='b2', clear=0, impossible=0, hits=3, undecided=0)],
                             seconds=dict(setup=.5, repair=1., fullStrength=.25))))
@@ -45,8 +45,8 @@ class BackwardReportTests(unittest.TestCase):
 
     def test_it_says_what_keeps_the_answer_from_being_a_proof(self):
         from tools.profiling.backward import render
-        page = render(report(open_routes=[dict(ticks=5, reason='not_proven', moves='run 1, jump>b2')], left_out=3))
-        self.assertIn('1 whole route of at most as many ticks is not settled; 3 rows of moves always hit in the ticks tried', page)
+        page = render(report(open_routes=[dict(ticks=5, reason='not_proven', moves='run 1, jump>b2')]))
+        self.assertIn('It is no proof that none exists: 1 whole route of at most as many ticks is not settled.', page)
         self.assertIn('| 5 | a way past every wall, but no answer at full strength | run 1, jump>b2 |', page)
 
     def test_a_run_without_a_route_says_how_far_it_got(self):

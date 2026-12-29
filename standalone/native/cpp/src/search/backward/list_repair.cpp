@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "../../constraints/variant_state.hpp"
+#include "../../schema.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -127,7 +128,7 @@ public:
         RepairOptions options;
         options.seconds = options.candidate_seconds = INFINITY;  // the tries and `check` end it
         options.rank_equal_cost = true;
-        options.climb_families = list_.aim.has_value();
+        if (list_.aim) options.ways_past = [this](const HitPoint& hit) { return sides(hit); };
         options.defer_last_movement = all_.move(list_.moves.back()).to != all_.goal;
         options.missing_floor = arrival_.over;
         options.geometry = collision_;
@@ -143,7 +144,7 @@ public:
         };
 
         const SolveResult result = solve_contact_branches(route, hooks, options, root_.get());
-        // The loop ends as if done when a Timeout comes while it re-opens a corner.
+        // The loop turns a Timeout into a result; the search needs it as it came.
         if (stopped_) std::rethrow_exception(stopped_);
         if (clear_) {
             out_.path = std::move(clear_);
@@ -152,8 +153,6 @@ public:
             return;
         }
         if (result.status == NumericalStatus::error) fail("the repair of a list failed: " + result.error.value_or("?"));
-        const AvoidanceMetrics& metrics = result.avoidance_metrics.value();
-        out_.ticks_left_out = out_.ticks_left_out || metrics.held_unsolved + metrics.dropped_hits > 0;
         // A check that failed for another reason than a hit says nothing about the list.
         const bool failed = result.contact_attempts &&
                             std::any_of(result.contact_attempts->begin(), result.contact_attempts->end(), [](const ContactAttempt& a) {
@@ -163,6 +162,76 @@ public:
     }
 
 private:
+    // The ways past a wall, by the side of it the player is on during the ticks in a row the path is inside it: one side
+    // all along, or one for the first ticks and a side of the other axis after. A tick's X move ends at (x after, z
+    // before) and its Z move at (x after, z after), so a tick is past the wall when its x after is beside it, or when both
+    // its z are in front of it, or both behind. The generator keeps tops, undersides, missing floor and walls the path only
+    // sweeps through.
+    std::optional<std::vector<std::vector<ConstraintRow>>> sides(const HitPoint& hit) const {
+        const Face& face = geometry_.face(hit.hit.face);
+        if (face.axis == 1 || face.floor_edge) return std::nullopt;
+        // The face's member the path stays in longest.
+        const NumBox* wall = nullptr;
+        std::int64_t ticks = 0;
+        for (const std::int64_t solid : face.members) {
+            std::int64_t n = 0;
+            while (inside(solid, hit.positions, hit.hit.tick + n)) ++n;
+            if (n > ticks) ticks = n, wall = &geometry_.boxes().at(static_cast<std::size_t>(solid));
+        }
+        if (!wall) return std::nullopt;
+        // In the first jump the ticks after this one may be left to the move in front (`checked`).
+        if (hit.hit.tick < first_landing_) ticks = 1;
+
+        enum Side { x_below, x_above, z_below, z_above };
+        const auto along_z = [](Side side) { return side == z_below || side == z_above; };
+        std::vector<std::vector<ConstraintRow>> out;
+        // `first` for the first `switched` ticks and `then` after. Left out when the list can't be on that side by then.
+        const auto offer = [&](Side first, Side then, std::int64_t switched) {
+            std::vector<ConstraintRow> rows;
+            for (std::int64_t n = 0; n < ticks; ++n) {
+                const Side side = n < switched ? first : then;
+                const bool z = along_z(side), below = side == x_below || side == z_below;
+                const double plane = (*wall)[(z ? 2 : 0) + (below ? 0 : 3)], bound = below ? plane - kSolverMargin : plane + kSolverMargin;
+                const std::int64_t after = hit.hit.tick + n + 1;
+                for (std::int64_t state = z ? after - 1 : after; state <= after; ++state) {
+                    const SpaceBox& reach = root_->envelopes().states.at(static_cast<std::size_t>(state));
+                    const Interval& range = z ? reach.z : reach.x;
+                    if (below ? range[0] > bound : range[1] < bound) return;
+                    ConstraintRow row;
+                    row.name = "avoidance:" + face.name;
+                    row.mode = z ? ConstraintMode::z : ConstraintMode::x;
+                    row.cmp = below ? Comparison::less_equal : Comparison::greater_equal;
+                    row.rhs = bound;
+                    row.t1 = state;
+                    rows.push_back(std::move(row));
+                }
+            }
+            out.push_back(std::move(rows));
+        };
+        constexpr std::array<Side, 4> kSides{x_below, x_above, z_below, z_above};
+        for (const Side side : kSides) offer(side, side, ticks);
+        for (const Side first : kSides)
+            for (const Side then : kSides)
+                if (along_z(first) != along_z(then))
+                    for (std::int64_t switched = 1; switched < ticks; ++switched) offer(first, then, switched);
+        return out;
+    }
+
+    // Whether the path's X or Z move of `tick` ends inside a solid, unless that tick steps onto it.
+    bool inside(std::int64_t solid, const std::vector<std::array<double, 2>>& path, std::int64_t tick) const {
+        const auto t = static_cast<std::size_t>(tick);
+        if (t + 1 >= path.size()) return false;
+        for (const CaseEvent& c : program_->program.profile.case_events)
+            if (c.input == tick && c.face) {
+                const std::vector<std::int64_t>& onto = geometry_.face(*c.face).members;
+                if (std::find(onto.begin(), onto.end(), solid) != onto.end()) return false;
+            }
+        const NumBox& box = geometry_.boxes().at(static_cast<std::size_t>(solid));
+        const Interval& feet = root_->envelopes().phases.at(t).x.y;
+        const auto within = [&](std::size_t axis, double at) { return box[axis] < at && at < box[axis + 3]; };
+        return box[1] < feet[1] && feet[0] < box[4] && within(0, path[t + 1][0]) && (within(2, path[t][1]) || within(2, path[t + 1][1]));
+    }
+
     SolveResult solved(const Route& branch, const SolveHooks& hooks) {
         check_();
         --tries_;
@@ -259,7 +328,7 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         for (const Arrival& arrival : solver.arrivals(list.begin)) {
             int tries = list.way_tries;
             if (settles(arrival, list.way, tries)) return out;
-            out.verdict = Verdict::hits, out.ticks_left_out = false;  // not clear this way says nothing about the list
+            out.verdict = Verdict::hits;  // not clear this way says nothing about the list
         }
     int tries = list.tries;
     for (const Arrival& arrival : solver.arrivals(list.begin))

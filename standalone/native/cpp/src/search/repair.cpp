@@ -363,6 +363,13 @@ std::vector<ConstraintRow> joined_rows(std::vector<ConstraintRow> rows, const st
     return rows;
 }
 
+// How far `rows` move a path in all, by how far it breaks each.
+double moved_by(const std::vector<ConstraintRow>& rows, const std::vector<std::array<double, 2>>& positions) {
+    double out = 0.;
+    for (const ConstraintRow& row : rows) out += std::max(0., -row_slack(row, positions));
+    return out;
+}
+
 // The rows of a branch that `path`, a hit point above it, doesn't have.
 std::vector<ConstraintRow> added_rows(std::vector<ConstraintRow> rows, const std::vector<ConstraintRow>& path) {
     rows.erase(std::remove_if(rows.begin(), rows.end(),
@@ -633,6 +640,7 @@ private:
     };
     Decision next_expansion() const;
     bool expand();
+    bool offer_ways_past();  // queues the node's ways when RepairOptions::ways_past has them, and ends the node
     std::vector<AcceptedVariant> top_clean() const;  // the bar's clean points, best first
     std::vector<CandidateRank> top_ranks() const;    // their ranks
     // A corner to re-open: the hit point rounding it, which of its switches, and the rows each branch below it that asks
@@ -1358,8 +1366,15 @@ RepairLoop::Decision RepairLoop::next_expansion() const {
     // its descendants only add rows, so a dropped one cannot produce a clean point in the top points. The next to
     // expand is a candidate competing with the best point overall (clean or candidate), from the most recently expanded
     // node first (a DFS), best first.
-    const std::vector<CandidateRank> top = top_ranks();
     Decision out;
+    if (o_.ways_past) {  // nothing is ranked or dropped: the hit whose path moved least, unless a queued branch moved less
+        for (std::size_t i = 0; i < hit_points_.size(); ++i)
+            if (!hit_points_[i].serial && (!out.next || hit_points_[i].score < hit_points_[*out.next].score)) out.next = i;
+        if (out.next && !queue_.empty() && queue_.front().branch.score < hit_points_[*out.next].score) out.next.reset();
+        if (out.next) out.candidates = {*out.next};
+        return out;
+    }
+    const std::vector<CandidateRank> top = top_ranks();
     std::vector<std::pair<CandidateRank, std::size_t>> candidates;
     for (std::size_t i = 0; i < hit_points_.size(); ++i) {
         const HitPoint& p = hit_points_[i];
@@ -1415,6 +1430,29 @@ bool RepairLoop::expand() {
         if (p.serial) serial = std::max(serial, *p.serial);
     hit_points_[*decision.next].serial = serial + 1;
     node_ = Node{*decision.next, nullptr, nullptr};
+    return true;
+}
+
+bool RepairLoop::offer_ways_past() {
+    if (!o_.ways_past) return false;
+    const HitPoint& hit = hit_points_[node_->point];
+    const std::optional<std::vector<std::vector<ConstraintRow>>> ways = o_.ways_past(hit);
+    if (!ways) return false;
+    for (std::size_t i = 0; i < ways->size(); ++i) {
+        const std::vector<ConstraintRow>& rows = (*ways)[i];
+        BranchMeta meta;
+        meta.family = hit.key + "/" + std::to_string(i);
+        meta.path = hit.path;
+        meta.origin = hit.key;
+        if (hit.meta) {  // the path's own ways still hold
+            meta.branch_choices = hit.meta->branch_choices;
+            meta.branch_key = hit.meta->branch_key;
+            meta.turned = hit.meta->turned;
+        }
+        offer(RepairBranch{hit.score + moved_by(rows, hit.positions), joined_rows(hit.rows, rows), Yaw{hit.warm_yaw}, std::move(meta), {}, {}},
+              &hit.selected);
+    }
+    node_.reset();
     return true;
 }
 
@@ -1706,8 +1744,8 @@ SolveResult RepairLoop::run() {
         // Nothing left to pull: every family is settled, so a decision point expands the next hit point or ends. Ending
         // walks the kept candidates; a confirmation that clipped a face added a hit point, so the repair goes on.
         // Before that, a corner a later hit needs earlier is re-opened; a confirmation that left it without a clean point
-        // can ask for one too.
-        if (queue_.empty() && source_exhausted_ && !node_ && !expand()) {
+        // can ask for one too. With ways_past a hit can come before queued branches.
+        if (source_exhausted_ && !node_ && (queue_.empty() || o_.ways_past) && !expand() && queue_.empty()) {
             try {
                 if (reopen()) continue;
             } catch (const Timeout& error) {
@@ -1743,7 +1781,8 @@ SolveResult RepairLoop::run() {
             termination = Termination::deadline;
             break;
         }
-        if (node_ && queue_.empty()) {
+        if (node_ && offer_ways_past()) continue;
+        if (node_ && (queue_.empty() || o_.ways_past)) {
             std::optional<Variant> variant;
             try {
                 variant = instance().next();
@@ -1781,7 +1820,8 @@ SolveResult RepairLoop::run() {
                                   source_key,
                                   joined(record.meta ? record.meta->turned : std::vector<TurnedSide>{}, v.turned),
                                   v.hit_rows};
-            const double score = record.score + static_cast<double>(v.score) * 1e-9;
+            const double score = record.score + (o_.ways_past ? moved_by(v.rows, record.positions) : 0.) +
+                                 static_cast<double>(v.score) * 1e-9;
             const std::vector<Passage> selected = joined(record.selected, v.selected_passages);
             arrive(RepairBranch{score, v.rows, Yaw{record.warm_yaw}, meta, {}, {}}, selected,
                    std::optional<std::string>{source_key});

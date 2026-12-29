@@ -45,11 +45,21 @@ impossible; solving its last move alone from where the shorter list ended can on
 missing floor are hits alike. Three verdicts:
 
 - **Clear:** one arrival gives a path that gets past the scene.
-- **Always hits:** the loop ended without one. For an unfinished list this is as good as the forward search's verdict and no
-  proof: like there, only the best three ticks of each way past a hit are followed, ranked by how far back the list can start
-  (`way_back`). A lone move and a whole route have every tick tried.
-- **Undecided:** the tries ran out, a check failed for another reason than a hit, or the moves don't compose. An undecided
-  list is kept.
+- **Always hits:** the loop ended without one. That is no proof: which ways past a wall are offered depends on the path that
+  hit it.
+- **Undecided:** the tries ran out (5,000 solves for an unfinished list, 400 for the others), a check failed for another
+  reason than a hit, or the moves don't compose. An undecided list is kept.
+
+**The side of a wall, not the tick of a corner:** a way of an unfinished list past a wall says on which side of it the player
+is during the ticks in a row the path is inside it (`ArrivalRepair::sides`). That is one of its four sides all along, or one for
+the first ticks and a side of the other axis after; so no way turns twice, or goes from one side straight to the opposite
+one. A tick is past the wall when its x after is beside it, or its z before and after are both in front of it or both behind.
+A side the list can't reach by then is left out without a solve. In the list's first jump a way holds for the hit's own tick
+only: the ones after may be left to the move in front (below).
+
+These ways go through the loop by `RepairOptions::ways_past`: hits and ways wait in one order, by how far the rows moved the
+path in all, the least first, and every one is followed. Each solve starts the list as far back as it can (`way_back`). Tops,
+undersides and missing floor keep the generator's ways, and so do a lone move and a whole route: every tick of each.
 
 **The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
 (`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it
@@ -85,8 +95,8 @@ earliest tick their first move can begin. It puts moves in front of those that s
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
 
-The answer has the fewest ticks these moves allow, except for the lists dropped as "always hits" with ticks left out
-(`BackwardCounts::hits_with_ticks_left_out`). So it isn't a proof.
+The answer has the fewest ticks these moves allow, except for lists dropped as "always hits" that do have a way past. So it
+isn't a proof.
 
 **Not right yet:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
 through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).

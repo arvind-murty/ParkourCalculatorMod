@@ -57,7 +57,6 @@ struct OpenRoute {
 
 struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
-    std::int64_t hits_with_ticks_left_out = 0;                                              // among `hits`
     std::int64_t routes_that_hit = 0, routes_not_allowed = 0;                               // whole ones
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
