@@ -137,9 +137,9 @@ private:
         wanted.moves = moves;
         wanted.begin = begin;
         wanted.aim = way_back(scene_, all_, list.state);
-        if (options_.repair_proofs) wanted.proofs = true, wanted.alone_proofs = 1, wanted.shared = &clashes_;
-        if (options_.reuse_tries > 0) wanted.ways = &ways_, wanted.reuse_tries = options_.reuse_tries;
-        const RepairedList repaired = repair(wanted);
+        if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
+        RepairedList repaired = repair(wanted);
+        if (!repaired.way.empty()) ways_[moves] = std::move(repaired.way);
         say(repaired.verdict == Verdict::clear ? "clear" : repaired.verdict == Verdict::hits ? "hits" : "undecided", &repaired);
         if (repaired.verdict == Verdict::clear) ++here.clear;
         if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
@@ -256,8 +256,7 @@ private:
     std::priority_queue<Waiting> queue_;
     std::int64_t serial_ = 0;
     std::map<std::pair<PlaceState, std::vector<int>>, bool> judged_;  // whether each list judged stays
-    KnownClashes::Shared clashes_;
-    WaysThrough ways_;
+    std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;     // of the clear lists that met something (RepairedList::way)
 };
 
 }  // namespace

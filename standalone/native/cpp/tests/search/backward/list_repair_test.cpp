@@ -61,6 +61,41 @@ TEST(BackwardRepairTests, AListThatGetsRoundAWallIsClear) {
         if (q[0] > 2.7 + 1e-3 && q[0] < 3.8 - 1e-3) EXPECT_GE(std::fabs(q[1]), .8 - 1e-3);
 }
 
+TEST(BackwardRepairTests, ALongerListBeginsWithTheShorterOnesWay) {
+    Course c = gap_with_post(.5);
+    const int jump = c.jump(c.all.start, c.all.goal);
+    const RepairedList shorter = c.repair({{jump}, {c.all.start, .4}});
+    ASSERT_EQ(Verdict::clear, shorter.verdict);
+    ASSERT_FALSE(shorter.way.empty());
+    ListRepair list{{test::run_tick(c.all, c.all.start), jump}, {c.all.start, .4}};
+    const RepairedList scratch = c.repair(list);
+    ASSERT_EQ(Verdict::clear, scratch.verdict);
+    EXPECT_GT(scratch.checks, 1);
+    list.way = shorter.way;
+    const RepairedList reused = c.repair(list);
+    ASSERT_EQ(Verdict::clear, reused.verdict);
+    EXPECT_EQ(1, reused.checks);
+    // Its own way holds the shorter one's rows on the same ticks before the end.
+    ASSERT_EQ(shorter.way.size(), reused.way.size());
+    for (std::size_t i = 0; i < shorter.way.size(); ++i) EXPECT_TRUE(shorter.way[i] == reused.way[i]);
+}
+
+TEST(BackwardRepairTests, AWayThatDoesNotFitSettlesNothing) {
+    // No path keeps to this way, so the list is repaired as without one.
+    ConstraintRow row;
+    row.cmp = Comparison::greater_equal, row.rhs = 100., row.t1 = -1;
+    for (const double wide : {.5, 12.}) {
+        Course c = gap_with_post(wide);
+        ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+        const RepairedList scratch = c.repair(list);
+        list.way = {row};
+        const RepairedList reused = c.repair(list);
+        EXPECT_EQ(wide < 1. ? Verdict::clear : Verdict::hits, reused.verdict);
+        EXPECT_EQ(scratch.verdict, reused.verdict);
+        EXPECT_EQ(scratch.checks, reused.checks);
+    }
+}
+
 TEST(BackwardRepairTests, OutOfTriesIsUndecided) {
     // Never dropped: with more tries the same list is clear, or known to hit.
     for (const double wide : {.5, 12.}) {

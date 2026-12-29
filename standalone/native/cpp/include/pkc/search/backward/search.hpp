@@ -26,8 +26,6 @@ struct BackwardOptions {
     bool learn_impossible = true;   // ImpossibleRuns
     bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
     bool repair_lists = true;       // an unfinished list that always hits is dropped
-    bool repair_proofs = false;     // ListRepair::proofs, passed on to longer lists
-    int reuse_tries = 0;            // above 0: ListRepair::ways
     std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
 };
 

@@ -51,6 +51,10 @@ missing floor are hits alike. Three verdicts:
 - **Undecided:** the tries ran out, a check failed for another reason than a hit, or the moves don't compose. An undecided
   list is kept.
 
+**The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
+(`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it
+is repaired from scratch: the new move may need another way round. So a way can make a list clear, never drop one.
+
 A wall hit in an unfinished list's first jump **waits** for the move put in front when the player may begin on either side of
 that wall (owner, 2026-12-27); from the landing on, the scene is still checked.
 

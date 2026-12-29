@@ -4,10 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
-#include <map>
 #include <memory>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <variant>
 
@@ -103,8 +101,8 @@ public:
         : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), all_(all), solver_(solver), list_(list),
           arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {}
 
-    // `way`: rows to begin with, their states counted back from the end.
-    void run(ListProgram program, const Path& first, const std::vector<ConstraintRow>& way = {}) {
+    // `way`: the rows to begin with (ListRepair::way), or none.
+    void run(ListProgram program, const Path& first, const std::vector<ConstraintRow>& way) {
         program_ = std::move(program);
         const Profile& profile = program_->program.profile;
         root_ = root_generator(geometry_, *program_, arrival_, list_.begin, on_, first);
@@ -123,14 +121,13 @@ public:
         hooks.check_scene = [this](const SceneGeometry& g, const CollisionScene& s, const SceneCheckRequest& r, double seconds) {
             return checked(g, s, r, seconds);
         };
-        hooks.work_accepted = [this] { clear_ = last_, clear_rows_ = last_rows_; };
+        hooks.work_accepted = [this] { clear_ = last_, out_.way = last_rows_; };
         hooks.cancelled = [this] { return clear_.has_value() || tries_ <= 0; };
 
         RepairOptions options;
         options.seconds = options.candidate_seconds = INFINITY;  // the tries and `check` end it
         options.rank_equal_cost = true;
-        options.climb_families = list_.aim.has_value() && !list_.cheapest_first;
-        options.cheapest_first = list_.cheapest_first, options.ways_at_once = list_.ways_at_once;
+        options.climb_families = list_.aim.has_value();
         options.defer_last_movement = all_.move(list_.moves.back()).to != all_.goal;
         options.missing_floor = arrival_.over;
         options.geometry = collision_;
@@ -145,49 +142,13 @@ public:
             }
         };
 
-        out_.arrivals.emplace_back();
-        out_.arrivals.back().reused = !way.empty();
-        std::map<std::string, std::string> origins;  // each solved way's own hit point, by the way's key
-        options.debug = [this, &origins](const char* kind, const Object& fields) {
-            if (list_.debug) list_.debug(kind, fields);
-            if (std::string(kind) != "solve") return;
-            std::string branch, origin, outcome;
-            for (const auto& [name, value] : fields) {
-                if (name != "branch" && name != "origin" && name != "outcome") continue;
-                (name == "branch" ? branch : name == "origin" ? origin : outcome) = std::get<std::string>(value.data);
-            }
-            origins[branch] = origin;
-            ArrivalSolves& counts = out_.arrivals.back();
-            if (outcome == "hit" && counts.solves == 1)
-                for (const auto& [name, value] : fields)
-                    if (const auto* hit = std::get_if<std::shared_ptr<const Object>>(&value.data); name == "hit" && hit)
-                        for (const auto& [part, tick] : **hit)
-                            if (part == "tick") counts.first_hit = std::get<std::int64_t>(tick.data);
-            if (outcome == "hit") ++counts.hits;
-            if (outcome != "accepted") return;
-            counts.clear = true;
-            counts.needed = 1;
-            for (std::string at = origin; !at.empty(); at = origins[at]) ++counts.needed;
-        };
-        known_.check = list_.check_proofs, known_.smallest = list_.smallest_proofs, known_.plain = list_.plain_proofs;
-        known_.alone = list_.alone_proofs, known_.shared = list_.shared;
         const SolveResult result = solve_contact_branches(route, hooks, options, root_.get());
-        if (list_.proofs) {
-            ArrivalSolves& counts = out_.arrivals.back();
-            counts.solved = known_.solved, counts.skipped = known_.skipped, counts.at_odds = known_.at_odds;
-            counts.unproven = known_.unproven, counts.wrong = known_.wrong;
-            counts.extra = known_.extra, counts.sets = known_.sets, counts.limits = known_.limits, counts.given = known_.given;
-            counts.passed_on = known_.passed_on;
-        }
         // The loop ends as if done when a Timeout comes while it re-opens a corner.
         if (stopped_) std::rethrow_exception(stopped_);
         if (clear_) {
             out_.path = std::move(clear_);
+            for (ConstraintRow& row : out_.way) *row.t1 -= profile.duration;
             out_.verdict = Verdict::clear;
-            if (list_.ways) {
-                for (ConstraintRow& row : clear_rows_) *row.t1 -= profile.duration;
-                (*list_.ways)[list_.moves] = std::move(clear_rows_);
-            }
             return;
         }
         if (result.status == NumericalStatus::error) fail("the repair of a list failed: " + result.error.value_or("?"));
@@ -205,15 +166,11 @@ private:
     SolveResult solved(const Route& branch, const SolveHooks& hooks) {
         check_();
         --tries_;
-        ++out_.arrivals.back().solves;
         const std::vector<ConstraintRow> rows(branch.constraints.begin() + static_cast<std::ptrdiff_t>(own_rows_), branch.constraints.end());
         SolveResult out;
-        std::optional<Path> path = solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()),
-                                                  list_.any_path ? std::nullopt : list_.aim,
-                                                  list_.proofs ? &known_ : nullptr);
+        std::optional<Path> path = solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()), list_.aim);
         // A clear path at full strength is the answer, for the loop to check and go on repairing like any other.
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
-        if (!path) ++out_.arrivals.back().no_path;
         if (!path) return out;
         last_ = std::move(*path), last_rows_ = rows;
         out.status = NumericalStatus::feasible;
@@ -275,11 +232,9 @@ private:
     std::unique_ptr<ConstraintVariants> root_;
     std::int64_t first_landing_ = 0;  // the tick the first jump lands on
     std::size_t own_rows_ = 0;        // the route's rows before any repair's
-    KnownClashes known_;              // of this list from this arrival
     Path last_;                       // the path the loop checks now
-    std::vector<ConstraintRow> last_rows_;  // it was solved with, besides the list's own
+    std::vector<ConstraintRow> last_rows_;  // the repair's rows it was solved with
     std::optional<Path> clear_;
-    std::vector<ConstraintRow> clear_rows_;
     std::exception_ptr stopped_;  // the Timeout a solve threw: the run is out of time or work, or cancelled
 };
 
@@ -288,37 +243,27 @@ private:
 RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list,
                          const std::function<void()>& check) {
     RepairedList out;
-    int tries = list.tries;
-    if (list.shared) list.shared->of(list.moves, list.begin);  // a link for the longer lists, with or without clashes of its own
-    if (list.ways && list.moves.size() > 1) {
-        const auto way = list.ways->find({list.moves.begin() + 1, list.moves.end()});
-        // Without rows the shorter list met nothing, so its way is where the repair begins anyway.
-        if (way != list.ways->end() && !way->second.empty()) {
-            const std::vector<ConstraintRow> rows = way->second;
-            for (const Arrival& arrival : solver.arrivals(list.begin)) {
-                const std::optional<Path> first = solver.solve(list.moves, arrival, list.begin.speed);
-                if (!first) continue;
-                std::optional<ListProgram> program = solver.program(list.moves, arrival, *first);
-                if (!program) break;
-                int some = list.reuse_tries;
-                ArrivalRepair(scene, all, solver, list, arrival, check, some, out).run(std::move(*program), *first, rows);
-                if (out.path) return out;
-                // Not clear this way says nothing about the list.
-                out.verdict = Verdict::hits, out.ticks_left_out = false;
-            }
-        }
-    }
-    for (const Arrival& arrival : solver.arrivals(list.begin)) {
+    // Whether the arrival's repair settles the list, or its moves don't compose.
+    const auto settles = [&](const Arrival& arrival, const std::vector<ConstraintRow>& way, int& tries) {
         const std::optional<Path> first = solver.solve(list.moves, arrival, list.begin.speed);
-        if (!first) continue;
+        if (!first) return false;
         std::optional<ListProgram> program = solver.program(list.moves, arrival, *first);
         if (!program) {
             out.verdict = Verdict::undecided;
-            return out;
+            return true;
         }
-        ArrivalRepair(scene, all, solver, list, arrival, check, tries, out).run(std::move(*program), *first);
-        if (out.path || tries <= 0) return out;
-    }
+        ArrivalRepair(scene, all, solver, list, arrival, check, tries, out).run(std::move(*program), *first, way);
+        return out.path.has_value();
+    };
+    if (!list.way.empty())
+        for (const Arrival& arrival : solver.arrivals(list.begin)) {
+            int tries = list.way_tries;
+            if (settles(arrival, list.way, tries)) return out;
+            out.verdict = Verdict::hits, out.ticks_left_out = false;  // not clear this way says nothing about the list
+        }
+    int tries = list.tries;
+    for (const Arrival& arrival : solver.arrivals(list.begin))
+        if (settles(arrival, {}, tries) || tries <= 0) return out;
     return out;
 }
 

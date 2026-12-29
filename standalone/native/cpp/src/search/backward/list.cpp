@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <tuple>
 #include <utility>
 
 #include "pkc/numerics/builders.hpp"
@@ -47,117 +46,6 @@ Path path_of(const ListProblem& problem, const TickAnswer& answer) {
     out.leaves = speed;
     return out;
 }
-
-using Bound = KnownClashes::Bound;
-
-double limit_at(const TickProblem& p, std::size_t axis, std::size_t state, double sign) {
-    return (sign > 0. ? p.high : p.low)[axis][state];
-}
-
-bool holds_all(const TickProblem& p, const std::vector<Bound>& clash) {
-    return std::all_of(clash.begin(), clash.end(), [&](const Bound& b) {
-        const double limit = limit_at(p, b.axis, b.state, b.sign);
-        return b.sign > 0. ? limit <= b.limit : limit >= b.limit;
-    });
-}
-
-// The part of an impossible way's proof its repair's limits have in it, with as few of them and as loose as the proof still
-// holds; nullopt when it can't be shown again. The proof: limits weighted so that no pushes inside their disks bring the
-// weighted sum of positions as low as the limits allow.
-class Clash {
-public:
-    Clash(const ListProblem& own, const ListProblem& way, const Arrival& arrival, const TickAnswer& answer) : way_(way.ticks) {
-        // An arrival at one place and speed is where the solver counted from (solve_list): its states come after the made-up
-        // ticks and its limits count from there.
-        fixed_ = one_place(arrival.stood) && one_place(arrival.begin);
-        first_ = fixed_ ? kMadeUp : 0;
-        if (fixed_)
-            for (std::size_t a = 0; a < 2; ++a) {
-                start_[a] = arrival.begin[a] - way.origin[a];
-                speed_[a] = (arrival.begin[a] - arrival.stood[a]) * way_.friction[1];
-            }
-        for (const TickProofTerm& t : answer.proof) {
-            if (t.limit != TickLimit::position) return;  // these problems have no other
-            Term out;
-            out.bound = {static_cast<std::size_t>(t.axis), static_cast<std::size_t>(t.state) + first_, t.sign, 0.};
-            out.bound.limit = limit_at(way_, out.bound.axis, out.bound.state, t.sign);
-            out.weight = t.weight;
-            out.added = out.bound.limit != limit_at(own.ticks, out.bound.axis, out.bound.state, t.sign);
-            terms_.push_back(out);
-        }
-    }
-
-    std::optional<std::vector<Bound>> smallest() {
-        if (terms_.empty() || spare() <= 0.) return std::nullopt;
-        double top = 0.;
-        for (const Term& t : terms_) top = std::max(top, t.weight);
-        for (const double part : {.3, .1, .03, .01, .001}) {
-            std::vector<Term> all = terms_;
-            for (Term& t : terms_)
-                if (t.added && t.weight < part * top) t.weight = 0.;
-            if (spare() > 0.) break;
-            terms_ = std::move(all);
-        }
-        std::vector<std::size_t> order(terms_.size());
-        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return terms_[a].weight < terms_[b].weight; });
-        for (const std::size_t i : order) {
-            if (!terms_[i].added || terms_[i].weight == 0.) continue;
-            const double was = std::exchange(terms_[i].weight, 0.);
-            if (spare() <= 0.) terms_[i].weight = was;
-        }
-        double added = 0.;
-        for (const Term& t : terms_)
-            if (t.added) added += t.weight;
-        const double looser = added > 0. ? spare() / added : 0.;
-        std::vector<Bound> out;
-        for (const Term& t : terms_)
-            if (t.added && t.weight > 0.) {
-                out.push_back(t.bound);
-                out.back().limit += t.bound.sign * looser;
-            }
-        return out;
-    }
-
-private:
-    struct Term {
-        Bound bound;
-        double weight = 0.;
-        bool added = false;  // the repair's, not the list's own
-    };
-
-    // How far the least weighted sum the pushes reach stays above what the limits allow, less the room rounding needs.
-    double spare() const {
-        const std::size_t ticks = way_.radius.size();
-        double allowed = 0., size = 0.;
-        std::array<std::vector<double>, 2> weights;
-        for (auto& w : weights) w.assign(ticks + 1, 0.);
-        for (const Term& t : terms_) {
-            const double limit = t.bound.limit - start_[t.bound.axis];
-            allowed += t.weight * t.bound.sign * limit;
-            size += t.weight * (1. + std::abs(limit));
-            weights[t.bound.axis][t.bound.state] += t.weight * t.bound.sign;
-        }
-        // Per unit of tick t's push the sum changes by that of its speed: every later position, and the speed it keeps.
-        std::array<double, 2> later{}, change{};
-        double least = 0.;
-        for (std::size_t t = ticks; t-- > first_;) {
-            for (std::size_t a = 0; a < 2; ++a) {
-                later[a] += weights[a][t + 1];
-                change[a] = later[a] + way_.friction[t] * change[a];
-            }
-            least -= way_.radius[t] * std::hypot(change[0], change[1]);
-        }
-        least += speed_[0] * change[0] + speed_[1] * change[1];
-        return least - allowed - 1e-9 * size;
-    }
-
-    const TickProblem& way_;
-    bool fixed_ = false;
-    std::size_t first_ = 0;
-    std::array<double, 2> start_{}, speed_{};
-    std::vector<Term> terms_;
-};
 
 }  // namespace
 
@@ -234,125 +122,13 @@ const std::vector<Arrival>& ListSolver::arrivals(const Begin& begin) const {
     return begin.players_start ? players_ : all_.place(begin.place).arrivals;
 }
 
-KnownClashes::Shared::List& KnownClashes::Shared::of(const std::vector<int>& moves, const Begin& begin) {
-    const auto [found, fresh] = lists.try_emplace(moves);
-    if (fresh) {
-        found->second.moves = moves, found->second.begin = begin;
-        const auto rest = lists.find(std::vector<int>(moves.begin() + 1, moves.end()));
-        if (rest != lists.end()) found->second.rest = &rest->second;
-    }
-    return found->second;
-}
-
-bool ListSolver::rules_out(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& limits,
-                           std::vector<KnownClashes::Bound>* clash) const {
-    const ListProblem problem = list_problem(all_, moves, arrival, speed, limits);
-    const TickProblem& p = problem.ticks;
-    for (std::size_t a = 0; a < 2; ++a)
-        for (std::size_t s = 0; s < p.low[a].size(); ++s)
-            if (p.low[a][s] > p.high[a][s]) return true;
-    const TickAnswer answer = solve_list(problem, arrival);
-    if (answer.verdict != TickVerdict::infeasible) return false;
-    if (clash)
-        if (auto smallest = Clash(list_problem(all_, moves, arrival, speed), problem, arrival, answer).smallest()) *clash = std::move(*smallest);
-    return true;
-}
-
-bool ListSolver::holds_everywhere(KnownClashes::Shared& shared, KnownClashes::Shared::List& list, KnownClashes::Shared::Clash& clash) const {
-    const std::vector<Arrival>& all = arrivals(list.begin);
-    std::int64_t ticks = 0;
-    for (const int id : list.moves) ticks += all_.move(id).ticks;
-    std::vector<Limit> limits;
-    for (const KnownClashes::Bound& b : clash.bounds) {
-        Limit l{static_cast<int>(b.axis), ticks - static_cast<std::int64_t>(b.state)};
-        (b.sign > 0. ? l.high : l.low) = b.limit;
-        limits.push_back(l);
-    }
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        if (clash.from[i] < 0) {
-            ++shared.asked;
-            clash.from[i] = rules_out(list.moves, all[i], list.begin.speed, limits) ? 1 : 0;
-            shared.refused += clash.from[i] == 0;
-        }
-        if (clash.from[i] == 0) return false;
-    }
-    return true;
-}
-
-bool ListSolver::passed_on(const ListProblem& problem, KnownClashes::Shared& shared, const std::vector<int>& moves) const {
-    const auto mine = shared.lists.find(moves);
-    if (mine == shared.lists.end()) return false;
-    const TickProblem& p = problem.ticks;
-    const std::size_t end = p.radius.size();
-    for (KnownClashes::Shared::List* list = mine->second.rest; list; list = list->rest)
-        for (KnownClashes::Shared::Clash& clash : list->clashes) {
-            const bool holds = std::all_of(clash.bounds.begin(), clash.bounds.end(), [&](const KnownClashes::Bound& b) {
-                const double limit = limit_at(p, b.axis, end - b.state, b.sign), wanted = b.limit - problem.origin[b.axis];
-                return b.sign > 0. ? limit <= wanted : limit >= wanted;
-            });
-            if (holds && holds_everywhere(shared, *list, clash)) return true;
-        }
-    return false;
-}
-
-void ListSolver::remember(const ListProblem& problem, const std::vector<int>& moves, const Arrival& arrival, double speed,
-                          std::vector<KnownClashes::Bound> clash, std::size_t given, KnownClashes& known) const {
-    ++known.sets, known.limits += static_cast<std::int64_t>(clash.size()), known.given += static_cast<std::int64_t>(given);
-    if (known.shared && !clash.empty()) {
-        const Begin begin{all_.move(moves.front()).from, speed};
-        const std::vector<Arrival>& all = arrivals(begin);
-        KnownClashes::Shared::Clash out;
-        out.bounds = clash;
-        for (KnownClashes::Bound& b : out.bounds) b.state = problem.ticks.radius.size() - b.state, b.limit += problem.origin[b.axis];
-        out.from.assign(all.size(), -1);
-        for (std::size_t i = 0; i < all.size(); ++i)
-            if (&all[i] == &arrival) out.from[i] = 1;
-        known.shared->of(moves, begin).clashes.push_back(std::move(out));
-    }
-    known.clashes.push_back(std::move(clash));
-}
-
-bool ListSolver::one_rules_out(const ListProblem& problem, const std::vector<int>& moves, const Arrival& arrival, double speed,
-                               const std::vector<Limit>& more, KnownClashes& known) const {
-    const auto same = [](const Limit& a, const Limit& b) { return std::tie(a.axis, a.state, a.low, a.high) == std::tie(b.axis, b.state, b.low, b.high); };
-    for (auto l = more.rbegin(); l != more.rend(); ++l) {
-        if (std::any_of(known.fine.begin(), known.fine.end(), [&](const Limit& f) { return same(f, *l); })) continue;
-        ++known.extra;
-        std::vector<KnownClashes::Bound> clash;
-        if (!rules_out(moves, arrival, speed, {*l}, &clash)) {
-            known.fine.push_back(*l);
-            continue;
-        }
-        if (clash.empty()) {  // it leaves its state no room, or its proof can't be shown again
-            const double sign = l->high < kOpen ? 1. : -1.;
-            clash.push_back({static_cast<std::size_t>(l->axis), static_cast<std::size_t>(l->state) + kMadeUp, sign,
-                             (sign > 0. ? l->high : l->low) - problem.origin[static_cast<std::size_t>(l->axis)]});
-        }
-        remember(problem, moves, arrival, speed, std::move(clash), more.size(), known);
-        return true;
-    }
-    return false;
-}
-
 std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more,
-                                      const std::optional<std::array<double, 2>>& aim, KnownClashes* known) {
+                                      const std::optional<std::array<double, 2>>& aim) {
     ListProblem problem = list_problem(all_, moves, arrival, speed, more);
     TickProblem& p = problem.ticks;
     for (std::size_t a = 0; a < 2; ++a)
         for (std::size_t s = 0; s < p.low[a].size(); ++s)
-            if (p.low[a][s] > p.high[a][s]) {
-                if (known) ++known->at_odds;
-                return std::nullopt;
-            }
-    bool skips = known && std::any_of(known->clashes.begin(), known->clashes.end(), [&](const auto& c) { return holds_all(p, c); });
-    if (known && !skips && known->shared && passed_on(problem, *known->shared, moves)) skips = true, ++known->passed_on;
-    if (known && !skips && known->alone == 2) skips = one_rules_out(problem, moves, arrival, speed, more, *known);
-    if (skips) {
-        ++known->skipped;
-        if (!known->check) return std::nullopt;
-    } else if (known) {
-        ++known->solved;
-    }
+            if (p.low[a][s] > p.high[a][s]) return std::nullopt;
     if (aim) {  // the first push alone says where the tick in front starts
         p.pull.assign(p.radius.size(), {0., 0.});
         p.pull[0] = *aim;
@@ -360,35 +136,6 @@ std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arriv
     }
     ++solves_;
     const TickAnswer answer = solve_list(problem, arrival);
-    if (skips && answer.verdict == TickVerdict::feasible) ++known->wrong;
-    const bool by_one = known && !skips && answer.verdict != TickVerdict::feasible && known->alone == 1 &&
-                        one_rules_out(problem, moves, arrival, speed, more, *known);
-    if (known && !skips && !by_one && answer.verdict != TickVerdict::feasible) {
-        if (!known->own) known->own = list_problem(all_, moves, arrival, speed);
-        std::vector<Limit> kept = more;
-        ListProblem least = problem;
-        TickAnswer refused = answer;
-        if (known->plain) {  // as upstream proves it: the same limits, nothing to aim for
-            ListProblem same = list_problem(all_, moves, arrival, speed, more);
-            ++known->extra;
-            if (TickAnswer again = solve_list(same, arrival); again.verdict == TickVerdict::infeasible) refused = std::move(again);
-        }
-        for (std::size_t i = 0; known->smallest && i < kept.size();) {
-            std::vector<Limit> fewer = kept;
-            fewer.erase(fewer.begin() + static_cast<std::ptrdiff_t>(i));
-            ListProblem trial = list_problem(all_, moves, arrival, speed, fewer);
-            ++known->extra;
-            TickAnswer again = solve_list(trial, arrival);
-            if (again.verdict == TickVerdict::infeasible) {
-                kept = std::move(fewer), least = std::move(trial), refused = std::move(again);
-            } else {
-                ++i;
-            }
-        }
-        std::optional<std::vector<KnownClashes::Bound>> clash = Clash(*known->own, least, arrival, refused).smallest();
-        if (clash) remember(problem, moves, arrival, speed, std::move(*clash), more.size(), *known);
-        else ++known->unproven;
-    }
     if (answer.verdict != TickVerdict::feasible) return std::nullopt;
     Path out = path_of(problem, answer);
     if (aim) out.score = answer.pushes[0][0] * (*aim)[0] + answer.pushes[0][1] * (*aim)[1];
