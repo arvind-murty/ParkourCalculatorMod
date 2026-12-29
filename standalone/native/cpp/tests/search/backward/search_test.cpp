@@ -156,16 +156,18 @@ TEST(BackwardSearchTests, NothingLeftIsNoRoute) {
 }
 
 TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
-    // Wherever the run's limit falls: in the setup, while a list is repaired or between two of them.
-    // It gives back what it had.
-    int asked = 0;
+    // Wherever the run's limit falls: while the moves are listed, in the rest of the setup, while a list is repaired or
+    // between two of them. It gives back what it had.
+    int asked = 0, listing = 0;
+    place_moves(detour(), {"start", "goal"}, [&] { ++listing; });
+    ASSERT_GT(listing, 1);
     BackwardServices counting = services();
     counting.check = counting.before_solve = [&] { ++asked; };
     const BackwardResult whole = search(detour(), {}, {}, counting);
     ASSERT_TRUE(whole.route);
     EXPECT_EQ(Termination::first_feasible, whole.ending.termination);
     std::int64_t judged = 0;
-    for (const int most : {0, asked / 4, asked / 2, asked - 1}) {
+    for (const int most : {0, listing - 1, listing, asked / 4, asked / 2, asked - 1}) {
         SCOPED_TRACE(std::to_string(most) + " of " + std::to_string(asked));
         int left = most;
         BackwardServices limited = services();
@@ -176,7 +178,8 @@ TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
         EXPECT_EQ("a test's", stopped.ending.message);
         EXPECT_LE(stopped.total, whole.route->ticks);
         EXPECT_GE(stopped.counts.taken, judged);
-        EXPECT_FALSE(stopped.moves.places.empty());
+        EXPECT_EQ(most < listing, stopped.moves.places.empty());
+        EXPECT_NO_THROW(to_value(stopped));  // its report
         judged = stopped.counts.taken;
     }
     EXPECT_GT(judged, 0);

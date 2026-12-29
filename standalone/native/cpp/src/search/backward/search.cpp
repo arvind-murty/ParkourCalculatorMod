@@ -30,9 +30,8 @@ struct Timer {
 
 class Search {
 public:
-    Search(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options, const BackwardServices& services,
-           const BackwardEvents& events)
-        : scene_(scene), options_(options), services_(services), events_(events), all_(place_moves(scene, anchors)), solver_(scene_, all_) {
+    Search(const Scene& scene, PlaceMoves all, const BackwardOptions& options, const BackwardServices& services, const BackwardEvents& events)
+        : scene_(scene), options_(options), services_(services), events_(events), all_(std::move(all)), solver_(scene_, all_) {
         out_.by_place.resize(all_.places.size());
     }
 
@@ -260,7 +259,20 @@ private:
 
 BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
                                const BackwardServices& services, const BackwardEvents& events) {
-    return Search(scene, anchors, options, services, events).run();
+    const double started = seconds_now();
+    PlaceMoves all;
+    try {
+        all = place_moves(scene, anchors, services.check);
+    } catch (const Timeout& stopped) {
+        BackwardResult out;
+        out.ending = {stopped.termination, stopped.message};
+        out.setup_seconds = seconds_now() - started;
+        return out;
+    }
+    const double listed = seconds_now() - started;
+    BackwardResult out = Search(scene, std::move(all), options, services, events).run();
+    out.setup_seconds += listed;
+    return out;
 }
 
 }  // namespace pkc::backward
