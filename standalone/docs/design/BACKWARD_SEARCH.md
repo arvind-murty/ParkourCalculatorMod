@@ -62,7 +62,9 @@ What rules a list out without a repair, or puts it later in the queue (`backward
 route can use:
 
 - **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried.
-- **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows.
+- **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows,
+  and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
+  air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
 - **Impossible runs of moves**, the shortest found, of at most eight moves.
 - **Earliest ticks** for each place and each move: rows of moves from the player's own start and from each anchor on, without
   the scene. They are cut after a number of rows; a cut only makes a tick too early.

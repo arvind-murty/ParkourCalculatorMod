@@ -28,9 +28,6 @@ using MoveListPtr = std::shared_ptr<const MoveList>;
 MoveListPtr longer(int move, const MoveListPtr& rest, std::int64_t ticks);
 std::vector<int> moves_of(const MoveListPtr& list);
 
-// Faster than any player arrives anywhere.
-inline constexpr double kFastest = .40;
-
 // The moves that always hit even alone, from the fastest start anywhere on their place and past any side of a wall. One
 // whose repair is undecided isn't among them.
 std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const std::function<void()>& check);

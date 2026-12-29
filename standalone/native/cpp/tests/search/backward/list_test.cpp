@@ -64,6 +64,40 @@ TEST(BackwardListTests, ARowOfMovesIsTheSolversOwnProblem) {
     EXPECT_GT(compared, 100);
 }
 
+TEST(BackwardListTests, NoMoveGetsPastTheSpeedLimits) {
+    // Every push of a move as strong as it gets and straight ahead, from the fastest arrival: no tick moves farther than its
+    // limit and what is left is no faster arrival, so no row of moves gets past them either.
+    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    double closest = 0;
+    for (const PlaceMove& m : all.moves) {
+        double speed = kFastest;
+        for (std::size_t t = 0; t < m.pushes.size(); ++t) {
+            const double moved = speed + m.pushes[t];
+            if (t || !m.choice->profile.jump.at(0)) EXPECT_LE(moved, t ? kMostInAir : kMostOnGround) << m.name << ' ' << t;
+            speed = moved * m.frictions[t];
+        }
+        EXPECT_LE(speed, kFastest) << m.name;
+        closest = std::max(closest, speed);
+    }
+    EXPECT_GT(closest, kFastest - 1e-3);  // a jump of two ticks gets there
+}
+
+TEST(BackwardListTests, AnArrivalsTickMovesNoFartherThanAPlayerCan) {
+    // A run tick leaves less than an air tick, whatever speed the place allows. The player's own start stays what it is.
+    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    int ground = 0, air = 0;
+    for (const Place& p : all.places)
+        for (const Arrival& a : p.arrivals) {
+            const bool runs = a.keeps < .9;
+            EXPECT_DOUBLE_EQ(runs ? kMostOnGround : std::min(kMostInAir, kFastest / a.keeps), list_problem(all, {}, a, kFastest).ticks.radius[1]);
+            EXPECT_DOUBLE_EQ(.1 / a.keeps, list_problem(all, {}, a, .1).ticks.radius[1]);
+            ++(runs ? ground : air);
+        }
+    EXPECT_GT(ground, 0);
+    EXPECT_GT(air, 0);
+    EXPECT_DOUBLE_EQ(.35 / all.player_start.keeps, most_moved(all.player_start, .35));
+}
+
 TEST(BackwardListTests, AMoveOnlyALandingCanStartIsPossible) {
     // No run tick ends on a pretend face, so a list from one begins behind the blip that got there, or it never would.
     const Scene scene = stairs();
