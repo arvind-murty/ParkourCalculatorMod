@@ -158,7 +158,7 @@ private:
         fastest_ = fastest;
         impossible_.start_over(std::move(fastest), hits_);
         earliest_.arrives_anew(every_place());
-        make_rows(options_.first_rows);
+        make_rows(rows_that_help_);
     }
 
     // Judges every list of at most `limit_` ticks in all, until a route works.
@@ -173,7 +173,10 @@ private:
             if (beginnings_) meet();
             if (out_.route || queue_.empty()) continue;
             if (wants_more_rows()) {
+                const std::int64_t before = earliest_.at(goal());
                 make_rows(kMoreRows * rows_);
+                judged_before_ = out_.counts.taken;
+                if (earliest_.at(goal()) > before) rows_that_help_ = rows_;
                 start_over();
                 continue;
             }
@@ -303,11 +306,8 @@ private:
     PlaceState goal() const { return {all_.goal, static_cast<int>(all_.anchors.size()) - 1}; }
 
     void make_rows(std::int64_t rows) {
-        const std::int64_t before = earliest_.at(goal());
         rows_ = rows;
-        judged_before_ = out_.counts.taken;
         earliest_.make(rows);
-        rows_help_ = rows == options_.first_rows || earliest_.at(goal()) > before;
         last_solved_ = earliest_.solved() - solved_before_;
         solved_before_ = earliest_.solved();
         if (events_.made_rows) events_.made_rows(earliest_, impossible_, rows);
@@ -316,7 +316,7 @@ private:
     // when the last ones didn't make the goal's tick later, the next, kMoreRows times as many, cost more than the few lists
     // they leave out.
     bool wants_more_rows() const {
-        return last_solved_ && rows_help_ && kMoreRows * rows_ <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= kMoreRows * last_solved_;
+        return last_solved_ && rows_ == rows_that_help_ && kMoreRows * rows_ <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= kMoreRows * last_solved_;
     }
     // From the goal again: the earliest ticks are later now, or the cut is elsewhere. What became of each list holds, as it
     // depends on neither.
@@ -498,9 +498,11 @@ private:
     std::vector<double> fastest_;    // the arrivals they were judged with
 
     // The rows aimed at a face the last time, how many were solved for that (with those for the listing, the first time within a
-    // limit), and the rows solved and the lists judged by then.
-    std::int64_t rows_ = 0, last_solved_ = 0, solved_before_ = 0, judged_before_ = 0;
-    bool rows_help_ = true;  // the last ones made the goal's tick later, or were the first within the limit
+    // limit), and the rows solved by then.
+    std::int64_t rows_ = 0, last_solved_ = 0, solved_before_ = 0;
+    // A greater limit begins with as many rows as last made the goal's tick later: fewer would give it back. Nor do the lists
+    // judged since more were made start from none.
+    std::int64_t rows_that_help_ = options_.first_rows, judged_before_ = 0;
     std::priority_queue<Waiting> queue_;
     std::int64_t serial_ = 0;
     std::map<std::pair<PlaceState, std::vector<int>>, bool> judged_;  // whether each list judged stays
