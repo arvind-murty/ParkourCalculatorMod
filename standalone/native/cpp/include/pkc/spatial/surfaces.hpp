@@ -218,6 +218,7 @@ public:
     SceneGeometry(SceneGeometry&&) = default;
     SceneGeometry& operator=(SceneGeometry&&) = default;
 
+    const std::vector<NumBox>& boxes() const { return boxes_; }  // the solids' expanded boxes, by solid (Face::members)
     // The face table (requires block ids): every face of a direction, and those with regions to stand or press on.
     const std::vector<Face>& faces(int axis, std::int64_t sign) const;
     const std::vector<const Face*>& contact_faces(int axis, std::int64_t sign) const;

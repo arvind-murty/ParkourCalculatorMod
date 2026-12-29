@@ -753,7 +753,9 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             owner.metric("phaseChecks");
             const std::int64_t at_phase = 3 * tick + p;
             const PhaseBoxes& boxes = envelopes.phases.at(tick);
-            const SpaceBox& bounds = phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
+            const SpaceBox& moved = phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
+            // A floor edge is met where the tick starts, as floor is needed there (missing_floor), not where it moves to.
+            const SpaceBox bounds = face.floor_edge ? SpaceBox{boxes.y.x, moved.y, boxes.y.z} : moved;
             const auto [y_lo, y_hi] = range_of(bounds, ConstraintMode::y);
             const auto at_height = active(face, pieces, phase, y_lo, y_hi);
             if (at_height.empty()) scanned.push_back({at_phase, false, false, false});
@@ -782,7 +784,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 reach.rect = face.axis == 0   ? Rect{b[1], b[2], b[4], b[5]}
                              : face.axis == 1 ? Rect{b[0], b[2], b[3], b[5]}
                                               : Rect{b[0], b[1], b[3], b[4]};
-                queries.push_back(region_query(tick, phase, reach.box));
+                queries.push_back(region_query(tick, face.floor_edge ? MovementPhase::y : phase, reach.box));
                 reachable.push_back(std::move(reach));
             }
             const std::vector<ReachVerdict> checks = interaction_reachability_many(envelopes, queries);
@@ -799,8 +801,10 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 owner.metric("excludedPhases");
                 continue;
             }
-            const auto states_x = held_states(face, tick, phase, Axis::x),
-                       states_z = held_states(face, tick, phase, Axis::z);
+            // Beside a floor edge's end counts where the tick starts too; only a corner's row there is one tick on.
+            const std::vector<std::int64_t> start{tick};
+            const auto states_x = face.floor_edge ? start : held_states(face, tick, phase, Axis::x),
+                       states_z = face.floor_edge ? start : held_states(face, tick, phase, Axis::z);
             std::vector<std::pair<std::int64_t, std::vector<ConstraintRow>>> faces;
             std::vector<Rect> reachable_cover;
             for (const auto& r : reachable) reachable_cover.push_back(r.rect);

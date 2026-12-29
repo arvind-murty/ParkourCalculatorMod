@@ -1291,10 +1291,8 @@ TEST(MissingFloorTests, OnlyWhereAGroundedTickStartsIsFloorNeeded) {
     EXPECT_EQ(std::optional<std::int64_t>(0), there->check.tick);
 }
 
-// The solver's own ways past the notch's edge: stay back holds the start of every grounded tick and no later state; go
-// past at tick k is in front of the edge at state k and past its end at k + 1, a Z face's corner though this is an X edge.
-TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
-    const OnAnL l = on_an_l();
+// The solver's own ways past an edge of the notch, hit at `at` by tick `tick`.
+std::vector<Variant> ways_past(const OnAnL& l, const std::string& edge, std::int64_t tick, std::array<double, 2> at) {
     const auto geometry = std::shared_ptr<const SceneGeometry>(std::shared_ptr<void>(), &scene_geometry(l.scene));
     const Preparation ready = gate_prepare(l.scene, *geometry, l.program, false);
     Model model = analysis_model(ready, compile_coefficients(coefficient_request(ready.route, ready.plan)));
@@ -1305,15 +1303,22 @@ TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
     inputs.through = l.program.profile.duration;
     inputs.envelopes = reachable_envelopes(model, ready.vertical.y, std::nullopt);
     inputs.envelopes.model = std::move(model);
-    inputs.reference = std::vector<std::array<double, 2>>(static_cast<std::size_t>(inputs.through) + 1, {1.2, 1.5});
+    inputs.reference = std::vector<std::array<double, 2>>(static_cast<std::size_t>(inputs.through) + 1, at);
     inputs.start_face = l.top;
-    const std::string edge = l.top + " floor X-#1";
-    ConstraintVariants owner(std::move(inputs), Obstacles{{0, edge, 1, {1.3, 1., 1.5}}}, nullptr);
+    ConstraintVariants owner(std::move(inputs), Obstacles{{0, l.top + edge, tick, {at[0], 1., at[1]}}}, nullptr);
+    std::vector<Variant> out;
+    while (std::optional<Variant> way = owner.next()) out.push_back(std::move(*way));
+    return out;
+}
+
+// Stay back holds the start of every grounded tick and no later state; go past at tick k is in front of the edge at state
+// k and past its end at k + 1, a Z face's corner though this is an X edge.
+TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
     std::vector<std::int64_t> back;
     std::set<std::int64_t> past;
-    while (const std::optional<Variant> way = owner.next()) {
+    for (const Variant& way : ways_past(on_an_l(), " floor X-#1", 1, {1.3, 1.5})) {
         std::map<ConstraintMode, std::vector<std::int64_t>> states;
-        for (const ConstraintRow& r : way->rows) {
+        for (const ConstraintRow& r : way.rows) {
             states[r.mode].push_back(*r.t1);
             EXPECT_EQ(Comparison::less_equal, r.cmp);
             EXPECT_NEAR(1.3 - kSolverMargin, r.rhs, 1e-6);
@@ -1331,6 +1336,22 @@ TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
     EXPECT_FALSE(back.empty());
     EXPECT_TRUE(past.count(1));
     for (std::int64_t tick : past) EXPECT_LE(tick, 3);
+}
+
+// The last run tick, 3, ends past the Z edge's end at x 1.3, so its Z move, which comes after its X move, can't meet the
+// edge. It may still start over the notch, and floor is needed there.
+TEST(MissingFloorTests, StayBackHoldsARunTickThatEndsPastTheEdge) {
+    OnAnL l = on_an_l();
+    ConstraintRow beyond;
+    beyond.mode = ConstraintMode::x, beyond.cmp = Comparison::less_equal, beyond.rhs = 1.2, beyond.t1 = 4;
+    l.program.profile.position_constraints.push_back(beyond);
+    l.program.profile.constraint_owners->push_back(l.program.profile.duration);
+    std::vector<std::int64_t> back;
+    for (const Variant& way : ways_past(l, " floor Z-#1", 2, {1.4, 1.3}))
+        if (std::all_of(way.rows.begin(), way.rows.end(), [](const ConstraintRow& r) { return r.mode == ConstraintMode::z; }))
+            for (const ConstraintRow& r : way.rows) back.push_back(*r.t1);
+    ASSERT_FALSE(back.empty());
+    EXPECT_EQ(3, *std::max_element(back.begin(), back.end()));
 }
 
 // `runs` run ticks on the start top, then a jump past the end of a tall wall onto a goal behind it. The wall faces -z at

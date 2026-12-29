@@ -66,11 +66,27 @@ impossible; solving its last move alone from where the shorter list ended can on
 missing floor are hits alike. Three verdicts:
 
 - **Clear:** one arrival gives a path that gets past the scene.
-- **Always hits:** the loop ended without one. For an unfinished list this is as good as the forward search's verdict and no
-  proof: like there, only the best three ticks of each way past a hit are followed, ranked by how far back the list can start
-  (`way_back`). A lone move and a whole route have every tick tried.
-- **Undecided:** the tries ran out, a check failed for another reason than a hit, or the moves don't compose. An undecided
-  list is kept.
+- **Always hits:** the loop ended without one. That is no proof: which ways past a wall are offered depends on the path that
+  hit it.
+- **Undecided:** the tries ran out (5,000 solves for an unfinished list, 400 for the others), a check failed for another
+  reason than a hit, or the moves don't compose. An undecided list is kept.
+
+**The side of a wall, not the tick of a corner:** a way of an unfinished list past a wall says on which side of it the player
+is during the ticks in a row the path is inside it (`ArrivalRepair::sides`). That is one of its four sides all along, or one for
+the first ticks and a side of the other axis after; so no way turns twice, or goes from one side straight to the opposite
+one. A tick is past the wall when its x after is beside it, or its z before and after are both in front of it or both behind.
+A side the list can't reach by then is left out without a solve. In the list's first jump a way holds for the hit's own tick
+only: the ones after may be left to the move in front (below). Missing floor is passed the same way, by the sides of the
+missing part, at the start of each tick in a row that needs floor and starts over it.
+
+These ways go through the loop by `RepairOptions::ways_past`: hits and ways wait in one order, by how far the rows moved the
+path in all, the least first, and every one is followed. Each solve asks for any path: nothing ranks them, and where an
+unfinished list starts is up to the move in front. Tops and undersides keep the generator's ways, and so do a lone move and a
+whole route: every tick of each.
+
+**The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
+(`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it
+is repaired from scratch: the new move may need another way round. So a way can make a list clear, never drop one.
 
 A wall hit in an unfinished list's first jump **waits** for the move put in front when the player may begin on either side of
 that wall (owner, 2026-12-27); from the landing on, the scene is still checked.
@@ -113,18 +129,44 @@ earliest tick their first move can begin. It puts moves in front of those that s
 - **A list's verdict never depends on the earliest ticks**, only on the list, its place and the fastest arrival there. So
   verdicts are kept when the search makes more rows for later ticks and starts over from the goal.
 - More rows are made by counts of work, never by the clock, so a run repeats exactly.
-- A list that reaches the player's own start is a **whole route** and is solved at full strength. That path goes back into the
-  repair loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
+- A list and a beginning that [meet](#meeting-in-the-middle) make a **whole route**. It is repaired from the player's exact start
+  first, as an unfinished list is, and solved at full strength unless it always hits. That path goes back into the repair
+  loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
+
+### Meeting in the middle
+
+Making every list longer all the way back would go over the same openings again and again, mostly for lists that no real start
+gets to in time. So lists stop at a tick, the **cut**, and are put behind the rows of moves from the player's own start that
+get there (`backward/beginnings`).
+
+- **Every route of a total has one move that begins before the cut and ends at it or later.** A list of that total whose next
+  move in front would be that one isn't made longer. It asks for the beginnings that end with such a move, on its place, at
+  the tick it begins on. Each pair is a route of exactly that total, so none is left out and none is tried twice. It needs no
+  anchor or face that every route passes.
+- **Only beginnings some list can still use are made longer.** From the lists that ask, the moves' own ticks give the last
+  tick at which standing on each place is still of use. The beginnings are one tree, solved from the exact start without the
+  scene, each at most once in a run.
+- **The cut is chosen at the start of each total** (`choose_cut`) and goes later while the solves for beginnings and pairs stay
+  below half of those for lists, plus some to begin with (`BackwardOptions::free_solves`). Pairs are counted before any is
+  tried. On the first totals few lists ask, so any cut looks cheap: it moves at most ten ticks a total, and goes back when a
+  total takes more than was left. The lists of that total are then taken from the goal again; verdicts, beginnings and the
+  pairs already tried are kept.
+- **A list asks again at every later total**, so with a list that stays and a start that can reach it the search has always
+  something left to try. It ends without a route only when no list stays.
+- **When [the limit rises](#within-a-limit)**, every route within the old one was tried, so lists ask only at greater totals. The
+  beginnings are kept: one that ends on a place without its moves, or with a move that hits alone, waits, as the place may get
+  its moves and the move may be judged again.
 
 ## What can lose a route
 
 Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
 can leave out a possible route is listed here. The answer has the fewest ticks the moves allow, except for:
 
-- **The best three ticks past a hit**, in an unfinished list's repair ([above](#repairing-a-list)).
-  `BackwardCounts::hits_with_ticks_left_out` counts the lists dropped with ticks left out.
+- **The ways past a hit that aren't offered**, in an unfinished list's repair ([above](#repairing-a-list)): past one wall or
+  missing part a way turns at most once and never goes from one side straight to the opposite one, and tops and undersides
+  have the generator's ways only. So a list dropped as "always hits" could have a way past after all.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
@@ -151,7 +193,7 @@ pretend faces in a row (owner, 2026-12-26), and going back to an anchor already 
 replay (`replay_witness`) checks as a forward one.
 
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
-  solves of the limits aren't calls.
+  solves of the limits, of beginnings and of a pair before its repair aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
   `totalTicks` was judged. Time and cancelling stop it while it makes the map too; then it has no moves.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).
