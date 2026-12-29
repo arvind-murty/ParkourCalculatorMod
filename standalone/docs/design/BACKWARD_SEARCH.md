@@ -12,14 +12,13 @@ fallback").
 - **A place** is a face, or a pretend face at one height (`Launch`). The height counts to every bit, since a move only goes
   on from the exact height it was made at. A pretend face is left on the next input, and at most one comes in a row
   (owner, 2026-12-26).
-- **Moves are the generator's**, from the launch's transfer table, made once per place. They have to hold from anywhere on
-  the place at any speed, so they are the one production use of the generator without the reachability gate:
-  `GenerationContext::any_start`. Without a gate and without that flag generation throws. The table still limits each move
-  to what one flight can reach.
-- **Every rectangle of a face is asked**, standing in it and one run tick later, since the generator offers run ticks and
-  walk-offs only from the rectangle the player is in or can cross to.
+- **Moves come from the launch's transfer table**, once per place, by `choices_from_anywhere` (`movement/generation`). They
+  have to hold from anywhere on the place at any speed, so there is no reachability gate. They are what the open generators
+  give in every rectangle of the face, standing there and one run tick later. The table still limits each move to what one
+  flight can reach.
 - **Moves that differ in nothing but their rectangles are one move**, held to the box around them. The parts of the box
   with no floor are the repair's to go round, like a wall. So a row of moves that is impossible with the box is impossible.
+  Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.
 - **An arrival** is a way for a row of moves to begin on a place: behind the last tick of any move that ends there (a run
   tick, a landing, a step or a blip), which starts and ends anywhere that move allows. The player's own start is one place
   and one speed and is kept apart.
