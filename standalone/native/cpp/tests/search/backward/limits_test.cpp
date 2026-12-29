@@ -167,20 +167,24 @@ TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {
 
 TEST(BackwardLimitsTests, EveryKnownRunIsFoundAndNoOther) {
     // Against a look through all the runs, also once some are forgotten.
-    Limits c(stairs(), {"start", "low", "goal"});
-    EarliestTicks(c.all, c.solver, c.impossible, nothing).make(300);
-    std::set<std::vector<int>> rows;
-    for (const std::vector<int>& run : c.impossible.runs()) {
-        rows.insert(run);
-        if (run.size() > 1) rows.insert({run.begin() + 1, run.end()}), rows.insert({run.begin(), run.end() - 1});
-        for (const int id : c.all.into[static_cast<std::size_t>(c.all.move(run.front()).from)]) {
-            rows.insert({id});
-            rows.insert({id, run.front()});
-            std::vector<int> before{id}, after = run;
-            before.insert(before.end(), run.begin(), run.end());
-            after.push_back(id);
-            rows.insert(before), rows.insert(after);
+    // Nobody arrives anywhere with any speed, so many rows are impossible; some of up to four moves are learned.
+    Limits c(stairs());
+    ImpossibleRuns known(c.all, c.solver);
+    known.start_over(std::vector<double>(c.all.places.size(), 0.), {});
+    std::vector<std::vector<int>> rows;
+    for (std::size_t id = 0; id < c.all.moves.size(); ++id) rows.push_back({static_cast<int>(id)});
+    for (std::size_t i = 0; i < rows.size() && rows[i].size() < 4; ++i) {
+        const std::vector<int>& out = c.all.out_of[static_cast<std::size_t>(c.all.move(rows[i].back()).to)];
+        for (std::size_t k = i % 7; k < out.size(); k += 7) {
+            std::vector<int> row = rows[i];
+            row.push_back(out[k]);
+            rows.push_back(std::move(row));
         }
+    }
+    for (std::size_t i = 0; i < rows.size(); i += 5) {
+        if (c.solver.possible(rows[i], {c.all.move(rows[i].front()).from, 0.})) continue;
+        if (i % 2) known.learn_beginning(rows[i]);
+        else known.learn_ending(rows[i]);
     }
     const auto list = [](auto from, auto to) {  // `from` is its last one put on
         std::vector<int> moves(from, to);
@@ -189,26 +193,28 @@ TEST(BackwardLimitsTests, EveryKnownRunIsFoundAndNoOther) {
         return out;
     };
     const auto check = [&] {
-        const auto& runs = c.impossible.runs();
-        int found = 0, longest = 0;
+        const auto& runs = known.runs();
+        int found = 0;
         for (const std::vector<int>& row : rows) {
             bool begins = false, ends = false;
-            for (auto k = static_cast<std::ptrdiff_t>(row.size()); k > 0; --k) begins |= runs.count({row.begin(), row.begin() + k}) > 0, ends |= runs.count({row.end() - k, row.end()}) > 0;
-            EXPECT_EQ(begins, c.impossible.begins_impossible(row.front(), list(row.begin() + 1, row.end()).get()));
-            EXPECT_EQ(ends, c.impossible.ends_impossible(row.back(), list(row.rbegin() + 1, row.rend()).get()));
+            for (auto k = static_cast<std::ptrdiff_t>(row.size()); k > 0; --k) {
+                begins |= runs.count(std::vector<int>(row.begin(), row.begin() + k)) > 0;
+                ends |= runs.count(std::vector<int>(row.end() - k, row.end())) > 0;
+            }
+            EXPECT_EQ(begins, known.begins_impossible(row.front(), list(row.begin() + 1, row.end()).get()));
+            EXPECT_EQ(ends, known.ends_impossible(row.back(), list(row.rbegin() + 1, row.rend()).get()));
             found += begins + ends;
-            if (begins || ends) longest = std::max(longest, static_cast<int>(row.size()));
         }
-        EXPECT_GT(longest, 2);
         return found;
     };
-    const int all = check();
-    ASSERT_GT(c.impossible.runs().size(), 10u);
-    const std::size_t known = c.impossible.runs().size();
-    c.impossible.forget({c.all.move(c.impossible.runs().begin()->front()).from});
-    ASSERT_LT(c.impossible.runs().size(), known);
-    ASSERT_FALSE(c.impossible.runs().empty());
-    EXPECT_LT(check(), all);
+    const auto long_ones = [&] { return std::count_if(known.runs().begin(), known.runs().end(), [](const std::vector<int>& run) { return run.size() > 1; }); };
+    const int found = check();
+    const auto before = known.runs().size();
+    ASSERT_GT(long_ones(), 10);
+    known.forget({c.all.start});
+    EXPECT_LT(known.runs().size(), before);
+    EXPECT_GT(long_ones(), 0);
+    EXPECT_LT(check(), found);
 }
 
 TEST(BackwardLimitsTests, EveryRouteWithinTheLimitHasItsMovesListed) {
