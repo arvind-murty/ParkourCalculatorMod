@@ -94,8 +94,9 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost that steps up again on its
   landing. The label ignores how long the fall is, so a long one that comes back past the face is left out. Kept as it is
   (owner, 2026-12-28).
-- **The reach between faces** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air tick). These
-  are speeds a player hardly gets to, not a bound (owner, 2026-12-28). A face further away than that isn't a landing.
+- **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
+  tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
+  jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
 - **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`).
 - **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
   through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
