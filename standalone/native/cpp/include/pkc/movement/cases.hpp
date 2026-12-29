@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,6 +49,16 @@ struct EdgeEntry {
 };
 std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
                                const std::string& name);
+// The feet heights at which a face's `entries` and convex_corners can change: where a side beside it begins or ends.
+class SideHeights {
+public:
+    explicit SideHeights(const Face& face);
+    double same_as(double y) const;  // the lowest height with the same entries and corners as `y`
+
+private:
+    const Face& face_;
+    std::set<double> heights_;
+};
 // Whether the landing rules judge a region over `face`, the face a move's landing or position after lies over: never
 // the launch face (hops back onto it are the hop hold's, O11) nor the decision's target face (any reachable part of it
 // reaches the anchor).

@@ -1101,6 +1101,36 @@ GenerationContext split_l_context(const Scene& scene) {
     return c;
 }
 
+TEST(ExposureTests, EntriesAndCornersChangeOnlyAtSideHeights) {
+    // A top at 2 with a lower block flush on one side and one flush with its top on another: which sides are open depends on
+    // the feet's height.
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 2, 2], [2, 1, -2, 4, 1.5, 0], [0, 1.3, 2, 1, 2, 4]]"));
+    std::size_t kinds = 0, asked = 0;
+    for (const Face* face : scene_geometry(scene).contact_faces(1, 1)) {
+        const SideHeights heights(*face);
+        const auto open = [&](double y) {
+            std::vector<std::vector<ConstraintRow>> out;
+            for (const Region& r : face->regions)
+                for (const EdgeEntry& e : entries(*face, r, y, 0, "in")) out.push_back(e.rows);
+            for (const std::int64_t x : {-1, 1})
+                for (const std::int64_t z : {-1, 1})
+                    for (const Corner& c : convex_corners(*face, x, z, y)) out.push_back(corner_rows(c, 0, 1, x));
+            return out;
+        };
+        std::set<double> bands;
+        std::set<std::vector<std::vector<ConstraintRow>>> all;
+        for (double y = face->plane - 1.2; y < face->plane + .3; y += .01) {
+            EXPECT_EQ(open(y), open(heights.same_as(y))) << face->name << " at " << y;
+            EXPECT_LE(heights.same_as(y), y);
+            bands.insert(heights.same_as(y)), all.insert(open(y)), ++asked;
+        }
+        EXPECT_LT(bands.size(), 8u);
+        kinds = std::max(kinds, all.size());
+    }
+    EXPECT_GT(asked, 300u);
+    EXPECT_GE(kinds, 3u);
+}
+
 TEST(ExposureTests, ANotchEntryIsOneWayOnTheRectangleItBorders) {
     const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
     const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, split_l_context(scene));

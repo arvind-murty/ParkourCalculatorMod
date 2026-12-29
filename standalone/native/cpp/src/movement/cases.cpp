@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -114,6 +116,18 @@ std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double
         }
     return out;
 }
+
+SideHeights::SideHeights(const Face& face) : face_(face), heights_{-std::numeric_limits<double>::infinity()} {
+    for (const Edge& edge : face.edges)
+        for (const Face* side : edge.sides)
+            for (std::size_t k = 0; k < side->cover.size(); ++k) {
+                const auto [low, high, from, to] = side_extent(*side, k);
+                heights_.insert(low), heights_.insert(high);
+            }
+}
+
+// A side counts from its bottom up to under its top (side_at), so nothing changes from one of the heights to the next.
+double SideHeights::same_as(double y) const { return *std::prev(heights_.upper_bound(clamped(face_, y))); }
 
 bool judged_face(const GenerationContext& context, const std::string& face) {
     return !(context.launch && context.launch->face == face) &&

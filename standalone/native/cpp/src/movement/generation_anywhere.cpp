@@ -16,6 +16,7 @@
 #include "pkc/movement/transfer_table.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
+#include "travel.hpp"
 #include "whole_moves.hpp"
 
 namespace pkc {
@@ -27,49 +28,7 @@ struct From {
     const SceneGeometry& geometry;
     const Face& face;        // the launch's
     const ScalarState state;  // at rest on it
-    const double fastest;
     const std::function<void()>& check;
-};
-
-// How far a player gets at most on ordinary ground in one move, pushing as hard as they can straight ahead all along. The
-// tick before the move starts over the launch face, at kBeforeStart.
-class Travel {
-public:
-    // Only the player's own start can be faster than kFastest; the tick before it moved at least as far as what it left.
-    Travel(const From& from, bool jumps) : launch_(from.face), gone_{0., std::max(kMostOnGround, from.fastest)} {
-        double tick = from.fastest + (jumps ? kJumpPush : kRunPush), keeps = kGroundKeeps;
-        for (std::int64_t t = 0; t < kTicks; ++t) {
-            gone_.push_back(gone_.back() + tick);
-            tick = tick * keeps + kAirPush;
-            keeps = kAirKeeps;
-        }
-    }
-    // Whether each held region is near enough to one rectangle of the launch face.
-    bool from_launch(const HeldRegions& held) const {
-        return std::any_of(launch_.regions.begin(), launch_.regions.end(), [&](const Region& r) {
-            return std::all_of(held.begin(), held.end(),
-                               [&](const auto& h) { return apart(r, h.second) <= most(kBeforeStart, h.first); });
-        });
-    }
-    // Whether each is near enough to every later one.
-    bool all_along(const HeldRegions& held) const {
-        for (const auto& [i, a] : held)
-            for (const auto& [j, b] : held)
-                if (i < j && apart(a, b) > most(i, j)) return false;
-        return true;
-    }
-
-private:
-    // What a tick's strongest push adds, and what a tick keeps of its movement.
-    static constexpr double kJumpPush = .3274, kRunPush = .13, kAirPush = .026, kGroundKeeps = .54601, kAirKeeps = .91001;
-    static constexpr double kSpare = .01;  // for the rounded limits and the rows' margins
-    static constexpr std::int64_t kTicks = 256;  // longer than any of the table's flights (200 ticks)
-
-    double most(std::int64_t i, std::int64_t j) const { return gone(j) - gone(i) + kSpare; }
-    double gone(std::int64_t state) const { return gone_.at(static_cast<std::size_t>(state - kBeforeStart)); }
-
-    const Face& launch_;
-    std::vector<double> gone_;  // from kBeforeStart to each state
 };
 
 // A variant's rows taken apart once, so that moves are compared by numbers: a face's rectangles make far more
@@ -197,11 +156,11 @@ void add_ground(const From& from, const GroundMove& move, std::vector<MovementCh
 std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Launch& launch, double fastest,
                                                   const std::function<void()>& check) {
     const SceneGeometry& geometry = scene_geometry(scene);
-    const From from{geometry, geometry.face(launch.face), rest_state(launch.feet), fastest, check};
+    const From from{geometry, geometry.face(launch.face), rest_state(launch.feet), check};
     check();
-    const Travel jumping(from, true), falling(from, false);
+    const Travel jumping(fastest, true), falling(fastest, false);
     const TransferReach reach{
-        [&](bool jumps, const HeldRegions& held) { return (jumps ? jumping : falling).from_launch(held); },
+        [&](bool jumps, const HeldRegions& held) { return (jumps ? jumping : falling).from_launch(from.face, held); },
         [&](bool jumps, const HeldRegions& held) { return (jumps ? jumping : falling).all_along(held); }};
     // The table gives its starts one by one, but the generator's order goes by type of move: plain landings, then the
     // ground moves, a corner jump cancel's landings, blips, landings off a ceiling and blips off one.

@@ -1,0 +1,84 @@
+// The rows of a transfer table's starts and endings, one variant for each rectangle, way or corner a player may take. The
+// transfer table pairs them (transfer_table.cpp); transfer_targets.cpp only asks whether any pair is in reach.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "pkc/constraints/contacts.hpp"
+#include "pkc/heuristics/stepping.hpp"
+#include "pkc/movement/transfer_table.hpp"
+#include "pkc/program.hpp"
+#include "pkc/spatial/surfaces.hpp"
+
+namespace pkc {
+
+// A variant as the table lists it and, while the table is built, what its landing groups are judged by: a start
+// variant's crossing (the edges a walk-off crosses from its launch rectangle, or the one line a grind entry or corner
+// jump cancel crosses, each moving in its direction; none for a start with no crossing) and an ending variant's first
+// rectangle (the landing rectangle, a blip family's lower rectangle).
+struct Variant : TransferVariant {
+    std::vector<SideBound> crossed;
+    std::optional<Region> first;
+};
+
+// A table's reach for the transfers that jump on their first input, or those that don't. No limits: all is in reach.
+struct Reach {
+    const TransferReach* limits = nullptr;
+    bool jumping = true;
+    bool from_launch(const HeldRegions& held) const { return !limits || limits->from_launch(jumping, held); }
+    bool all_along(const HeldRegions& a, const HeldRegions& b) const;
+};
+
+// Each variant once, in order, so generation makes no choice twice. Two launch rectangles leaving by one way
+// write the same rows and stay two: generation takes one rectangle's.
+std::vector<Variant> distinct(const std::vector<Variant>& all);
+
+// Each variant's held_regions, its launch rectangle at kBeforeStart included, by index: a table pairs far more variants
+// than it keeps, and most pairs contradict.
+std::vector<HeldRegions> held_by(const std::vector<Variant>& variants);
+
+// Leaves out the variants that aren't in reach.
+void keep_in_reach(std::vector<Variant>& variants, const Reach& reach);
+
+// The rows holding the player on each rectangle of `face` in reach at `state`, as a landing's or ceiling hit's contact
+// writes them (generation's finite rows at the contact's region tick).
+std::vector<Variant> contact_rectangles(const Face& face, std::int64_t state, const Reach& reach);
+
+// Each way into each rectangle of `face` in reach (entries at feet height `y` on `state`, named `name`), then the
+// rectangle's rows at the next state under `after`'s name (a case's position after), as the stepping and grind cases
+// write them. Its crossing: the entry's edge, moving into the face; the rectangle is the one judged, the entry's rows its
+// span.
+std::vector<Variant> entered(const Face& face, double y, std::int64_t state, const std::string& name, After after,
+                             const Reach& reach);
+
+// Each way a walk-off leaves `face` at the walk-off input's state: from a rectangle of it by a way off the face that
+// rectangle borders, at any landing height, crossing only the edges between them: the face edges the way touches
+// (way_class's, never a bound cut back at a wall) on the rectangle's side, so on a concave face one way is forward from
+// one arm and backward from the other. A pretend face has no support to leave: one variant without rows.
+std::vector<Variant> ways_off_launch(const Face& face, bool supported);
+
+// Each variant of `entries` (entered) with each way off the launch (`ways`, a walk-off's) on the same state, when the
+// two hold together: the player is over neither face. The way in's rows stay first, so its span and judged rectangle do.
+std::vector<Variant> off_and_entered(const std::vector<Variant>& ways, const std::vector<Variant>& entries);
+
+// The level steps within `face`: from one rectangle of it (`launch`) onto another over a notch or gap between them, a
+// way off the face that both border by edges of their own, near enough for the two ticks. Out and back over one straight
+// edge is none, though two overlapping rectangles share it: the player is back where they left.
+std::vector<Variant> over_notches(const Face& face);
+
+// Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
+// next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
+// row is its span.
+std::vector<Variant> cornered_rows(const Face& face, double y, std::int64_t first);
+
+// A blip-family ending's lower part: each rectangle of the face landed on in reach at the landing tick.
+std::vector<Variant> blip_landings(const Face& lower, std::int64_t landing, const Reach& reach);
+// Each of those, then each of `onto` (the ways into the higher face on the landing tick, or its corners) that holds with
+// it (no start pairs with the others) and is in reach of it. Its first rectangle is the lower one, its judged rectangle and
+// span `onto`'s (the span after the lower rectangle's rows). Each comes once, as `landings` and `onto` have them.
+std::vector<Variant> off_landings(const std::vector<Variant>& landings, const std::vector<Variant>& onto, const Reach& reach);
+
+}  // namespace pkc
