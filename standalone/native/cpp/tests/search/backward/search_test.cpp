@@ -159,13 +159,11 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
     BackwardOptions few;
     few.first_rows = 1;
     int more = 0, limits = 0, again = 0;
-    std::int64_t last_rows = few.first_rows;
     std::set<std::pair<PlaceState, std::vector<int>>> stays, out, whole;
     BackwardEvents events;
     events.made_rows = [&](const EarliestTicks&, const ImpossibleRuns&, std::int64_t rows) {
-        if (rows > last_rows) ++more;
+        if (rows > few.first_rows) ++more;
         else ++limits, again += static_cast<int>(out.size()), out.clear();
-        last_rows = rows;
     };
     events.judged = [&](PlaceState state, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
         const std::pair<PlaceState, std::vector<int>> list{state, moves};
@@ -183,40 +181,28 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
     EXPECT_EQ(search(detour()).route.value().ticks, result.route.value().ticks);
 }
 
-TEST(BackwardSearchTests, RowsGoOnFromTheLastThatMadeTheGoalLater) {
-    // Within a limit there are more only as long as they do, and a greater limit begins with the last that did. No route is good
-    // enough, so the lists go on for a while. From 8 rows, 32 make the goal later and 128 don't; from 16, no number does.
-    int more = 0, carried = 0;
-    for (const std::int64_t first : {8, 16}) {
-        BackwardOptions options;
-        options.first_rows = first;
-        options.meet_beginnings = false;
-        int lists = 0;
-        std::int64_t last = 0, last_rows = first, helped = first;  // `last`: the goal's earliest tick
-        BackwardEvents events;
-        events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { ++lists; };
-        events.made_rows = [&](const EarliestTicks& earliest, const ImpossibleRuns&, std::int64_t rows) {
-            const std::int64_t goal = earliest.at(PlaceState{1, 1});  // right after the start
-            if (rows > last_rows) {
-                ++more;
-                EXPECT_EQ(helped, last_rows);
-                if (goal > last) helped = rows;
-            } else {  // a greater limit
-                carried += rows > first;
-                EXPECT_EQ(helped, rows);
-            }
-            last = goal, last_rows = rows;
-        };
-        BackwardServices with = services();
-        with.allowed = [](const Program&) { return false; };
-        with.check = [&] {
-            if (lists > 100) throw Timeout(Termination::deadline, "enough");
-        };
-        const BackwardResult result = search(detour(), options, events, with);
-        EXPECT_EQ("goal", result.moves.place(1).launch.face);
-    }
+TEST(BackwardSearchTests, NoMoreRowsAreMadeOnceTheyDontMakeTheGoalLater) {
+    // 16 rows already bring the goal as late as any number does. No route is good enough, so the lists go on for a while.
+    BackwardOptions options;
+    options.first_rows = 16;
+    options.meet_beginnings = false;
+    int lists = 0, more = 0;
+    std::int64_t last = 0, before = 0;  // the goal's earliest tick with the last rows, and with those before
+    BackwardEvents events;
+    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { ++lists; };
+    events.made_rows = [&](const EarliestTicks& earliest, const ImpossibleRuns&, std::int64_t rows) {
+        more += rows > options.first_rows;
+        if (rows > 4 * options.first_rows) EXPECT_GT(last, before) << rows;
+        before = last, last = earliest.at(PlaceState{1, 1});  // the goal, right after the start
+    };
+    BackwardServices with = services();
+    with.allowed = [](const Program&) { return false; };
+    with.check = [&] {
+        if (lists > 100) throw Timeout(Termination::deadline, "enough");
+    };
+    const BackwardResult result = search(detour(), options, events, with);
+    EXPECT_EQ("goal", result.moves.place(1).launch.face);
     EXPECT_GT(more, 0);
-    EXPECT_GT(carried, 0);
 }
 
 TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {

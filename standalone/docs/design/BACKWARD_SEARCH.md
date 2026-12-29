@@ -131,7 +131,7 @@ earliest tick their first move can begin. It puts moves in front of those that s
   verdicts are kept when the search makes more rows for later ticks and starts over from the goal.
 - More rows are made by counts of work, never by the clock, so a run repeats exactly. Within a limit no more are made once
   they don't bring the goal's earliest tick up: each batch is four times the last, and what it then still leaves out are few
-  lists. A greater limit begins with the last batch that did, and the lists judged since a batch count on.
+  lists.
 - A list and a beginning that [meet](#meeting-in-the-middle) make a **whole route**. It is repaired from the player's exact start
   first, as an unfinished list is, and solved at full strength unless it always hits. That path goes back into the repair
   loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
