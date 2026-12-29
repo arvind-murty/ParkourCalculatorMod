@@ -137,6 +137,8 @@ private:
         wanted.moves = moves;
         wanted.begin = begin;
         wanted.aim = way_back(scene_, all_, list.state);
+        if (options_.repair_proofs) wanted.proofs = true, wanted.alone_proofs = 1, wanted.shared = &clashes_;
+        if (options_.reuse_tries > 0) wanted.ways = &ways_, wanted.reuse_tries = options_.reuse_tries;
         const RepairedList repaired = repair(wanted);
         say(repaired.verdict == Verdict::clear ? "clear" : repaired.verdict == Verdict::hits ? "hits" : "undecided", &repaired);
         if (repaired.verdict == Verdict::clear) ++here.clear;
@@ -254,6 +256,8 @@ private:
     std::priority_queue<Waiting> queue_;
     std::int64_t serial_ = 0;
     std::map<std::pair<PlaceState, std::vector<int>>, bool> judged_;  // whether each list judged stays
+    KnownClashes::Shared clashes_;
+    WaysThrough ways_;
 };
 
 }  // namespace
