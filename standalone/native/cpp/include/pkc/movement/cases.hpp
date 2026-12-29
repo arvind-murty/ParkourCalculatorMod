@@ -86,11 +86,12 @@ std::optional<ReachedOption> after_rectangle(const GenerationContext& context, c
 // Whether `rows` can all hold: at every state, the horizontal rows held there alone bound a region, not an inverted
 // box. Geometry only; travel between states is the reach's.
 bool rows_bound_regions(const std::vector<ConstraintRow>& rows);
-// The region the horizontal rows held at each state alone bound there, open sides infinite; and whether two
-// parts of a move can hold together: rows_bound_regions of both parts' rows, from the regions of each.
-using HeldRegions = std::vector<std::pair<std::int64_t, Region>>;
+// The region the horizontal rows held at each state alone bound there, open sides infinite; whether two parts of a move
+// can hold together: rows_bound_regions of both parts' rows, from the regions of each; and where both hold the player
+// then.
 HeldRegions held_regions(const std::vector<ConstraintRow>& rows);
 bool hold_together(const HeldRegions& a, const HeldRegions& b);
+HeldRegions held_by_both(HeldRegions a, const HeldRegions& b);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
 // horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows that fail
 // rows_bound_regions never do. A face rectangle's check is this on its region's rows. True without a gate.

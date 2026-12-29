@@ -58,6 +58,80 @@ std::vector<std::vector<ConstraintRow>> rows_of(const std::vector<TransferVarian
     return out;
 }
 
+TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
+    // Every pair of a start's and an ending's variant, then every ground move's variants, in order.
+    struct Move {
+        bool jumping;
+        std::string text;
+        HeldRegions start, ending;  // the start's with its launch rectangle
+    };
+    const auto held_of = [](const TransferVariant& v) {
+        HeldRegions out = held_regions(v.rows);
+        if (v.launch) out.push_back({kBeforeStart, *v.launch});
+        return out;
+    };
+    const auto text_of = [](int kind, const std::string& via, const Launch& target, std::int64_t airtime, const Trace& trace) {
+        return std::to_string(kind) + " " + via + " > " + target.face + " " + std::to_string(target.feet) + " in " +
+               std::to_string(airtime) + "/" + std::to_string(trace.ticks);
+    };
+    const auto add_start = [&](std::vector<Move>& out, const AirborneStart& s) {
+        for (const FlightEnding& e : s.endings)
+            for (const EndingVariant& v : e.variants)
+                for (const auto& [group, list] : {std::pair{"f", &v.forward}, {"s", &v.side}, {"b", &v.backward}})
+                    for (const std::size_t i : *list)
+                        out.push_back({s.kind != StartKind::walk_off,
+                                       text_of(static_cast<int>(s.kind), s.via.value_or("-") + group, e.target, e.airtime, *e.trace),
+                                       held_of(s.variants.at(i)), held_of(v)});
+    };
+    const auto add_ground = [&](std::vector<Move>& out, const TransferTable& table) {
+        std::vector<GroundMove> ground = table.ground;
+        if (table.run_step) ground.push_back(*table.run_step);
+        for (const GroundMove& g : ground)
+            for (const TransferVariant& v : g.variants)
+                out.push_back({g.kind == GroundKind::slab_boost,
+                               "ground " + text_of(static_cast<int>(g.kind), "", g.target, g.airtime, *g.trace), held_of(v), {}});
+    };
+    const Scene s = course();
+    const SceneGeometry& geometry = scene_geometry(s);
+    std::size_t kept = 0, left_out = 0;
+    for (const Launch& launch : {geometry.launch_on("start"), geometry.launch_on("ledge"), Launch{"start", 2.2, false}})
+        for (const double furthest : {100., 5., 2.}) {
+            // Nothing past an x, and no two states farther apart than so much a tick, less when walking.
+            const TransferReach reach{
+                [&](bool jumping, const HeldRegions& held) {
+                    return std::all_of(held.begin(), held.end(), [&](const auto& h) { return h.second[0] < furthest - !jumping; });
+                },
+                [&](bool jumping, const HeldRegions& held) {
+                    for (const auto& [i, a] : held)
+                        for (const auto& [j, b] : held)
+                            if (i < j && apart(a, b) > (jumping ? .05 : .02) * furthest * static_cast<double>(j - i)) return false;
+                    return true;
+                }};
+            std::vector<Move> all, within;
+            const TransferTable plain = transfer_table(s, geometry, launch);
+            for (const AirborneStart& start : plain.starts) add_start(all, start);
+            add_ground(all, plain);
+            const TransferTable table =
+                transfer_table(s, geometry, launch, reach, [&](const AirborneStart& start) { add_start(within, start); });
+            EXPECT_TRUE(table.starts.empty());
+            EXPECT_EQ(!plain.run_tick, !table.run_tick);
+            add_ground(within, table);
+            std::vector<Move> expected;
+            for (const Move& m : all)
+                if (reach.from_launch(m.jumping, m.start) && reach.from_launch(m.jumping, m.ending) &&
+                    reach.all_along(m.jumping, held_by_both(m.start, m.ending)))
+                    expected.push_back(m);
+            ASSERT_EQ(expected.size(), within.size());
+            for (std::size_t i = 0; i < within.size(); ++i) {
+                EXPECT_EQ(expected[i].text, within[i].text);
+                EXPECT_TRUE(expected[i].start == within[i].start && expected[i].ending == within[i].ending) << within[i].text;
+            }
+            kept += within.size(), left_out += all.size() - within.size();
+        }
+    EXPECT_GT(kept, 100u);
+    EXPECT_GT(left_out, 100u);
+}
+
 TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingThere) {
     const Scene s = course();
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};

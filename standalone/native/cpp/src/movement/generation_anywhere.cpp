@@ -2,9 +2,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -31,27 +31,14 @@ struct From {
     const std::function<void()>& check;
 };
 
-// Two parts of a move that hold together (hold_together): where both hold the player.
-HeldRegions both(HeldRegions held, const HeldRegions& more) {
-    for (const auto& [state, r] : more) {
-        const auto same = std::find_if(held.begin(), held.end(), [&](const auto& h) { return h.first == state; });
-        if (same == held.end()) held.push_back({state, r});
-        else same->second = within(same->second, r).value();
-    }
-    return held;
-}
-
 // How far a player gets at most on ordinary ground in one move, pushing as hard as they can straight ahead all along. The
-// tick before the move starts over the launch face, at state -1.
+// tick before the move starts over the launch face, at kBeforeStart.
 class Travel {
 public:
-    static constexpr std::int64_t kBefore = -1;
-
     // Only the player's own start can be faster than kFastest; the tick before it moved at least as far as what it left.
-    Travel(const From& from, bool jumps, std::int64_t ticks)
-        : launch_(from.face), gone_{0., std::max(kMostOnGround, from.fastest)} {
+    Travel(const From& from, bool jumps) : launch_(from.face), gone_{0., std::max(kMostOnGround, from.fastest)} {
         double tick = from.fastest + (jumps ? kJumpPush : kRunPush), keeps = kGroundKeeps;
-        for (std::int64_t t = 0; t < ticks; ++t) {
+        for (std::int64_t t = 0; t < kTicks; ++t) {
             gone_.push_back(gone_.back() + tick);
             tick = tick * keeps + kAirPush;
             keeps = kAirKeeps;
@@ -61,7 +48,7 @@ public:
     bool from_launch(const HeldRegions& held) const {
         return std::any_of(launch_.regions.begin(), launch_.regions.end(), [&](const Region& r) {
             return std::all_of(held.begin(), held.end(),
-                               [&](const auto& h) { return apart(r, h.second) <= most(kBefore, h.first); });
+                               [&](const auto& h) { return apart(r, h.second) <= most(kBeforeStart, h.first); });
         });
     }
     // Whether each is near enough to every later one.
@@ -76,13 +63,13 @@ private:
     // What a tick's strongest push adds, and what a tick keeps of its movement.
     static constexpr double kJumpPush = .3274, kRunPush = .13, kAirPush = .026, kGroundKeeps = .54601, kAirKeeps = .91001;
     static constexpr double kSpare = .01;  // for the rounded limits and the rows' margins
+    static constexpr std::int64_t kTicks = 256;  // longer than any of the table's flights (200 ticks)
 
-    double most(std::int64_t i, std::int64_t j) const {
-        return gone_.at(static_cast<std::size_t>(j - kBefore)) - gone_.at(static_cast<std::size_t>(i - kBefore)) + kSpare;
-    }
+    double most(std::int64_t i, std::int64_t j) const { return gone(j) - gone(i) + kSpare; }
+    double gone(std::int64_t state) const { return gone_.at(static_cast<std::size_t>(state - kBeforeStart)); }
 
     const Face& launch_;
-    std::vector<double> gone_;  // from kBefore to each state
+    std::vector<double> gone_;  // from kBeforeStart to each state
 };
 
 // A variant's rows taken apart once, so that moves are compared by numbers: a face's rectangles make far more
@@ -107,7 +94,7 @@ public:
     }
     // A move with a start's rows, then an ending's.
     void add(const Rows& start, const Taken& start_taken, const Rows& ending, const Taken& ending_taken) {
-        HeldRegions held = both(start_taken.rectangles, ending_taken.rectangles);
+        HeldRegions held = held_by_both(start_taken.rectangles, ending_taken.rectangles);
         const auto [known, fresh] = index_.try_emplace({start_taken.rest, ending_taken.rest}, moves_.size());
         if (fresh) {
             moves_.push_back({&start, &ending, std::move(held)});
@@ -152,64 +139,42 @@ void add_built(std::optional<MovementChoice> choice, std::vector<MovementChoice>
     out.push_back(std::move(*choice));
 }
 
-// The transfer table's transfers through the starts of `kinds` that end in a landing (`landings`), or in a blip-family
-// case, each only with the rectangles a player gets between in time (Travel). A walk-off leaves from the rectangle its way
-// borders; from each rectangle it is made by the ways forward and to the side in reach, and by a backward one only when
-// there is none (the drop rule).
-void add_flights(const From& from, const TransferTable& table, const std::set<StartKind>& kinds, bool landings,
-                 std::vector<MovementChoice>& out) {
-    for (const AirborneStart& start : table.starts) {
-        if (!kinds.count(start.kind)) continue;
-        const StartParts parts = start_parts(from.geometry, from.state.position, start);
-        std::int64_t longest = 0;
-        for (const FlightEnding& ending : start.endings) longest = std::max(longest, ending.airtime);
-        const Travel travel(from, parts.jumping, longest);
-        Alike alike(parts.cases);
-        // By start variant: its rows, where they hold the player (a walk-off's rectangle too), whether that is in reach,
-        // and which rectangle it leaves (one for every other start).
-        std::vector<Taken> starts;
-        std::vector<HeldRegions> start_held;
-        std::vector<bool> near;
-        std::vector<std::size_t> left;
-        std::map<std::optional<Region>, std::size_t> rectangles;
-        for (const TransferVariant& v : start.variants) {
-            starts.push_back(alike.take_apart(v.rows));
-            start_held.push_back(held_regions(v.rows));
-            if (v.launch) start_held.back().push_back({Travel::kBefore, *v.launch});
-            near.push_back(travel.from_launch(start_held.back()));
-            left.push_back(rectangles.try_emplace(v.launch, rectangles.size()).first->second);
+// The transfers through `start` that end in a landing (`landings`), or in a blip-family case. A walk-off leaves from the
+// rectangle its way borders; from each rectangle it is made by the ways forward and to the side, and by a backward one
+// only when there is none (the drop rule; the table lists only what is in reach).
+void add_flights(const From& from, const AirborneStart& start, bool landings, std::vector<MovementChoice>& out) {
+    const StartParts parts = start_parts(from.geometry, from.state.position, start);
+    Alike alike(parts.cases);
+    std::vector<Taken> starts;      // by start variant
+    std::vector<std::size_t> left;  // which rectangle it leaves (one for every start but a walk-off)
+    std::map<std::optional<Region>, std::size_t> rectangles;
+    for (const TransferVariant& v : start.variants) {
+        starts.push_back(alike.take_apart(v.rows));
+        left.push_back(rectangles.try_emplace(v.launch, rectangles.size()).first->second);
+    }
+    for (const FlightEnding& ending : start.endings) {
+        if ((ending.kind == EndingKind::land) != landings) continue;
+        from.check();
+        for (const EndingVariant& variant : ending.variants) {
+            const Taken taken = alike.take_apart(variant.rows);
+            std::vector<bool> ahead(rectangles.size(), false);
+            const auto add = [&](std::size_t i) { alike.add(start.variants[i].rows, starts[i], variant.rows, taken); };
+            for (const std::vector<std::size_t>* ways : {&variant.forward, &variant.side})
+                for (std::size_t i : *ways) add(i), ahead[left[i]] = true;
+            for (std::size_t i : variant.backward)
+                if (!ahead[left[i]]) add(i);
         }
-        for (const FlightEnding& ending : start.endings) {
-            if ((ending.kind == EndingKind::land) != landings) continue;
-            from.check();
-            for (const EndingVariant& variant : ending.variants) {
-                const HeldRegions held = held_regions(variant.rows);
-                if (!travel.from_launch(held)) continue;
-                const Taken taken = alike.take_apart(variant.rows);
-                std::vector<bool> ahead(rectangles.size(), false);
-                const auto add = [&](std::size_t i) {
-                    if (!near[i] || !travel.all_along(both(start_held[i], held))) return false;
-                    alike.add(start.variants[i].rows, starts[i], variant.rows, taken);
-                    return true;
-                };
-                for (const std::vector<std::size_t>* ways : {&variant.forward, &variant.side})
-                    for (std::size_t i : *ways)
-                        if (add(i)) ahead[left[i]] = true;
-                for (std::size_t i : variant.backward)
-                    if (!ahead[left[i]]) add(i);
+        for (Rows& rows : alike.made())
+            if (landings) {
+                const Face& face = from.geometry.face(ending.target.face);
+                add_built(whole_move(from.state, parts, parts.land_type, ending,
+                                     landing_parts(face, ending.airtime - 1, std::move(rows))), out);
+            } else {
+                const CaseEvent event = flight_event(ending, from.geometry.face(ending.via.value()),
+                                                     from.geometry.face(ending.higher.value()));
+                add_built(whole_move(from.state, parts, parts.blip_type, ending, flight_parts(event, std::move(rows))),
+                          out);
             }
-            for (Rows& rows : alike.made())
-                if (landings) {
-                    const Face& face = from.geometry.face(ending.target.face);
-                    add_built(whole_move(from.state, parts, parts.land_type, ending,
-                                         landing_parts(face, ending.airtime - 1, std::move(rows))), out);
-                } else {
-                    const CaseEvent event = flight_event(ending, from.geometry.face(ending.via.value()),
-                                                         from.geometry.face(ending.higher.value()));
-                    add_built(whole_move(from.state, parts, parts.blip_type, ending, flight_parts(event, std::move(rows))),
-                              out);
-                }
-        }
     }
 }
 
@@ -221,12 +186,7 @@ void add_ground(const From& from, const GroundMove& move, std::vector<MovementCh
     const std::vector<CaseEvent> cases{event};
     Alike alike(cases);
     const Taken none = alike.take_apart(kNone);
-    const Travel travel(from, move.kind == GroundKind::slab_boost, move.airtime);
-    for (const TransferVariant& v : move.variants) {
-        HeldRegions held = held_regions(v.rows);
-        if (v.launch) held.push_back({Travel::kBefore, *v.launch});
-        if (travel.from_launch(held) && travel.all_along(held)) alike.add(v.rows, alike.take_apart(v.rows), kNone, none);
-    }
+    for (const TransferVariant& v : move.variants) alike.add(v.rows, alike.take_apart(v.rows), kNone, none);
     for (Rows& rows : alike.made())
         add_built(traced_choice(MovementType::stepping, from.state, move.trace,
                                 ground_parts(move, face, event, std::move(rows))), out);
@@ -239,9 +199,19 @@ std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Laun
     const SceneGeometry& geometry = scene_geometry(scene);
     const From from{geometry, geometry.face(launch.face), rest_state(launch.feet), fastest, check};
     check();
-    const TransferTable table = transfer_table(scene, geometry, launch);
-    std::vector<MovementChoice> out;
-    add_flights(from, table, {StartKind::jump, StartKind::walk_off}, true, out);
+    const Travel jumping(from, true), falling(from, false);
+    const TransferReach reach{
+        [&](bool jumps, const HeldRegions& held) { return (jumps ? jumping : falling).from_launch(held); },
+        [&](bool jumps, const HeldRegions& held) { return (jumps ? jumping : falling).all_along(held); }};
+    // The table gives its starts one by one, but the generator's order goes by type of move: plain landings, then the
+    // ground moves, a corner jump cancel's landings, blips, landings off a ceiling and blips off one.
+    std::vector<MovementChoice> out, corners, blips, off_ceilings, blips_off_ceilings;
+    const TransferTable table = transfer_table(scene, geometry, launch, reach, [&](const AirborneStart& start) {
+        const bool under = start.kind == StartKind::ceiling || start.kind == StartKind::grind;
+        if (start.kind != StartKind::slab_boost)  // its plain landing is a ground move
+            add_flights(from, start, true, under ? off_ceilings : start.kind == StartKind::corner_jump_cancel ? corners : out);
+        add_flights(from, start, false, under ? blips_off_ceilings : blips);
+    });
     if (table.run_tick) {
         const Face& face = geometry.face(launch.face);
         const std::int64_t t = table.run_tick->ticks - 1;  // the landing tick
@@ -251,11 +221,8 @@ std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Laun
     }
     if (table.run_step) add_ground(from, *table.run_step, out);
     for (const GroundMove& move : table.ground) add_ground(from, move, out);
-    add_flights(from, table, {StartKind::corner_jump_cancel}, true, out);
-    add_flights(from, table,
-                {StartKind::jump, StartKind::corner_jump_cancel, StartKind::walk_off, StartKind::slab_boost}, false, out);
-    add_flights(from, table, {StartKind::ceiling, StartKind::grind}, true, out);
-    add_flights(from, table, {StartKind::ceiling, StartKind::grind}, false, out);
+    for (std::vector<MovementChoice>* more : {&corners, &blips, &off_ceilings, &blips_off_ceilings})
+        std::move(more->begin(), more->end(), std::back_inserter(out));
     return out;
 }
 

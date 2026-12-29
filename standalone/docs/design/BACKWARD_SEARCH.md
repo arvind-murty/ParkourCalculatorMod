@@ -17,7 +17,9 @@ fallback").
   give in every rectangle of the face, standing there and one run tick later. The table limits each move to what one
   flight can reach between the two faces. Its rectangles count only when a player gets from the launch face to each of
   them, and from one to the next, in the ticks between: at the fastest anyone arrives, pushing as hard as they can
-  straight ahead, on ordinary ground (`Travel`, with 0.01 to spare). That leaves out only what is impossible.
+  straight ahead, on ordinary ground (`Travel`, with 0.01 to spare). That leaves out only what is impossible. The table
+  asks this before it writes a rectangle's rows (`TransferReach`) and hands over one start at a time: written in full, a
+  floor of 259 rectangles takes gigabytes, and few of its rectangles are in reach.
 - **Moves that differ in nothing but their rectangles are one move**, held to the box around them. The parts of the box
   with no floor are the repair's to go round, like a wall. So a row of moves that is impossible with the box is impossible.
   Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.

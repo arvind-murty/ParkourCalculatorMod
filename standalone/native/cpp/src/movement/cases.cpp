@@ -222,6 +222,15 @@ bool hold_together(const HeldRegions& a, const HeldRegions& b) {
     return true;
 }
 
+HeldRegions held_by_both(HeldRegions a, const HeldRegions& b) {
+    for (const auto& [state, r] : b) {
+        const auto same = std::find_if(a.begin(), a.end(), [&](const auto& held) { return held.first == state; });
+        if (same == a.end()) a.push_back({state, r});
+        else same->second = within(same->second, r).value();
+    }
+    return a;
+}
+
 bool rows_bound_regions(const std::vector<ConstraintRow>& rows) { return hold_together(held_regions(rows), {}); }
 
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
