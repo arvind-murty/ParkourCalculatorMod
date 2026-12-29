@@ -103,7 +103,8 @@ public:
         : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), all_(all), solver_(solver), list_(list),
           arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {}
 
-    void run(ListProgram program, const Path& first) {
+    // `way`: rows to begin with, their states counted back from the end.
+    void run(ListProgram program, const Path& first, const std::vector<ConstraintRow>& way = {}) {
         program_ = std::move(program);
         const Profile& profile = program_->program.profile;
         root_ = root_generator(geometry_, *program_, arrival_, list_.begin, on_, first);
@@ -113,12 +114,16 @@ public:
         route.objective = {Axis::x, ObjectiveSense::maximize, {}, {}};
         route.guide_objective.reset();
         own_rows_ = route.constraints.size();
+        for (ConstraintRow row : way) {
+            *row.t1 += profile.duration;
+            route.constraints.push_back(std::move(row));
+        }
 
         SolveHooks hooks;
         hooks.check_scene = [this](const SceneGeometry& g, const CollisionScene& s, const SceneCheckRequest& r, double seconds) {
             return checked(g, s, r, seconds);
         };
-        hooks.work_accepted = [this] { clear_ = last_; };
+        hooks.work_accepted = [this] { clear_ = last_, clear_rows_ = last_rows_; };
         hooks.cancelled = [this] { return clear_.has_value() || tries_ <= 0; };
 
         RepairOptions options;
@@ -141,6 +146,7 @@ public:
         };
 
         out_.arrivals.emplace_back();
+        out_.arrivals.back().reused = !way.empty();
         std::map<std::string, std::string> origins;  // each solved way's own hit point, by the way's key
         options.debug = [this, &origins](const char* kind, const Object& fields) {
             if (list_.debug) list_.debug(kind, fields);
@@ -152,6 +158,11 @@ public:
             }
             origins[branch] = origin;
             ArrivalSolves& counts = out_.arrivals.back();
+            if (outcome == "hit" && counts.solves == 1)
+                for (const auto& [name, value] : fields)
+                    if (const auto* hit = std::get_if<std::shared_ptr<const Object>>(&value.data); name == "hit" && hit)
+                        for (const auto& [part, tick] : **hit)
+                            if (part == "tick") counts.first_hit = std::get<std::int64_t>(tick.data);
             if (outcome == "hit") ++counts.hits;
             if (outcome != "accepted") return;
             counts.clear = true;
@@ -173,6 +184,10 @@ public:
         if (clear_) {
             out_.path = std::move(clear_);
             out_.verdict = Verdict::clear;
+            if (list_.ways) {
+                for (ConstraintRow& row : clear_rows_) *row.t1 -= profile.duration;
+                (*list_.ways)[list_.moves] = std::move(clear_rows_);
+            }
             return;
         }
         if (result.status == NumericalStatus::error) fail("the repair of a list failed: " + result.error.value_or("?"));
@@ -200,7 +215,7 @@ private:
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
         if (!path) ++out_.arrivals.back().no_path;
         if (!path) return out;
-        last_ = std::move(*path);
+        last_ = std::move(*path), last_rows_ = rows;
         out.status = NumericalStatus::feasible;
         out.best.emplace();
         out.best->candidate = candidate_of(*program_, arrival_, last_);
@@ -262,7 +277,9 @@ private:
     std::size_t own_rows_ = 0;        // the route's rows before any repair's
     KnownClashes known_;              // of this list from this arrival
     Path last_;                       // the path the loop checks now
+    std::vector<ConstraintRow> last_rows_;  // it was solved with, besides the list's own
     std::optional<Path> clear_;
+    std::vector<ConstraintRow> clear_rows_;
     std::exception_ptr stopped_;  // the Timeout a solve threw: the run is out of time or work, or cancelled
 };
 
@@ -273,6 +290,24 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
     RepairedList out;
     int tries = list.tries;
     if (list.shared) list.shared->of(list.moves, list.begin);  // a link for the longer lists, with or without clashes of its own
+    if (list.ways && list.moves.size() > 1) {
+        const auto way = list.ways->find({list.moves.begin() + 1, list.moves.end()});
+        // Without rows the shorter list met nothing, so its way is where the repair begins anyway.
+        if (way != list.ways->end() && !way->second.empty()) {
+            const std::vector<ConstraintRow> rows = way->second;
+            for (const Arrival& arrival : solver.arrivals(list.begin)) {
+                const std::optional<Path> first = solver.solve(list.moves, arrival, list.begin.speed);
+                if (!first) continue;
+                std::optional<ListProgram> program = solver.program(list.moves, arrival, *first);
+                if (!program) break;
+                int some = list.reuse_tries;
+                ArrivalRepair(scene, all, solver, list, arrival, check, some, out).run(std::move(*program), *first, rows);
+                if (out.path) return out;
+                // Not clear this way says nothing about the list.
+                out.verdict = Verdict::hits, out.ticks_left_out = false;
+            }
+        }
+    }
     for (const Arrival& arrival : solver.arrivals(list.begin)) {
         const std::optional<Path> first = solver.solve(list.moves, arrival, list.begin.speed);
         if (!first) continue;
