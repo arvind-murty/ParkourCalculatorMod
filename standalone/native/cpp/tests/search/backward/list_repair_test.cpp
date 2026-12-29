@@ -168,23 +168,23 @@ struct SecondJump : Course {
 };
 
 TEST(BackwardRepairTests, OneWayHoldsForEveryTickInsideTheWall) {
-    // In front of the post while the path nears it, then beside it: one solve past the first hit.
+    // Beside the post, then behind it for as long as the path was inside: one solve past the first hit.
     SecondJump c(.3, 4);
     int solves = 0;
     const RepairedList repaired = c.repair(c.list, [&] { ++solves; });
     ASSERT_EQ(Verdict::clear, repaired.verdict);
     EXPECT_EQ(2, solves);
-    std::vector<std::int64_t> front, beside;
+    std::vector<std::int64_t> beside, behind;
     for (const ConstraintRow& row : repaired.way) {
         const bool x = row.mode == ConstraintMode::x;
-        (x ? front : beside).push_back(*row.t1);
-        if (x) EXPECT_EQ(Comparison::less_equal, row.cmp);
-        EXPECT_NEAR(x ? 7.7 : .6, std::fabs(row.rhs), 2e-4);
+        (x ? behind : beside).push_back(*row.t1);
+        if (x) EXPECT_EQ(Comparison::greater_equal, row.cmp);
+        EXPECT_NEAR(x ? 8.8 : .6, std::fabs(row.rhs), 2e-4);
     }
-    // A tick in front is held by its x after, a tick beside by its z before and after.
-    ASSERT_GT(front.size(), 1u);
-    for (std::size_t i = 1; i < front.size(); ++i) EXPECT_EQ(front[i - 1] + 1, front[i]);
-    EXPECT_EQ((std::vector<std::int64_t>{front.back(), front.back() + 1}), beside);
+    // A tick beside is held by its z before and after, a tick behind by its x after.
+    ASSERT_GT(behind.size(), 1u);
+    for (std::size_t i = 1; i < behind.size(); ++i) EXPECT_EQ(behind[i - 1] + 1, behind[i]);
+    EXPECT_EQ((std::vector<std::int64_t>{behind.front() - 2, behind.front() - 1}), beside);
 }
 
 TEST(BackwardRepairTests, TheSidesOfAWallLoseNoListTheCornersGetPast) {

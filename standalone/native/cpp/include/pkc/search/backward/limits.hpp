@@ -7,7 +7,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <queue>
 #include <set>
 #include <utility>
 #include <vector>
@@ -27,9 +26,6 @@ struct MoveList {
 using MoveListPtr = std::shared_ptr<const MoveList>;
 MoveListPtr longer(int move, const MoveListPtr& rest, std::int64_t ticks);
 std::vector<int> moves_of(const MoveListPtr& list);
-
-// Faster than any player arrives anywhere.
-inline constexpr double kFastest = .40;
 
 // The moves that always hit even alone, from the fastest start anywhere on their place and past any side of a wall. One
 // whose repair is undecided isn't among them.
@@ -74,48 +70,63 @@ private:
 inline constexpr std::int64_t kNever = 1000000;
 
 // The earliest tick a route can reach each place and begin each move. Rows of moves are made from the player's own start and
-// from each anchor on, from the fastest start anywhere on it, shortest first and without the scene, so no route is earlier.
-// Only so many rows are made; whatever they haven't reached by then comes no sooner than where they stopped. So fewer rows
-// make a tick too early, never too late.
+// from each anchor on, from the fastest start anywhere on it, without the scene, so no route is earlier. They are aimed at one
+// face after another: the row that could get there soonest is made longer first. Only so many are made; whatever they haven't
+// reached by then comes no sooner than from where they stopped, every further move taking its own ticks. So fewer rows make a
+// tick too early, never too late, wherever they were aimed.
 class EarliestTicks {
 public:
     EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check);
 
-    // Makes the rows anew, `rows` from each anchor and five times as many from the player's start: that start is one exact
-    // place, so its rows reach far past the next anchor. Impossible runs found on the way leave out later rows.
+    // Adds rows to those made before: from each anchor at most `rows` aimed at each face behind it. Impossible runs found on
+    // the way leave out later rows.
     void make(std::int64_t rows);
+    std::int64_t solved() const { return solved_; }  // rows, all together
 
     std::int64_t at(PlaceState state) const;
-    // The earliest `move` can begin from `state`. Every route passes each anchor before it, so each anchor's rows give a tick
-    // of their own: when they first saw the move begin or, if they never did, no sooner than where they stopped.
-    std::int64_t begins(PlaceState state, int move);
+    std::int64_t begins(PlaceState state, int move) const;  // the earliest `move` can begin from `state`
 
-    const std::map<PlaceState, std::int64_t>& states() const { return states_; }
     const std::vector<std::int64_t>& anchors() const { return anchors_; }  // no route visits it earlier; also in passing
 
 private:
-    struct Row;
-    struct Source {  // what the rows from one anchor saw
-        std::map<PlaceState, std::int64_t> states;
-        std::map<std::pair<PlaceState, int>, std::int64_t> moves;  // by when they begin
-        std::int64_t beyond = 0;                                   // where the rows stopped
+    // A move from one state to the next, both by their number.
+    struct Step {
+        int move, from, to;
+        std::int64_t ticks;
     };
-    void make_from(int source, std::int64_t rows);
-    void look_beyond(int source, std::priority_queue<Row>& waiting, std::map<int, std::int64_t>& visited);
-    void reach(PlaceState state, std::int64_t tick) {
-        std::int64_t& at = states_[state];
-        at = std::max(at, tick);
-    }
+    struct Row {
+        MoveListPtr moves;           // last first; none: standing on the anchor
+        std::optional<ListEnd> end;  // none: anywhere on the anchor
+    };
+    // The rows from one anchor. Ticks count from the earliest visit to it.
+    struct Source {
+        std::vector<std::map<std::int64_t, std::vector<Row>>> rows;  // by the state they end in and their ticks
+        std::vector<std::map<std::int64_t, std::size_t>> tried;      // by step: how many of those it was put behind
+        std::vector<std::int64_t> begun;                             // by step: the earliest it was possible behind one
+        std::vector<std::int64_t> beyond;                            // by state: the earliest by way of rows not made yet
+    };
+
+    void find_steps();
+    void begin_on(int anchor);
+    void aim(Source& source, int anchor, int target, std::int64_t most);
+    bool try_step(Source& source, int anchor, int step, std::int64_t tick);
+    std::int64_t waiting(const Source& source, int step) const;  // the least ticks of a row the step wasn't put behind yet
+    void look_beyond(Source& source) const;
+    void combine(int sources);
+    int number_of(PlaceState state) const;  // -1: no route gets there
 
     const PlaceMoves& all_;
     ListSolver& solver_;
     ImpossibleRuns& impossible_;
     std::function<void()> check_;
-    std::vector<std::optional<int>> on_anchor_;  // the place on each anchor's face; none when no move gets there
-    std::vector<Source> sources_;
-    std::map<PlaceState, std::int64_t> states_;
+    std::vector<PlaceState> states_;  // each one the moves lead to
+    std::map<PlaceState, int> numbers_;
+    std::vector<Step> steps_;                       // state by state, by their moves
+    std::vector<std::vector<int>> leaving_, into_;  // steps, by state
+    std::vector<Source> sources_;                   // by anchor
+    std::vector<std::int64_t> earliest_, begins_;   // by state, by step: from all anchors together
     std::vector<std::int64_t> anchors_;
-    std::map<std::pair<PlaceState, int>, std::int64_t> begins_;  // asked before
+    std::int64_t solved_ = 0;
 };
 
 }  // namespace pkc::backward

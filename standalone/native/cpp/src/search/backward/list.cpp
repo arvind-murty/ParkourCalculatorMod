@@ -47,6 +47,12 @@ Path path_of(const ListProblem& problem, const TickAnswer& answer) {
 
 }  // namespace
 
+double most_moved(const Arrival& arrival, double speed) {
+    const double moved = speed / arrival.keeps;
+    if (one_place(arrival.stood) && one_place(arrival.begin)) return moved;
+    return std::min(moved, arrival.keeps > .9 ? kMostInAir : kMostOnGround);  // an air tick keeps 0.91, one on the ground 0.546
+}
+
 Begin players_begin(const PlaceMoves& all) { return {all.start, all.player_speed + kSpeedRoom, true}; }
 
 ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, const Arrival& arrival, double speed,
@@ -55,7 +61,7 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
     ListProblem out;
     out.origin = {(stood[0] + stood[2]) / 2, (stood[1] + stood[3]) / 2};
     TickProblem& p = out.ticks;
-    p.radius = {kFirstReach, speed / arrival.keeps};
+    p.radius = {kFirstReach, most_moved(arrival, speed)};
     p.friction = {0., arrival.keeps};
     for (const int id : moves) {
         const PlaceMove& m = all.move(id);

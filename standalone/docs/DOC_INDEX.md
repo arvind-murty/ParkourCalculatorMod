@@ -17,6 +17,7 @@ current revision; files under `research/` are dated evidence.
 | [AGENTS.md](../AGENTS.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [CLAUDE.md](../CLAUDE.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [README.md](../README.md) | Current navigation / implementation or evidence record: Standalone parkour solver |
+| [cases/linkcraft2/README.md](../cases/linkcraft2/README.md) | Current navigation / implementation or evidence record: Linkcraft II cases |
 | [cases/real11/README.md](../cases/real11/README.md) | Current navigation / implementation or evidence record: Real11 cases |
 | [docs/AGENT_SETUP.md](AGENT_SETUP.md) | Current navigation / implementation or evidence record: Shared Codex, Claude Code and Antigravity setup |
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | Current navigation / implementation or evidence record: Anchor search: combinations, pruning and solver dispatch |

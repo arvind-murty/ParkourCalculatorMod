@@ -22,6 +22,7 @@
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/transfer_table.hpp"
 #include "pkc/reachability/service.hpp"
+#include "whole_moves.hpp"
 
 namespace pkc {
 namespace {
@@ -29,18 +30,6 @@ namespace {
 GateLabel label(const std::string& owner, const std::string& role) { return {owner, role}; }
 GateLabel label(const std::string& owner, MovementCase role) {
     return {owner, std::string(codec::enum_name(role))};
-}
-
-// A case event at `input` on `plane` against `face`, with its anchors.
-CaseEvent case_event(MovementCase movement_case, std::int64_t input, double plane, const std::string& face,
-                     Anchors anchors) {
-    CaseEvent event;
-    event.movement_case = movement_case;
-    event.input = input;
-    event.plane = plane;
-    event.face = face;
-    event.anchors = std::move(anchors);
-    return event;
 }
 
 using Rows = std::vector<ConstraintRow>;
@@ -61,71 +50,6 @@ const TransferTable& transfers(const GenerationContext& context, std::optional<T
     return own.emplace(transfer_table(context_scene(context), context_geometry(context), *context.launch));
 }
 
-// An airborne start as generation builds it into a whole transfer: its contact and case events (a ceiling hit's
-// contact on its hit input, a grind's, corner jump cancel's or slab boost's case on the jump input; their vertical
-// contacts are the table's, in the ending's trace), the movement type of a transfer that lands after it (its
-// generator's: start_generator in search/node) and of one with a blip-family ending, whether it jumps, and, for a
-// grind, corner jump cancel or slab boost, the face whose edge or corner it crosses (its judged crossing, kind 2) with
-// its case.
-struct StartParts {
-    std::vector<ContactEvent> finite;
-    std::vector<CaseEvent> cases;
-    MovementType land_type = MovementType::normal, blip_type = MovementType::stepping;
-    bool jumping = true;
-    const Face* crossed = nullptr;
-    MovementCase crossing_case = MovementCase::grind;
-};
-
-StartParts start_parts(const GenerationContext& context, const AirborneStart& start) {
-    StartParts out;
-    const SceneGeometry& geometry = context_geometry(context);
-    const double feet = context.state.position;
-    switch (start.kind) {
-    case StartKind::jump: break;
-    case StartKind::walk_off: out.jumping = false; break;
-    case StartKind::ceiling: {
-        const Face& underside = geometry.face(start.via.value());
-        out.finite = {contact_event(underside, Axis::y, 1, start.hit.value(), ContactRole::ceiling)};
-        out.land_type = out.blip_type = MovementType::ceiling;
-        break;
-    }
-    case StartKind::grind: {
-        const Face& underside = geometry.face(start.via.value());
-        CaseEvent event = case_event(MovementCase::grind, 0, feet, underside.name, {{"beforeJump", 0}, {"jump", 1}});
-        event.clearance = underside.plane - feet;
-        event.type = MovementType::ceiling;
-        out.cases = {std::move(event)};
-        out.land_type = out.blip_type = MovementType::ceiling;
-        out.crossed = &underside;
-        out.crossing_case = MovementCase::grind;
-        break;
-    }
-    case StartKind::corner_jump_cancel: {
-        const Face& neighbour = geometry.face(start.via.value());
-        CaseEvent event =
-            case_event(MovementCase::corner_jump_cancel, 0, feet, neighbour.name, {{"beforeJump", 0}, {"jump", 1}});
-        event.higher_height = neighbour.plane;
-        event.type = MovementType::stepping;
-        out.cases = {std::move(event)};
-        out.land_type = out.blip_type = MovementType::stepping;
-        out.crossed = &neighbour;
-        out.crossing_case = MovementCase::corner_jump_cancel;
-        break;
-    }
-    case StartKind::slab_boost: {
-        const Face& neighbour = geometry.face(start.via.value());
-        CaseEvent event = case_event(MovementCase::slab_boost, 0, neighbour.plane, neighbour.name,
-                                     {{"beforeJump", 0}, {"jump", 1}});
-        event.type = MovementType::stepping;
-        out.cases = {std::move(event)};
-        out.crossed = &neighbour;
-        out.crossing_case = MovementCase::slab_boost;
-        break;
-    }
-    }
-    return out;
-}
-
 // Whether generation builds transfers through `start` in this context: a walk-off only with run-tick choices, a corner
 // jump cancel or slab boost only when its case is enabled and the feet may pass its step neighbour.
 bool start_enabled(const GenerationContext& context, const AirborneStart& start) {
@@ -135,16 +59,6 @@ bool start_enabled(const GenerationContext& context, const AirborneStart& start)
     if (start.kind == StartKind::corner_jump_cancel)
         return enabled(context, MovementCase::corner_jump_cancel) && context.feet_allowed(start.via.value());
     return true;
-}
-
-// The whole transfer through `start` and `ending`: the start's parts, then the ending's (its contact, case and rows,
-// the rows already the start variant's then the ending variant's), as one choice of `type` along the ending's trace
-// (the table's, shared by every variant).
-std::optional<MovementChoice> whole_move(const GenerationContext& context, const StartParts& start, MovementType type,
-                                         const FlightEnding& ending, ChoiceParts parts) {
-    parts.finite.insert(parts.finite.begin(), start.finite.begin(), start.finite.end());
-    parts.cases.insert(parts.cases.begin(), start.cases.begin(), start.cases.end());
-    return traced_choice(type, context.state, ending.trace, std::move(parts));
 }
 
 // A variant's rows outside its crossing span: the rows the sides of its move share (side_variants).
@@ -414,16 +328,6 @@ std::vector<std::size_t> taken_starts(const GenerationContext& context, const Ai
     return out;
 }
 
-// A landing's parts: on `face` at tick `t` (its vertical contact on the next state is in the trace), with `rows`.
-ChoiceParts landing_parts(const Face& face, std::int64_t t, Rows rows) {
-    ChoiceParts parts;
-    parts.finite = {contact_event(face, Axis::y, -1, t, ContactRole::landing)};
-    parts.constraints = std::move(rows);
-    parts.support = face.name;
-    parts.landing_phase = LandingPhase::pre;
-    return parts;
-}
-
 // The run tick: a no-jump landing on the supported launch face the player stands on, along the table's run-tick trace.
 // It is no transfer, so it keeps its own rows: each rectangle reachable on its landing tick, held to next_rectangles',
 // when its rows reach together. One into another rectangle than the player is in is only for its places outside that one
@@ -570,7 +474,7 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
     StartChecks checks;
     for (const AirborneStart& start : table.starts) {
         if (!kinds.count(start.kind) || !start_enabled(context, start)) continue;
-        const StartParts parts = start_parts(context, start);
+        const StartParts parts = start_parts(context_geometry(context), context.state.position, start);
         const bool judged = start.kind != StartKind::jump && start.kind != StartKind::walk_off;
         for (const FlightEnding& ending : start.endings) {
             if (ending.kind != EndingKind::land ||
@@ -591,7 +495,7 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
                      taken_starts(context, start, parts, variant, variant.rows, landing_label, checks)) {
                     const TransferVariant& from = start.variants[i];
                     std::optional<MovementChoice> choice =
-                        whole_move(context, parts, parts.land_type, ending,
+                        whole_move(context.state, parts, parts.land_type, ending,
                                    landing_parts(face, t, concat(from.rows, variant.rows)));
                     if (!choice || !choice_reachable(context, *choice, parts.jumping, landing_label)) continue;
                     judge_move(*choice, judged ? &judge_start(context, start, parts, i, checks) : nullptr,
@@ -613,24 +517,14 @@ void ground_landings(const GenerationContext& context, const TransferTable& tabl
 // checked and judged, its rows' reach and the whole move's, its duplicates dropped.
 std::vector<Found> ground_move(const GenerationContext& context, const GroundMove& move,
                                const std::function<bool(const TransferVariant&)>& taken) {
-    const MovementCase c = move.kind == GroundKind::slab_boost  ? MovementCase::slab_boost
-                           : move.kind == GroundKind::step_over ? MovementCase::step_over
-                                                                : MovementCase::normal_step;
+    const MovementCase c = ground_case(move.kind);
     const bool jumping = c == MovementCase::slab_boost;
     const Face& face = context_geometry(context).face(move.target.face);
     const std::string& name = face.name;
     if (!enabled(context, c) || !context.feet_allowed(name) || (!jumping && !context.run_tick_choices)) return {};
     context.budget();
-    CaseEvent event = case_event(c, 0, move.target.feet, name,
-                                 {{jumping ? "beforeJump" : "beforeStep", 0}, {jumping ? "jump" : "hit", 1}});
-    if (c == MovementCase::step_over) event.higher_height = face.plane;
-    event.type = MovementType::stepping;
-    // A slab boost's jump tick ends at the top's height with its rise spent (vertical.cpp), so the one air tick after it
-    // lands on the top: one move ending grounded there (the table's trace has the landing). Its landing tick is the jump
-    // tick, where the case's own rows already hold it over the top: the landing and the position after are one
-    // interaction, split by the position after's rectangles, and the landing contact adds no reach check or rows. A
-    // normal step ends grounded on its own tick. A low ceiling over the take-off is the repair's (the take-off check,
-    // search/repair).
+    const CaseEvent event = ground_event(move, face);
+    // A low ceiling over a slab boost's take-off is the repair's (the take-off check, search/repair).
     std::map<Region, std::optional<ReachedOption>> after;  // each top rectangle's check, asked once
     std::vector<Found> found;
     for (const TransferVariant& variant : move.variants) {
@@ -638,15 +532,8 @@ std::vector<Found> ground_move(const GenerationContext& context, const GroundMov
         const auto [top, asked] = after.try_emplace(variant.judged.value());
         if (asked) top->second = after_rectangle(context, event, top->first, jumping);
         if (!top->second || !rows_reachable(context, variant.rows, jumping, label(name, c))) continue;
-        ChoiceParts parts;
-        if (jumping) {
-            parts.finite = {contact_event(face, Axis::y, -1, 1, ContactRole::landing)};
-            parts.landing_phase = LandingPhase::pre;
-        }
-        parts.cases = {event};
-        parts.constraints = variant.rows;
-        if (move.target.supported) parts.support = name;
-        if (auto choice = traced_choice(MovementType::stepping, context.state, move.trace, std::move(parts));
+        if (auto choice = traced_choice(MovementType::stepping, context.state, move.trace,
+                                        ground_parts(move, face, event, variant.rows));
             choice && choice_reachable(context, *choice, jumping, label(name, c))) {
             choice->backward = top->second->measures;
             choice->backward_verdict = top->second->backward;
@@ -707,15 +594,6 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     return out;
 }
 
-// A blip-family ending's case.
-MovementCase flight_case(EndingKind kind) {
-    if (kind == EndingKind::blip) return MovementCase::blip;
-    if (kind == EndingKind::blip_up) return MovementCase::blip_up;
-    if (kind == EndingKind::corner_blip) return MovementCase::corner_blip;
-    if (kind == EndingKind::corner_blip_up) return MovementCase::corner_blip_up;
-    fail("A landing has no flight case");
-}
-
 // The blip-family endings of the launch's transfer table's starts of `kinds`, each built whole, start and ending as one
 // program. Each ending variant (a lower rectangle, then a way into the higher top with that top's rectangle, or a
 // corner) needs its lower rectangle to reach alone (not judged: the move is judged at its start and its end, never in
@@ -730,7 +608,7 @@ void ground_flight_cases(const GenerationContext& context, const TransferTable& 
     for (const AirborneStart& start_entry : table.starts) {
         if (!kinds.count(start_entry.kind) || !start_enabled(context, start_entry)) continue;
         const AirborneStart* start = &start_entry;
-        const StartParts parts = start_parts(context, *start);
+        const StartParts parts = start_parts(geometry, context.state.position, *start);
         const bool jumping = parts.jumping;
         const bool judged = start->kind != StartKind::jump && start->kind != StartKind::walk_off;
         for (const FlightEnding& ending : start->endings) {
@@ -745,23 +623,10 @@ void ground_flight_cases(const GenerationContext& context, const TransferTable& 
             context.budget();
             const std::int64_t landing = ending.airtime - 1;  // the lower landing's tick
             const bool corner = c == MovementCase::corner_blip || c == MovementCase::corner_blip_up;
-            // A blip ends on the higher top; a blip-up and the corner cases keep the landing height (the player ends
-            // beside the face, past its corner).
-            CaseEvent event = case_event(c, landing, c == MovementCase::blip ? higher.plane : ending.height,
-                                         higher.name, {{"landing", landing}, {"grounded", landing + 1}});
-            event.lower_height = lower.plane;
-            event.higher_height = higher.plane;
-            event.lower_face = lower.name;
-            event.type = MovementType::stepping;
-            const std::optional<std::string> support =
-                c == MovementCase::blip ? std::optional<std::string>(higher.name) : std::nullopt;
+            const CaseEvent event = flight_event(ending, lower, higher);
             // The whole move with `rows` (the start variant's, then the ending variant's).
             auto build = [&](Rows rows) {
-                ChoiceParts ending_parts;
-                ending_parts.cases = {event};
-                ending_parts.constraints = std::move(rows);
-                ending_parts.support = support;
-                return whole_move(context, parts, parts.blip_type, ending, std::move(ending_parts));
+                return whole_move(context.state, parts, parts.blip_type, ending, flight_parts(event, std::move(rows)));
             };
             const GateLabel lower_label = label(lower.name, "lower landing"), case_label = label(higher.name, c);
             std::map<Rows, bool> lower_reached, shared_valid;  // each asked once
@@ -910,10 +775,10 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
     return dropped;
 }
 
-bool holds_rectangle(const Profile& profile, const ConstraintRow& row) {
+bool holds_rectangle(const std::vector<CaseEvent>& cases, const ConstraintRow& row) {
     if (row.name == kContactRows || row.name == kLandingRows || row.name == region_rows(After::top)) return true;
     return row.name == region_rows(After::underside) &&
-           std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& e) {
+           std::any_of(cases.begin(), cases.end(), [&](const CaseEvent& e) {
                const Stepping s = stepping(e);
                return s.after == After::underside && s.state == row.t1;
            });
@@ -923,7 +788,7 @@ RectangleSplit split_rectangles(const Profile& profile) {
     std::map<std::int64_t, Rows> rectangles;
     RectangleSplit out;
     for (const ConstraintRow& r : profile.position_constraints)
-        (holds_rectangle(profile, r) ? rectangles[r.t1.value()] : out.others).push_back(r);
+        (holds_rectangle(profile.case_events, r) ? rectangles[r.t1.value()] : out.others).push_back(r);
     for (const auto& [state, rows] : rectangles) out.size += area(out.held[state] = rows_region(rows));
     return out;
 }

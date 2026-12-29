@@ -17,6 +17,9 @@
 
 namespace pkc::backward {
 
+// The farthest an arrival's tick moves when it leaves at most `speed`. The player's own start is what it is.
+double most_moved(const Arrival& arrival, double speed);
+
 // Where a list begins and how fast the player is there at most: anywhere a move arrives, or the player's own start.
 struct Begin {
     int place = 0;

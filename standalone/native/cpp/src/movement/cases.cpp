@@ -100,7 +100,7 @@ std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t 
 std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
                                const std::string& name) {
     std::vector<EdgeEntry> out;
-    for (const FaceSide& way : ways_off(face))
+    for (const FaceSide& way : face.ways)
         for (const Edge* e : touched_edges(face, way.region)) {
             if (e->axis == 1 || !exposed(face, *e, y) || !borders(*e, rectangle, way.region)) continue;
             const std::size_t k = e->axis == 0 ? 0 : 1;
@@ -199,13 +199,30 @@ std::map<std::int64_t, std::vector<ConstraintRow>> held_by_state(const std::vect
 
 }  // namespace
 
-bool rows_bound_regions(const std::vector<ConstraintRow>& rows) {
-    for (const auto& [state, at] : held_by_state(rows)) {
-        const Region r = rows_region(at);
-        if (r[0] > r[2] || r[1] > r[3]) return false;
+HeldRegions held_regions(const std::vector<ConstraintRow>& rows) {
+    HeldRegions out;
+    for (const ConstraintRow& row : rows) {  // not held_by_state: the transfer table asks this of every variant
+        if (!held_alone(row)) continue;
+        auto at = std::find_if(out.begin(), out.end(), [&](const auto& held) { return held.first == *row.t1; });
+        if (at == out.end()) at = out.insert(at, {*row.t1, kUnbounded});
+        narrow(at->second, row);
     }
+    return out;
+}
+
+bool hold_together(const HeldRegions& a, const HeldRegions& b) {
+    const auto holds = [](const auto& held) {
+        const Region& r = held.second;
+        return r[0] <= r[2] && r[1] <= r[3];
+    };
+    if (!std::all_of(a.begin(), a.end(), holds) || !std::all_of(b.begin(), b.end(), holds)) return false;
+    for (const auto& [state, r] : a)
+        for (const auto& [other, o] : b)
+            if (state == other && !within(r, o)) return false;
     return true;
 }
+
+bool rows_bound_regions(const std::vector<ConstraintRow>& rows) { return hold_together(held_regions(rows), {}); }
 
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
                     const GateLabel& label) {

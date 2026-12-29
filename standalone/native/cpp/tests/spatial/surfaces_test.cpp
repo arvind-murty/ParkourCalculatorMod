@@ -314,6 +314,7 @@ TEST(WaysOffTests, EveryWayIsOffTheFaceAndEveryOpenEdgeHasAWay) {
         const std::string at = solids + " " + face.name;
         const double y = face.plane;
         const std::vector<FaceSide> ways = ways_off(face);
+        EXPECT_EQ(way_texts(ways), way_texts(face.ways)) << at;  // the table's
         Rect span = face.cover.at(0);
         for (const Rect& r : face.cover)
             span = {std::min(span[0], r[0]), std::min(span[1], r[1]), std::max(span[2], r[2]), std::max(span[3], r[3])};

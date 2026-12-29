@@ -34,7 +34,8 @@ solver's own.
 - Output: a solve report ([results and debugging](RESULTS_AND_DEBUGGING.md)), checkpoints for resume
   ([checkpoint storage](CHECKPOINT_STORAGE.md)) and, with `--records`, the per-candidate
   [search records](design/SEARCH_RECORDS.md).
-- Cases: the Real11 cases under `cases/real11/` ([Real11 guide](REAL11_GUIDE.md)).
+- Cases: the Real11 cases under `cases/real11/` ([Real11 guide](REAL11_GUIDE.md)), and two
+  stretches of the full Linkcraft II map that no solve finishes yet ([Linkcraft II cases](../cases/linkcraft2/README.md)).
 
 ## Active work
 

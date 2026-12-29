@@ -192,8 +192,10 @@ TEST(BackwardSolveTests, TheFirstJumpComesOnAnInputTheCaseAllows) {
 }
 
 TEST(BackwardSolveTests, AStoppedRunReportsWhatItHad) {
-    // Out of solver calls, out of time and cancelled: no route, and never the other search instead.
-    const auto stopped = [](const Object& settings, const std::function<bool()>& cancelled, const char* status, const char* termination) {
+    // Out of solver calls, out of time and cancelled: no route, and never the other search instead. Listing the moves takes no
+    // solver calls, but stops for the other two.
+    const auto stopped = [](const Object& settings, const std::function<bool()>& cancelled, const char* status, const char* termination,
+                            bool listed) {
         SolveCaseOptions options = backward_options();
         options.cancelled = cancelled;
         const Value run = to_value(solve_case(backward_fixture({}, settings), options)), result = key(run, "result");
@@ -201,11 +203,11 @@ TEST(BackwardSolveTests, AStoppedRunReportsWhatItHad) {
         EXPECT_TRUE(is(key(result, "termination"), termination));
         EXPECT_TRUE(is_null(key(result, "best")));
         EXPECT_TRUE(items(key(run, "validation")).empty());
-        EXPECT_GT(number(key(key(result, "backwardSearch"), "moves")), 0);
+        EXPECT_EQ(listed, number(key(key(result, "backwardSearch"), "moves")) > 0);
     };
-    stopped({{"max_solver_calls", integer_value(1)}}, {}, "unknown", "numerical_call_limit");
-    stopped({{"seconds", real(1e-9)}}, {}, "unknown", "deadline");
-    stopped({}, [] { return true; }, "cancelled", "cancelled");
+    stopped({{"max_solver_calls", integer_value(1)}}, {}, "unknown", "numerical_call_limit", true);
+    stopped({{"seconds", real(1e-9)}}, {}, "unknown", "deadline", false);
+    stopped({}, [] { return true; }, "cancelled", "cancelled", false);
 }
 
 TEST(BackwardSolveTests, NothingLeftEndsWithoutARoute) {

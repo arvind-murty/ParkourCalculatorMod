@@ -64,6 +64,60 @@ TEST(BackwardListTests, ARowOfMovesIsTheSolversOwnProblem) {
     EXPECT_GT(compared, 100);
 }
 
+TEST(BackwardListTests, NoMoveGetsPastTheSpeedLimits) {
+    // Every push of a move as strong as it gets and straight ahead, from the fastest arrival: no tick moves farther than its
+    // limit and what is left is no faster arrival, so no row of moves gets past them either.
+    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    double closest = 0;
+    for (const PlaceMove& m : all.moves) {
+        double speed = kFastest;
+        for (std::size_t t = 0; t < m.pushes.size(); ++t) {
+            const double moved = speed + m.pushes[t];
+            if (t || !m.choice->profile.jump.at(0)) EXPECT_LE(moved, t ? kMostInAir : kMostOnGround) << m.name << ' ' << t;
+            speed = moved * m.frictions[t];
+        }
+        EXPECT_LE(speed, kFastest) << m.name;
+        closest = std::max(closest, speed);
+    }
+    EXPECT_GT(closest, kFastest - 1e-3);  // a jump of two ticks gets there
+}
+
+TEST(BackwardListTests, AJumpIsListedAsFarAsAPlayerGets) {
+    // The goal farther and farther away: the jump onto it stays listed until after the last distance a player can jump from
+    // anywhere on the start, and not much longer.
+    double farthest = 0, listed = 0;
+    for (double gap = 3.5; gap < 5.5; gap += .02) {
+        const Scene scene = course({{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {2 + gap, 0, -2, 4 + gap, 1, 2}}});
+        const PlaceMoves all = place_moves(scene, {"start", "goal"});
+        ListSolver solver(scene, all);
+        for (const int id : moves_between(all, all.start, all.goal)) {
+            if (all.move(id).name != "jump") continue;
+            EXPECT_DOUBLE_EQ(listed ? listed + .02 : 3.5, gap);
+            listed = gap;
+            if (solver.possible({id}, {all.start, kFastest})) farthest = gap;
+        }
+    }
+    EXPECT_GT(farthest, 3.5);
+    EXPECT_GT(listed, farthest);
+    EXPECT_LT(listed, farthest + .1);
+}
+
+TEST(BackwardListTests, AnArrivalsTickMovesNoFartherThanAPlayerCan) {
+    // A run tick leaves less than an air tick, whatever speed the place allows. The player's own start stays what it is.
+    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    int ground = 0, air = 0;
+    for (const Place& p : all.places)
+        for (const Arrival& a : p.arrivals) {
+            const bool runs = a.keeps < .9;
+            EXPECT_DOUBLE_EQ(runs ? kMostOnGround : std::min(kMostInAir, kFastest / a.keeps), list_problem(all, {}, a, kFastest).ticks.radius[1]);
+            EXPECT_DOUBLE_EQ(.1 / a.keeps, list_problem(all, {}, a, .1).ticks.radius[1]);
+            ++(runs ? ground : air);
+        }
+    EXPECT_GT(ground, 0);
+    EXPECT_GT(air, 0);
+    EXPECT_DOUBLE_EQ(.35 / all.player_start.keeps, most_moved(all.player_start, .35));
+}
+
 TEST(BackwardListTests, AMoveOnlyALandingCanStartIsPossible) {
     // No run tick ends on a pretend face, so a list from one begins behind the blip that got there, or it never would.
     const Scene scene = stairs();

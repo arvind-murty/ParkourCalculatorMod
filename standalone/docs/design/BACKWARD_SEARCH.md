@@ -12,14 +12,15 @@ fallback").
 - **A place** is a face, or a pretend face at one height (`Launch`). The height counts to every bit, since a move only goes
   on from the exact height it was made at. A pretend face is left on the next input, and at most one comes in a row
   (owner, 2026-12-26).
-- **Moves are the generator's**, from the launch's transfer table, made once per place. They have to hold from anywhere on
-  the place at any speed, so they are the one production use of the generator without the reachability gate:
-  `GenerationContext::any_start`. Without a gate and without that flag generation throws. The table still limits each move
-  to what one flight can reach.
-- **Every rectangle of a face is asked**, standing in it and one run tick later, since the generator offers run ticks and
-  walk-offs only from the rectangle the player is in or can cross to.
+- **Moves come from the launch's transfer table**, once per place, by `choices_from_anywhere` (`movement/generation`). They
+  have to hold from anywhere on the place at any speed, so there is no reachability gate. They are what the open generators
+  give in every rectangle of the face, standing there and one run tick later. The table limits each move to what one
+  flight can reach between the two faces. Its rectangles count only when a player gets from the launch face to each of
+  them, and from one to the next, in the ticks between: at the fastest anyone arrives, pushing as hard as they can
+  straight ahead, on ordinary ground (`Travel`, with 0.01 to spare). That leaves out only what is impossible.
 - **Moves that differ in nothing but their rectangles are one move**, held to the box around them. The parts of the box
   with no floor are the repair's to go round, like a wall. So a row of moves that is impossible with the box is impossible.
+  Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.
 - **An arrival** is a way for a row of moves to begin on a place: behind the last tick of any move that ends there (a run
   tick, a landing, a step or a blip), which starts and ends anywhere that move allows. The player's own start is one place
   and one speed and is kept apart.
@@ -78,10 +79,16 @@ What rules a list out without a repair, or puts it later in the queue (`backward
 route can use:
 
 - **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried.
-- **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows.
+- **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows,
+  and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
+  air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
 - **Impossible runs of moves**, the shortest found, of at most eight moves.
-- **Earliest ticks** for each place and each move: rows of moves from the player's own start and from each anchor on, without
-  the scene. They are cut after a number of rows; a cut only makes a tick too early.
+- **Earliest ticks** for each place and each move (`EarliestTicks`): rows of moves from the player's own start and from each
+  anchor on, without the scene. They are aimed at one face after another, the nearest first: the row with the least ticks so
+  far plus the least own ticks still to go is made longer first, so a big start face doesn't use them up. From the start they
+  are aimed as far as the goal, from an anchor only at the faces before the one after the next, whose own rows tell as much
+  from there on. All faces share an anchor's rows. Each aim ends after a number of rows; past them every further move takes
+  its own ticks, so a cut only makes a tick too early.
 
 ## The search
 
@@ -97,11 +104,33 @@ earliest tick their first move can begin. It puts moves in front of those that s
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
 
-The answer has the fewest ticks these moves allow, except for lists dropped as "always hits" that do have a way past. So it
-isn't a proof.
+## What can lose a route
 
-**Not right yet:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
-through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
+can leave out a possible route is listed here. The answer has the fewest ticks the moves allow, except for:
+
+- **The ways past a hit that aren't offered**, in an unfinished list's repair ([above](#repairing-a-list)): past one wall or
+  missing part a way turns at most once and never goes from one side straight to the opposite one, and tops and undersides
+  have the generator's ways only. So a list dropped as "always hits" could have a way past after all.
+- **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
+  backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
+  none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
+  launch rectangle seldom gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost
+  that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
+  is left out. Kept as it is (owner, 2026-12-28).
+- **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
+  tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
+  jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
+- **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`).
+- **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
+  through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+
+So the answer isn't a proof.
+
+Nothing else limits the inputs. Run ticks and jumps follow each other in any order and number, also hops on one face; every
+way onto a step is made; none of the forward search's rules on run-ups, hops, sides or landings apply. What the moves
+themselves don't cover is no route here: intentional wall hits, ladders, water, sneaking, a tick without W or sprint, two
+pretend faces in a row (owner, 2026-12-26), and going back to an anchor already left.
 
 ## In a solve
 
@@ -111,7 +140,7 @@ replay (`replay_witness`) checks as a forward one.
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
   solves of the limits aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
-  `totalTicks` was judged.
+  `totalTicks` was judged. Time and cancelling stop it while it lists the moves too; then it has none.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).
 - **Refused with it:** `--resume`, `--save-progress`, `--records` and `--debug`. The search keeps no state to go on from.
 - [What its report holds](../RESULTS_AND_DEBUGGING.md#backward-reports).

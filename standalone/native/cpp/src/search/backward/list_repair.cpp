@@ -34,7 +34,7 @@ std::shared_ptr<const SceneGeometry> borrowed(const SceneGeometry& geometry) {
 std::unique_ptr<ConstraintVariants> root_generator(const SceneGeometry& geometry, const ListProgram& list, const Arrival& arrival,
                                                    const Begin& begin, const std::string& on, const Path& path) {
     Model model = analysis_model(list.ready, list.coefficients);
-    const double most = arrival.front ? begin.speed / arrival.keeps : begin.speed;
+    const double moved = most_moved(arrival, begin.speed), most = arrival.front ? moved : moved * arrival.keeps;
     const Rect& from = arrival.front ? arrival.stood : arrival.begin;
     model.initial_intervals = {{{from[0], from[1]}, {from[2], from[3]}, {-most, -most}, {most, most}}};
     VariantInputs inputs;

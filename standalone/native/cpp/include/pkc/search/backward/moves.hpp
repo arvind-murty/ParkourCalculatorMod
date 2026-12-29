@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -102,11 +103,11 @@ struct PlaceMoves {
 };
 
 // Every place a player can get to from the start face and every move between them, each made once a place from anywhere on
-// it at any speed, so without the reachability gate (GenerationContext::any_start). A face is asked for its moves in each
-// of its rectangles and after one run tick there. Moves that differ in nothing but their rectangles are one move, held to
-// the box around them: the parts of the box with no floor are the repair's to go round (missing_floor). At most one pretend
-// face in a row. `scene` has its face table.
-PlaceMoves place_moves(const Scene& scene, const std::vector<std::string>& anchors);
+// it at any speed (choices_from_anywhere). Moves that differ in nothing but their rectangles are one move, held to the box
+// around them: the parts of the box with no floor are the repair's to go round (missing_floor). At most one pretend face
+// in a row. `scene` has its face table. `check` is asked all along and may throw to stop.
+PlaceMoves place_moves(const Scene& scene, const std::vector<std::string>& anchors,
+                       const std::function<void()>& check = [] {});
 
 // `scene` with the player standing on `face` at (x, z) `at`, moving at `speed`.
 Scene scene_from(const Scene& scene, const std::string& face, std::array<double, 2> at, std::array<double, 2> speed = {0., 0.});
