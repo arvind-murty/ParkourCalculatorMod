@@ -99,10 +99,32 @@ earliest tick their first move can begin. It puts moves in front of those that s
 - **A list's verdict never depends on the earliest ticks**, only on the list, its place and the fastest arrival there. So
   verdicts are kept when the search makes more rows for later ticks and starts over from the goal.
 - More rows are made by counts of work, never by the clock, so a run repeats exactly.
-- A list that reaches the player's own start is a **whole route** and is solved at full strength. That path goes back into the
-  repair loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
+- A list and a beginning that [meet](#meeting-in-the-middle) make a **whole route**. It is repaired from the player's exact start
+  first, as an unfinished list is, and solved at full strength unless it always hits. That path goes back into the repair
+  loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
+
+### Meeting in the middle
+
+Making every list longer all the way back would go over the same openings again and again, mostly for lists that no real start
+gets to in time. So lists stop at a tick, the **cut**, and are put behind the rows of moves from the player's own start that
+get there (`backward/beginnings`).
+
+- **Every route of a total has one move that begins before the cut and ends at it or later.** A list of that total whose next
+  move in front would be that one isn't made longer. It asks for the beginnings that end with such a move, on its place, at
+  the tick it begins on. Each pair is a route of exactly that total, so none is left out and none is tried twice. It needs no
+  anchor or face that every route passes.
+- **Only beginnings some list can still use are made longer.** From the lists that ask, the moves' own ticks give the last
+  tick at which standing on each place is still of use. The beginnings are one tree, solved from the exact start without the
+  scene, each at most once in a run.
+- **The cut is chosen at the start of each total** (`choose_cut`) and goes later while the solves for beginnings and pairs stay
+  below half of those for lists, plus some to begin with (`BackwardOptions::free_solves`). Pairs are counted before any is
+  tried. On the first totals few lists ask, so any cut looks cheap: it moves at most ten ticks a total, and goes back when a
+  total takes more than was left. The lists of that total are then taken from the goal again; verdicts, beginnings and the
+  pairs already tried are kept.
+- **A list asks again at every later total**, so with a list that stays and a start that can reach it the search has always
+  something left to try. It ends without a route only when no list stays.
 
 ## What can lose a route
 
@@ -138,7 +160,7 @@ pretend faces in a row (owner, 2026-12-26), and going back to an anchor already 
 replay (`replay_witness`) checks as a forward one.
 
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
-  solves of the limits aren't calls.
+  solves of the limits, of beginnings and of a pair before its repair aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
   `totalTicks` was judged. Time and cancelling stop it while it lists the moves too; then it has none.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).

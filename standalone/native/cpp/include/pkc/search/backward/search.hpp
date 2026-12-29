@@ -26,7 +26,9 @@ struct BackwardOptions {
     bool learn_impossible = true;   // ImpossibleRuns
     bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
     bool repair_lists = true;       // an unfinished list that always hits is dropped
+    bool meet_beginnings = true;    // Beginnings, else every list is made longer back to the player's start
     std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
+    std::int64_t free_solves = 5000;                   // that beginnings may take whatever the lists cost
 };
 
 struct BackwardServices {
@@ -58,6 +60,7 @@ struct OpenRoute {
 struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
     std::int64_t routes_that_hit = 0, routes_not_allowed = 0;                               // whole ones
+    std::int64_t pairs = 0;  // whole routes made of a beginning and a list, possible or not
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };
@@ -84,6 +87,8 @@ struct BackwardResult {
 // What the search does, for the tests and the port's comparison; every one may be empty.
 struct BackwardEvents {
     std::function<void(const EarliestTicks& earliest, const ImpossibleRuns& impossible, std::int64_t rows)> made_rows;
+    // Where the lists of this total meet the beginnings: at its start, and again when that was too late.
+    std::function<void(std::int64_t total, std::int64_t cut)> chose_cut;
     // A list judged: how, and what its repair found (none for `whole`, `impossible` and `known impossible`).
     std::function<void(PlaceState begins, std::int64_t total, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict,
                        const RepairedList* repair)>

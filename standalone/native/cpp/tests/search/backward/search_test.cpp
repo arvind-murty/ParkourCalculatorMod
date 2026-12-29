@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -87,7 +88,53 @@ TEST(BackwardSearchTests, EveryLimitOffGivesTheSameTicks) {
         EXPECT_EQ(ticks, without(&BackwardOptions::learn_impossible));
         EXPECT_EQ(ticks, without(&BackwardOptions::time_first_moves));
         EXPECT_EQ(ticks, without(&BackwardOptions::repair_lists));
+        EXPECT_EQ(ticks, without(&BackwardOptions::meet_beginnings));
     }
+}
+
+TEST(BackwardSearchTests, MeetingTheBeginningsLeavesNoRouteOut) {
+    // Every whole route up to some total, with none accepted: the same ones, each once, as when lists are made longer all the
+    // way back. With less to spare the cut goes later more slowly and has to go back.
+    const Scene hops = course({{"start", {-2, 0, -1, 2, 1, 1}}, {"a", {4, 0, -1, 6, 1, 1}}, {"b", {8, 0, -1, 10, 1, 1}}, {"goal", {12, 0, -1, 14, 1, 1}}});
+    int goes_back = 0, leaps = 0;
+    for (const auto& [scene, anchors, last] : std::vector<std::tuple<Scene, std::vector<std::string>, std::int64_t>>{
+             {stairs(), {"start", "goal"}, 31},
+             {detour(), {"start", "goal"}, 27},
+             {detour(), {"start", "aside", "goal"}, 31},
+             {hops, {"start", "goal"}, 41},
+             {hops, {"start", "a", "b", "goal"}, 41}}) {
+        const PlaceMoves all = place_moves(scene, anchors);
+        const auto routes = [&](bool meet, std::int64_t free) {
+            BackwardOptions options;
+            options.meet_beginnings = meet;
+            options.free_solves = free;
+            options.repair_lists = false;  // so no list is dropped for its hits
+            std::set<std::vector<int>> out;
+            std::int64_t total = 0, cut = 0;
+            BackwardEvents events;
+            events.chose_cut = [&](std::int64_t of, std::int64_t next) {
+                goes_back += next < cut, leaps += next - cut > of - total && total > 0;
+                total = of, cut = next;
+            };
+            events.judged = [&](PlaceState, std::int64_t of, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
+                total = std::max(total, of);
+                std::int64_t ticks = 0;
+                for (const int id : moves) ticks += all.move(id).ticks;
+                if (verdict.rfind("whole", 0) == 0 && ticks <= last) EXPECT_TRUE(out.insert(moves).second) << in_words(all, moves);
+            };
+            BackwardServices none_works = services();
+            none_works.full_strength = [](const Problem&) { return NumericalResult{}; };
+            none_works.check = [&] { if (total > last) throw Timeout(Termination::deadline, "far enough"); };
+            const BackwardResult result = search_backward(scene, anchors, options, none_works, events);
+            EXPECT_EQ(meet, result.counts.pairs > 0);
+            return out;
+        };
+        const std::set<std::vector<int>> all_the_way = routes(false, 0);
+        EXPECT_GT(all_the_way.size(), 3u);
+        for (const std::int64_t free : {0, 20, 200, 5000}) EXPECT_EQ(all_the_way, routes(true, free)) << anchors.size() << " anchors, " << free;
+    }
+    EXPECT_GT(goes_back, 0);
+    EXPECT_GT(leaps, 0);
 }
 
 TEST(BackwardSearchTests, MoreRowsJudgeNoListAgain) {
@@ -209,7 +256,7 @@ TEST(BackwardSearchTests, EveryListJudgedIsCountedOnItsPlace) {
     EXPECT_EQ(result.counts.impossible + result.counts.known_impossible, sum.impossible);
     EXPECT_EQ(result.counts.hits, sum.hits);
     EXPECT_EQ(result.counts.undecided, sum.undecided);
-    EXPECT_EQ(result.counts.taken, sum.clear + sum.impossible + sum.hits + sum.undecided + 1);  // and the answer
+    EXPECT_EQ(result.counts.taken, sum.clear + sum.impossible + sum.hits + sum.undecided);
     EXPECT_EQ(result.moves.places.size(), result.by_place.size());
     ASSERT_EQ(2u, result.earliest.size());
     EXPECT_LE(result.earliest.back(), result.route->ticks);
