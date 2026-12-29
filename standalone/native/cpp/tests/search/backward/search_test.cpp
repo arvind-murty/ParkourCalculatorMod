@@ -181,6 +181,30 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
     EXPECT_EQ(search(detour()).route.value().ticks, result.route.value().ticks);
 }
 
+TEST(BackwardSearchTests, NoMoreRowsAreMadeOnceTheyDontMakeTheGoalLater) {
+    // 32 rows already bring the goal as late as any number does. No route is good enough, so the lists go on for a while.
+    BackwardOptions options;
+    options.first_rows = 32;
+    options.meet_beginnings = false;
+    int lists = 0, more = 0;
+    std::int64_t last = 0, before = 0;  // the goal's earliest tick with the last rows, and with those before
+    BackwardEvents events;
+    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { ++lists; };
+    events.made_rows = [&](const EarliestTicks& earliest, const ImpossibleRuns&, std::int64_t rows) {
+        more += rows > options.first_rows;
+        if (rows > 4 * options.first_rows) EXPECT_GT(last, before) << rows;
+        before = last, last = earliest.at(PlaceState{1, 1});  // the goal, right after the start
+    };
+    BackwardServices with = services();
+    with.allowed = [](const Program&) { return false; };
+    with.check = [&] {
+        if (lists > 100) throw Timeout(Termination::deadline, "enough");
+    };
+    const BackwardResult result = search(detour(), options, events, with);
+    EXPECT_EQ("goal", result.moves.place(1).launch.face);
+    EXPECT_GT(more, 1);
+}
+
 TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
     // The way behind the start leads on and on, but it is out of the way of any route of so few ticks.
     std::vector<std::pair<std::string, std::array<double, 6>>> blocks{

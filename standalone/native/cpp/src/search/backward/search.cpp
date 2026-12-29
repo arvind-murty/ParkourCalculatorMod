@@ -291,25 +291,30 @@ private:
         if (events_.judged) events_.judged({all_.start, 0}, newest_total_, newest_total_, moves, "whole " + std::to_string(static_cast<int>(end)), nullptr);
     }
 
+    PlaceState goal() const { return {all_.goal, static_cast<int>(all_.anchors.size()) - 1}; }
+
     void make_rows(std::int64_t rows) {
+        const std::int64_t before = earliest_.at(goal());
         rows_ = rows;
         judged_before_ = out_.counts.taken;
         earliest_.make(rows);
+        rows_help_ = rows == options_.first_rows || earliest_.at(goal()) > before;
         last_solved_ = earliest_.solved() - solved_before_;
         solved_before_ = earliest_.solved();
         if (events_.made_rows) events_.made_rows(earliest_, impossible_, rows);
     }
-    // It counts work, not time, so runs repeat exactly. No row left to solve the last time: more would change nothing.
+    // It counts work, not time, so runs repeat exactly. No row left to solve the last time: more would change nothing. And
+    // when the last ones didn't make the goal's tick later, the next, kMoreRows times as many, cost more than the few lists
+    // they leave out.
     bool wants_more_rows() const {
-        return last_solved_ && kMoreRows * rows_ <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= kMoreRows * last_solved_;
+        return last_solved_ && rows_help_ && kMoreRows * rows_ <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= kMoreRows * last_solved_;
     }
     // From the goal again: the earliest ticks are later now, or the cut is elsewhere. What became of each list holds, as it
     // depends on neither.
     void start_over() {
-        const PlaceState goal{all_.goal, static_cast<int>(all_.anchors.size()) - 1};
         queue_ = {};
-        if (const std::int64_t tick = earliest_.at(goal); tick < kNever)
-            queue_.push({tick, 0, serial_++, std::make_shared<const MoveList>(), goal, false});
+        if (const std::int64_t tick = earliest_.at(goal()); tick < kNever)
+            queue_.push({tick, 0, serial_++, std::make_shared<const MoveList>(), goal(), false});
         else later_ = later_ || earliest_.ever(all_.goal);
     }
 
@@ -486,6 +491,7 @@ private:
     // The rows aimed at a face the last time, how many were solved for that (with those for the listing, the first time within a
     // limit), and the rows solved and the lists judged by then.
     std::int64_t rows_ = 0, last_solved_ = 0, solved_before_ = 0, judged_before_ = 0;
+    bool rows_help_ = true;  // the last ones made the goal's tick later, or were the first within the limit
     std::priority_queue<Waiting> queue_;
     std::int64_t serial_ = 0;
     std::map<std::pair<PlaceState, std::vector<int>>, bool> judged_;  // whether each list judged stays
