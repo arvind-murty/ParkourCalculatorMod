@@ -18,7 +18,7 @@ namespace {
 // `paired`), not their rows.
 using Options = std::vector<HeldRegions>;
 
-Options options_of(const std::vector<Variant>& variants) {
+Options options_of(const std::vector<JudgedVariant>& variants) {
     Options out = held_by(variants);
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());

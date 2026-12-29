@@ -17,7 +17,7 @@
 namespace pkc {
 namespace {
 
-std::vector<TransferVariant> listed(const std::vector<Variant>& variants) {
+std::vector<TransferVariant> listed(const std::vector<JudgedVariant>& variants) {
     return std::vector<TransferVariant>(variants.begin(), variants.end());
 }
 
@@ -25,8 +25,8 @@ std::vector<TransferVariant> listed(const std::vector<Variant>& variants) {
 // starts' held_by; no state where the joined rows bound no region) and are in reach with them, each in its landing group
 // against its first rectangle (leave_class over the start's crossing, launched from `from`; side with no crossing). None
 // when no start variant pairs with it: generation never completes it.
-std::optional<EndingVariant> paired(const Face& from, const std::vector<Variant>& starts,
-                                    const std::vector<HeldRegions>& held, const Variant& ending, const Reach& reach) {
+std::optional<EndingVariant> paired(const Face& from, const std::vector<JudgedVariant>& starts,
+                                    const std::vector<HeldRegions>& held, const JudgedVariant& ending, const Reach& reach) {
     EndingVariant out{static_cast<const TransferVariant&>(ending), {}, {}, {}};
     const HeldRegions own = held_regions(ending.rows);
     if (!reach.from_launch(own)) return std::nullopt;
@@ -43,7 +43,7 @@ std::optional<EndingVariant> paired(const Face& from, const std::vector<Variant>
 
 // The start's variants some ending variant pairs with, the indices renumbered; a start variant no ending lists is
 // never completed.
-void keep_paired(AirborneStart& start, const std::vector<Variant>& variants) {
+void keep_paired(AirborneStart& start, const std::vector<JudgedVariant>& variants) {
     std::vector<bool> used(variants.size(), false);
     for (const FlightEnding& ending : start.endings)
         for (const EndingVariant& variant : ending.variants)
@@ -72,7 +72,7 @@ public:
     TransferTable build(const std::function<void(AirborneStart&&)>& take) {
         TransferTable out;
         if (launch_.supported)
-            if (const std::vector<Variant> steps = over_notches(from_); !steps.empty())
+            if (const std::vector<JudgedVariant> steps = over_notches(from_); !steps.empty())
                 if (GroundMove step = ground_move(GroundKind::level_step, from_, steps); !step.variants.empty())
                     out.run_step = std::move(step);
         std::map<std::pair<StartKind, std::string>, const StartOutline*> starts;  // by kind, then via
@@ -80,7 +80,7 @@ public:
         for (const auto& [key, start] : starts)
             if (std::optional<AirborneStart> whole = airborne(*start)) take(std::move(*whole));
         for (const auto& [kind, onto] : outline_.ground) {
-            const std::vector<Variant> variants = step_variants(kind, *onto);
+            const std::vector<JudgedVariant> variants = step_variants(kind, *onto);
             if (variants.empty()) continue;
             GroundMove move = ground_move(kind, *onto, variants);
             if (move.variants.empty()) continue;
@@ -105,15 +105,15 @@ private:
 
     // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the next
     // state; a level step and a step over leave the launch by a way off it too.
-    std::vector<Variant> step_variants(GroundKind kind, const Face& onto) const {
+    std::vector<JudgedVariant> step_variants(GroundKind kind, const Face& onto) const {
         const bool off = kind == GroundKind::level_step || kind == GroundKind::step_over;
-        const std::vector<Variant> entries = entered(onto, top_, 0, "case:outside", After::top, off ? walks_ : jumps_);
+        const std::vector<JudgedVariant> entries = entered(onto, top_, 0, "case:outside", After::top, off ? walks_ : jumps_);
         return off ? off_and_entered(ways_, entries) : entries;
     }
 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
     // (a normal step's one grounded input), and a slab boost's jump with its landing on the top the state after.
-    GroundMove ground_move(GroundKind kind, const Face& onto, std::vector<Variant> variants) const {
+    GroundMove ground_move(GroundKind kind, const Face& onto, std::vector<JudgedVariant> variants) const {
         const bool boost = kind == GroundKind::slab_boost, over = kind == GroundKind::step_over;
         keep_in_reach(variants, boost ? jumps_ : walks_);
         GroundMove move{kind, on_top(onto), boost ? 2 : 1, listed(variants), {}, nullptr};
@@ -135,9 +135,9 @@ private:
     }
 
     // A start's own variants.
-    std::vector<Variant> start_variants(const StartOutline& start) const {
+    std::vector<JudgedVariant> start_variants(const StartOutline& start) const {
         switch (start.kind) {
-            case StartKind::jump: return {Variant{}};
+            case StartKind::jump: return {JudgedVariant{}};
             case StartKind::walk_off: return ways_;
             // Each rectangle of the underside, held on the hit's tick (no crossing).
             case StartKind::ceiling: return contact_rectangles(*start.via, start.hit.value(), jumps_);
@@ -154,7 +154,7 @@ private:
     // way off, or a slab boost has nothing to step onto: generation never builds it.
     std::optional<AirborneStart> airborne(const StartOutline& outline) {
         if (outline.landings.empty()) return std::nullopt;
-        std::vector<Variant> variants = start_variants(outline);
+        std::vector<JudgedVariant> variants = start_variants(outline);
         const Reach& reach = outline.kind == StartKind::walk_off ? walks_ : jumps_;
         keep_in_reach(variants, reach);
         if (variants.empty()) return std::nullopt;
@@ -164,7 +164,7 @@ private:
         for (const auto& [face, landed] : outline.landings) {
             // Each rectangle of the face, held on the landing tick, that some start variant pairs with.
             std::vector<EndingVariant> rectangles;
-            for (const Variant& v : contact_rectangles(*face, landed.airtime - 1, reach))
+            for (const JudgedVariant& v : contact_rectangles(*face, landed.airtime - 1, reach))
                 if (std::optional<EndingVariant> e = paired(from_, variants, held, v, reach))
                     rectangles.push_back(std::move(*e));
             if (!rectangles.empty() && outline.kind != StartKind::slab_boost)  // a slab boost's is its ground move
@@ -197,21 +197,21 @@ private:
     // rectangle of the lower face held on the landing tick, then a way into each top rectangle of the higher one on that
     // tick and that rectangle on the grounded tick (a blip or blip-up), or a corner of the higher one crossed over both (the
     // corner cases). Each pairs with the start's variants (`starts`) whose rows hold with it, by landing group.
-    void add_blips(const Face& lower, const Landed& landed, const std::vector<Variant>& starts,
+    void add_blips(const Face& lower, const Landed& landed, const std::vector<JudgedVariant>& starts,
                    const std::vector<HeldRegions>& start_held, const Reach& reach, std::vector<FlightEnding>& endings) {
         const std::int64_t landing = landed.airtime - 1;
         const double y = landed.trace->position.at(static_cast<std::size_t>(landing));
-        const std::vector<Variant> landings = blip_landings(lower, landing, reach);
+        const std::vector<JudgedVariant> landings = blip_landings(lower, landing, reach);
         if (landings.empty()) return;
         const TopsAbove above = tops_above(lower);
         for (const BlipOutline& blip : outline_blips(lower, above, landed, traces_))
             for (const Face* higher : *blip.higher) {
-                const std::vector<Variant> onto =
+                const std::vector<JudgedVariant> onto =
                     blip.kind == EndingKind::blip      ? entered(*higher, y, landing, "blip:wall_avoid", After::top, reach)
                     : blip.kind == EndingKind::blip_up ? entered(*higher, y, landing, "blip_up:outside", After::top, reach)
                                                        : cornered_rows(*higher, y, landing);
                 std::vector<EndingVariant> variants;
-                for (const Variant& v : off_landings(landings, onto, reach))
+                for (const JudgedVariant& v : off_landings(landings, onto, reach))
                     if (std::optional<EndingVariant> e = paired(from_, starts, start_held, v, reach))
                         variants.push_back(std::move(*e));
                 if (!variants.empty())
@@ -228,7 +228,7 @@ private:
     const Reach jumps_, walks_;
     TransferTraces traces_;
     const TransferOutline outline_;
-    const std::vector<Variant> ways_;  // off the launch
+    const std::vector<JudgedVariant> ways_;  // off the launch
 };
 
 }  // namespace
