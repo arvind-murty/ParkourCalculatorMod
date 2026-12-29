@@ -165,6 +165,52 @@ TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {
     EXPECT_FALSE(known.begins_impossible(before, none.get()));
 }
 
+TEST(BackwardLimitsTests, EveryKnownRunIsFoundAndNoOther) {
+    // Against a look through all the runs, also once some are forgotten.
+    Limits c(stairs(), {"start", "low", "goal"});
+    EarliestTicks(c.all, c.solver, c.impossible, nothing).make(300);
+    std::set<std::vector<int>> rows;
+    for (const std::vector<int>& run : c.impossible.runs()) {
+        rows.insert(run);
+        if (run.size() > 1) rows.insert({run.begin() + 1, run.end()}), rows.insert({run.begin(), run.end() - 1});
+        for (const int id : c.all.into[static_cast<std::size_t>(c.all.move(run.front()).from)]) {
+            rows.insert({id});
+            rows.insert({id, run.front()});
+            std::vector<int> before{id}, after = run;
+            before.insert(before.end(), run.begin(), run.end());
+            after.push_back(id);
+            rows.insert(before), rows.insert(after);
+        }
+    }
+    const auto list = [](auto from, auto to) {  // `from` is its last one put on
+        std::vector<int> moves(from, to);
+        MoveListPtr out = std::make_shared<const MoveList>();
+        for (auto id = moves.rbegin(); id != moves.rend(); ++id) out = longer(*id, out, 0);
+        return out;
+    };
+    const auto check = [&] {
+        const auto& runs = c.impossible.runs();
+        int found = 0, longest = 0;
+        for (const std::vector<int>& row : rows) {
+            bool begins = false, ends = false;
+            for (auto k = static_cast<std::ptrdiff_t>(row.size()); k > 0; --k) begins |= runs.count({row.begin(), row.begin() + k}) > 0, ends |= runs.count({row.end() - k, row.end()}) > 0;
+            EXPECT_EQ(begins, c.impossible.begins_impossible(row.front(), list(row.begin() + 1, row.end()).get()));
+            EXPECT_EQ(ends, c.impossible.ends_impossible(row.back(), list(row.rbegin() + 1, row.rend()).get()));
+            found += begins + ends;
+            if (begins || ends) longest = std::max(longest, static_cast<int>(row.size()));
+        }
+        EXPECT_GT(longest, 2);
+        return found;
+    };
+    const int all = check();
+    ASSERT_GT(c.impossible.runs().size(), 10u);
+    const std::size_t known = c.impossible.runs().size();
+    c.impossible.forget({c.all.move(c.impossible.runs().begin()->front()).from});
+    ASSERT_LT(c.impossible.runs().size(), known);
+    ASSERT_FALSE(c.impossible.runs().empty());
+    EXPECT_LT(check(), all);
+}
+
 TEST(BackwardLimitsTests, EveryRouteWithinTheLimitHasItsMovesListed) {
     // Moves are listed off the places a route within the limit may use, until there is no other: whatever row gets to the goal
     // in time, by the moves listed all at once, finds all of its own there. Few rows only list more. `far` and `off` are aside.

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -69,6 +70,14 @@ private:
     std::vector<double> fastest_;
     std::vector<bool> known_;  // by move
     std::set<std::vector<int>> runs_;
+    // The runs as two trees, by their moves from the front and from the back, as they are looked for with every move a list
+    // could get: a look ends at the first move no run goes on with. A forgotten run's nodes stay, without its mark.
+    struct Trees {
+        std::unordered_map<std::uint64_t, int> next;  // by node and move; nodes 0 and 1 are the roots
+        std::vector<bool> ends{false, false};         // by node: whether a run ends there
+        void mark(const std::vector<int>& run, bool known);
+        static std::uint64_t key(int node, int move) { return static_cast<std::uint64_t>(node) << 32 | static_cast<std::uint32_t>(move); }
+    } trees_;
     bool learns_;
 };
 

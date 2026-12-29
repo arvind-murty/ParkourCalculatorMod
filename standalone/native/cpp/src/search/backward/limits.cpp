@@ -135,10 +135,15 @@ void ImpossibleRuns::start_over(std::vector<double> fastest, const std::set<int>
     known_.assign(all_.moves.size(), false);
     for (const int id : known) known_[static_cast<std::size_t>(id)] = true;
     runs_.clear();
+    trees_ = {};
 }
 
 void ImpossibleRuns::forget(const std::set<int>& places) {
-    for (auto it = runs_.begin(); it != runs_.end();) it = places.count(all_.move(it->front()).from) ? runs_.erase(it) : std::next(it);
+    for (auto it = runs_.begin(); it != runs_.end();) {
+        const bool begins_there = places.count(all_.move(it->front()).from) > 0;
+        if (begins_there) trees_.mark(*it, false);
+        it = begins_there ? runs_.erase(it) : std::next(it);
+    }
     for (const int place : places)
         for (const int id : all_.out_of[static_cast<std::size_t>(place)])
             if (known(id)) known_[static_cast<std::size_t>(id)] = false;
@@ -151,20 +156,35 @@ void ImpossibleRuns::learn(const std::vector<int>& moves, bool beginning) {
         std::vector<int> run = beginning ? std::vector<int>(moves.begin(), moves.begin() + count) : std::vector<int>(moves.end() - count, moves.end());
         const int place = all_.move(run.front()).from;
         if (solver_.possible(run, {place, fastest(place)})) continue;
+        trees_.mark(run, true);
         runs_.insert(std::move(run));
         return;
     }
 }
 
+void ImpossibleRuns::Trees::mark(const std::vector<int>& run, bool known) {
+    const auto along = [&](int node, auto from, auto to) {
+        for (; from != to; ++from) {
+            const auto [after, fresh] = next.try_emplace(key(node, *from), static_cast<int>(ends.size()));
+            if (fresh) ends.push_back(false);
+            node = after->second;
+        }
+        ends[static_cast<std::size_t>(node)] = known;
+    };
+    along(0, run.begin(), run.end());
+    along(1, run.rbegin(), run.rend());
+}
+
 bool ImpossibleRuns::holds(int move, const MoveList* list, bool in_front) const {
     if (known(move)) return true;
-    std::vector<int> run{move};
-    if (runs_.count(run)) return true;
-    for (; list && list->move >= 0 && run.size() < kLongestRun; list = list->rest.get()) {
-        run.insert(in_front ? run.end() : run.begin(), list->move);
-        if (runs_.count(run)) return true;
+    for (int node = in_front ? 0 : 1;; list = list->rest.get()) {
+        const auto after = trees_.next.find(Trees::key(node, move));
+        if (after == trees_.next.end()) return false;
+        node = after->second;
+        if (trees_.ends[static_cast<std::size_t>(node)]) return true;
+        if (!list || list->move < 0) return false;
+        move = list->move;
     }
-    return false;
 }
 
 namespace {
