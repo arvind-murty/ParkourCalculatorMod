@@ -16,8 +16,9 @@ namespace pkc::backward {
 namespace {
 
 // EarliestTicks gets more rows, this many times those of the last time, once the lists judged since then cost as much as that
-// would: a list costs about as much as this many rows.
-constexpr std::int64_t kMoreRows = 4, kRowsPerList = 100;
+// would: a list costs about as much as this many rows (19 on Real11, 70 to 110 where many lists always hit). Too many rows
+// cost more than too few: the last batch is the largest and rules out the fewest lists.
+constexpr std::int64_t kMoreRows = 4, kRowsPerList = 20;
 constexpr int kListTries = 5000;  // an undecided list is made longer, which costs more than settling it
 
 enum class Finish { works, not_proven, hits, undecided, not_allowed };
