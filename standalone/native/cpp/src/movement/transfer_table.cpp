@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -41,11 +42,20 @@ std::vector<TransferVariant> listed(const std::vector<Variant>& variants) {
 // Each variant once, in order, so generation makes no choice twice. Two launch rectangles leaving by one way
 // write the same rows and stay two: generation takes one rectangle's.
 std::vector<Variant> distinct(const std::vector<Variant>& all) {
+    const auto before = [](const Variant* a, const Variant* b) {
+        return std::tie(a->rows, a->launch) < std::tie(b->rows, b->launch);
+    };
+    std::set<const Variant*, decltype(before)> seen(before);
     std::vector<Variant> out;
     for (const Variant& v : all)
-        if (std::none_of(out.begin(), out.end(),
-                         [&](const Variant& o) { return o.rows == v.rows && o.launch == v.launch; }))
-            out.push_back(v);
+        if (seen.insert(&v).second) out.push_back(v);
+    return out;
+}
+
+// Each variant's held_regions, by index: a table pairs far more variants than it keeps, and most pairs contradict.
+std::vector<HeldRegions> held_by(const std::vector<Variant>& variants) {
+    std::vector<HeldRegions> out;
+    for (const Variant& v : variants) out.push_back(held_regions(v.rows));
     return out;
 }
 
@@ -79,12 +89,14 @@ std::vector<Variant> entered(const Face& face, double y, std::int64_t state, con
 // Each variant of `entries` (entered) with each way off the launch (`ways`, a walk-off's) on the same state, when the
 // two hold together: the player is over neither face. The way in's rows stay first, so its span and judged rectangle do.
 std::vector<Variant> off_and_entered(const std::vector<Variant>& ways, const std::vector<Variant>& entries) {
+    const std::vector<HeldRegions> way_held = held_by(ways), entry_held = held_by(entries);
     std::vector<Variant> out;
-    for (const Variant& entry : entries)
-        for (const Variant& way : ways) {
-            Variant both = entry;
-            both.rows = joined(entry.rows, way.rows);
-            if (rows_bound_regions(both.rows)) out.push_back(std::move(both));
+    for (std::size_t e = 0; e < entries.size(); ++e)
+        for (std::size_t w = 0; w < ways.size(); ++w) {
+            if (!hold_together(entry_held[e], way_held[w])) continue;
+            Variant both = entries[e];
+            both.rows = joined(both.rows, ways[w].rows);
+            out.push_back(std::move(both));
         }
     return distinct(out);
 }
@@ -95,7 +107,7 @@ std::vector<Variant> off_and_entered(const std::vector<Variant>& ways, const std
 std::vector<Variant> over_notches(const Face& face) {
     std::vector<Variant> out;
     if (face.regions.size() < 2) return out;
-    for (const FaceSide& way : ways_off(face)) {
+    for (const FaceSide& way : face.ways) {
         const std::vector<const Edge*> touched = touched_edges(face, way.region);
         const Rows outside = with_part(way_rows(way, 0, "case:outside"), RowPart::variant);
         const auto between = [&](const Region& left, const Region& onto) {
@@ -132,14 +144,16 @@ std::vector<Variant> cornered_rows(const Face& face, double y, std::int64_t firs
     return distinct(out);
 }
 
-// An ending variant with the start variants it pairs with: those whose rows hold together with its own (no state where
-// the joined rows bound no region), each in its landing group against its first rectangle (leave_class over the start's
-// crossing, launched from `from`; side with no crossing). None when no start variant pairs with it: generation never
-// completes it.
-std::optional<EndingVariant> paired(const Face& from, const std::vector<Variant>& starts, const Variant& ending) {
+// An ending variant with the start variants it pairs with: those whose rows hold together with its own (`held`, the
+// starts' held_by; no state where the joined rows bound no region), each in its landing group against its first
+// rectangle (leave_class over the start's crossing, launched from `from`; side with no crossing). None when no start
+// variant pairs with it: generation never completes it.
+std::optional<EndingVariant> paired(const Face& from, const std::vector<Variant>& starts,
+                                    const std::vector<HeldRegions>& held, const Variant& ending) {
     EndingVariant out{static_cast<const TransferVariant&>(ending), {}, {}, {}};
+    const HeldRegions own = held_regions(ending.rows);
     for (std::size_t i = 0; i < starts.size(); ++i) {
-        if (!rows_bound_regions(joined(starts[i].rows, ending.rows))) continue;
+        if (!hold_together(held[i], own)) continue;
         const std::vector<SideBound>& crossed = starts[i].crossed;
         const LeaveClass c =
             crossed.empty() ? LeaveClass::side : leave_class(from, crossed, crossed, ending.first.value());
@@ -248,7 +262,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     if (!launch.supported) ways = {Variant{}};
     else
         for (const Region& rectangle : from.regions)
-            for (const FaceSide& way : ways_off(from)) {
+            for (const FaceSide& way : from.ways) {
                 std::vector<SideBound> crossed;
                 for (const Edge* e : touched_edges(from, way.region))
                     if (borders(*e, rectangle, way.region))
@@ -377,18 +391,22 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
             lowers.push_back(Variant{{with_part(rectangle_rows(a, L, kLandingRows), RowPart::variant), std::nullopt,
                                       0, 0, std::nullopt, std::nullopt},
                                      {}, a});
-        // Each lower rectangle, then each of `onto`; its first rectangle is the lower one, its judged rectangle and
-        // span `onto`'s (the span after the lower rectangle's rows).
+        const std::vector<HeldRegions> lower_held = held_by(lowers), start_held = held_by(starts);
+        // Each lower rectangle, then each of `onto` that holds with it (no start pairs with the others); its first
+        // rectangle is the lower one, its judged rectangle and span `onto`'s (the span after the lower rectangle's rows).
         auto after_lower = [&](const std::vector<Variant>& onto) {
+            const std::vector<HeldRegions> onto_held = held_by(onto);
             std::vector<Variant> out;
-            for (const Variant& lower_part : lowers)
-                for (const Variant& v : onto) {
+            for (std::size_t k = 0; k < lowers.size(); ++k)
+                for (std::size_t j = 0; j < onto.size(); ++j) {
+                    if (!hold_together(lower_held[k], onto_held[j])) continue;
+                    const Variant &lower_part = lowers[k], &v = onto[j];
                     const std::size_t n = lower_part.rows.size();
                     out.push_back(Variant{{joined(lower_part.rows, v.rows), v.judged, n + v.crossing_begin,
                                            n + v.crossing_end, std::nullopt, std::nullopt},
                                           {}, lower_part.first});
                 }
-            return distinct(out);
+            return out;  // each once, as `lowers` and `onto` have them
         };
         for (const Face* higher : lower.step_neighbours) {
             if (higher->plane <= lower.plane) continue;
@@ -419,7 +437,8 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
                 // No way into any top rectangle, or no start variant to pair with: generation builds none.
                 std::vector<EndingVariant> listed;
                 for (const Variant& v : variants)
-                    if (std::optional<EndingVariant> e = paired(from, starts, v)) listed.push_back(std::move(*e));
+                    if (std::optional<EndingVariant> e = paired(from, starts, start_held, v))
+                        listed.push_back(std::move(*e));
                 if (listed.empty()) continue;
                 const Launch target = c == MovementCase::blip
                                           ? on_top(higher->name)
@@ -438,6 +457,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         // is one generation never builds.
         const std::vector<Variant>& variants = start_variants.at(key);
         if (onto.empty() || variants.empty()) continue;
+        const std::vector<HeldRegions> held = held_by(variants);
         AirborneStart start{key.first, key.second, {}, {}, std::nullopt, {}};
         if (key.first == StartKind::ceiling) start.hit = hits.at(*key.second);
         if (const auto c = start_contacts.find(key); c != start_contacts.end()) start.vertical = c->second;
@@ -445,7 +465,8 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
             // Each rectangle of the face, held on the landing tick, that some start variant pairs with.
             std::vector<EndingVariant> rectangles;
             for (const Variant& v : contact_rectangles(geometry.face(face), landed.airtime - 1))
-                if (std::optional<EndingVariant> e = paired(from, variants, v)) rectangles.push_back(std::move(*e));
+                if (std::optional<EndingVariant> e = paired(from, variants, held, v))
+                    rectangles.push_back(std::move(*e));
             if (!rectangles.empty() && key.first != StartKind::slab_boost)  // a slab boost's is its ground move
                 start.endings.push_back(
                     FlightEnding{EndingKind::land, std::nullopt, std::nullopt, on_top(face), landed.airtime,

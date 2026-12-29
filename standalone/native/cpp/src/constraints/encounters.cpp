@@ -893,7 +893,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     // A top or underside's ways off it, as the walk-off leaves its launch face.
     if (face.axis == 1) {
         std::vector<std::int64_t> leave;
-        for (const FaceSide& way : ways_off(face)) leave.push_back(index(encounter_side(way)));
+        for (const FaceSide& way : face.ways) leave.push_back(index(encounter_side(way)));
         result.leave_sides = std::move(leave);
     }
     result.sides = sides;

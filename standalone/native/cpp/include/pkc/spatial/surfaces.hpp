@@ -85,6 +85,7 @@ struct Face {
     // exactly there touches the face: feet on b5 at the height of b6 above it), open at a member's own edge.
     std::vector<std::array<bool, 4>> closed;
     std::vector<Edge> edges;              // a top or underside's: edges(face) with its sides and walls
+    std::vector<FaceSide> ways;           // a top or underside's: ways_off(face)
     std::vector<const Face*> touching;    // the faces, of any direction, whose cover touches this one's (player space)
     // A top's: the other tops with regions a ground step from it or an air step off it can end on, in table order. As
     // high as this top or lower by less than kRestFall (a step from over neither, which that tick's drop makes meet the
@@ -194,7 +195,7 @@ std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
 bool borders(const Edge& edge, const Rect& rectangle, const Rect& region);
 // The ways off a top or underside: its free sides (face_sides of its whole cover) that touch an edge where it is open
 // at the face's plane (its edges are there), each cut back along that edge where its open part ends at a wall; a notch
-// is one way.
+// is one way. A face of the face table has them (Face::ways).
 std::vector<FaceSide> ways_off(const Face& face);
 
 class SceneGeometry {
