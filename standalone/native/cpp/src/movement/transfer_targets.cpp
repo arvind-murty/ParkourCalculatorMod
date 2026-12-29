@@ -87,12 +87,17 @@ struct TransferTargets::Known {
         if (fresh) known->second = options_of(ways_off_launch(face, true));
         return known->second;
     }
-    const Options& blip_ends(const Face& lower, const Face& higher, double y, bool corner) {
-        const auto [known, fresh] = blip_ends_.try_emplace(std::make_tuple(&lower, &higher, same_sides(higher, y), corner));
-        if (fresh)
-            known->second = options_of(off_landings(blip_landings(lower, 0, kAnyReach),
-                                                    corner ? cornered_rows(higher, y, 0) : entered(higher, y, 0, "", After::top, kAnyReach),
-                                                    kAnyReach));
+    // Only those a player leaving with `fastest` can make: a large floor has far more rectangles than are near the higher face.
+    // Counted from the first input their tick is a jump's own, the farthest of any.
+    const Options& blip_ends(const Face& lower, const Face& higher, double y, bool corner, double fastest) {
+        const auto [known, fresh] = blip_ends_.try_emplace(std::make_tuple(&lower, &higher, same_sides(higher, y), corner, fastest));
+        if (fresh) {
+            Options& ends = known->second;
+            ends = options_of(off_landings(blip_landings(lower, 0, kAnyReach),
+                                           corner ? cornered_rows(higher, y, 0) : entered(higher, y, 0, "", After::top, kAnyReach), kAnyReach));
+            const Travel jumps(fastest, true);
+            ends.erase(std::remove_if(ends.begin(), ends.end(), [&](const HeldRegions& held) { return !jumps.all_along(held); }), ends.end());
+        }
         return known->second;
     }
 
@@ -102,7 +107,7 @@ private:
     std::map<const Face*, SideHeights> sides_;
     std::map<std::pair<const Face*, double>, Options> ways_in_, corners_;
     std::map<const Face*, Options> rectangles_, ways_off_;
-    std::map<std::tuple<const Face*, const Face*, double, bool>, Options> blip_ends_;
+    std::map<std::tuple<const Face*, const Face*, double, bool, double>, Options> blip_ends_;
 };
 
 namespace {
@@ -159,6 +164,9 @@ std::map<Launch, std::int64_t> TransferTargets::of(const Launch& launch, double 
         if (top <= underside->plane) near.ceiling.push_back(underside);
 
     const TransferOutline outline = outline_transfers(known.geometry, launch, near, known.traces);
+    // The starts by ceilings, grinds or corners at one height take the same flights: one start, with the options of them all.
+    std::vector<std::pair<const StartOutline*, Options>> starts;
+    std::map<std::pair<StartKind, double>, std::size_t> alike;
     for (const StartOutline& start : outline.starts) {
         const Travel& travel = start.kind == StartKind::walk_off ? walks : jumps;
         Options options{{}};  // where the start holds the player
@@ -175,6 +183,20 @@ std::map<Launch, std::int64_t> TransferTargets::of(const Launch& launch, double 
             return !travel.from_launch(from, held) || !travel.all_along(held);
         }), options.end());
         if (options.empty()) continue;
+        if (start.via && start.kind != StartKind::slab_boost) {  // a boost lands on its own face only
+            const auto [same, fresh] = alike.try_emplace({start.kind, start.via->plane}, starts.size());
+            if (!fresh) {
+                Options& all = starts[same->second].second;
+                all.insert(all.end(), options.begin(), options.end());
+                continue;
+            }
+        }
+        starts.push_back({&start, std::move(options)});
+    }
+    for (const auto& [outlined, options_there] : starts) {
+        const StartOutline& start = *outlined;
+        const Options& options = options_there;  // a lambda can't take a structured binding
+        const Travel& travel = start.kind == StartKind::walk_off ? walks : jumps;
         // Whether some option pairs with one of `ends`, whose states count from `state`.
         const auto reaches = [&](const Options& ends, std::int64_t state) {
             return std::any_of(ends.begin(), ends.end(), [&](const HeldRegions& any) {
@@ -197,7 +219,7 @@ std::map<Launch, std::int64_t> TransferTargets::of(const Launch& launch, double 
                     if (!sooner(end, ticks)) continue;
                     const bool corner = blip.kind == EndingKind::corner_blip || blip.kind == EndingKind::corner_blip_up;
                     const double y = landed.trace->position.at(static_cast<std::size_t>(landing));
-                    if (reaches(known.blip_ends(*face, *higher, y, corner), landing)) found[end] = ticks;
+                    if (reaches(known.blip_ends(*face, *higher, y, corner, fastest), landing)) found[end] = ticks;
                 }
         }
     }

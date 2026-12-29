@@ -63,7 +63,10 @@ TEST(TransferTargetsTests, TheTargetsAreTheTablesOwn) {
                 {"sunk", {-2, 0, 2.6, 0, .95, 4}}, {"post", {4.5, 0, -1, 5, 3, 1}}, {"goal", {6, 0, -2, 8, 1.2, 2}}}),
         // Corners to clip, from a tenth of a block to more than a jump above the floor beside them.
         course({{"start", {-2, 0, -2, 1, 1, 2}}, {"floor", {1, 0, -4, 9, .5, 4}}, {"tenth", {3, 0, 2, 4, .6, 3}}, {"half", {5, 0, 2, 6, 1, 3}},
-                {"one", {3, 0, -2, 4, 1.5, -1}}, {"most", {5, 0, -2, 6, 1.7, -1}}, {"more", {7, 0, -2, 8, 2, -1}}, {"goal", {7, 0, 2, 8, 1.25, 3}}})};
+                {"one", {3, 0, -2, 4, 1.5, -1}}, {"most", {5, 0, -2, 6, 1.7, -1}}, {"more", {7, 0, -2, 8, 2, -1}}, {"goal", {7, 0, 2, 8, 1.25, 3}}}),
+        // Lids at two heights, each height on both sides of the start: which landing goes with which lid is asked of all at once.
+        course({{"start", {-1, 0, -1, 1, 1, 1}}, {"right", {1.5, 3.2, -1, 2, 4, 1}}, {"left", {-2, 3.2, -1, -1.5, 4, 1}}, {"rail", {1, 3, -3, 2, 3.5, -2}},
+                {"other", {-2, 3, 2, -1, 3.5, 3}}, {"goal", {4, 0, -1, 6, 1, 1}}, {"behind", {-6, 0, -1, -4, 1.4, 1}}, {"aside", {0, 0, 3.5, 2, .8, 5}}})};
     std::set<std::string> kinds;
     int pretend = 0, launches = 0;
     for (const Scene& scene : scenes) {
