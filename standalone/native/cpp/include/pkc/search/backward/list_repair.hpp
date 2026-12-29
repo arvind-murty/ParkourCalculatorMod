@@ -7,6 +7,7 @@
 #include <optional>
 #include <vector>
 
+#include "pkc/debug.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/backward/list.hpp"
@@ -18,7 +19,19 @@ namespace pkc::backward {
 // compose, so nobody knows.
 enum class Verdict { clear, hits, undecided };
 
+// What one arrival's repair asked for.
+struct ArrivalSolves {
+    std::int64_t solves = 0, no_path = 0, hits = 0;
+    // Of `solves`, with ListRepair::proofs: those really solved, skipped by a proof, and at odds before any solve. Then the
+    // impossible ones without a proof, and the skipped ones that are possible after all.
+    std::int64_t solved = 0, skipped = 0, at_odds = 0, unproven = 0, wrong = 0;
+    std::int64_t extra = 0, sets = 0, limits = 0, given = 0, passed_on = 0;  // KnownClashes'
+    std::int64_t needed = 0;  // on the way to the clear path alone: the first solve and one per hit gone round
+    bool clear = false;
+};
+
 struct RepairedList {
+    std::vector<ArrivalSolves> arrivals;  // those possible at all, in order
     Verdict verdict = Verdict::hits;
     std::optional<Path> path;  // the clear one
     // The climbs left ticks out that weren't competitive, so `hits` is as good as the forward search's, no proof.
@@ -39,6 +52,16 @@ struct ListRepair {
     // every one is tried.
     std::optional<std::array<double, 2>> aim;
     FullStrength at_full_strength;  // set: a clear path counts only when it is also clear at full strength
+    DebugSink debug;                // the repair loop's events; empty emits none
+    bool proofs = false;            // skip a way that holds limits known to clash (KnownClashes)
+    bool check_proofs = false;      // and solve it anyway, to count the wrong ones
+    bool smallest_proofs = false;   // KnownClashes::smallest
+    bool plain_proofs = false;      // KnownClashes::plain
+    bool cheapest_first = false;    // RepairOptions::cheapest_first
+    int ways_at_once = 0;
+    bool any_path = false;          // solve the ways without the aim, for any path
+    int alone_proofs = 0;           // KnownClashes::alone
+    KnownClashes::Shared* shared = nullptr;
 };
 
 // Repairs the list from each arrival until one gives a clear path. A wall hit and missing floor are repaired alike. `check`,

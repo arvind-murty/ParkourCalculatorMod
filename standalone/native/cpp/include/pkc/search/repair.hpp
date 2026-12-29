@@ -88,6 +88,11 @@ struct RepairOptions {
     bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
+    // For a solve that only asks whether there is any clear path: hits and the ways round them wait in one order, by how far
+    // the way to them moved the path in all, and the least comes first. Every way is offered and none is left out. After a
+    // hit is taken up, its `ways_at_once` least ways are solved before anything else.
+    bool cheapest_first = false;
+    std::int64_t ways_at_once = 0;
     // A clip the next movement repairs is accepted (its switch window reaches past the program's end): every solve but
     // the route's final arrival, with a generator (it reads the program's reach).
     bool defer_last_movement = false;

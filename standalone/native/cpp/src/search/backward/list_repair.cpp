@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <map>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -122,7 +124,8 @@ public:
         RepairOptions options;
         options.seconds = options.candidate_seconds = INFINITY;  // the tries and `check` end it
         options.rank_equal_cost = true;
-        options.climb_families = list_.aim.has_value();
+        options.climb_families = list_.aim.has_value() && !list_.cheapest_first;
+        options.cheapest_first = list_.cheapest_first, options.ways_at_once = list_.ways_at_once;
         options.defer_last_movement = all_.move(list_.moves.back()).to != all_.goal;
         options.missing_floor = arrival_.over;
         options.geometry = collision_;
@@ -137,7 +140,34 @@ public:
             }
         };
 
+        out_.arrivals.emplace_back();
+        std::map<std::string, std::string> origins;  // each solved way's own hit point, by the way's key
+        options.debug = [this, &origins](const char* kind, const Object& fields) {
+            if (list_.debug) list_.debug(kind, fields);
+            if (std::string(kind) != "solve") return;
+            std::string branch, origin, outcome;
+            for (const auto& [name, value] : fields) {
+                if (name != "branch" && name != "origin" && name != "outcome") continue;
+                (name == "branch" ? branch : name == "origin" ? origin : outcome) = std::get<std::string>(value.data);
+            }
+            origins[branch] = origin;
+            ArrivalSolves& counts = out_.arrivals.back();
+            if (outcome == "hit") ++counts.hits;
+            if (outcome != "accepted") return;
+            counts.clear = true;
+            counts.needed = 1;
+            for (std::string at = origin; !at.empty(); at = origins[at]) ++counts.needed;
+        };
+        known_.check = list_.check_proofs, known_.smallest = list_.smallest_proofs, known_.plain = list_.plain_proofs;
+        known_.alone = list_.alone_proofs, known_.shared = list_.shared;
         const SolveResult result = solve_contact_branches(route, hooks, options, root_.get());
+        if (list_.proofs) {
+            ArrivalSolves& counts = out_.arrivals.back();
+            counts.solved = known_.solved, counts.skipped = known_.skipped, counts.at_odds = known_.at_odds;
+            counts.unproven = known_.unproven, counts.wrong = known_.wrong;
+            counts.extra = known_.extra, counts.sets = known_.sets, counts.limits = known_.limits, counts.given = known_.given;
+            counts.passed_on = known_.passed_on;
+        }
         // The loop ends as if done when a Timeout comes while it re-opens a corner.
         if (stopped_) std::rethrow_exception(stopped_);
         if (clear_) {
@@ -160,11 +190,15 @@ private:
     SolveResult solved(const Route& branch, const SolveHooks& hooks) {
         check_();
         --tries_;
+        ++out_.arrivals.back().solves;
         const std::vector<ConstraintRow> rows(branch.constraints.begin() + static_cast<std::ptrdiff_t>(own_rows_), branch.constraints.end());
         SolveResult out;
-        std::optional<Path> path = solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()), list_.aim);
+        std::optional<Path> path = solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()),
+                                                  list_.any_path ? std::nullopt : list_.aim,
+                                                  list_.proofs ? &known_ : nullptr);
         // A clear path at full strength is the answer, for the loop to check and go on repairing like any other.
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
+        if (!path) ++out_.arrivals.back().no_path;
         if (!path) return out;
         last_ = std::move(*path);
         out.status = NumericalStatus::feasible;
@@ -226,6 +260,7 @@ private:
     std::unique_ptr<ConstraintVariants> root_;
     std::int64_t first_landing_ = 0;  // the tick the first jump lands on
     std::size_t own_rows_ = 0;        // the route's rows before any repair's
+    KnownClashes known_;              // of this list from this arrival
     Path last_;                       // the path the loop checks now
     std::optional<Path> clear_;
     std::exception_ptr stopped_;  // the Timeout a solve threw: the run is out of time or work, or cancelled
@@ -237,6 +272,7 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
                          const std::function<void()>& check) {
     RepairedList out;
     int tries = list.tries;
+    if (list.shared) list.shared->of(list.moves, list.begin);  // a link for the longer lists, with or without clashes of its own
     for (const Arrival& arrival : solver.arrivals(list.begin)) {
         const std::optional<Path> first = solver.solve(list.moves, arrival, list.begin.speed);
         if (!first) continue;

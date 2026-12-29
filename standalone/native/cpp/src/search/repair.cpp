@@ -685,6 +685,9 @@ private:
         std::shared_ptr<const ConstraintVariants::State> state;  // the instance's saved state
     };
     std::optional<Node> node_;
+    // With cheapest_first: the ways of the node drawn so far, and those to solve before the queue, the next one last.
+    std::vector<Entry> drawn_, at_once_;
+    void take_up_cheapest_hit();
     bool concluded_ = false;  // a decision point expanded nothing, or the solve returned its first accepted point
     std::vector<std::pair<std::string, std::int64_t>> completed_node_metrics_;
     std::vector<std::pair<std::string, std::vector<Passage>>> choices_;  // by branch key
@@ -786,11 +789,27 @@ void RepairLoop::offer(RepairBranch branch, const std::vector<Passage>* selected
     seen_.insert(key);
     ++serial_;
     Member* member = point(branch.meta);
+    if (o_.cheapest_first && node_) {
+        drawn_.push_back(Entry{serial_, std::move(branch)});
+        return;
+    }
     heap_push(queue_, Entry{serial_, std::move(branch)});
     if (member) {
         member->status = MemberStatus::visited;
         ++member->pending;
     }
+}
+
+void RepairLoop::take_up_cheapest_hit() {
+    std::optional<std::size_t> least;
+    std::int64_t serial = 0;
+    for (std::size_t i = 0; i < hit_points_.size(); ++i) {
+        if (hit_points_[i].serial) serial = std::max(serial, *hit_points_[i].serial);
+        else if (!least || hit_points_[i].score < hit_points_[*least].score) least = i;
+    }
+    if (!least || (!queue_.empty() && queue_.front().branch.score < hit_points_[*least].score)) return;
+    hit_points_[*least].serial = serial + 1;
+    node_ = Node{*least, nullptr, nullptr};
 }
 
 bool RepairLoop::exhausted(const Family& f) const {
@@ -1707,7 +1726,8 @@ SolveResult RepairLoop::run() {
         // walks the kept candidates; a confirmation that clipped a face added a hit point, so the repair goes on.
         // Before that, a corner a later hit needs earlier is re-opened; a confirmation that left it without a clean point
         // can ask for one too.
-        if (queue_.empty() && source_exhausted_ && !node_ && !expand()) {
+        if (o_.cheapest_first && source_exhausted_ && !node_ && at_once_.empty()) take_up_cheapest_hit();
+        if (queue_.empty() && at_once_.empty() && source_exhausted_ && !node_ && (o_.cheapest_first || !expand())) {
             try {
                 if (reopen()) continue;
             } catch (const Timeout& error) {
@@ -1743,11 +1763,12 @@ SolveResult RepairLoop::run() {
             termination = Termination::deadline;
             break;
         }
-        if (node_ && queue_.empty()) {
+        if (node_ && (queue_.empty() || o_.cheapest_first)) {
             std::optional<Variant> variant;
             try {
                 variant = instance().next();
-                node_->state = std::make_shared<const ConstraintVariants::State>(node_->instance->state());
+                if (!o_.cheapest_first || !variant)  // that order never resumes, so only the finished node's counts are wanted
+                    node_->state = std::make_shared<const ConstraintVariants::State>(node_->instance->state());
             } catch (const Timeout& error) {
                 if (node_->instance)
                     node_->state = std::make_shared<const ConstraintVariants::State>(node_->instance->state());
@@ -1765,6 +1786,12 @@ SolveResult RepairLoop::run() {
                 }
                 node_.reset();
                 advance_all();
+                std::stable_sort(drawn_.begin(), drawn_.end(), entry_less);
+                for (std::size_t i = 0; i < drawn_.size(); ++i) {
+                    if (static_cast<std::int64_t>(i) < o_.ways_at_once) at_once_.insert(at_once_.begin(), std::move(drawn_[i]));
+                    else heap_push(queue_, std::move(drawn_[i]));
+                }
+                drawn_.clear();
                 continue;
             }
             // A node's variant carries the path's rows (the generator's fixed rows) and choices.
@@ -1781,7 +1808,10 @@ SolveResult RepairLoop::run() {
                                   source_key,
                                   joined(record.meta ? record.meta->turned : std::vector<TurnedSide>{}, v.turned),
                                   v.hit_rows};
-            const double score = record.score + static_cast<double>(v.score) * 1e-9;
+            double moved = 0.;  // the path's own rows hold on it already
+            if (o_.cheapest_first)
+                for (const ConstraintRow& row : v.rows) moved += std::max(0., -row_slack(row, record.positions));
+            const double score = record.score + moved + static_cast<double>(v.score) * 1e-9;
             const std::vector<Passage> selected = joined(record.selected, v.selected_passages);
             arrive(RepairBranch{score, v.rows, Yaw{record.warm_yaw}, meta, {}, {}}, selected,
                    std::optional<std::string>{source_key});
@@ -1823,7 +1853,13 @@ SolveResult RepairLoop::run() {
             termination = Termination::deadline;
             break;
         }
-        const RepairBranch popped = heap_pop(queue_).branch;
+        const auto next_way = [&] {
+            if (at_once_.empty()) return heap_pop(queue_).branch;
+            RepairBranch out = std::move(at_once_.back().branch);
+            at_once_.pop_back();
+            return out;
+        };
+        const RepairBranch popped = next_way();
         double score = popped.score;
         const std::vector<ConstraintRow>& rows = popped.rows;
         Yaw proposal_yaw = popped.warm_yaw;
