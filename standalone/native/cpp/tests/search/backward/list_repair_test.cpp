@@ -137,6 +137,27 @@ TEST(BackwardRepairTests, ARunGoesPastMissingFloorAtAnyTick) {
     EXPECT_FALSE(no_floor(*repaired.path));
 }
 
+TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
+    // Two tops of one height, 0.2 apart in player space. Some of the steps leave the first over its X- or X+ edge and come
+    // back in x on the next tick, while the feet are below both tops: only the gap lets them. Starting as far back as it
+    // can, the list meets the first top's side instead.
+    Course c(course({{"start", {0, 0, -2, 1, 1, 0}}, {"low", {0, 0, 0, 1, .5, .8}}, {"far", {0, 0, .8, 1, 1, 3}}, {"goal", {0, 0, 5, 1, 1, 7}}}, {.5, -1.}));
+    const int far = face_place(c.all, "far");
+    int steps = 0;
+    for (const int id : moves_between(c.all, c.all.start, far)) {
+        if (c.all.move(id).name != "step") continue;
+        ListRepair list{{id, test::run_tick(c.all, far)}, {c.all.start, .3}};
+        if (!c.solver.possible(list.moves, list.begin)) continue;  // whatever it hits
+        ++steps;
+        list.aim = std::array<double, 2>{0., -1.};
+        const RepairedList repaired = c.repair(list);
+        ASSERT_EQ(Verdict::clear, repaired.verdict);
+        const std::array<double, 2>& leaves = repaired.path->positions.front();
+        EXPECT_TRUE(leaves[1] > .3 && leaves[1] < .5) << leaves[0] << ' ' << leaves[1];
+    }
+    EXPECT_EQ(7, steps);
+}
+
 TEST(BackwardRepairTests, RunningOutOfTimeIsNoVerdict) {
     // Whichever solve the run's limit falls on, it passes through.
     Course c = gap_with_post(.5);
