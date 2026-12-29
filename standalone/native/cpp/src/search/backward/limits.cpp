@@ -93,16 +93,21 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
 std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check) {
     std::vector<double> out(all.places.size(), kFastest);
     std::vector<std::vector<Try>> onto = tries_onto(all, without);
+    const auto promises_less = [](const Try& a, const Try& b) { return a.promise < b.promise; };
+    for (std::vector<Try>& tries : onto) std::make_heap(tries.begin(), tries.end(), promises_less);
     for (int round = 0; round < kRounds; ++round) {
         std::vector<double> next(out.size(), 0.);
         next[static_cast<std::size_t>(all.start)] = all.player_speed;
         // The start speeds only fall from round to round, so what a try gave before is the most it can give now: the ones
-        // that promise most go first, and once none promises more than the best one gives, the rest are left.
+        // that promise most go first, and once none promises more than the best one gives, the rest are left. Few of a
+        // face's tries are taken in a round, so they are kept in a heap: those taken lie behind it until the round ends.
         for (std::size_t to = 0; to < onto.size(); ++to) {
             double& most = next[to];
-            std::stable_sort(onto[to].begin(), onto[to].end(), [](const Try& a, const Try& b) { return a.promise > b.promise; });
-            for (Try& t : onto[to]) {
-                if (t.promise <= most) break;
+            std::vector<Try>& tries = onto[to];
+            auto taken = tries.end();
+            while (taken != tries.begin() && tries.front().promise > most) {
+                std::pop_heap(tries.begin(), taken, promises_less);
+                Try& t = *--taken;
                 const double speed = out[static_cast<std::size_t>(all.move(t.move).from)];
                 if (t.from != speed) {
                     check();
@@ -110,6 +115,7 @@ std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>&
                 }
                 most = std::max(most, t.promise);
             }
+            while (taken != tries.end()) std::push_heap(tries.begin(), ++taken, promises_less);
         }
         double change = 0.;
         for (std::size_t to = 0; to < onto.size(); ++to) {
