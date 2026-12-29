@@ -252,7 +252,8 @@ special, the repair is a wall's:
   is closed. The hit is on the edge crossed by the tick before.
 - Nobody runs into such an edge, so both axes use a Z face's corner (`held_states`): stay back holds the start of every
   grounded tick, never the state the player jumps from, and going past at tick k is in front of the edge at state k and past
-  its end at k + 1. The switch window is the ticks on the ground around the hit.
+  its end at k + 1. The switch window is the ticks on the ground around the hit, and each meets the edge where it starts,
+  even when it ends past the edge's end.
 - A player who lands on a missing part, or starts there, hits that part's own top: one way off per side.
 
 `VariantInputs::open_start` is for the same research: a program that may start anywhere its reach holds gets one more
