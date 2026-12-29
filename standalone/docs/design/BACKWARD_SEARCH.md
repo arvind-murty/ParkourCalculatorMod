@@ -109,8 +109,9 @@ route can use:
   are aimed as far as the goal, from an anchor only at the faces before the one after the next, whose own rows tell as much
   from there on. All faces share an anchor's rows. Each aim ends after a number of rows; past them every further move takes
   its own ticks, so a cut only makes a tick too early. No row is made that can't be on a route within the limit, and what
-  can't comes never (`kNever`). The rows stay when moves are added and when the limit rises, but are made again once the first
-  two limits are up to date: a row through a move that hits alone, or from too fast an arrival, makes a tick too early.
+  can't comes never (`kNever`). No row goes through a move that hits alone, which would make a tick too early: a move is tried
+  the first time a possible row would. So the rows from the player's own start stay when moves are added and when the limit
+  rises. Those from an anchor are made again when the ways to arrive on it change, or the fastest of them.
 
 The first three hold for the ways there are to arrive on a place and the fastest of them, by the moves listed so far. When more
 moves bring a place a new way to arrive or a faster one, what they ruled out from it is judged again.

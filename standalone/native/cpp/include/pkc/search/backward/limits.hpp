@@ -48,6 +48,7 @@ public:
     void start_over(std::vector<double> fastest, const std::set<int>& known);
     // Forgets the runs and the moves ruled out that begin on these places: there is a new way to arrive there.
     void forget(const std::set<int>& places);
+    void rule_out(int move);
 
     // Remembers the shortest impossible run a list found impossible begins with, or ends with.
     void learn_beginning(const std::vector<int>& moves) { learn(moves, true); }
@@ -94,16 +95,18 @@ private:
 // every route within the limit has all its moves listed.
 class EarliestTicks {
 public:
-    // The moves in `all` so far are known. `impossible` may change between two calls of `make`.
-    EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check);
+    // The moves in `all` so far are known. `impossible` may change between two calls of `make`. `hits_alone` is asked about a
+    // move each time a possible row would go through it. One that hits is ruled out in `impossible`, and the row isn't kept: it
+    // would make ticks too early. Without it no move is asked about.
+    EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check,
+                  std::function<bool(int move)> hits_alone = {});
 
     void limit(std::int64_t ticks);  // kNever - 1 at first: every route
     // The moves off `place` are listed now.
     void listed(int place);
-    // There is a new or a faster way to arrive on these places: the rows from an anchor that begin there are made again.
+    // There is a new way to arrive on these places, or the fastest one is another: the rows from an anchor that begin there are
+    // made again. Those from the player's own start stay for good.
     void arrives_anew(const std::set<int>& places);
-    // Every row is made again: more moves are ruled out, which the rows so far may have, or players arrive slower.
-    void start_over();
     // Adds rows to those made before: from each anchor at most `rows` aimed at each face behind it since the last limit, and at
     // each place whose moves aren't listed. Impossible runs found on the way leave out later rows.
     void make(std::int64_t rows);
@@ -143,6 +146,7 @@ private:
     void begin_on(int anchor);
     void aim(Source& source, int anchor, int target, std::int64_t most);
     bool try_step(Source& source, int anchor, int step, std::int64_t tick);
+    bool ruled_out_now(int move);  // asks `hits_alone_`
     // The least ticks of a row the step wasn't put behind yet; kNever past the limit.
     std::int64_t waiting(const Source& source, int anchor, int step) const;
     // Whether the step may be on a route within the limit when it begins at `tick`, counted from the anchor's visit.
@@ -155,6 +159,7 @@ private:
     ListSolver& solver_;
     ImpossibleRuns& impossible_;
     std::function<void()> check_;
+    std::function<bool(int)> hits_alone_;
     std::vector<PlaceState> states_;  // each one the moves lead to
     std::map<PlaceState, int> numbers_;
     std::vector<std::vector<int>> states_on_;       // by place

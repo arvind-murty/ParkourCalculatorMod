@@ -291,19 +291,51 @@ TEST(BackwardLimitsTests, WhatCantBeOnARouteWithinTheLimitNeverComes) {
     EXPECT_FALSE(earliest.ever(c.all.goal));
 }
 
-TEST(BackwardLimitsTests, RowsMadeAgainPassNoMoveRuledOut) {
-    // The straight jump past a post always hits. Found out after rows were made with it, only new rows go round.
-    Limits c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
-    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing);
-    earliest.make(300);
-    const std::int64_t straight = earliest.at(c.all.goal);
-    const std::vector<int> jumps = moves_between(c.all, c.all.start, c.all.goal);
-    c.impossible.start_over({}, {jumps.begin(), jumps.end()});
-    earliest.start_over();
-    earliest.make(300);
-    EXPECT_GT(earliest.at(c.all.goal), straight);
-    EXPECT_LT(earliest.at(c.all.goal), kNever);
-    for (const int id : jumps) EXPECT_EQ(kNever, earliest.begins({c.all.start, 0}, id));
+TEST(BackwardLimitsTests, AMoveFoundToHitAsARowComesToItLosesNoOtherRow) {
+    // Some moves are found to hit only as a row comes to them. No tick is later than a row without them has it, and no such move
+    // ever begins. When they are judged again and hit no more, no tick is later than any row has it.
+    int came_back = 0;
+    for (const std::vector<std::string>& anchors : {std::vector<std::string>{"start", "goal"}, {"start", "high", "goal"}}) {
+        Limits c(stairs(), anchors);
+        const std::vector<std::vector<int>> rows = possible_rows(c, 24, 3000);
+        std::set<int> every_place;
+        for (int place = 0; place < static_cast<int>(c.all.places.size()); ++place) every_place.insert(place);
+        for (int part = 0; part < 4; ++part) {
+            std::set<int> hits;
+            for (int id = part; id < static_cast<int>(c.all.moves.size()); id += 4)
+                if (!c.all.move(id).run) hits.insert(id);
+            ImpossibleRuns impossible(c.all, c.solver);
+            EarliestTicks earliest(c.all, c.solver, impossible, nothing, [&](int move) { return hits.count(move) > 0; });
+            const auto none_too_late = [&] {
+                for (const std::vector<int>& row : rows) {
+                    PlaceState at{c.all.start, 0};
+                    std::int64_t tick = 0;
+                    if (std::any_of(row.begin(), row.end(), [&](int id) { return hits.count(id) > 0; })) continue;
+                    for (const int id : row) {
+                        ASSERT_LE(earliest.begins(at, id), tick) << part << ": " << in_words(c.all, row);
+                        at = {c.all.move(id).to, *anchor_after(c.all, c.all.move(id), at.reached)};
+                        tick += c.all.move(id).ticks;
+                    }
+                    ASSERT_LE(earliest.at(at), tick) << part << ": " << in_words(c.all, row);
+                }
+            };
+            earliest.make(300);
+            none_too_late();
+            std::vector<int> ruled_out;
+            for (const int id : hits)
+                if (impossible.known(id)) {
+                    ruled_out.push_back(id);
+                    for (int reached = 0; reached + 1 < static_cast<int>(anchors.size()); ++reached) EXPECT_EQ(kNever, earliest.begins({c.all.move(id).from, reached}, id));
+                }
+            hits.clear();
+            impossible.forget(every_place);
+            earliest.arrives_anew(every_place);
+            earliest.make(600);
+            none_too_late();
+            for (const int id : ruled_out) came_back += earliest.begins({c.all.move(id).from, 0}, id) < kNever;
+        }
+    }
+    EXPECT_GT(came_back, 0);
 }
 
 TEST(BackwardLimitsTests, OnlyMovesThatHitAloneAreLeftOut) {

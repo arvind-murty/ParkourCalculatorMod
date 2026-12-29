@@ -149,6 +149,11 @@ void ImpossibleRuns::forget(const std::set<int>& places) {
             if (known(id)) known_[static_cast<std::size_t>(id)] = false;
 }
 
+void ImpossibleRuns::rule_out(int move) {
+    if (known_.size() < all_.moves.size()) known_.resize(all_.moves.size(), false);  // more were listed since
+    known_[static_cast<std::size_t>(move)] = true;
+}
+
 void ImpossibleRuns::learn(const std::vector<int>& moves, bool beginning) {
     if (!learns_) return;
     for (std::size_t k = 1; k <= std::min(moves.size(), kLongestRun); ++k) {
@@ -194,8 +199,10 @@ using LeastFirst = std::priority_queue<Next, std::vector<Next>, std::greater<Nex
 
 }  // namespace
 
-EarliestTicks::EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check)
-    : all_(all), solver_(solver), impossible_(impossible), check_(std::move(check)), sources_(all.anchors.size() - 1), anchors_(all.anchors.size(), 0) {
+EarliestTicks::EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check,
+                             std::function<bool(int)> hits_alone)
+    : all_(all), solver_(solver), impossible_(impossible), check_(std::move(check)), hits_alone_(std::move(hits_alone)),
+      sources_(all.anchors.size() - 1), anchors_(all.anchors.size(), 0) {
     number({all_.start, 0});
     for (std::size_t place = 0; place < all_.places.size(); ++place)
         if (!all_.out_of[place].empty()) listed(static_cast<int>(place));
@@ -252,10 +259,6 @@ void EarliestTicks::arrives_anew(const std::set<int>& places) {
             continue;
         sources_[anchor] = no_rows();
     }
-}
-
-void EarliestTicks::start_over() {
-    for (Source& source : sources_) source = no_rows();
 }
 
 EarliestTicks::Source EarliestTicks::no_rows() const {
@@ -315,11 +318,20 @@ void EarliestTicks::begin_on(int anchor) {
         check_();
         ++solved_;
         const std::int64_t left = m.ticks - p.tick;
-        if (const std::optional<ListEnd> end = solver_.end_of({p.move}, {m.from, impossible_.fastest(m.from)}))
-            source.rows[static_cast<std::size_t>(state)][left].push_back({longer(p.move, nullptr, left), end});
-        else
+        const std::optional<ListEnd> end = solver_.end_of({p.move}, {m.from, impossible_.fastest(m.from)});
+        if (!end)
             impossible_.learn_ending({p.move});
+        else if (ruled_out_now(p.move))
+            source.passed.erase(i);  // for when the move is judged again
+        else
+            source.rows[static_cast<std::size_t>(state)][left].push_back({longer(p.move, nullptr, left), end});
     }
+}
+
+bool EarliestTicks::ruled_out_now(int move) {
+    if (!hits_alone_ || !hits_alone_(move)) return false;
+    impossible_.rule_out(move);
+    return true;
 }
 
 bool EarliestTicks::within(int anchor, int id, std::int64_t tick) const {
@@ -393,7 +405,9 @@ void EarliestTicks::aim(Source& source, int anchor, int target, std::int64_t mos
 bool EarliestTicks::try_step(Source& source, int anchor, int id, std::int64_t tick) {
     check_();
     const Step& step = steps_[static_cast<std::size_t>(id)];
-    const Row before = source.rows[static_cast<std::size_t>(step.from)][tick][source.tried[static_cast<std::size_t>(id)][tick]++];
+    if (impossible_.known(step.move)) return false;  // ruled out since the step was queued
+    std::size_t& tried = source.tried[static_cast<std::size_t>(id)][tick];
+    const Row before = source.rows[static_cast<std::size_t>(step.from)][tick][tried++];
     if (impossible_.ends_impossible(step.move, before.moves.get())) return false;
     ++solved_;
     const MoveListPtr list = longer(step.move, before.moves, tick + step.ticks);
@@ -405,6 +419,10 @@ bool EarliestTicks::try_step(Source& source, int anchor, int id, std::int64_t ti
     if (!end) end = solver_.end_of(moves, anchor ? Begin{from, impossible_.fastest(from)} : players_begin(all_));
     if (!end) {
         impossible_.learn_ending(moves);
+        return false;
+    }
+    if (ruled_out_now(step.move)) {
+        --tried;  // the row still waits for this step, for when the move is judged again
         return false;
     }
     std::int64_t& begun = source.begun[static_cast<std::size_t>(id)];

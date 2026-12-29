@@ -46,7 +46,8 @@ class Search {
 public:
     Search(const Scene& scene, MoveLister& lister, const BackwardOptions& options, const BackwardServices& services, const BackwardEvents& events)
         : scene_(scene), options_(options), services_(services), events_(events), lister_(lister), all_(lister.all()), solver_(scene_, all_),
-          impossible_(all_, solver_, options_.learn_impossible), earliest_(all_, solver_, impossible_, services_.check) {}
+          impossible_(all_, solver_, options_.learn_impossible),
+          earliest_(all_, solver_, impossible_, services_.check, [this](int move) { return hits_alone(move); }) {}
 
     BackwardResult run() {
         try {
@@ -124,17 +125,25 @@ private:
         return out;
     }
 
-    // Judges the moves by themselves, with those listed for this limit. What was ruled out from the fastest arrival on a place
-    // holds until the place gains a way to arrive or a faster one; what stays, stays.
+    // Whether the move is known to hit alone, tried now unless it was before.
+    bool hits_alone(int move) {
+        if (!options_.drop_moves_that_hit_alone) return false;
+        if (tried_alone_.size() < all_.moves.size()) tried_alone_.resize(all_.moves.size());
+        if (!tried_alone_[static_cast<std::size_t>(move)]) {
+            tried_alone_[static_cast<std::size_t>(move)] = true;
+            hits_.merge(moves_that_hit_alone(scene_, all_, {move}, solver_, services_.before_solve));
+        }
+        return hits_.count(move) > 0;
+    }
+
+    // Judges the moves by themselves, with those listed for this limit: also those the rows haven't come to yet. What was ruled
+    // out from the fastest arrival on a place holds until the place gains a way to arrive or a faster one; what stays, stays.
     void set_up() {
         const Timer timer{out_.setup_seconds};
         out_.by_place.resize(all_.places.size());
         const std::vector<bool> within = earliest_.moves_within();
-        tried_alone_.resize(all_.moves.size());
-        std::vector<int> untried;
         for (std::size_t id = 0; id < within.size(); ++id)
-            if (within[id] && !tried_alone_[id]) tried_alone_[id] = true, untried.push_back(static_cast<int>(id));
-        if (options_.drop_moves_that_hit_alone) hits_.merge(moves_that_hit_alone(scene_, all_, untried, solver_, services_.before_solve));
+            if (within[id]) hits_alone(static_cast<int>(id));
         out_.counts.moves_that_hit_alone = static_cast<std::int64_t>(hits_.size());
         std::set<int> without = hits_;
         for (std::size_t id = 0; id < within.size(); ++id)
@@ -148,7 +157,7 @@ private:
         gained_.clear();
         fastest_ = fastest;
         impossible_.start_over(std::move(fastest), hits_);
-        earliest_.start_over();
+        earliest_.arrives_anew(every_place());
         make_rows(options_.first_rows);
     }
 

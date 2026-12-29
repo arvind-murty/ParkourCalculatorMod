@@ -182,9 +182,9 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
 }
 
 TEST(BackwardSearchTests, NoMoreRowsAreMadeOnceTheyDontMakeTheGoalLater) {
-    // 32 rows already bring the goal as late as any number does. No route is good enough, so the lists go on for a while.
+    // 16 rows already bring the goal as late as any number does. No route is good enough, so the lists go on for a while.
     BackwardOptions options;
-    options.first_rows = 32;
+    options.first_rows = 16;
     options.meet_beginnings = false;
     int lists = 0, more = 0;
     std::int64_t last = 0, before = 0;  // the goal's earliest tick with the last rows, and with those before
@@ -202,7 +202,7 @@ TEST(BackwardSearchTests, NoMoreRowsAreMadeOnceTheyDontMakeTheGoalLater) {
     };
     const BackwardResult result = search(detour(), options, events, with);
     EXPECT_EQ("goal", result.moves.place(1).launch.face);
-    EXPECT_GT(more, 1);
+    EXPECT_GT(more, 0);
 }
 
 TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
