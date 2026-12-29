@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,10 +33,12 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
 // step rises from the take-off box, so the ceiling stops the step. None: no case takes off under a ceiling.
 std::optional<SceneCheck> takeoff_ceiling(const SceneGeometry& faces, const Profile& profile,
                                           const Candidate& candidate, const VerticalCheck& vertical);
+// The tops a program stands on, by state: where each landing, run tick and step starts, as its Y move comes first. A
+// grounded start stands on `start_top`.
+std::map<std::int64_t, const Face*> tops_stood_on(const SceneGeometry& faces, const Profile& profile, const std::string& start_top);
 // The first state at which a landing, a run tick or a step stands on no part of its top (SceneGeometry::missing_floor),
 // as a hit: on the low wall of the edge crossed by the tick before it when that one stood on the same top, else, for a
-// player who arrives there, on the missing part itself. `tick` is the movement hit. A grounded start stands on
-// `start_top`. None: every one has floor.
+// player who arrives there, on the missing part itself. `tick` is the movement hit. None: every one has floor.
 struct MissingFloorHit {
     std::int64_t state = 0;
     SceneCheck check;

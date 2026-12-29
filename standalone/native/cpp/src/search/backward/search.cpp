@@ -137,7 +137,7 @@ private:
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = begin;
-        wanted.aim = way_back(scene_, all_, list.state);
+        wanted.unfinished = true;
         wanted.tries = kListTries;
         if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
         RepairedList repaired = repair(wanted);

@@ -234,13 +234,11 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
     return checked;
 }
 
-std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
-                                             const std::string& start_top, const Candidate& candidate) {
-    // The tops stood on, by state: a grounded tick's Y move comes first, so floor is needed where it starts.
+std::map<std::int64_t, const Face*> tops_stood_on(const SceneGeometry& faces, const Profile& profile, const std::string& start_top) {
     std::map<std::int64_t, const Face*> stood;
     const auto on = [&](std::int64_t state, const std::optional<std::string>& name) {
         const Face* top = name ? faces.find_face(*name) : nullptr;
-        if (top && state >= 0 && state < static_cast<std::int64_t>(candidate.positions.size())) stood.emplace(state, top);
+        if (top && state >= 0) stood.emplace(state, top);
     };
     for (const ContactEvent& e : profile.contact_events)
         if (e.axis == Axis::y && e.direction == -1 && e.role == ContactRole::landing) on(e.offset, e.face);
@@ -250,8 +248,15 @@ std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const P
         if (s.after == After::top) on(s.state, s.face);
     }
     if (!profile.grounded.empty() && profile.grounded[0]) on(0, start_top);
+    return stood;
+}
+
+std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
+                                             const std::string& start_top, const Candidate& candidate) {
+    const std::map<std::int64_t, const Face*> stood = tops_stood_on(faces, profile, start_top);
     constexpr double kSlack = 1e-6;  // a solve meets its rows to less than this
     for (const auto& [state, top] : stood) {
+        if (state >= static_cast<std::int64_t>(candidate.positions.size())) break;
         const SceneGeometry::MissingFloor* missing = faces.missing_floor(top->name);
         if (!missing) continue;
         const std::array<double, 2>& at = candidate.positions[static_cast<std::size_t>(state)];
