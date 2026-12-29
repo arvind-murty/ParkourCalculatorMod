@@ -1093,15 +1093,26 @@ const SceneGeometry& RepairLoop::scene() {
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
     // Missing floor is a hit like a wall, whichever comes first. The replay can't begin where the start has none.
+    const Profile& profile = route_.profile.profile;
     const std::optional<MissingFloorHit> no_floor =
-        o_.missing_floor ? missing_floor(scene(), route_.profile.profile, *o_.missing_floor, candidate) : std::nullopt;
+        o_.missing_floor ? missing_floor(scene(), profile, *o_.missing_floor, candidate) : std::nullopt;
     if (no_floor && no_floor->state == 0) return no_floor->check;
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
-    if (no_floor && (checked.feasible || !checked.tick || *checked.tick >= no_floor->state)) return no_floor->check;
+    if (no_floor) {
+        // A step that would end over missing floor meets nothing to step onto, so the replay fails on the step's own tick,
+        // without a face. A step that ends the program has no tick after it for the hit: that failure stays the replay's.
+        const bool steps_there = no_floor->state < profile.duration &&
+                                 std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) {
+                                     const Stepping s = stepping(c);
+                                     return s.after == After::top && s.state == no_floor->state;
+                                 });
+        const std::int64_t fails = no_floor->state - (steps_there ? 1 : 0);
+        if (checked.feasible || !checked.tick || *checked.tick >= fails) return no_floor->check;
+    }
     // A step taking off under a low ceiling: the replay sees the step stopped but blames another face (the take-off top
     // or the step's side) or a rise's swept box, so the take-off check names the ceiling, unless the replay failed
     // earlier. A top or underside: never deferred.
-    if (std::optional<SceneCheck> ceiling = takeoff_ceiling(scene(), route_.profile.profile, candidate, vertical);
+    if (std::optional<SceneCheck> ceiling = takeoff_ceiling(scene(), profile, candidate, vertical);
         ceiling && (checked.feasible || (checked.tick && *ceiling->tick <= *checked.tick)))
         return *ceiling;
     if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick || !source_) return checked;
@@ -1113,7 +1124,7 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
     const Face& face = scene().face(*checked.face);
     if (face.axis == 1) return checked;
     const SwitchWindow window =
-        switch_window(face, variant_profile(route_.profile.profile), scene(), source_->envelopes(),
+        switch_window(face, variant_profile(profile), scene(), source_->envelopes(),
                       candidate.positions, plan.ticks, *checked.tick, source_->inputs().start_face);
     if (window.past_end) {
         checked.feasible = true;

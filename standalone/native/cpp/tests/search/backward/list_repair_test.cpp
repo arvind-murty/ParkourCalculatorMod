@@ -276,6 +276,34 @@ TEST(BackwardRepairTests, AListIsOnAnySideOfMissingFloorWhereItsTicksStart) {
     EXPECT_EQ(*both[0].t1 + 1, *both[1].t1);
 }
 
+TEST(BackwardRepairTests, AStepAcrossTheInsideCornerOfATopEndsOnItsFloor) {
+    // The start face is an L without floor where x and z are above 1.3. A step from it onto itself starts a tick over that
+    // corner and comes back up on either arm. The goal is `far` out in both x and z: the jump there is shortest from over
+    // the corner, and too long from the arms when the goal is far.
+    for (const double far : {3., 5.5}) {
+        const Scene scene = course({{"start", {0, 0, 0, 6, 1, 1}}, {"arm", {0, 0, 1, 1, 1, 6}}, {"goal", {far, 0, far, far + 1, 1, far + 1}}}, {4.5, .5});
+        Course c(scene, {scene_geometry(scene).start_face(scene).name, "goal"});
+        int steps = 0;
+        for (const int id : moves_between(c.all, c.all.start, c.all.start)) {
+            if (c.all.move(id).name != "step") continue;
+            ++steps;
+            ListRepair list{{id, c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+            list.unfinished = true;
+            ASSERT_TRUE(c.solver.possible(list.moves, list.begin)) << far;
+            const RepairedList repaired = c.repair(list);
+            ASSERT_EQ(far < 4. ? Verdict::clear : Verdict::hits, repaired.verdict) << far;
+            if (repaired.path) {
+                const std::array<double, 2>&from = repaired.path->positions.at(0), &to = repaired.path->positions.at(1);
+                EXPECT_GT(std::min(from[0], from[1]), 1.3);
+                EXPECT_LT(std::min(to[0], to[1]), 1.3);
+            }
+            // The step alone has no tick after it to hold a hit where it ends: no verdict, so it is kept.
+            EXPECT_EQ(Verdict::undecided, c.repair({{id}, {c.all.start, .4}}).verdict);
+        }
+        EXPECT_EQ(1, steps);
+    }
+}
+
 TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
     // Two tops of one height, 0.2 apart in player space. Some of the steps leave the first over its X- or X+ edge and come
     // back in x on the next tick, while the feet are below both tops: from in front of the second top (z 0.5) only the gap

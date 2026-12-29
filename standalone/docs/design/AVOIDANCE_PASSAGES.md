@@ -246,7 +246,10 @@ treat them as hits (`RepairOptions::missing_floor`; only the [backward search](B
 bring their own ways past it). Only the detection is special, the repair is a wall's:
 
 - Floor is needed where a grounded tick starts, since its Y move comes first. `missing_floor` (`search/repair`) finds the
-  first landing, run tick or step that starts over a missing part. It counts when it comes before the replay's own hit.
+  first landing, run tick or step that stands over a missing part. It counts when it comes before the replay's own hit.
+  A step that would end there meets nothing to step onto, so the replay fails a tick earlier, on the step's own tick and
+  without a face; that failure counts as the missing floor. Not when the step ends the program: no tick is left to hold the
+  hit, and the point is rejected without one.
 - Each edge of the top beside a missing part is a wall just above and below the top's height
   (`SceneGeometry::missing_floor`), so only feet on the top meet it: a jump passes over it. An end with no floor beyond
   is closed. The hit is on the edge crossed by the tick before.
