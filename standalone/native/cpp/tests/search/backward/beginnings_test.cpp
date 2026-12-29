@@ -111,6 +111,23 @@ TEST(BeginningsTests, OnlyRowsOfUseAreSolvedAndOnlyOnce) {
     EXPECT_GT(beginnings.solved(), first);
 }
 
+// Thousands of lists begin on the same place at the same tick.
+TEST(BeginningsTests, TheSameRequestTakesWorkOnlyOnce) {
+    Prepared c(stairs(), {"start", "goal"});
+    const Beginnings::Request request{{c.all.goal, 1}, c.earliest.at({c.all.goal, 1}) + 3};
+    int checks = 0;
+    Beginnings beginnings(c.all, c.solver, c.hits, c.earliest, [&] { ++checks; });
+    for (int i = 0; i < 3; ++i) beginnings.ask(request, request.tick - 1);
+    EXPECT_EQ(1, checks);
+    beginnings.ask(request, request.tick - 2);
+    EXPECT_EQ(2, checks);
+    beginnings.forget_requests();
+    beginnings.ask(request, request.tick - 1);
+    EXPECT_EQ(3, checks);
+    ASSERT_TRUE(beginnings.make(INT64_MAX));
+    EXPECT_FALSE(possible_answers(beginnings, request, request.tick - 1).empty());
+}
+
 TEST(BeginningsTests, WhatWasCutShortIsMadeWhenAskedAgain) {
     Prepared c(stairs(), {"start", "goal"});
     const PlaceState goal{c.all.goal, 1};
