@@ -67,8 +67,12 @@ route can use:
   and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
   air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
 - **Impossible runs of moves**, the shortest found, of at most eight moves.
-- **Earliest ticks** for each place and each move: rows of moves from the player's own start and from each anchor on, without
-  the scene. They are cut after a number of rows; a cut only makes a tick too early.
+- **Earliest ticks** for each place and each move (`EarliestTicks`): rows of moves from the player's own start and from each
+  anchor on, without the scene. They are aimed at one face after another, the nearest first: the row with the least ticks so
+  far plus the least own ticks still to go is made longer first, so a big start face doesn't use them up. From the start they
+  are aimed as far as the goal, from an anchor only at the faces before the one after the next, whose own rows tell as much
+  from there on. All faces share an anchor's rows. Each aim ends after a number of rows; past them every further move takes
+  its own ticks, so a cut only makes a tick too early.
 
 ## The search
 

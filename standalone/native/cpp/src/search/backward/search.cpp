@@ -15,8 +15,8 @@
 namespace pkc::backward {
 namespace {
 
-// The rows of EarliestTicks are made again, this many times more, once the lists judged since the last time cost as much as
-// that would: a list costs about as much as this many rows.
+// EarliestTicks gets more rows, this many times those of the last time, once the lists judged since then cost as much as that
+// would: a list costs about as much as this many rows.
 constexpr std::int64_t kMoreRows = 4, kRowsPerList = 100;
 
 enum class Finish { works, not_proven, hits, undecided, not_allowed };
@@ -93,13 +93,14 @@ private:
     void make_rows(std::int64_t rows) {
         rows_ = rows;
         judged_before_ = out_.counts.taken;
+        const std::int64_t solved = earliest_->solved();
         earliest_->make(rows);
+        last_solved_ = earliest_->solved() - solved;
         if (events_.made_rows) events_.made_rows(*earliest_, *impossible_, rows);
     }
-    // It counts work, not time, so runs repeat exactly. The player's start has five times as many rows as an anchor.
+    // It counts work, not time, so runs repeat exactly. No row left to solve the last time: more would change nothing.
     bool wants_more_rows() const {
-        const std::int64_t rows = kMoreRows * rows_, sources = static_cast<std::int64_t>(all_.anchors.size()) + 3;
-        return rows <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= rows * sources;
+        return last_solved_ && kMoreRows * rows_ <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= kMoreRows * last_solved_;
     }
     // From the goal again: the earliest ticks are later now. What became of each list holds, as it never depends on them.
     void start_over(PlaceState goal) {
@@ -249,7 +250,8 @@ private:
     std::optional<ImpossibleRuns> impossible_;
     std::optional<EarliestTicks> earliest_;
 
-    std::int64_t rows_ = 0, judged_before_ = 0;  // the rows at hand, and the lists judged when they were made
+    // The rows aimed at a face the last time, how many were solved then, and the lists judged before.
+    std::int64_t rows_ = 0, last_solved_ = 0, judged_before_ = 0;
     std::priority_queue<Waiting> queue_;
     std::int64_t serial_ = 0;
     std::map<std::pair<PlaceState, std::vector<int>>, bool> judged_;  // whether each list judged stays

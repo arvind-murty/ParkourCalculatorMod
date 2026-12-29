@@ -98,6 +98,30 @@ TEST(BackwardLimitsTests, NoEarliestTickIsLaterThanASolvedRoutes) {
     }
 }
 
+TEST(BackwardLimitsTests, ABigStartFaceHidesNothingBehindIt) {
+    // There are far more rows about the start face than are made, but the ones made are aimed at the faces behind it: each
+    // face's tick is the least of any possible row's.
+    Limits c(course({{"start", {-10, 0, -10, 2, 1, 10}}, {"low", {5.5, 0, -1, 7, 1, 1}}, {"goal", {10, 0, -1, 12, 1, 1}}}));
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing);
+    earliest.make(200);
+    const PlaceState low{face_place(c.all, "low"), 0}, goal{c.all.goal, 1};
+    std::int64_t own_ticks = kNever;
+    for (const int id : moves_between(c.all, c.all.start, low.place)) own_ticks = std::min(own_ticks, c.all.move(id).ticks);
+    EXPECT_GT(earliest.at(low), own_ticks);  // it takes a run-up
+    std::int64_t first = kNever;
+    for (const std::vector<int>& row : possible_rows(c, earliest.at(low), 100000)) {
+        std::int64_t ticks = 0;
+        for (const int id : row) ticks += c.all.move(id).ticks;
+        if (c.all.move(row.back()).to == low.place) first = std::min(first, ticks);
+    }
+    EXPECT_EQ(first, earliest.at(low));
+    // Rows are kept: once one ends on every face as soon as any can, there is nothing left to solve.
+    const std::int64_t at_goal = earliest.at(goal), solved = earliest.solved();
+    earliest.make(200);
+    EXPECT_EQ(solved, earliest.solved());
+    EXPECT_EQ(at_goal, earliest.at(goal));
+}
+
 TEST(BackwardLimitsTests, AnImpossibleRunIsLearnedFromTheWholeRowOnly) {
     // The last move alone may only say yes, so whatever is remembered is impossible as a row of its own, from the fastest
     // arrival there, and nothing shorter in it is.
