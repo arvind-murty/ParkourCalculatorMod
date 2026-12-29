@@ -25,7 +25,7 @@ struct Course {
     PlaceMoves all;
     ListSolver solver;
     explicit Course(Scene from, const std::vector<std::string>& anchors = {"start", "goal"})
-        : scene(std::move(from)), all(place_moves(scene, anchors)), solver(scene, all) {}
+        : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all) {}
 
     int jump(int from, int to) const {
         for (const int id : moves_between(all, from, to))

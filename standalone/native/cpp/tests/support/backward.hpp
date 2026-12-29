@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +34,15 @@ inline Scene course(const std::vector<std::pair<std::string, std::array<double, 
 // corner of `high` keeps its height over `low`: a corner blip, which ends on a pretend face.
 inline Scene stairs() {
     return course({{"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.5, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}}});
+}
+
+// Every place a player can get to and every move between them. The search itself only lists what a route within its limit may
+// need.
+inline backward::PlaceMoves every_move(const Scene& scene, const std::vector<std::string>& anchors, const std::function<void()>& check = [] {}) {
+    const backward::PlaceMap map(scene, anchors.front(), anchors.back(), check);
+    backward::MoveLister lister(scene, anchors, map, check);
+    for (std::size_t place = 0; place < lister.all().places.size(); ++place) lister.list(static_cast<int>(place));
+    return lister.take();
 }
 
 // The place that is face `name`.

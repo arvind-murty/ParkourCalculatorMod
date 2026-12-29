@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "pkc/numerics/tick_solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/search/backward/place_map.hpp"
 #include "pkc/spatial/cells.hpp"
 #include "pkc/spatial/surfaces.hpp"
 
@@ -47,9 +49,9 @@ struct Arrival {
 // leaves. The height counts to every bit: a move only goes on from the exact height it was made at.
 struct Place {
     Launch launch;
-    int anchor = -1;       // which of the anchors its face is; -1: none
-    int pretends = 0;      // the fewest pretend faces in a row to get here, this one included
-    std::string launched;  // the face `program` starts on
+    int anchor = -1;           // which of the anchors its face is; -1: none
+    std::int64_t to_go = 0;    // no route from here to the goal has fewer ticks (PlaceMap::to_go)
+    std::string launched;      // the face `program` starts on
     std::shared_ptr<const Program> program;  // a program that ends here, for the generator
     std::vector<Arrival> arrivals;           // run ticks first; none on the goal
 
@@ -90,7 +92,7 @@ struct Passing {
 
 struct PlaceMoves {
     std::vector<std::string> anchors;  // the first is the start face, the last the goal
-    std::vector<Place> places;         // in the order they were found
+    std::vector<Place> places;         // the start, the goal, then the others in the order they were found
     std::vector<PlaceMove> moves;      // place by place, in the generator's order: ties between rows go by it
     std::vector<std::vector<int>> into, out_of;  // the moves onto and off each place
     std::vector<std::vector<Passing>> passing;   // by the anchor passed
@@ -102,12 +104,27 @@ struct PlaceMoves {
     const Place& place(int id) const { return places[static_cast<std::size_t>(id)]; }
 };
 
-// Every place a player can get to from the start face and every move between them, each made once a place from anywhere on
-// it at any speed (choices_from_anywhere). Moves that differ in nothing but their rectangles are one move, held to the box
-// around them: the parts of the box with no floor are the repair's to go round (missing_floor). At most one pretend face
-// in a row. `scene` has its face table. `check` is asked all along and may throw to stop.
-PlaceMoves place_moves(const Scene& scene, const std::vector<std::string>& anchors,
-                       const std::function<void()>& check = [] {});
+// Makes the moves, off one place at a time, so that a large map's are only made where a route may go. A move holds from
+// anywhere on its place at any speed (choices_from_anywhere). Moves that differ in nothing but their rectangles are one move,
+// held to the box around them: the parts of the box with no floor are the repair's to go round (missing_floor).
+class MoveLister {
+public:
+    // Only the start and the goal face are places yet. `map` is the course's, from the first anchor to the last; `scene` has
+    // its face table; both outlive this. `check` is asked all along and may throw to stop.
+    MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check);
+    ~MoveLister();
+
+    // Numbers never change: new moves and places come behind the others.
+    const PlaceMoves& all() const;
+    bool listed(int place) const;  // whether its moves are made; the goal has none
+    // Makes every move off `place`, and the places they end on. Returns the places that gained a way to arrive.
+    std::set<int> list(int place);
+    PlaceMoves take();  // the moves made; nothing can be listed any more
+
+private:
+    class Maker;
+    std::unique_ptr<Maker> maker_;
+};
 
 // `scene` with the player standing on `face` at (x, z) `at`, moving at `speed`.
 Scene scene_from(const Scene& scene, const std::string& face, std::array<double, 2> at, std::array<double, 2> speed = {0., 0.});

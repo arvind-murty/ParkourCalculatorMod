@@ -1,6 +1,8 @@
 #include "pkc/search/backward/limits.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <vector>
@@ -25,8 +27,10 @@ struct Limits {
     ListSolver solver;
     ImpossibleRuns impossible;
     explicit Limits(Scene from, const std::vector<std::string>& anchors = {"start", "goal"})
-        : scene(std::move(from)), all(place_moves(scene, anchors)), solver(scene, all),
-          impossible(all, solver, fastest_arrivals(all, {}, nothing), {}) {}
+        : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all),
+          impossible(all, solver) {
+        impossible.start_over(fastest_arrivals(all, {}, nothing), {});
+    }
 };
 
 // Every row of moves from the player's start of at most `ticks` ticks that is possible, whatever it hits, in the anchors'
@@ -139,7 +143,8 @@ TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {
     Limits c(stairs());
     const int run = test::run_tick(c.all, c.all.start);
     // Standing still on the start face for one tick and then the far jump: not enough speed for the goal.
-    ImpossibleRuns known(c.all, c.solver, std::vector<double>(c.all.places.size(), 0.), {});
+    ImpossibleRuns known(c.all, c.solver);
+    known.start_over(std::vector<double>(c.all.places.size(), 0.), {});
     const std::vector<int> jumps = moves_between(c.all, face_place(c.all, "low"), c.all.goal);
     ASSERT_FALSE(jumps.empty());
     const int jump = jumps.front(), before = moves_between(c.all, c.all.start, face_place(c.all, "low")).front();
@@ -150,12 +155,111 @@ TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {
     EXPECT_TRUE(known.begins_impossible(jump, none.get()));
     EXPECT_TRUE(known.ends_impossible(jump, longer(before, none, 0).get()));
     EXPECT_FALSE(known.begins_impossible(before, none.get()));
+    // A move ruled out is one too. Both are forgotten when their place gains a way to arrive, and only then.
+    known.start_over({}, {before});
+    known.learn_beginning({jump, run});
+    EXPECT_TRUE(known.begins_impossible(before, none.get()));
+    known.forget({face_place(c.all, "high")});
+    EXPECT_TRUE(known.begins_impossible(before, none.get()));
+    known.forget({c.all.start});
+    EXPECT_FALSE(known.begins_impossible(before, none.get()));
+}
+
+TEST(BackwardLimitsTests, EveryRouteWithinTheLimitHasItsMovesListed) {
+    // Moves are listed off the places a route within the limit may use, until there is no other: whatever row gets to the goal
+    // in time, by the moves listed all at once, finds all of its own there. Few rows only list more. `far` and `off` are aside.
+    const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{
+        {"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.5, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}},
+        {"off", {-6, 0, -2, -4, 1, 2}}, {"far", {-10, 0, -2, -8, 1, 2}}};
+    std::size_t fewest = 1000;
+    int routes = 0;
+    for (const std::vector<std::string>& anchors : {std::vector<std::string>{"start", "goal"}, {"start", "high", "goal"}})
+        for (const std::int64_t rows : {3, 300}) {
+            Limits whole(course(blocks), anchors);
+            const std::vector<std::vector<int>> all_rows = possible_rows(whole, 34, 4000);
+            const PlaceMap map(whole.scene, "start", "goal", nothing);
+            MoveLister lister(whole.scene, anchors, map, nothing);
+            const PlaceMoves& all = lister.all();
+            ListSolver solver(whole.scene, all);
+            ImpossibleRuns impossible(all, solver);
+            EarliestTicks earliest(all, solver, impossible, nothing);
+            std::size_t before = 0;
+            for (const std::int64_t limit : {20, 26, 34}) {
+                earliest.limit(limit);
+                for (bool more = true; more;) {
+                    more = false;
+                    earliest.make(rows);
+                    for (int place = 0; place < static_cast<int>(all.places.size()); ++place) {
+                        if (lister.listed(place) || earliest.at(place) >= kNever) continue;
+                        const std::set<int> gained = lister.list(place);
+                        impossible.forget(gained), earliest.listed(place), earliest.arrives_anew(gained);
+                        more = true;
+                    }
+                }
+                std::set<Launch> listed;
+                for (int place = 0; place < static_cast<int>(all.places.size()); ++place)
+                    if (lister.listed(place)) listed.insert(all.place(place).launch);
+                EXPECT_GE(listed.size(), before);
+                before = listed.size();
+                fewest = std::min(fewest, before);
+                for (const std::vector<int>& row : all_rows) {
+                    std::int64_t ticks = 0;
+                    for (const int id : row) ticks += whole.all.move(id).ticks;
+                    if (whole.all.move(row.back()).to != whole.all.goal || ticks > limit) continue;
+                    ++routes;
+                    for (const int id : row)
+                        ASSERT_TRUE(listed.count(whole.all.place(whole.all.move(id).from).launch)) << limit << ": " << in_words(whole.all, row);
+                }
+            }
+        }
+    EXPECT_GT(routes, 0);
+    Limits whole(course(blocks));
+    EXPECT_LT(fewest, whole.all.places.size());
+}
+
+TEST(BackwardLimitsTests, WhatCantBeOnARouteWithinTheLimitNeverComes) {
+    Limits c(stairs());
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing);
+    earliest.make(300);
+    const std::int64_t goal = earliest.at(c.all.goal);
+    ASSERT_LT(goal, kNever);
+    const std::vector<bool> any = earliest.moves_within();
+    earliest.limit(goal);
+    earliest.make(300);
+    EXPECT_EQ(goal, earliest.at(c.all.goal));
+    const std::vector<bool> within = earliest.moves_within();
+    EXPECT_LT(std::count(within.begin(), within.end(), true), std::count(any.begin(), any.end(), true));
+    earliest.limit(goal - 1);
+    earliest.make(300);
+    EXPECT_EQ(kNever, earliest.at(c.all.goal));
+    // It may come later, unless every move onto it is ruled out.
+    EXPECT_TRUE(earliest.ever(c.all.goal));
+    const std::vector<int>& onto = c.all.into[static_cast<std::size_t>(c.all.goal)];
+    c.impossible.start_over({}, {onto.begin(), onto.end()});
+    EXPECT_FALSE(earliest.ever(c.all.goal));
+}
+
+TEST(BackwardLimitsTests, RowsMadeAgainPassNoMoveRuledOut) {
+    // The straight jump past a post always hits. Found out after rows were made with it, only new rows go round.
+    Limits c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing);
+    earliest.make(300);
+    const std::int64_t straight = earliest.at(c.all.goal);
+    const std::vector<int> jumps = moves_between(c.all, c.all.start, c.all.goal);
+    c.impossible.start_over({}, {jumps.begin(), jumps.end()});
+    earliest.start_over();
+    earliest.make(300);
+    EXPECT_GT(earliest.at(c.all.goal), straight);
+    EXPECT_LT(earliest.at(c.all.goal), kNever);
+    for (const int id : jumps) EXPECT_EQ(kNever, earliest.begins({c.all.start, 0}, id));
 }
 
 TEST(BackwardLimitsTests, OnlyMovesThatHitAloneAreLeftOut) {
     // A post across the whole way from `start` to `goal`; `aside` leads round it.
     Limits c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
-    const std::set<int> hits = moves_that_hit_alone(c.scene, c.all, c.solver, nothing);
+    std::vector<int> every(c.all.moves.size());
+    std::iota(every.begin(), every.end(), 0);
+    const std::set<int> hits = moves_that_hit_alone(c.scene, c.all, every, c.solver, nothing);
     EXPECT_TRUE(hits.count(moves_between(c.all, c.all.start, c.all.goal).front()));
     for (const int id : c.all.out_of[static_cast<std::size_t>(c.all.start)])
         if (c.all.move(id).run) EXPECT_FALSE(hits.count(id));

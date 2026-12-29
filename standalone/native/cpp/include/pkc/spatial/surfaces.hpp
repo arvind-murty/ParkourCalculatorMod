@@ -51,8 +51,9 @@ inline constexpr double kEdgeTolerance = .006;
 inline constexpr double kAirTick = .4, kJumpTick = .7, kRunTick = .5;
 
 // The same exactly, for what must not leave out a real move: the farthest a player moves in one tick on ordinary ground
-// (owner, 2026-12-28), in the air, and on the ground without a jump. Jumping every other tick gets there and no further.
-inline constexpr double kMostInAir = .407, kMostOnGround = .5004;
+// (owner, 2026-12-28), in the air, on the ground without a jump, and on a jump's own tick. Jumping every other tick gets
+// there and no further.
+inline constexpr double kMostInAir = .407, kMostOnGround = .5004, kMostInJump = .698;
 // The most speed a player arrives anywhere with: an air tick leaves the most, 0.91 of it.
 inline constexpr double kFastest = .3704;
 

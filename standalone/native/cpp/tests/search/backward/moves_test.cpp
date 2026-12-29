@@ -27,16 +27,12 @@ std::vector<const PlaceMove*> between(const PlaceMoves& all, int from, int to) {
 
 TEST(BackwardMovesTests, APretendFaceIsAPlaceOfItsOwn) {
     // Each height over a face is a place of its own beside the face, and at most one comes in a row.
-    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "goal"});
     std::set<Launch> known;
     std::set<double> heights;
     for (const Place& p : all.places) {
         EXPECT_TRUE(known.insert(p.launch).second) << p.name();
-        if (!p.pretend()) {
-            EXPECT_EQ(0, p.pretends);
-            continue;
-        }
-        EXPECT_EQ(1, p.pretends);
+        if (!p.pretend()) continue;
         EXPECT_EQ(p.launch.feet, p.program->profile.position.back());
         EXPECT_NE(p.launch.face, p.name());
         if (p.launch.face == "low") heights.insert(p.launch.feet);
@@ -48,7 +44,7 @@ TEST(BackwardMovesTests, APretendFaceIsAPlaceOfItsOwn) {
 
 TEST(BackwardMovesTests, APretendFaceIsLeftOnTheNextInput) {
     // Nothing is under the feet there, so no run tick and no move that comes back to it.
-    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "goal"});
     int off = 0;
     for (const PlaceMove& m : all.moves) {
         if (!all.place(m.from).pretend()) continue;
@@ -60,13 +56,47 @@ TEST(BackwardMovesTests, APretendFaceIsLeftOnTheNextInput) {
     EXPECT_GT(off, 0);
 }
 
+TEST(BackwardMovesTests, OnlyThePlacesAskedForHaveMoves) {
+    const Scene scene = stairs();
+    const PlaceMap map(scene, "start", "goal", [] {});
+    MoveLister lister(scene, {"start", "goal"}, map, [] {});
+    const PlaceMoves& all = lister.all();
+    ASSERT_EQ(2u, all.places.size());
+    EXPECT_FALSE(lister.listed(all.start));
+    EXPECT_TRUE(lister.listed(all.goal));  // nothing leaves it
+    const std::set<int> gained = lister.list(all.start);
+    EXPECT_TRUE(lister.listed(all.start));
+    for (std::size_t place = 0; place < all.places.size(); ++place) {
+        EXPECT_EQ(static_cast<int>(place) == all.start, !all.out_of[place].empty());
+        // Each place found has a way to arrive now, but the goal, which no move leaves.
+        EXPECT_EQ(static_cast<int>(place) != all.goal, gained.count(static_cast<int>(place)) == 1);
+        EXPECT_EQ(map.to_go(all.places[place].launch), all.places[place].to_go);
+    }
+    const std::size_t moves = all.moves.size(), places = all.places.size();
+    EXPECT_TRUE(lister.list(all.start).empty());  // made once
+    EXPECT_EQ(moves, all.moves.size());
+    // Later places and moves come behind the others, and in the end it doesn't matter in which order they were asked for.
+    const int low = face_place(all, "low");
+    EXPECT_FALSE(lister.list(low).empty());
+    EXPECT_GT(all.moves.size(), moves);
+    EXPECT_EQ(low, face_place(all, "low"));
+    for (std::size_t place = places; place-- > 0;) lister.list(static_cast<int>(place));
+    for (std::size_t place = 0; place < all.places.size(); ++place) lister.list(static_cast<int>(place));
+    const PlaceMoves whole = test::every_move(scene, {"start", "goal"});
+    EXPECT_EQ(whole.moves.size(), all.moves.size());
+    std::multiset<std::pair<Launch, std::string>> one, other;
+    for (const PlaceMove& m : all.moves) one.insert({all.place(m.from).launch, m.name});
+    for (const PlaceMove& m : whole.moves) other.insert({whole.place(m.from).launch, m.name});
+    EXPECT_EQ(other, one);
+}
+
 // The start face is an L of two overlapping rectangles: x 0 to 6 by z 0 to 1, and x 0 to 1 by z 0 to 6 (plus the half-width).
 Scene corner(double x, double z) {
     return course({{"start", {0, 0, 0, 6, 1, 1}}, {"arm", {0, 0, 1, 1, 1, 6}}, {"goal", {2, 0, 7, 4, 1, 9}}}, {x, z});
 }
 PlaceMoves corner_moves(double x, double z) {
     const Scene scene = corner(x, z);
-    return place_moves(scene, {scene_geometry(scene).start_face(scene).name, "goal"});
+    return test::every_move(scene, {scene_geometry(scene).start_face(scene).name, "goal"});
 }
 
 TEST(BackwardMovesTests, ARunTickIsOfferedInEveryRectangle) {
@@ -96,7 +126,7 @@ TEST(BackwardMovesTests, MovesAlikeButForTheirRectanglesAreOne) {
 
 TEST(BackwardMovesTests, AnAnchorPassedOnTheWayIsReached) {
     // The blip lands on `low` and ends over `high`: `low` counts as reached though the move doesn't end there.
-    const PlaceMoves all = place_moves(stairs(), {"start", "low", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "low", "goal"});
     int passes = 0;
     for (const PlaceMove& m : all.moves) {
         if (m.from != all.start || all.place(m.to).launch.face != "high" || m.visits.size() < 2) continue;
@@ -116,7 +146,7 @@ TEST(BackwardMovesTests, AnAnchorPassedOnTheWayIsReached) {
 }
 
 TEST(BackwardMovesTests, AMoveOutOfTheAnchorsOrderIsNone) {
-    const PlaceMoves all = place_moves(stairs(), {"start", "low", "high", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "low", "high", "goal"});
     const int low = face_place(all, "low"), high = face_place(all, "high");
     const std::vector<const PlaceMove*> skips = between(all, low, all.goal), back = between(all, low, all.start), on = between(all, low, high);
     ASSERT_FALSE(skips.empty());
@@ -130,7 +160,7 @@ TEST(BackwardMovesTests, AMoveOutOfTheAnchorsOrderIsNone) {
 }
 
 TEST(BackwardMovesTests, EveryArrivalGivesAStart) {
-    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "goal"});
     for (std::size_t i = 0; i < all.places.size(); ++i) {
         const Place& p = all.places[i];
         if (static_cast<int>(i) == all.goal) {
@@ -158,22 +188,22 @@ TEST(BackwardMovesTests, EveryArrivalGivesAStart) {
 
 TEST(BackwardMovesTests, ThePlayersOwnStartIsOnePlaceAndOneSpeed) {
     const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {4, 0, -2, 6, 1, 2}}};
-    const PlaceMoves still = place_moves(course(blocks, {.5, .25}), {"start", "goal"});
+    const PlaceMoves still = test::every_move(course(blocks, {.5, .25}), {"start", "goal"});
     EXPECT_EQ((Rect{.5, .25, .5, .25}), still.player_start.begin);
     EXPECT_EQ((Rect{.5, .25, .5, .25}), still.player_start.stood);
     EXPECT_EQ(0., still.player_speed);
-    const PlaceMoves moving = place_moves(course(blocks, {.5, .25}, {.1, 0.}), {"start", "goal"});
+    const PlaceMoves moving = test::every_move(course(blocks, {.5, .25}, {.1, 0.}), {"start", "goal"});
     const Arrival& own = moving.player_start;
     EXPECT_NEAR(.1, (own.begin[0] - own.stood[0]) * own.keeps, 1e-12);
     EXPECT_EQ(.1, moving.player_speed);
     // A start with speed is one more way to begin on the start face; one at rest is slower than others there.
     const std::vector<Arrival>& ways = moving.place(moving.start).arrivals;
     EXPECT_EQ(still.place(still.start).arrivals.size() + 1, ways.size());
-    EXPECT_EQ(own.stood, ways.back().stood);
+    EXPECT_EQ(1, std::count_if(ways.begin(), ways.end(), [&](const Arrival& a) { return a.stood == own.stood; }));
 }
 
 TEST(BackwardMovesTests, ARowInWordsCountsItsRunTicksTogether) {
-    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "goal"});
     const auto id_of = [&](const PlaceMove* m) { return static_cast<int>(m - all.moves.data()); };
     int run = -1, jump = -1;
     for (const PlaceMove* m : between(all, all.start, all.start))

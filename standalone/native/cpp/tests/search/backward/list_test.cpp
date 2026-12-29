@@ -24,7 +24,7 @@ TEST(BackwardListTests, ARowOfMovesIsTheSolversOwnProblem) {
     // A list is glued from moves made once per place: its pushes, frictions and limits are those of the solver's problem for
     // the same moves as one program.
     const Scene scene = stairs();
-    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    const PlaceMoves all = test::every_move(scene, {"start", "goal"});
     ListSolver solver(scene, all);
     int compared = 0;
     for (std::size_t first = 0; first < all.moves.size(); ++first)
@@ -67,7 +67,7 @@ TEST(BackwardListTests, ARowOfMovesIsTheSolversOwnProblem) {
 TEST(BackwardListTests, NoMoveGetsPastTheSpeedLimits) {
     // Every push of a move as strong as it gets and straight ahead, from the fastest arrival: no tick moves farther than its
     // limit and what is left is no faster arrival, so no row of moves gets past them either.
-    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "goal"});
     double closest = 0;
     for (const PlaceMove& m : all.moves) {
         double speed = kFastest;
@@ -88,7 +88,7 @@ TEST(BackwardListTests, AJumpIsListedAsFarAsAPlayerGets) {
     double farthest = 0, listed = 0;
     for (double gap = 3.5; gap < 5.5; gap += .02) {
         const Scene scene = course({{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {2 + gap, 0, -2, 4 + gap, 1, 2}}});
-        const PlaceMoves all = place_moves(scene, {"start", "goal"});
+        const PlaceMoves all = test::every_move(scene, {"start", "goal"});
         ListSolver solver(scene, all);
         for (const int id : moves_between(all, all.start, all.goal)) {
             if (all.move(id).name != "jump") continue;
@@ -104,7 +104,7 @@ TEST(BackwardListTests, AJumpIsListedAsFarAsAPlayerGets) {
 
 TEST(BackwardListTests, AnArrivalsTickMovesNoFartherThanAPlayerCan) {
     // A run tick leaves less than an air tick, whatever speed the place allows. The player's own start stays what it is.
-    const PlaceMoves all = place_moves(stairs(), {"start", "goal"});
+    const PlaceMoves all = test::every_move(stairs(), {"start", "goal"});
     int ground = 0, air = 0;
     for (const Place& p : all.places)
         for (const Arrival& a : p.arrivals) {
@@ -121,7 +121,7 @@ TEST(BackwardListTests, AnArrivalsTickMovesNoFartherThanAPlayerCan) {
 TEST(BackwardListTests, AMoveOnlyALandingCanStartIsPossible) {
     // No run tick ends on a pretend face, so a list from one begins behind the blip that got there, or it never would.
     const Scene scene = stairs();
-    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    const PlaceMoves all = test::every_move(scene, {"start", "goal"});
     ListSolver solver(scene, all);
     int possible = 0;
     for (std::size_t i = 0; i < all.places.size(); ++i) {
@@ -140,7 +140,7 @@ TEST(BackwardListTests, AMoveOnlyALandingCanStartIsPossible) {
 TEST(BackwardListTests, ThePlayersStartLeavesTheSolverItsRoom) {
     // Many run ticks from one exact place and speed: given as limits instead of a start, the solver gave up on such rows.
     const Scene scene = course({{"start", {-3, 0, -2, 1, 1, 2}}, {"goal", {2, 0, -2, 4, 1, 2}}});
-    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    const PlaceMoves all = test::every_move(scene, {"start", "goal"});
     ListSolver solver(scene, all);
     const int run = test::run_tick(all, all.start), jump = moves_between(all, all.start, all.goal).front();
     for (const std::size_t ticks : {0u, 1u, 12u, 24u, 40u}) {
@@ -160,7 +160,7 @@ TEST(BackwardListTests, TheStartsSpeedCounts) {
         double out = 0;
         for (double edge = 1.; edge < 7.; edge += .1) {
             const Scene scene = course({{"start", {-2, 0, -2, .1, 1, 2}}, {"goal", {edge, 0, -2, edge + 1, 1, 2}}}, {0., 0.}, {speed, 0.});
-            const PlaceMoves all = place_moves(scene, {"start", "goal"});
+            const PlaceMoves all = test::every_move(scene, {"start", "goal"});
             ListSolver solver(scene, all);
             for (const int jump : moves_between(all, all.start, all.goal))
                 if (solver.possible({jump}, players_begin(all))) out = edge;
@@ -175,7 +175,7 @@ TEST(BackwardListTests, TheStartsSpeedCounts) {
 TEST(BackwardListTests, OneMoreMoveAgreesWithTheWholeRow) {
     // A yes from the end of the shorter row is a yes for the longer one; a no says nothing.
     const Scene scene = stairs();
-    const PlaceMoves all = place_moves(scene, {"start", "goal"});
+    const PlaceMoves all = test::every_move(scene, {"start", "goal"});
     ListSolver solver(scene, all);
     int yes = 0;
     for (const int first : all.out_of[static_cast<std::size_t>(all.start)]) {

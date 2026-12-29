@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <queue>
 #include <tuple>
 
@@ -77,13 +78,14 @@ std::vector<int> moves_of(const MoveListPtr& list) {
     return out;
 }
 
-std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const std::function<void()>& check) {
+std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, const std::vector<int>& moves, ListSolver& solver,
+                                   const std::function<void()>& check) {
     std::set<int> out;
-    for (std::size_t i = 0; i < all.moves.size(); ++i) {
+    for (const int id : moves) {
         ListRepair alone;
-        alone.moves = {static_cast<int>(i)};
-        alone.begin = {all.moves[i].from, kFastest};
-        if (repair_list(scene, all, solver, alone, check).verdict == Verdict::hits) out.insert(static_cast<int>(i));
+        alone.moves = {id};
+        alone.begin = {all.move(id).from, kFastest};
+        if (repair_list(scene, all, solver, alone, check).verdict == Verdict::hits) out.insert(id);
     }
     return out;
 }
@@ -122,6 +124,20 @@ std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>&
     return out;
 }
 
+void ImpossibleRuns::start_over(std::vector<double> fastest, const std::set<int>& known) {
+    fastest_ = std::move(fastest);
+    known_.assign(all_.moves.size(), false);
+    for (const int id : known) known_[static_cast<std::size_t>(id)] = true;
+    runs_.clear();
+}
+
+void ImpossibleRuns::forget(const std::set<int>& places) {
+    for (auto it = runs_.begin(); it != runs_.end();) it = places.count(all_.move(it->front()).from) ? runs_.erase(it) : std::next(it);
+    for (const int place : places)
+        for (const int id : all_.out_of[static_cast<std::size_t>(place)])
+            if (known(id)) known_[static_cast<std::size_t>(id)] = false;
+}
+
 void ImpossibleRuns::learn(const std::vector<int>& moves, bool beginning) {
     if (!learns_) return;
     for (std::size_t k = 1; k <= std::min(moves.size(), kLongestRun); ++k) {
@@ -135,7 +151,7 @@ void ImpossibleRuns::learn(const std::vector<int>& moves, bool beginning) {
 }
 
 bool ImpossibleRuns::holds(int move, const MoveList* list, bool in_front) const {
-    if (known_.count(move)) return true;
+    if (known(move)) return true;
     std::vector<int> run{move};
     if (runs_.count(run)) return true;
     for (; list && list->move >= 0 && run.size() < kLongestRun; list = list->rest.get()) {
@@ -154,27 +170,73 @@ using LeastFirst = std::priority_queue<Next, std::vector<Next>, std::greater<Nex
 
 EarliestTicks::EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check)
     : all_(all), solver_(solver), impossible_(impossible), check_(std::move(check)), sources_(all.anchors.size() - 1), anchors_(all.anchors.size(), 0) {
-    find_steps();
+    number({all_.start, 0});
+    for (std::size_t place = 0; place < all_.places.size(); ++place)
+        if (!all_.out_of[place].empty()) listed(static_cast<int>(place));
+    listed(all_.goal);
 }
 
-void EarliestTicks::find_steps() {
-    const auto number = [&](PlaceState state) {
-        const auto [entry, fresh] = numbers_.try_emplace(state, static_cast<int>(states_.size()));
-        if (fresh) states_.push_back(state), leaving_.emplace_back(), into_.emplace_back();
-        return entry->second;
-    };
-    number({all_.start, 0});
-    for (std::size_t from = 0; from < states_.size(); ++from) {
-        const PlaceState state = states_[from];
-        for (const int id : all_.out_of[static_cast<std::size_t>(state.place)]) {
-            const std::optional<int> reached = anchor_after(all_, all_.move(id), state.reached);
-            if (!reached || impossible_.known().count(id)) continue;
-            const int to = number({all_.move(id).to, *reached}), step = static_cast<int>(steps_.size());
-            steps_.push_back({id, static_cast<int>(from), to, all_.move(id).ticks});
-            leaving_[from].push_back(step);
-            into_[static_cast<std::size_t>(to)].push_back(step);
-        }
+int EarliestTicks::number(PlaceState state) {
+    const auto [entry, fresh] = numbers_.try_emplace(state, static_cast<int>(states_.size()));
+    const int out = entry->second;
+    if (!fresh) return out;
+    states_.push_back(state), leaving_.emplace_back(), into_.emplace_back(), earliest_.push_back(kNever);
+    for (Source& source : sources_) source.rows.emplace_back(), source.beyond.push_back(kNever), source.aimed.push_back(0);
+    const auto place = static_cast<std::size_t>(state.place);
+    if (states_on_.size() <= place) states_on_.resize(place + 1), listed_.resize(place + 1);
+    states_on_[place].push_back(out);
+    if (listed_[place]) add_steps(out);
+    return out;
+}
+
+void EarliestTicks::listed(int id) {
+    const auto place = static_cast<std::size_t>(id);
+    if (states_on_.size() <= place) states_on_.resize(place + 1), listed_.resize(place + 1);
+    if (listed_[place]) return;
+    listed_[place] = true;
+    const std::vector<int> states = states_on_[place];  // a copy: a move may lead to a new state of the same place
+    for (const int state : states) add_steps(state);
+}
+
+void EarliestTicks::add_steps(int from) {
+    const PlaceState state = states_[static_cast<std::size_t>(from)];
+    for (const int id : all_.out_of[static_cast<std::size_t>(state.place)]) {
+        const PlaceMove& m = all_.move(id);
+        const std::optional<int> reached = anchor_after(all_, m, state.reached);
+        if (!reached) continue;
+        const int to = number({m.to, *reached}), step = static_cast<int>(steps_.size());  // `to` may add steps of its own first
+        steps_.push_back({id, from, to, m.ticks});
+        begins_.push_back(kNever);
+        for (Source& source : sources_) source.tried.emplace_back(), source.begun.push_back(kNever);
+        leaving_[static_cast<std::size_t>(from)].push_back(step);
+        into_[static_cast<std::size_t>(to)].push_back(step);
     }
+}
+
+void EarliestTicks::limit(std::int64_t ticks) {
+    limit_ = ticks;
+    for (Source& source : sources_) std::fill(source.aimed.begin(), source.aimed.end(), 0);
+}
+
+void EarliestTicks::arrives_anew(const std::set<int>& places) {
+    for (std::size_t anchor = 1; anchor < sources_.size(); ++anchor) {  // the player's own start is what it is
+        const std::vector<Passing>& passing = all_.passing[anchor];
+        if (std::none_of(places.begin(), places.end(), [&](int p) { return all_.place(p).anchor == static_cast<int>(anchor) && !all_.place(p).pretend(); }) &&
+            std::none_of(passing.begin(), passing.end(), [&](const Passing& p) { return places.count(all_.move(p.move).from); }))
+            continue;
+        sources_[anchor] = no_rows();
+    }
+}
+
+void EarliestTicks::start_over() {
+    for (Source& source : sources_) source = no_rows();
+}
+
+EarliestTicks::Source EarliestTicks::no_rows() const {
+    Source out;
+    out.rows.resize(states_.size()), out.beyond.assign(states_.size(), kNever), out.aimed.assign(states_.size(), 0);
+    out.tried.resize(steps_.size()), out.begun.assign(steps_.size(), kNever);
+    return out;
 }
 
 int EarliestTicks::number_of(PlaceState state) const {
@@ -187,35 +249,43 @@ void EarliestTicks::make(std::int64_t rows) {
     combine(0);
     for (int anchor = 0; anchor < static_cast<int>(sources_.size()); ++anchor) {
         Source& source = sources_[static_cast<std::size_t>(anchor)];
-        if (source.rows.empty()) begin_on(anchor);
+        if (anchors_[static_cast<std::size_t>(anchor)] >= kNever) break;  // no route within the limit gets there
+        begin_on(anchor);
         // The faces before the anchor after the next: from there on the next one's own rows tell as much. But from the player's
         // start as far as the goal, as it is one exact place. The nearest first: rows made for one face are there for those
-        // behind it.
+        // behind it. Pretend faces take their ticks from where the rows stop, but whether one's moves are worth listing is worth
+        // rows of its own.
         std::vector<Next> targets;
         for (std::size_t s = 0; s < states_.size(); ++s) {
-            const int reached = states_[s].reached;
-            if (reached >= anchor && (!anchor || reached <= anchor + 1) && !all_.place(states_[s].place).pretend() && earliest_[s] < kNever)
+            const int reached = states_[s].reached, place = states_[s].place;
+            if (reached >= anchor && (!anchor || reached <= anchor + 1) && earliest_[s] < kNever &&
+                (!all_.place(place).pretend() || !listed_[static_cast<std::size_t>(place)]))
                 targets.push_back({earliest_[s], static_cast<int>(s)});
         }
         std::sort(targets.begin(), targets.end());
-        for (const auto& [tick, target] : targets) aim(source, anchor, target, rows);
-        look_beyond(source);
+        for (const auto& [tick, target] : targets) {
+            std::int64_t& aimed = source.aimed[static_cast<std::size_t>(target)];
+            const std::int64_t before = solved_;
+            if (aimed < rows) aim(source, anchor, target, rows - aimed);
+            aimed += solved_ - before;
+        }
+        look_beyond(source, anchor);
         combine(anchor + 1);
     }
 }
 
-// The rows that stand on the anchor, or visit it on the way from any start on the place that move leaves.
+// The rows that stand on the anchor, or visit it on the way from any start on the place that move leaves; those it doesn't
+// have yet.
 void EarliestTicks::begin_on(int anchor) {
     Source& source = sources_[static_cast<std::size_t>(anchor)];
-    source.rows.resize(states_.size());
-    source.tried.resize(steps_.size());
-    source.begun.assign(steps_.size(), kNever);
     for (std::size_t s = 0; s < states_.size(); ++s)
-        if (const Place& p = all_.place(states_[s].place); p.anchor == anchor && !p.pretend()) source.rows[s][0].push_back({});
-    for (const Passing& p : all_.passing[static_cast<std::size_t>(anchor)]) {
+        if (const Place& p = all_.place(states_[s].place); p.anchor == anchor && !p.pretend() && !source.rows[s].count(0)) source.rows[s][0].push_back({});
+    const std::vector<Passing>& passing = all_.passing[static_cast<std::size_t>(anchor)];
+    for (std::size_t i = 0; i < passing.size(); ++i) {
+        const Passing& p = passing[i];
         const PlaceMove& m = all_.move(p.move);
         const int state = number_of({m.to, p.after});
-        if (state < 0 || impossible_.ends_impossible(p.move, nullptr)) continue;
+        if (state < 0 || impossible_.known(p.move) || !source.passed.insert(i).second || impossible_.ends_impossible(p.move, nullptr)) continue;
         check_();
         ++solved_;
         const std::int64_t left = m.ticks - p.tick;
@@ -226,11 +296,17 @@ void EarliestTicks::begin_on(int anchor) {
     }
 }
 
-std::int64_t EarliestTicks::waiting(const Source& source, int step) const {
+bool EarliestTicks::within(int anchor, int id, std::int64_t tick) const {
+    const Step& step = steps_[static_cast<std::size_t>(id)];
+    return anchors_[static_cast<std::size_t>(anchor)] + tick + step.ticks + all_.place(states_[static_cast<std::size_t>(step.to)].place).to_go <= limit_;
+}
+
+std::int64_t EarliestTicks::waiting(const Source& source, int anchor, int step) const {
+    if (impossible_.known(steps_[static_cast<std::size_t>(step)].move)) return kNever;
     const auto& tried = source.tried[static_cast<std::size_t>(step)];
     for (const auto& [tick, rows] : source.rows[static_cast<std::size_t>(steps_[static_cast<std::size_t>(step)].from)]) {
         const auto count = tried.find(tick);
-        if (count == tried.end() || count->second < rows.size()) return tick;
+        if (count == tried.end() || count->second < rows.size()) return within(anchor, step, tick) ? tick : kNever;
     }
     return kNever;
 }
@@ -246,6 +322,7 @@ void EarliestTicks::aim(Source& source, int anchor, int target, std::int64_t mos
         if (ticks > to_go[static_cast<std::size_t>(state)]) continue;
         for (const int id : into_[static_cast<std::size_t>(state)]) {
             const Step& step = steps_[static_cast<std::size_t>(id)];
+            if (impossible_.known(step.move)) continue;
             std::int64_t& before = to_go[static_cast<std::size_t>(step.from)];
             if (ticks + step.ticks < before) near.push({before = ticks + step.ticks, step.from});
         }
@@ -258,9 +335,13 @@ void EarliestTicks::aim(Source& source, int anchor, int target, std::int64_t mos
     };
     std::priority_queue<Open> open;
     std::vector<std::int64_t> queued(steps_.size(), kNever);  // each step has one entry that counts
+    // A row that gets to the target too late for the goal is no use either.
+    const std::int64_t latest = limit_ - anchors_[static_cast<std::size_t>(anchor)] - all_.place(states_[static_cast<std::size_t>(target)].place).to_go;
     const auto queue = [&](int id) {
         const Step& step = steps_[static_cast<std::size_t>(id)];
-        const std::int64_t left = to_go[static_cast<std::size_t>(step.to)], tick = left < kNever ? waiting(source, id) : kNever;
+        const std::int64_t left = to_go[static_cast<std::size_t>(step.to)];
+        std::int64_t tick = left < kNever ? waiting(source, anchor, id) : kNever;
+        if (tick + step.ticks + left > latest) tick = kNever;
         if (tick == queued[static_cast<std::size_t>(id)]) return;
         queued[static_cast<std::size_t>(id)] = tick;
         if (tick < kNever) open.push({tick + step.ticks + left, tick, id});
@@ -307,11 +388,11 @@ bool EarliestTicks::try_step(Source& source, int anchor, int id, std::int64_t ti
 }
 
 // Past where the rows stopped: from those a step wasn't put behind yet, every further move takes at least its own ticks.
-void EarliestTicks::look_beyond(Source& source) const {
+void EarliestTicks::look_beyond(Source& source, int anchor) const {
     source.beyond.assign(states_.size(), kNever);
     LeastFirst further;
     for (std::size_t id = 0; id < steps_.size(); ++id)
-        if (const std::int64_t tick = waiting(source, static_cast<int>(id)); tick < kNever) further.push({tick + steps_[id].ticks, steps_[id].to});
+        if (const std::int64_t tick = waiting(source, anchor, static_cast<int>(id)); tick < kNever) further.push({tick + steps_[id].ticks, steps_[id].to});
     while (!further.empty()) {
         const auto [ticks, state] = further.top();
         further.pop();
@@ -319,7 +400,7 @@ void EarliestTicks::look_beyond(Source& source) const {
         source.beyond[static_cast<std::size_t>(state)] = ticks;
         for (const int id : leaving_[static_cast<std::size_t>(state)]) {
             const Step& step = steps_[static_cast<std::size_t>(id)];
-            further.push({ticks + step.ticks, step.to});
+            if (!impossible_.known(step.move) && within(anchor, id, ticks)) further.push({ticks + step.ticks, step.to});
         }
     }
 }
@@ -330,9 +411,10 @@ void EarliestTicks::combine(int sources) {
     // From each anchor passed by then: `tick_of` its rows.
     const auto from_anchors = [&](std::int64_t tick, int reached, const auto& tick_of) {
         for (int r = 0; r < sources && r <= reached; ++r)
-            tick = std::max(tick, std::min(kNever, anchors_[static_cast<std::size_t>(r)] + tick_of(sources_[static_cast<std::size_t>(r)])));
+            tick = std::max(tick, std::min(kNever, anchors_[static_cast<std::size_t>(r)] + tick_of(sources_[static_cast<std::size_t>(r)], r)));
         return tick;
     };
+    const auto to_go = [&](int state) { return all_.place(states_[static_cast<std::size_t>(state)].place).to_go; };
     earliest_.assign(states_.size(), kNever);
     begins_.assign(steps_.size(), kNever);
     std::vector<bool> known(states_.size(), false);
@@ -346,17 +428,19 @@ void EarliestTicks::combine(int sources) {
         if (known[s]) continue;
         known[s] = true;
         const int reached = states_[s].reached;
-        earliest_[s] = from_anchors(arrives, reached, [&](const Source& source) {
+        const std::int64_t there = from_anchors(arrives, reached, [&](const Source& source, int) {
             return std::min(source.rows[s].empty() ? kNever : source.rows[s].begin()->first, source.beyond[s]);
         });
-        if (earliest_[s] >= kNever) continue;
+        if (there + to_go(state) > limit_) continue;
+        earliest_[s] = there;
         for (const int id : leaving_[s]) {
             const Step& step = steps_[static_cast<std::size_t>(id)];
-            std::int64_t& begins = begins_[static_cast<std::size_t>(id)];
-            begins = from_anchors(earliest_[s], reached, [&](const Source& source) {
-                return std::min({source.begun[static_cast<std::size_t>(id)], waiting(source, id), source.beyond[s]});
+            if (impossible_.known(step.move)) continue;
+            const std::int64_t begins = from_anchors(there, reached, [&](const Source& source, int anchor) {
+                return std::min({source.begun[static_cast<std::size_t>(id)], waiting(source, anchor, id), source.beyond[s]});
             });
-            if (begins >= kNever) continue;
+            if (begins + step.ticks + to_go(step.to) > limit_) continue;
+            begins_[static_cast<std::size_t>(id)] = begins;
             next.push({begins + step.ticks, step.to});
             for (const PlaceVisit& v : all_.move(step.move).visits)
                 if (v.anchor > reached) visited[static_cast<std::size_t>(v.anchor)] = std::min(visited[static_cast<std::size_t>(v.anchor)], begins + v.tick);
@@ -368,6 +452,38 @@ void EarliestTicks::combine(int sources) {
 std::int64_t EarliestTicks::at(PlaceState state) const {
     const int s = number_of(state);
     return s < 0 ? kNever : earliest_[static_cast<std::size_t>(s)];
+}
+
+std::int64_t EarliestTicks::at(int place) const {
+    std::int64_t out = kNever;
+    if (static_cast<std::size_t>(place) < states_on_.size())
+        for (const int s : states_on_[static_cast<std::size_t>(place)]) out = std::min(out, earliest_[static_cast<std::size_t>(s)]);
+    return out;
+}
+
+bool EarliestTicks::ever(int place) const {
+    std::vector<bool> seen(states_.size(), false);
+    std::vector<int> states{0};  // the player's start
+    seen[0] = true;
+    while (!states.empty()) {
+        const int state = states.back();
+        states.pop_back();
+        if (states_[static_cast<std::size_t>(state)].place == place) return true;
+        for (const int id : leaving_[static_cast<std::size_t>(state)]) {
+            const Step& step = steps_[static_cast<std::size_t>(id)];
+            if (seen[static_cast<std::size_t>(step.to)] || impossible_.known(step.move)) continue;
+            seen[static_cast<std::size_t>(step.to)] = true;
+            states.push_back(step.to);
+        }
+    }
+    return false;
+}
+
+std::vector<bool> EarliestTicks::moves_within() const {
+    std::vector<bool> out(all_.moves.size(), false);
+    for (std::size_t id = 0; id < steps_.size(); ++id)
+        if (begins_[id] < kNever) out[static_cast<std::size_t>(steps_[id].move)] = true;
+    return out;
 }
 
 std::int64_t EarliestTicks::begins(PlaceState state, int move) const {

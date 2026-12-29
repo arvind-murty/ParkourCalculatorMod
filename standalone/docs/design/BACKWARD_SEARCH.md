@@ -7,11 +7,18 @@ fallback").
 
 ## Places and moves
 
-`backward/moves` makes everything the search works with, once per course.
+`backward/moves` makes everything the search works with, each move once, off one place at a time (`MoveLister`): a large map has
+hundreds of thousands of moves, nearly all where no route within reason goes. [Within a limit](#within-a-limit) says which
+places get theirs.
 
+- **The map** (`backward/place_map`) comes first: every place there is, and the fewest ticks from it to the goal, without a
+  move. `TransferTargets` (`movement/transfer_targets`) gives the targets of a place's transfer table with their fewest
+  ticks, asking only whether the rectangles a move would stand in are in reach of one another. No move the table gives is
+  missing there or takes fewer ticks. Where the distance to the goal takes longer, at a jump tick and an air tick in turn
+  (0.5525 blocks a tick, with a block to spare), that counts: running across a face takes no tick by the moves alone.
 - **A place** is a face, or a pretend face at one height (`Launch`). The height counts to every bit, since a move only goes
   on from the exact height it was made at. A pretend face is left on the next input, and at most one comes in a row
-  (owner, 2026-12-26).
+  (owner, 2026-12-26): a move from one to another counts only when some real face leads to that other as well.
 - **Moves come from the launch's transfer table**, once per place, by `choices_from_anywhere` (`movement/generation`). They
   have to hold from anywhere on the place at any speed, so there is no reachability gate. They are what the open generators
   give in every rectangle of the face, standing there and one run tick later. The table limits each move to what one
@@ -29,8 +36,19 @@ fallback").
 - **Anchors** must be reached in their order. One passed on the way counts as reached, also from a pretend face over it. A
   move that skips one, or visits one already left, is no move from that state.
 
-The order of places and moves is part of the contract, as ties between rows go by it: places in the order they are found,
-those with the fewest pretend faces first; a place's moves in the generator's order.
+The order of places and moves is part of the contract, as ties between rows go by it: the start, the goal, then places in the
+order they are found; a place's moves in the generator's order. Later ones come behind, so a number never changes.
+
+### Within a limit
+
+The search looks for a route of at most so many ticks, and only what such a route could use gets its moves. A place is within
+the limit when its earliest tick ([Limits](#limits)) and the map's ticks to go from it are no more than the limit together.
+Rows are aimed at every place found that has no moves yet, those still within the limit get theirs, and this goes on until
+none is left.
+
+**Nothing is lost:** take a route within the limit and the first place on it whose moves aren't listed. Everything before it
+is listed, so the route's beginning is among the rows or past them, and the tick known for that place is no later than the
+route's. The route goes on for at least the ticks to go. So the place is within the limit and gets its moves.
 
 ## Lists
 
@@ -74,13 +92,23 @@ route can use:
   far plus the least own ticks still to go is made longer first, so a big start face doesn't use them up. From the start they
   are aimed as far as the goal, from an anchor only at the faces before the one after the next, whose own rows tell as much
   from there on. All faces share an anchor's rows. Each aim ends after a number of rows; past them every further move takes
-  its own ticks, so a cut only makes a tick too early.
+  its own ticks, so a cut only makes a tick too early. No row is made that can't be on a route within the limit, and what
+  can't comes never (`kNever`). The rows stay when moves are added and when the limit rises, but are made again once the first
+  two limits are up to date: a row through a move that hits alone, or from too fast an arrival, makes a tick too early.
+
+The first three hold for the ways there are to arrive on a place and the fastest of them, by the moves listed so far. When more
+moves bring a place a new way to arrive or a faster one, what they ruled out from it is judged again.
 
 ## The search
 
 `backward/search` takes the lists that end on the goal by the least total they could still have: their own ticks plus the
 earliest tick their first move can begin. It puts moves in front of those that stay.
 
+- **The limit rises by itself.** It starts at the ticks to go from the start by the map. Once every list within it is judged
+  and no route works, it goes up by 4 (`kLimitStep`): the moves a longer route could use are added, the limits above are
+  brought up to date, and the lists are taken from the goal again. A list that stays, stays, and one ruled out is judged again
+  only as [above](#limits). The search ends without a route when no list could go on within a greater limit and no place is
+  left without its moves.
 - A list makes only the longer lists of the total at hand and comes back for the next total, so few lists wait.
 - **A list's verdict never depends on the earliest ticks**, only on the list, its place and the fastest arrival there. So
   verdicts are kept when the search makes more rows for later ticks and starts over from the goal.
@@ -108,7 +136,7 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
 - **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`).
 - **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
-  through one can be missed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+  through one can be missed, or its moves never listed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 
 So the answer isn't a proof.
 
@@ -125,7 +153,7 @@ replay (`replay_witness`) checks as a forward one.
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
   solves of the limits aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
-  `totalTicks` was judged. Time and cancelling stop it while it lists the moves too; then it has none.
+  `totalTicks` was judged. Time and cancelling stop it while it makes the map too; then it has no moves.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).
 - **Refused with it:** `--resume`, `--save-progress`, `--records` and `--debug`. The search keeps no state to go on from.
 - [What its report holds](../RESULTS_AND_DEBUGGING.md#backward-reports).

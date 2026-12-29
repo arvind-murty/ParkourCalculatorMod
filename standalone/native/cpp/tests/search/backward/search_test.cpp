@@ -49,7 +49,7 @@ TEST(BackwardSearchTests, TheFirstRouteThatWorksHasTheFewestTicks) {
         ASSERT_TRUE(result.route);
         EXPECT_EQ(result.route->ticks, result.route->program.profile.duration);
         EXPECT_TRUE(result.open.empty());
-        const PlaceMoves all = place_moves(scene, {"start", "goal"});
+        const PlaceMoves all = test::every_move(scene, {"start", "goal"});
         ListSolver solver(scene, all);
         struct Row {
             std::vector<int> moves;
@@ -90,20 +90,53 @@ TEST(BackwardSearchTests, EveryLimitOffGivesTheSameTicks) {
     }
 }
 
-TEST(BackwardSearchTests, MoreRowsJudgeNoListAgain) {
-    // With hardly any rows at first the earliest ticks are far too early, so the search starts over with more on the way.
+TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt) {
+    // With hardly any rows at first the earliest ticks are far too early, so the search starts over with more on the way, and
+    // it does for each greater limit. A list that stays, stays. One ruled out may only be judged again within a greater limit,
+    // as more moves may bring a new or a faster way to begin it.
     BackwardOptions few;
     few.first_rows = 1;
-    int made = 0;
-    std::set<std::pair<PlaceState, std::vector<int>>> judged;
+    int more = 0, limits = 0, again = 0;
+    std::set<std::pair<PlaceState, std::vector<int>>> stays, out, whole;
     BackwardEvents events;
-    events.made_rows = [&](const EarliestTicks&, const ImpossibleRuns&, std::int64_t) { ++made; };
+    events.made_rows = [&](const EarliestTicks&, const ImpossibleRuns&, std::int64_t rows) {
+        if (rows > few.first_rows) ++more;
+        else ++limits, again += static_cast<int>(out.size()), out.clear();
+    };
     events.judged = [&](PlaceState state, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
-        if (verdict.rfind("whole", 0) != 0) EXPECT_TRUE(judged.insert({state, moves}).second);
+        const std::pair<PlaceState, std::vector<int>> list{state, moves};
+        if (verdict.rfind("whole", 0) == 0) {
+            EXPECT_TRUE(whole.insert(list).second);
+            return;
+        }
+        EXPECT_FALSE(stays.count(list));
+        EXPECT_TRUE((verdict == "clear" || verdict == "undecided" ? stays : out).insert(list).second);
     };
     const BackwardResult result = search(detour(), few, events);
-    EXPECT_GT(made, 1);
+    EXPECT_GT(more, 0);
+    EXPECT_GT(limits, 1);
+    EXPECT_GT(again, 0);
     EXPECT_EQ(search(detour()).route.value().ticks, result.route.value().ticks);
+}
+
+TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
+    // The way behind the start leads on and on, but it is out of the way of any route of so few ticks.
+    std::vector<std::pair<std::string, std::array<double, 6>>> blocks{
+        {"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.5, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}}};
+    const std::int64_t ticks = search(course(blocks)).route.value().ticks;
+    for (int i = 0; i < 4; ++i) blocks.push_back({"behind" + std::to_string(i), {-7. - 4 * i, 0, -2, -5. - 4 * i, 1, 2}});
+    const Scene scene = course(blocks);
+    const BackwardResult result = search(scene);
+    EXPECT_EQ(ticks, result.route.value().ticks);
+    const auto off = [&](const PlaceMoves& all, const std::string& face) {
+        std::size_t moves = 0;
+        for (std::size_t place = 0; place < all.places.size(); ++place)
+            if (all.places[place].launch.face == face) moves += all.out_of[place].size();
+        return moves;
+    };
+    EXPECT_GT(off(test::every_move(scene, {"start", "goal"}), "behind3"), 0u);
+    EXPECT_EQ(0u, off(result.moves, "behind3"));
+    EXPECT_GT(off(result.moves, "low"), 0u);
 }
 
 TEST(BackwardSearchTests, ARouteNotProvenDoesNotEndTheSearch) {
@@ -159,7 +192,8 @@ TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
     // Wherever the run's limit falls: while the moves are listed, in the rest of the setup, while a list is repaired or
     // between two of them. It gives back what it had.
     int asked = 0, listing = 0;
-    place_moves(detour(), {"start", "goal"}, [&] { ++listing; });
+    const Scene scene = detour();
+    PlaceMap(scene, "start", "goal", [&] { ++listing; });  // nothing is listed before it
     ASSERT_GT(listing, 1);
     BackwardServices counting = services();
     counting.check = counting.before_solve = [&] { ++asked; };
