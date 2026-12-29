@@ -147,8 +147,11 @@ private:
         const Rect& r = geometry_.face(here.launched).regions.front();
         const Scene scene = scene_from(scene_, here.launched, {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2});
         const AnchorScene anchors(scene);
+        // The player's own start is as fast as the course says.
+        const std::array<double, 3>& start = scene_.initial.velocity;
+        const double fastest = here.launch.face == out_.anchors.front() ? std::max(kFastest, std::hypot(start[0], start[2])) : kFastest;
         std::vector<Made> made;
-        for (MovementChoice& choice : choices_from_anywhere(scene, here.launch, check_)) {
+        for (MovementChoice& choice : choices_from_anywhere(scene, here.launch, fastest, check_)) {
             std::optional<Program> program = append_choice(*here.program, choice);
             if (!program || !program->profile.grounded.back()) continue;
             const std::optional<Launch> to = end_of(anchors, *program, here);

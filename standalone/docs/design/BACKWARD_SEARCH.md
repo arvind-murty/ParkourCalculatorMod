@@ -14,8 +14,10 @@ fallback").
   (owner, 2026-12-26).
 - **Moves come from the launch's transfer table**, once per place, by `choices_from_anywhere` (`movement/generation`). They
   have to hold from anywhere on the place at any speed, so there is no reachability gate. They are what the open generators
-  give in every rectangle of the face, standing there and one run tick later. The table still limits each move to what one
-  flight can reach.
+  give in every rectangle of the face, standing there and one run tick later. The table limits each move to what one
+  flight can reach between the two faces. Its rectangles count only when a player gets from the launch face to each of
+  them, and from one to the next, in the ticks between: at the fastest anyone arrives, pushing as hard as they can
+  straight ahead, on ordinary ground (`Travel`, with 0.01 to spare). That leaves out only what is impossible.
 - **Moves that differ in nothing but their rectangles are one move**, held to the box around them. The parts of the box
   with no floor are the repair's to go round, like a wall. So a row of moves that is impossible with the box is impossible.
   Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.
@@ -91,10 +93,10 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   `BackwardCounts::hits_with_ticks_left_out` counts the lists dropped with ticks left out.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
-  none of the others is in reach. Without the gate all are in reach, so a launch rectangle with a forward or side edge never
-  gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost that steps up again on its
-  landing. The label ignores how long the fall is, so a long one that comes back past the face is left out. Kept as it is
-  (owner, 2026-12-28).
+  none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
+  launch rectangle seldom gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost
+  that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
+  is left out. Kept as it is (owner, 2026-12-28).
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
@@ -117,7 +119,7 @@ replay (`replay_witness`) checks as a forward one.
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
   solves of the limits aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
-  `totalTicks` was judged.
+  `totalTicks` was judged. Time and cancelling stop it while it lists the moves too; then it has none.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).
 - **Refused with it:** `--resume`, `--save-progress`, `--records` and `--debug`. The search keeps no state to go on from.
 - [What its report holds](../RESULTS_AND_DEBUGGING.md#backward-reports).

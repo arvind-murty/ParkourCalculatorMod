@@ -17,11 +17,6 @@
 
 namespace pkc::backward {
 
-// The farthest a player moves in one tick on ordinary ground (owner, 2026-12-28): in the air, and on the ground without a
-// jump. Jumping every other tick gets there and no further. An air tick leaves the most speed, 0.91 of it.
-inline constexpr double kMostInAir = .407, kMostOnGround = .5004;
-// The most speed a player arrives anywhere with.
-inline constexpr double kFastest = .3704;
 // The farthest an arrival's tick moves when it leaves at most `speed`. The player's own start is what it is.
 double most_moved(const Arrival& arrival, double speed);
 

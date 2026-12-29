@@ -201,7 +201,12 @@ std::map<std::int64_t, std::vector<ConstraintRow>> held_by_state(const std::vect
 
 HeldRegions held_regions(const std::vector<ConstraintRow>& rows) {
     HeldRegions out;
-    for (const auto& [state, at] : held_by_state(rows)) out.push_back({state, rows_region(at)});
+    for (const ConstraintRow& row : rows) {  // not held_by_state: the transfer table asks this of every variant
+        if (!held_alone(row)) continue;
+        auto at = std::find_if(out.begin(), out.end(), [&](const auto& held) { return held.first == *row.t1; });
+        if (at == out.end()) at = out.insert(at, {*row.t1, kUnbounded});
+        narrow(at->second, row);
+    }
     return out;
 }
 

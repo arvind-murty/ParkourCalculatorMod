@@ -50,6 +50,12 @@ inline constexpr double kEdgeTolerance = .006;
 // The per-tick horizontal speed limits the user gave: an air tick, a jump tick, a run tick.
 inline constexpr double kAirTick = .4, kJumpTick = .7, kRunTick = .5;
 
+// The same exactly, for what must not leave out a real move: the farthest a player moves in one tick on ordinary ground
+// (owner, 2026-12-28), in the air, and on the ground without a jump. Jumping every other tick gets there and no further.
+inline constexpr double kMostInAir = .407, kMostOnGround = .5004;
+// The most speed a player arrives anywhere with: an air tick leaves the most, 0.91 of it.
+inline constexpr double kFastest = .3704;
+
 struct Face;
 
 // One straight piece of the boundary of a top or underside's cover, facing ±x or ±z: the line `coordinate` on `axis`
@@ -110,8 +116,9 @@ enum class Takeoff { jump, walk_off };
 // air tick it stands for is the landing that ended the prefix. Airtime counts every input from the jump input or the
 // walk-off input (grounded, so it moves as a run tick, but already falling) through the landing input.
 double reach_radius(Takeoff takeoff, std::int64_t airtime);
-// The least horizontal distance between two sets of horizontal rectangles [x0, z0, x1, z1] (infinite when either is
-// empty): the face table's measure of reach between faces.
+// The horizontal distance between two horizontal rectangles [x0, z0, x1, z1], 0 when they meet, and the least between two
+// sets of them (infinite when either is empty): the face table's measure of reach between faces.
+double apart(const Region& a, const Region& b);
 double gap(const std::vector<Region>& a, const std::vector<Region>& b);
 // Whether `face`'s cover lies within reach_radius(takeoff, airtime) of the `launch` top's regions (never for a launch
 // too narrow to stand in): the face table's test, which the transfer table applies to each of its landings.

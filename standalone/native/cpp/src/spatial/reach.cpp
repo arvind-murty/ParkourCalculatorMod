@@ -36,12 +36,14 @@ double bottom(const Face& f) {
 
 }  // namespace
 
+double apart(const Region& a, const Region& b) {
+    return std::hypot(std::max({0., b[0] - a[2], a[0] - b[2]}), std::max({0., b[1] - a[3], a[1] - b[3]}));
+}
+
 double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
     double least = std::numeric_limits<double>::infinity();
     for (const auto& p : a)
-        for (const auto& q : b)
-            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
-                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
+        for (const auto& q : b) least = std::min(least, apart(p, q));
     return least;
 }
 

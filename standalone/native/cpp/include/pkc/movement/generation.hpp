@@ -107,10 +107,11 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
 // generation order. A context checkBudget that throws stops it. Throws without a gate unless the context says any_start.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
-// Every move off `launch`, at rest on it, from anywhere on it at any speed, for the backward search: what the open
-// generators give in each of its rectangles, standing there and after a run tick, but moves that differ in nothing but
-// their rectangles are one, held to the box around them. `check` is asked all along and may throw to stop.
-std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Launch& launch,
+// Every move off `launch`, at rest on it, from anywhere on it at any speed up to `fastest`, for the backward search: what
+// the open generators give in each of its rectangles, standing there and after a run tick, but moves that differ in
+// nothing but their rectangles are one, held to the box around them. Only rectangles a player gets between in time count,
+// from the launch on, at the most they can move on ordinary ground. `check` is asked all along and may throw to stop.
+std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Launch& launch, double fastest,
                                                   const std::function<void()>& check);
 
 }  // namespace pkc

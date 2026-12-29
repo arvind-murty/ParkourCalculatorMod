@@ -82,6 +82,26 @@ TEST(BackwardListTests, NoMoveGetsPastTheSpeedLimits) {
     EXPECT_GT(closest, kFastest - 1e-3);  // a jump of two ticks gets there
 }
 
+TEST(BackwardListTests, AJumpIsListedAsFarAsAPlayerGets) {
+    // The goal farther and farther away: the jump onto it stays listed until after the last distance a player can jump from
+    // anywhere on the start, and not much longer.
+    double farthest = 0, listed = 0;
+    for (double gap = 3.5; gap < 5.5; gap += .02) {
+        const Scene scene = course({{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {2 + gap, 0, -2, 4 + gap, 1, 2}}});
+        const PlaceMoves all = place_moves(scene, {"start", "goal"});
+        ListSolver solver(scene, all);
+        for (const int id : moves_between(all, all.start, all.goal)) {
+            if (all.move(id).name != "jump") continue;
+            EXPECT_DOUBLE_EQ(listed ? listed + .02 : 3.5, gap);
+            listed = gap;
+            if (solver.possible({id}, {all.start, kFastest})) farthest = gap;
+        }
+    }
+    EXPECT_GT(farthest, 3.5);
+    EXPECT_GT(listed, farthest);
+    EXPECT_LT(listed, farthest + .1);
+}
+
 TEST(BackwardListTests, AnArrivalsTickMovesNoFartherThanAPlayerCan) {
     // A run tick leaves less than an air tick, whatever speed the place allows. The player's own start stays what it is.
     const PlaceMoves all = place_moves(stairs(), {"start", "goal"});

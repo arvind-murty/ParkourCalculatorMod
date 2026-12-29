@@ -1,6 +1,7 @@
 // choices_from_anywhere against the open generators asked in each rectangle of the launch by itself.
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <set>
@@ -97,9 +98,11 @@ std::set<std::string> asked_one_by_one(const Scene& scene, const Launch& launch)
     return out;
 }
 
+constexpr double kNoLimit = 100.;  // a speed that reaches every rectangle in time: the open generators know no reach
+
 std::set<std::string> asked_once(const Scene& scene, const Launch& launch) {
     std::set<std::string> out;
-    for (const MovementChoice& choice : choices_from_anywhere(scene, launch, [] {}))
+    for (const MovementChoice& choice : choices_from_anywhere(scene, launch, kNoLimit, [] {}))
         EXPECT_TRUE(out.insert(text_of(choice.profile, choice.terminal_support)).second);  // none twice
     return out;
 }
@@ -122,7 +125,7 @@ TEST(GenerationAnywhereTests, OneAskGivesWhatEveryRectangleGives) {
     for (const Scene& scene : {stairs(), ell(), notched()})
         for (const Face* face : scene_geometry(scene).contact_faces(1, 1)) {
             const Launch launch = scene_geometry(scene).launch_on(face->name);
-            for (const MovementChoice& choice : choices_from_anywhere(scene, launch, [] {}))
+            for (const MovementChoice& choice : choices_from_anywhere(scene, launch, kNoLimit, [] {}))
                 over_a_notch += choice.terminal_support == face->name && !choice.profile.case_events.empty() &&
                                 choice.profile.case_events.back().movement_case == MovementCase::normal_step;
             const std::set<std::string> once = asked_once(scene, launch);
@@ -149,9 +152,25 @@ TEST(GenerationAnywhereTests, ACheckThatThrowsStopsIt) {
     const Scene scene = ell();
     const Launch launch = scene_geometry(scene).launch_on(scene_geometry(scene).start_face(scene).name);
     int asked = 0;
-    EXPECT_THROW(choices_from_anywhere(scene, launch, [&] { if (++asked == 3) throw std::runtime_error("stop"); }),
+    EXPECT_THROW(choices_from_anywhere(scene, launch, kFastest, [&] { if (++asked == 3) throw std::runtime_error("stop"); }),
                  std::runtime_error);
     EXPECT_EQ(3, asked);
+}
+
+TEST(GenerationAnywhereTests, ARectangleOutOfReachIsNoPartOfTheBox) {
+    // The goal face is an L: one rectangle along z beside the start, and one along x at its far end, 5.4 from the start in z.
+    const Scene scene = course({{"start", {-2, 0, -2, 2, 1, 2}}, {"near", {5, 0, -2, 6, 1, 10}}, {"far", {6, 0, 8, 14, 1, 10}},
+                                {"goal", {5, 0, -20, 6, 1, -18}}});
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const auto furthest = [&](double fastest) {  // in x, of the jumps that land on it
+        double out = -INFINITY;
+        for (const MovementChoice& choice : choices_from_anywhere(scene, geometry.launch_on("start"), fastest, [] {}))
+            if (choice.terminal_support == geometry.block_top("near").name && choice.profile.jump.at(0))
+                for (const auto& [state, box] : split_rectangles(choice.profile).held) out = std::max(out, box[2]);
+        return out;
+    };
+    EXPECT_NEAR(14.3, furthest(kNoLimit), 1e-3);  // less the rows' margin
+    EXPECT_NEAR(6.3, furthest(kFastest), 1e-3);
 }
 
 }  // namespace
