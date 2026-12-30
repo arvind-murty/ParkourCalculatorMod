@@ -256,55 +256,18 @@ TEST(BackwardSearchTests, SolvingToFacesSharesTheRunsWork) {
     EXPECT_GT(judged, 0);
 }
 
-TEST(BackwardSearchTests, ARouteLikeAFailedOneIsNotSolvedAgain) {
-    // With a little less than the game's push at full strength, routes of too few ticks fail. Those that open like one that
-    // failed are left open without a solve of their own. The answer and the open routes are the same.
-    const Scene scene = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {4, .5, -2.75, 5.5, 1.5, -1.25}}, {"p1", {8.5, .5, -3.75, 10.5, 1.5, -2.25}},
-                                {"p2", {13, 1, -2, 13.5, 2, -1}}, {"aside", {11.5, 1, .5, 13.5, 2, 1.5}}, {"goal", {16, .5, -2.5, 17.5, 1.5, -1.5}}});
-    std::array<int, 2> solves{};
-    std::array<BackwardResult, 2> results;
-    for (const bool spare : {false, true}) {
-        BackwardOptions options;
-        options.rows = 1;
-        options.spare_like_failed = spare;
-        BackwardServices weaker = services();
-        weaker.full_strength = [&](Problem p) {
-            ++solves[spare];
-            for (double& push : p.magnitude) push *= .97;
-            return relaxed(p);
-        };
-        results[spare] = search_backward(scene, {"start", "p0", "p1", "p2", "goal"}, options, weaker);
-        ASSERT_TRUE(results[spare].route);
-    }
-    EXPECT_EQ(0, results[0].counts.routes_spared);
-    EXPECT_GT(results[1].counts.routes_spared, 0);
-    EXPECT_LT(solves[1], solves[0]);
-    EXPECT_EQ(results[0].route->ticks, results[1].route->ticks);
-    const auto open = [](const BackwardResult& result) {
-        std::set<std::vector<int>> out;
-        for (const OpenRoute& route : result.open) out.insert(route.moves);
-        return out;
-    };
-    EXPECT_EQ(open(results[0]), open(results[1]));
-}
-
-TEST(BackwardSearchTests, ARouteThatGetsFartherAnotherWayRoundTheWallsIsSolved) {
-    // Walls stand in the first and the third gap. The shortest route's opening gets farther than on the way round the wall
-    // that its repair finds first. Taken as far as that way only, it was left out for one that had failed.
+TEST(BackwardSearchTests, RoutesThatFailAtFullStrengthDontHideOneThatWorks) {
+    // Walls stand in the first and the third gap, and with a little less than the game's push routes of the fewest ticks fail,
+    // though one like them, whose opening gets farther another way round its wall, works.
     const Scene scene = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {3.5, 0, .75, 5, 1, 2.25}}, {"wall0", {2.25, 0, -.5, 2.5, 4, 2}}, {"p1", {7, 0, .75, 9, 1, 2.25}},
                                 {"p2", {12, .5, -.25, 13.5, 1.5, 1.25}}, {"wall2", {10.75, .5, -1.5, 11, 4.5, .5}}, {"goal", {15.5, .5, -1, 16.5, 1.5, 0}}});
     BackwardServices weaker = services();
-    weaker.full_strength = [](Problem p) {
-        for (double& push : p.magnitude) push *= .97;
-        return relaxed(p);
-    };
-    BackwardOptions options;
-    const BackwardResult result = search_backward(scene, {"start", "p1", "p2", "goal"}, options, weaker);
-    options.spare_like_failed = false;
-    const BackwardResult all_solved = search_backward(scene, {"start", "p1", "p2", "goal"}, options, weaker);
-    ASSERT_TRUE(result.route && all_solved.route);
-    EXPECT_EQ(all_solved.route->ticks, result.route->ticks);
-    for (const OpenRoute& left_out : result.open) EXPECT_NE(all_solved.route->moves, left_out.moves);
+    weaker.full_strength = test::weakened(.97);
+    const BackwardResult result = search_backward(scene, {"start", "p1", "p2", "goal"}, {}, weaker);
+    const BackwardResult plain = search_backward(scene, {"start", "p1", "p2", "goal"}, test::plain_search(), weaker);
+    ASSERT_TRUE(result.route && plain.route);
+    EXPECT_FALSE(result.open.empty());
+    EXPECT_EQ(plain.route->ticks, result.route->ticks);
 }
 
 TEST(BackwardSearchTests, WhatFailsIsRememberedForListsThatBeginAlike) {

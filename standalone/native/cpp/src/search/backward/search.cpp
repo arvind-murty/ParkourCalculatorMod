@@ -2,7 +2,6 @@
 #include "pkc/search/backward/search.hpp"
 
 #include <algorithm>
-#include <array>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -27,9 +26,6 @@ constexpr std::int64_t kLimitStep = 4;
 constexpr double kMostLists = .5, kLeastBack = .02;
 constexpr std::int64_t kFaceLists = 3;
 constexpr std::pair<std::int64_t, std::int64_t> kAskAgain{11, 10};
-// An opening that gets as far as another to within this much in place and speed counts as getting as far. No known route is
-// lost by it; much looser rules lose some.
-constexpr double kAsFar = 1e-3;
 
 enum class Finish { works, not_proven, hits, undecided, not_allowed };
 
@@ -408,92 +404,13 @@ private:
     }
 
     // A whole route from the player's own start: every clear way around its walls is tried at full strength before it is
-    // given up. That solve is local, so a "no" means not proven, never impossible. It speaks for every route that only differs
-    // in an opening of as many ticks to the same face that gets no farther there in any direction. `through`: the way it got
-    // past the walls as an unfinished list, tried first: finding it again would cost its solves once more.
+    // given up. A "no" may only mean that the solve found none. `through`: the way it got past the walls as an unfinished list,
+    // tried first: finding it again would cost its solves once more.
     Finish finish(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
         if (!aside_ && services_.allowed && !services_.allowed(program_of(moves))) {  // it may be though its beginning alone isn't
             ++out_.counts.routes_not_allowed;
             return Finish::not_allowed;
         }
-        if (!options_.spare_like_failed) return solved_whole(moves, ticks, through);
-        const std::vector<Split> splits = splits_of(moves);
-        for (const Split& s : splits)
-            if (const auto failed = failed_.find({s.rest, s.ticks}); failed != failed_.end())
-                if (const std::optional<Reach>& reach = reach_of(s.opening, false))
-                    for (const Reach& other : failed->second)
-                        if (gets_as_far(other, *reach)) {
-                            ++out_.counts.routes_spared;
-                            out_.open.push_back({moves, ticks, false});
-                            return Finish::not_proven;
-                        }
-        const Finish end = solved_whole(moves, ticks, through);
-        if (end == Finish::not_proven)
-            for (const Split& s : splits)
-                if (const std::optional<Reach>& reach = reach_of(s.opening, true)) failed_[{s.rest, s.ticks}].push_back(*reach);
-        return end;
-    }
-
-    // A whole route cut where it lands on an anchor or on a face solved to.
-    struct Split {
-        std::vector<int> opening, rest;
-        std::int64_t ticks;  // of the opening
-    };
-    std::vector<Split> splits_of(const std::vector<int>& moves) const {
-        std::vector<Split> out;
-        PlaceState at{all_.start, 0};
-        std::int64_t ticks = 0;
-        for (std::size_t k = 0; k + 1 < moves.size(); ++k) {
-            const PlaceMove& m = all_.move(moves[k]);
-            const PlaceState to{m.to, anchor_after(all_, m, at.reached).value()};
-            ticks += m.ticks;
-            if (to.place != at.place && to.place != all_.start && (all_.place(to.place).anchor > at.reached || faces_.count(to))) {
-                const auto cut = moves.begin() + static_cast<std::ptrdiff_t>(k + 1);
-                out.push_back({{moves.begin(), cut}, {cut, moves.end()}, ticks});
-            }
-            at = to;
-        }
-        return out;
-    }
-
-    // How far an opening gets: the most and least x, z, speed in x and in z it can end with. None when that isn't known.
-    // `round_walls`: on the way its repair found, for a route that failed. Another way may get farther, so it can be too
-    // short, which only leaves more to solve. A route about to be left out is taken as far as it gets without walls: too
-    // short there, it would be left out for one that got less far.
-    using Reach = std::array<double, 8>;
-    static bool gets_as_far(const Reach& a, const Reach& b) {
-        for (std::size_t i = 0; i < a.size(); ++i)
-            if (a[i] < b[i] - kAsFar) return false;
-        return true;
-    }
-    const std::optional<Reach>& reach_of(const std::vector<int>& opening, bool round_walls) {
-        const auto [known, fresh] = reaches_.try_emplace({opening, round_walls});
-        if (!fresh) return known->second;
-        const Begin begin = players_begin(all_);
-        std::vector<Limit> way;
-        if (round_walls) {
-            ListRepair wanted;  // not `unfinished`: nothing comes in front of it, so no hit waits
-            wanted.moves = opening;
-            wanted.begin = begin;
-            const RepairedList repaired = repair(wanted);
-            if (repaired.verdict != Verdict::clear) return known->second;
-            std::int64_t ticks = 0;
-            for (const int id : opening) ticks += all_.move(id).ticks;
-            way = as_limits(repaired.way, -ticks);
-        }
-        Reach reach{};
-        for (std::size_t i = 0; i < reach.size(); ++i) {
-            std::array<double, 4> toward{};
-            toward[i / 2] = i % 2 ? -1. : 1.;
-            const std::optional<double> most = solver_.farthest(opening, all_.player_start, begin.speed, way, toward);
-            if (!most) return known->second;
-            reach[i] = *most;
-        }
-        known->second = reach;
-        return known->second;
-    }
-
-    Finish solved_whole(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
         std::optional<BackwardRoute> solved;  // the last one
         int ways = 0;
         ListRepair wanted;
@@ -588,9 +505,6 @@ private:
 
     std::map<std::vector<int>, std::size_t> judged_, routes_;      // by list: judge's answer; as_a_route's
     std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)
-    // The openings of routes that failed at full strength, by the rest behind them and their ticks.
-    std::map<std::pair<std::vector<int>, std::int64_t>, std::vector<Reach>> failed_;
-    std::map<std::pair<std::vector<int>, bool>, std::optional<Reach>> reaches_;  // reach_of's
 };
 
 }  // namespace

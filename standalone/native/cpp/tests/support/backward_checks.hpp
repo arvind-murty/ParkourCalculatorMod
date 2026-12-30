@@ -31,8 +31,8 @@ Value without_anchors(const Value& fixture);
 // two searches that differ in their answer differ in the search.
 std::function<NumericalResult(const Problem&)> weakened(double strength);
 
-// The search without what may leave out a route it need not try: what failed is remembered of the very list only, nothing is
-// solved to on the way, and no whole route is skipped for being like a failed one.
+// The search without what may leave out a route it need not try: what failed is remembered of the very list only, and nothing is
+// solved to on the way.
 backward::BackwardOptions plain_search();
 // The search with all of it, and faces solved to from its first list on: a small course is over before it would begin them.
 backward::BackwardOptions eager_search();
@@ -40,7 +40,7 @@ backward::BackwardOptions eager_search();
 struct Compared {
     bool finished = false;  // within the solves; else nothing is known of the course
     std::optional<std::int64_t> ticks;  // the plain search's; none: no route
-    std::int64_t faces = 0, skipped = 0;  // solved to on the way, whole routes left out: what the course had to check
+    std::int64_t faces = 0, open = 0;  // solved to on the way, whole routes that failed: what the course had to check
     std::vector<std::string> wrong;  // in words; empty: right
 };
 // Both searches of a course, each with `solves` solver calls: the same ticks, both routes pass the final replay, and no face on the

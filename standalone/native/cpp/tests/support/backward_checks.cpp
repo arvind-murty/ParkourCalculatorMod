@@ -118,8 +118,7 @@ std::function<NumericalResult(const Problem&)> weakened(double strength) {
 
 BackwardOptions plain_search() {
     BackwardOptions out;
-    out.solve_to_faces = out.spare_like_failed = false;
-    out.remember_reasons = out.learn_failing = false;
+    out.solve_to_faces = out.remember_reasons = out.learn_failing = false;
     return out;
 }
 
@@ -138,7 +137,7 @@ Compared compare_with_plain(const RandomCourse& course, double strength, int sol
     out.finished = finished(plain) && finished(eager);
     if (!out.finished) return out;
     if (plain.route) out.ticks = plain.route->ticks;
-    out.faces = static_cast<std::int64_t>(eager.faces.size()), out.skipped = eager.counts.routes_spared;
+    out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(eager.open.size());
     if (ticks_of(plain) != ticks_of(eager)) out.wrong.push_back(ticks_of(eager) + ", the plain search " + ticks_of(plain));
     for (const BackwardResult* result : {&plain, &eager})
         if (result->route && !replays(scene, *result->route)) out.wrong.push_back("the replay fails: " + in_words(result->moves, result->route->moves));

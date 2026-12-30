@@ -190,12 +190,6 @@ total, judges the longer list, and goes on from it before it takes the next one.
 - At full strength a [proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof) comes first: it finds a path or rules the
   route out on that way past the walls. Only where it is undecided does the local solve run, whose "no" proves nothing. The
   search goes on after either "no", and the result names such routes (`BackwardResult::open`), the ones ruled out too.
-- **A failed route speaks for others like it** (`splits_of`, `gets_as_far`): those with the same moves behind a landing on an
-  anchor, or on [a face solved to](#faces-on-the-way), whose opening up to there takes as many ticks and gets no
-  farther. That is the most and least x, z, speed in x and speed in z it can end with, within 0.001. The one that failed is taken
-  as far as it gets on the way round the walls its own repair found, the other as far as it would get without walls: another way
-  round them may get farther than the one found, and measured too short it would be left out for one that got less far. They
-  stay open without a solve of their own.
 
 ### Faces on the way
 
@@ -240,13 +234,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
 - **The full-strength solve of a whole route is local** where [the proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof)
-  is undecided: it can miss one that is possible (`BackwardResult::open`). Missed on
-  the way to [a face](#faces-on-the-way), it makes that face's tick too late, for every route through it.
-- **A whole route left out for [one like it](#the-search) that failed** at full strength. Its opening gets no farther in any of
-  eight directions, but could still end in a way the other's can't. And openings are measured with pushes of any size, while the
-  other may have failed because it has to push fully before the cut. One such pair is known, on Real11 at 97 ticks behind the anchor
-  `b20`: the rule would leave out a route that works. The search finds another one of 97 first, so nothing is lost there.
-  Missed on the way to [a face](#faces-on-the-way), such a route makes that face's tick too late.
+  is undecided: it can miss one that is possible (`BackwardResult::open`). Missed on the way to [a face](#faces-on-the-way), it
+  makes that face's tick too late, for every route through it.
 - **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
   through one can be missed, or its moves never listed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 

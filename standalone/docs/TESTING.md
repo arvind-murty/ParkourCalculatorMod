@@ -58,7 +58,7 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 | Check | What it compares | What it can't see |
 | --- | --- | --- |
 | `played` | The search with a player who presses random keys, through the solver's own simulation (`support/random_player.hpp`). A play faster than the search's route is a route the search lost | Courses too long for random keys |
-| `plain` | The search with itself without solving to faces on the way, without skipping routes like a failed one, and remembering of each failure only the very list that failed | What both leave out: a move never listed, a path the repair drops |
+| `plain` | The search with itself without solving to faces on the way, and remembering of each failure only the very list that failed | What both leave out: a move never listed, a path the repair drops |
 | `repair` | What the repair says always hits with clear paths found from random other ones | Anything outside the repair, and corners as rare as those `search/backward/list_repair_test.cpp` builds |
 | `ticks` | Nothing: the ticks as `pkc_solve` finds them, real full strength and final replay included. For comparing two versions line by line, and with the [ticks known from elsewhere](../cases/linkcraft2/README.md) | |
 
@@ -67,8 +67,7 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 - **Random courses** (`support/random_courses.hpp`) are named by their seed, and a seed's course never changes. From 100000 on
   they have ceilings.
 - **`plain` and `played` put a relaxed solve in place of the one at full strength,** and `plain` gives it less push on every
-  fifth seed so that some whole routes fail. A course that is wrong `but only with pushes of 0.98` can be a bug all the same.
-  Known and not one: 100390, where the skipping rule measures at full push what the solve gets at 98%.
+  fifth seed so that some whole routes fail.
 - **Speed:** compare instructions (`/usr/bin/time -l`), which repeat to 0.1%, not seconds. IPOPT runs in a process of its own
   and isn't counted.
 

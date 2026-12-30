@@ -129,27 +129,7 @@ const std::vector<Arrival>& ListSolver::arrivals(const Begin& begin) const {
 }
 
 std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more) {
-    return solve(list_problem(all_, moves, arrival, speed, more), arrival);
-}
-
-std::optional<double> ListSolver::farthest(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more,
-                                           const std::array<double, 4>& toward) {
-    ListProblem problem = list_problem(all_, moves, arrival, speed, more);
-    TickProblem& p = problem.ticks;
-    p.pull.resize(p.radius.size());
-    double speed_left = 1., moved = 0.;  // at the end, of one more speed at the tick
-    for (std::size_t t = p.radius.size(); t-- > 0;) {
-        speed_left *= p.friction[t];
-        moved = 1. + p.friction[t] * moved;
-        p.pull[t] = {toward[0] * moved + toward[2] * speed_left, toward[1] * moved + toward[3] * speed_left};
-    }
-    const std::optional<Path> path = solve(problem, arrival);
-    if (!path) return std::nullopt;
-    const std::array<double, 2>&at = path->positions.back(), &leaves = path->leaves;
-    return toward[0] * at[0] + toward[1] * at[1] + toward[2] * leaves[0] + toward[3] * leaves[1];
-}
-
-std::optional<Path> ListSolver::solve(const ListProblem& problem, const Arrival& arrival) {
+    const ListProblem problem = list_problem(all_, moves, arrival, speed, more);
     const TickProblem& p = problem.ticks;
     for (std::size_t a = 0; a < 2; ++a)
         for (std::size_t s = 0; s < p.low[a].size(); ++s)

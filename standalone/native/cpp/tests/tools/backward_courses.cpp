@@ -39,10 +39,10 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
         args.insert(args.end(), stretches.begin(), stretches.end());
         return args;
     };
-    // Single seeds: 175 and 215 were wrong once, on the others whole routes are skipped.
+    // Single seeds: 175, 215 and 100390 were wrong once, on the others whole routes fail.
     if (!full)
-        return {{"plain", "95", "110", "175", "215", "100305", "0-9", "100000-100009"},{"played", "0-9", "100000-100009"}, {"repair", "0-99", "100000-100019"}, with({"ticks", real11})};
-    return {{"plain", "110", "175", "215", "100135", "100295", "100305", "0-99", "100000-100099"},
+        return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"}, {"played", "0-9", "100000-100009"}, {"repair", "0-99", "100000-100019"}, with({"ticks", real11})};
+    return {{"plain", "110", "175", "215", "100135", "100295", "100305", "100390", "0-99", "100000-100099"},
             {"played", "0-99", "100000-100099"},
             with({"repair", "0-999", "100000-100199"}),
             with({"ticks", "--no-anchors"}),
@@ -120,24 +120,21 @@ void ticks(const Asked& asked, Report& report) {
 }
 
 void plain(const Asked& asked, Report& report) {
-    long faces = 0, skipped = 0;
+    long faces = 0, open = 0;
     for (const int seed : asked.seeds) {
         const RandomCourse course = random_course(seed);
         const double strength = asked.strength.value_or(course.strength);
         const Compared compared = compare_with_plain(course, strength, asked.solves);
-        faces += compared.faces, skipped += compared.skipped;
+        faces += compared.faces, open += compared.open;
         std::string what = !compared.finished ? "out of solves" : compared.ticks ? std::to_string(*compared.ticks) + " ticks" : "no route";
         if (!compared.wrong.empty()) {
-            // The skipping rule measures how far a route gets at full strength, so it may be wrong for weaker pushes alone. Bugs
-            // in it have shown up like that too.
-            const bool only_weaker = strength < 1. && compare_with_plain(course, 1., asked.solves).wrong.empty();
-            what += only_weaker ? ", WRONG, but only with pushes of " + std::to_string(strength).substr(0, 4) : ", WRONG";
+            what += ", WRONG";
             for (const std::string& wrong : compared.wrong) what += "\n    " + wrong;
         }
         report.wrong += !compared.wrong.empty(), report.unfinished += !compared.finished;
         report.line(std::to_string(seed), what);
     }
-    std::printf("%ld faces on the way solved to, %ld whole routes skipped\n", faces, skipped);
+    std::printf("%ld faces on the way solved to, %ld whole routes failed\n", faces, open);
 }
 
 void played(const Asked& asked, Report& report) {
