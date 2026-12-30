@@ -172,6 +172,45 @@ TEST(BackwardListTests, TheStartsSpeedCounts) {
     EXPECT_GT(moving, still + .5);
 }
 
+TEST(BackwardListTests, NoPathOfAListEndsPastItsFarthest) {
+    // Each way the farthest end is reached by one of its paths, and no path that is farthest another way gets past it.
+    const Scene scene = stairs();
+    const PlaceMoves all = test::every_move(scene, {"start", "goal"});
+    ListSolver solver(scene, all);
+    const Begin begin = players_begin(all);
+    const int run = test::run_tick(all, all.start), jump = moves_between(all, all.start, face_place(all, "low")).front();
+    std::vector<int> moves(6, run);
+    moves.push_back(jump);
+    const auto along = [](const std::array<double, 4>& d, const Path& path) {
+        return d[0] * path.positions.back()[0] + d[1] * path.positions.back()[1] + d[2] * path.leaves[0] + d[3] * path.leaves[1];
+    };
+    const std::optional<Path> any = solver.solve(moves, all.player_start, begin.speed);
+    ASSERT_TRUE(any);
+    std::array<double, 8> most{};
+    for (std::size_t i = 0; i < most.size(); ++i) {
+        std::array<double, 4> toward{};
+        toward[i / 2] = i % 2 ? -1. : 1.;
+        const std::optional<double> far = solver.farthest(moves, all.player_start, begin.speed, {}, toward);
+        ASSERT_TRUE(far);
+        most[i] = *far;
+        EXPECT_LE(along(toward, *any), most[i] + 1e-6);
+        // Nothing gets past it, and something gets there: with the end held that far there is still a path.
+        if (i >= 4) continue;
+        const double sign = i % 2 ? -1. : 1.;
+        const auto held = [&](double least) {
+            const double at = sign * least;
+            const Limit limit{static_cast<int>(i / 2), static_cast<std::int64_t>(any->pushes.size()), sign > 0 ? at : -kOpen, sign > 0 ? kOpen : at};
+            return solver.solve(moves, all.player_start, begin.speed, {limit}).has_value();
+        };
+        EXPECT_TRUE(held(most[i] - 1e-3)) << i;
+        EXPECT_FALSE(held(most[i] + 1e-3)) << i;
+    }
+    for (std::size_t k = 0; k < 4; ++k) EXPECT_GT(most[2 * k], -most[2 * k + 1]);  // the most is more than the least
+    // Limits count.
+    const double x = any->positions.back()[0];
+    EXPECT_LE(solver.farthest(moves, all.player_start, begin.speed, {{0, static_cast<std::int64_t>(any->pushes.size()), -kOpen, x}}, {1., 0., 0., 0.}).value(), x + 1e-6);
+}
+
 TEST(BackwardListTests, OneMoreMoveAgreesWithTheWholeRow) {
     // A yes from the end of the shorter row is a yes for the longer one; a no says nothing.
     const Scene scene = stairs();

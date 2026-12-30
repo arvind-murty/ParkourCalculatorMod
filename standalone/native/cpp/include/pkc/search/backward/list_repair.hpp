@@ -26,6 +26,10 @@ struct RepairedList {
     std::int64_t waited = 0;  // wall hits in the first jump left to the move in front of it
 };
 
+// A repair's rows as limits of a list whose first state is their state `lead`. Those of RepairedList::way: minus the list's
+// ticks.
+std::vector<Limit> as_limits(const std::vector<ConstraintRow>& rows, std::int64_t lead);
+
 // A clear path solved at full strength within the rows its repair ended with, by the program's states; none when that fails.
 using FullStrength = std::function<std::optional<Path>(const Path& relaxed, const std::vector<ConstraintRow>& rows)>;
 
@@ -42,6 +46,8 @@ struct ListRepair {
     // no clear path within `way_tries` solves per arrival: the new move may need another way round.
     std::vector<ConstraintRow> way;
     int way_tries = 3;
+    // A list to the goal ends as soon as the player touches its top: the last landing may blip or step up from it.
+    bool touch_ends = false;
 };
 
 // Repairs the list from each arrival until one gives a clear path. A wall hit and missing floor are repaired alike. `check`,

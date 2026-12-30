@@ -116,6 +116,14 @@ rose from. So for a walk both sides are Z-facing blockages: only where the tick 
 one is a corner jump cancel and the Z-facing one an ordinary jump. The collision replay takes such a tick for one on
 the floor like any other (`forget_walked_past`, `scene/static_collision`).
 
+Room to step up means no underside between the feet and the block's top anywhere over the rectangle from the tick's start to
+its end: over the start, over the way, or over the block alone. With one there the block is a wall: the X side stops the
+player unless they are past its end in z before the tick starts.
+
+A run tick that ends over a low block is an unplanned step, so the repair goes round the block. With room to step up its
+way past an X side holds the player beyond the end only where the tick ends, else where it starts too (`walks_past`,
+`constraints/encounters`).
+
 ## Supported family
 
 The catalogue contains normal stepping, the step over a slightly lower top, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.

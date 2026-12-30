@@ -1508,6 +1508,43 @@ TEST(EncounterTests, AGoingPastCornerSitsOnEachMoveStartingPastTheFacesEnd) {
     EXPECT_EQ((std::vector<std::int64_t>{2, 3}), ticks);
 }
 
+TEST(EncounterTests, ARunTickPastALowXFaceHoldsItsEndWhereItEnds) {
+    // Runs at the box's X- face, the third tick into it. Past a box at most a step up, with room to step up, a run tick's
+    // corner holds z where the tick ends, as a Z face's does; else where it starts.
+    const Box6 low{0., 1., -.2, 1., 1.5, .2}, high{0., 1., -.2, 1., 1.7, .2}, ceiling{.05, 2.9, -.2, 1., 3.5, .2};
+    const auto later = [](std::vector<Box6> boxes, bool runs) {  // how much later than its x a corner on that tick holds z
+        Args a;
+        a.n = 4;
+        a.friction = 0.;
+        a.boxes = std::move(boxes);
+        a.position = {-1.4, 0.};
+        a.reference = std::vector<Point>{{-1.4, 0.}, {-1., 0.}, {-.6, 0.}, {-.2, 0.}, {.2, 0.}};
+        a.obstacles = Obstacles{{runs ? 1 : 0, "b0 X-", 2}};
+        if (runs) {
+            a.profile.grounded.assign(5, true);
+            for (std::int64_t t = 0; t < 4; ++t) {
+                ContactEvent floor;
+                floor.axis = Axis::y, floor.direction = -1, floor.offset = t, floor.plane = 1., floor.role = ContactRole::landing;
+                floor.face = "floor";
+                a.profile.contact_events.push_back(floor);
+            }
+        }
+        Source s = source(a);
+        std::set<std::int64_t> out;
+        for (const Value& option : options_of(s)) {
+            if (!has(option, "family") || as_int(items(key(option, "switches")).at(0)) != 2) continue;
+            std::map<std::string, std::int64_t> at;
+            for (const Value& r : items(key(option, "rows"))) at[as_text(key(r, "mode"))] = as_int(key(r, "t1"));
+            out.insert(at.at("Z") - at.at("X"));
+        }
+        return out;
+    };
+    EXPECT_EQ(std::set<std::int64_t>{1}, later({low}, true));
+    EXPECT_EQ(std::set<std::int64_t>{0}, later({low}, false));           // no run tick
+    EXPECT_EQ(std::set<std::int64_t>{0}, later({high}, true));           // no step up
+    EXPECT_EQ(std::set<std::int64_t>{0}, later({low, ceiling}, true));   // no room for one
+}
+
 TEST(EncounterTests, AZFacingCornerUsesTheNextXPosition) {
     // The box's Z- face is hit from in front of it. A z move at tick k starts at z of position k and x of position k+1
     // (x moves first), so a corner holds z at k in front of the face and x at k+1 past an end.

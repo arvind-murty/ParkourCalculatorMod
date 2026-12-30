@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/search/backward/twins.hpp"
 #include "support/backward.hpp"
 
 namespace pkc::backward {
@@ -186,6 +187,140 @@ TEST(BackwardLimitsTests, ABigStartFaceHidesNothingBehindIt) {
     earliest.make(200);
     EXPECT_EQ(solved, earliest.solved());
     EXPECT_EQ(at_goal, earliest.at(goal));
+}
+
+TEST(BackwardLimitsTests, AKnownTickHoldsFromTheAnchorsItWasFoundWith) {
+    // `high` after `low` was visited, and whether it was or not.
+    KnownTicks known;
+    Limits c(stairs(), {"start", "low", "goal"});
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+    earliest.make(200);
+    const int high = face_place(c.all, "high");
+    const std::int64_t goal = earliest.at({c.all.goal, 2}), before = earliest.at({high, 0}), after = earliest.at({high, 1});
+    known.raise("high", 1, after + 1);
+    EXPECT_TRUE(earliest.take_known());
+    EXPECT_EQ(before, earliest.at({high, 0}));
+    EXPECT_EQ(after + 1, earliest.at({high, 1}));
+    EXPECT_GE(earliest.at({c.all.goal, 2}), goal);
+    // That search leaves out who was on `high` before `low`: they may be back sooner than what it says.
+    known.raise("high", 1, 1000);
+    EXPECT_TRUE(earliest.take_known());
+    const std::int64_t back = earliest.at({high, 1});
+    EXPECT_GT(back, after + 1);
+    EXPECT_LT(back, 1000);
+    std::set<int> every;
+    for (int place = 0; place < static_cast<int>(c.all.places.size()); ++place) every.insert(place);
+    earliest.arrives_anew(every);  // also when the rows from `low` are gone and made again
+    earliest.make(200);
+    EXPECT_EQ(back, earliest.at({high, 1}));
+    // Without an anchor it holds for whoever hasn't been there.
+    known.raise("high", 0, back + 1);
+    EXPECT_TRUE(earliest.take_known());
+    EXPECT_EQ(back + 1, earliest.at({high, 0}));
+    EXPECT_GE(earliest.at({high, 1}), back + 1);
+    // An earlier tick says nothing new.
+    known.raise("high", 0, back);
+    EXPECT_EQ(3, known.raised());
+    EXPECT_FALSE(earliest.take_known());
+    // It gives what rows made with it from the start do.
+    EarliestTicks fresh(c.all, c.solver, c.impossible, nothing, {}, &known);
+    fresh.make(200);
+    for (int place = 0; place < static_cast<int>(c.all.places.size()); ++place)
+        for (int reached = 0; reached < 3; ++reached) EXPECT_GE(fresh.at({place, reached}), earliest.at({place, reached})) << c.all.place(place).name();
+}
+
+TEST(BackwardLimitsTests, AKnownTickOfAnAnchorHoldsForAStepUpFromIt) {
+    // `low` is an anchor, and some moves onto `high` only touch it as they land. With a plain landing on `low` in their place
+    // nobody does that before its known tick; without one nothing is known of them, nor of who comes down on `low` after.
+    for (const bool plain : {true, false}) {
+        Limits c(stairs(), {"start", "low", "goal"});
+        ASSERT_FALSE(c.all.passing[1].empty());
+        const int low = face_place(c.all, "low");
+        if (!plain)
+            for (PlaceMove& m : c.all.moves)
+                if (m.to == low && m.from == c.all.start) m.pushes.back() *= .99;
+        KnownTicks known;
+        EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+        earliest.make(200);
+        const std::int64_t visited = earliest.anchors()[1];
+        known.raise("low", 0, 60);
+        EXPECT_TRUE(earliest.take_known());
+        EXPECT_EQ(plain, earliest.at({low, 1}) == 60) << earliest.at({low, 1});
+        EXPECT_EQ(plain, earliest.anchors()[1] == 60) << earliest.anchors()[1];
+        EXPECT_GE(earliest.anchors()[1], visited);
+        EXPECT_EQ(plain, earliest.at({c.all.goal, 2}) > 60) << earliest.at({c.all.goal, 2});
+    }
+}
+
+TEST(BackwardLimitsTests, AKnownTickHoldsForABlipOverTheFace) {
+    // Whoever blips over `low` comes down on it, so nobody is on the pretend face over it before `low`'s tick either. Unless a
+    // move onto the pretend face has no plain landing: then nothing is known of it, and `low` itself may be reached from there.
+    for (const bool plain : {true, false}) {
+        Limits c(stairs());
+        const int low = face_place(c.all, "low");
+        std::set<int> over;
+        for (const PlaceMove& m : c.all.moves)
+            if (c.all.place(m.to).pretend() && touched_at_the_end(c.all, m) == "low" && c.all.place(m.to).launch.face == "low") over.insert(m.to);
+        ASSERT_FALSE(over.empty());
+        if (!plain)
+            for (PlaceMove& m : c.all.moves)
+                if (m.to == low && m.from == c.all.start) m.pushes.back() *= .99;
+        KnownTicks known;
+        EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+        earliest.make(200);
+        std::int64_t before = kNever;
+        for (const int place : over) before = std::min(before, earliest.at(place));
+        ASSERT_LT(before, 60);
+        EXPECT_LE(earliest.comes_down(low, 0), before);
+        known.raise("low", 0, 60);
+        EXPECT_TRUE(earliest.take_known());
+        for (const int place : over) EXPECT_EQ(plain, earliest.at(place) >= 60) << c.all.place(place).name() << " " << earliest.at(place);
+        EXPECT_EQ(plain, earliest.at(low) == 60);
+        EXPECT_EQ(plain, earliest.comes_down(low, 0) == 60);
+    }
+}
+
+TEST(BackwardLimitsTests, ABlipComesDownOnTheFaceWhenNoLandingDoes) {
+    // With every plain landing from `start` onto `low` ruled out, the first to come down on it blip or step up there.
+    Limits c(stairs());
+    const int low = face_place(c.all, "low");
+    for (const int id : moves_between(c.all, c.all.start, low)) c.impossible.rule_out(id);
+    KnownTicks known;
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+    earliest.make(200);
+    std::int64_t first = kNever;
+    for (std::size_t id = 0; id < c.all.moves.size(); ++id)
+        if (touched_at_the_end(c.all, c.all.moves[id]) == "low")
+            if (const std::int64_t begins = earliest.begins({c.all.moves[id].from, 0}, static_cast<int>(id)); begins < kNever) first = std::min(first, begins + c.all.moves[id].ticks);
+    ASSERT_LT(first, earliest.at(low));
+    EXPECT_EQ(first, earliest.comes_down(low, 0));
+    EXPECT_EQ(kNever, earliest.comes_down(low, 1));  // nobody visited the goal by then
+}
+
+TEST(BackwardLimitsTests, AKnownTickDoesNotHoldAfterABlipFromTheLowerFace) {
+    // Who blips over `high` by coming down on `low` was over `high` before a search to it says anyone comes down there. That
+    // takes a `high` hardly higher than `low`.
+    Limits c(course({{"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.1, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}}}));
+    const int high = face_place(c.all, "high");
+    std::set<int> over;
+    for (const PlaceMove& m : c.all.moves)
+        if (c.all.place(m.to).pretend() && c.all.place(m.to).launch.face == "high" && touched_at_the_end(c.all, m) == "low") over.insert(m.to);
+    ASSERT_FALSE(over.empty());
+    KnownTicks known;
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+    earliest.make(200);
+    std::int64_t blipped = kNever;
+    for (const int place : over) blipped = std::min(blipped, earliest.at(place));
+    known.raise("high", 0, 60);
+    EXPECT_TRUE(earliest.take_known());
+    EXPECT_GT(earliest.at(high), blipped);
+    EXPECT_LT(earliest.at(high), 60);
+    // `low`'s own tick holds for that pretend face, and then `high` comes after it.
+    known.raise("low", 0, 40);
+    EXPECT_TRUE(earliest.take_known());
+    for (const int place : over) EXPECT_GE(earliest.at(place), 40);
+    EXPECT_GT(earliest.at(high), 40);
+    EXPECT_LT(earliest.at(high), 60);
 }
 
 TEST(BackwardLimitsTests, AnImpossibleRunIsLearnedFromTheWholeRowOnly) {

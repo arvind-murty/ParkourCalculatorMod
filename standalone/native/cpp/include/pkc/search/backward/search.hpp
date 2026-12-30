@@ -29,6 +29,10 @@ struct BackwardOptions {
     bool meet_beginnings = true;    // Beginnings, else every list is made longer back to the player's start
     std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
     std::int64_t free_solves = 5000;                   // that beginnings may take whatever the lists cost
+    bool solve_to_faces = true;           // KnownTicks by searches of their own; only with meet_beginnings
+    std::int64_t before_faces = 100000;   // solves a search takes before it asks for any
+    bool known_routes_first = true;       // a list is tried behind the known route to the face it begins on
+    bool spare_like_failed = true;        // a whole route isn't solved at full strength when one like it failed
 };
 
 struct BackwardServices {
@@ -54,12 +58,14 @@ struct BackwardRoute {
 struct OpenRoute {
     std::vector<int> moves;
     std::int64_t ticks = 0;
-    bool undecided = false;  // its repair ended undecided; else a clear way was found and none solved at full strength
+    // Its repair ended undecided; else a clear way was found and none solved at full strength, for it or for one like it.
+    bool undecided = false;
 };
 
 struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
     std::int64_t routes_that_hit = 0, routes_not_allowed = 0;                               // whole ones
+    std::int64_t routes_spared = 0;  // not solved at full strength, as one like it failed; among the open ones too
     std::int64_t pairs = 0;  // whole routes made of a beginning and a list, possible or not
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
@@ -68,6 +74,15 @@ struct BackwardCounts {
 // What became of the unfinished lists that begin on one place.
 struct PlaceCounts {
     std::int64_t clear = 0, impossible = 0, hits = 0, undecided = 0;
+};
+
+// A face the run searched its way to, as many lists went through it.
+struct SearchedFace {
+    std::string face;
+    int behind = 0;           // the last anchor its routes had to visit before
+    std::int64_t tick = 0;    // nobody lands there earlier
+    bool reached = false;     // the search found a route there; else it stopped before
+    std::int64_t solves = 0;  // it took
 };
 
 struct BackwardResult {
@@ -81,7 +96,8 @@ struct BackwardResult {
     BackwardCounts counts;
     std::vector<PlaceCounts> by_place;
     std::vector<std::int64_t> earliest;  // the earliest tick of each anchor (EarliestTicks::anchors); empty: stopped before
-    double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // `repair` without its full-strength solves
+    std::vector<SearchedFace> faces;     // by name; the counts above are the course's own search's
+    double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // of all searches; `repair` without its full-strength solves
 };
 
 // What the search does, for the tests and the port's comparison; every one may be empty.
