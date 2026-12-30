@@ -54,6 +54,14 @@ std::vector<JudgedVariant> contact_rectangles(const Face& face, std::int64_t sta
 std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t state, const std::string& name, After after,
                                    const Reach& reach);
 
+// The ways up onto a top with one variant per edge, for a table that asks from anywhere (choices_from_anywhere): outside the
+// edge at `state`, then in the box around the parts of the top's rectangles in reach that lie within a tick's move of it
+// (kJumpTick). Edges that touch on one line are one, a gap between two parts them. The player meets the edge's side between
+// its two ends, which is what makes Minecraft step: X moves before Z, so one facing x at the z of `state`, one facing z at
+// the x of the next. What stands beside the edge and where the top has no floor is left to the repair.
+std::vector<JudgedVariant> entered_by_edge(const Face& face, double y, std::int64_t state, const std::string& name,
+                                           const Reach& reach);
+
 // Each way a walk-off leaves `face` at the walk-off input's state: from a rectangle of it by a way off the face that
 // rectangle borders, at any landing height, crossing only the edges between them: the face edges the way touches
 // (way_class's, never a bound cut back at a wall) on the rectangle's side, so on a concave face one way is forward from

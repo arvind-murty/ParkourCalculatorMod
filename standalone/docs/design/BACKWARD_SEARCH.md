@@ -30,6 +30,13 @@ places get theirs.
 - **Moves that differ in nothing but their rectangles are one move**, held to the box around them. The parts of the box
   with no floor are the repair's to go round, like a wall. So a row of moves that is impossible with the box is impossible.
   Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.
+- **A way up over an edge is one move per edge** (owner, 2026-12-29): a step, a slab boost, a blip and a blip up onto a higher top
+  (`entered_by_edge`, `movement/transfer_variants`). The tick before, the player is outside the edge; the tick after, in the box
+  around the parts of the top within a tick's move of it. They meet its side between its two ends, as only that makes
+  Minecraft step: X moves before Z, so at an edge facing x it is the z before the tick that lies between them, at one facing z
+  the x after it. Edges that touch on one line are one, a gap between two parts them. What stands beside the edge is the
+  repair's to go round, like the parts of the top without floor. A walk-off, a level step and a step over have a move for each
+  way off or into a face, and a corner's moves are one per corner.
 - **An arrival** is a way for a row of moves to begin on a place: behind the last tick of any move that ends there (a run
   tick, a landing, a step or a blip), which starts and ends anywhere that move allows. The player's own start is one place
   and one speed and is kept apart.

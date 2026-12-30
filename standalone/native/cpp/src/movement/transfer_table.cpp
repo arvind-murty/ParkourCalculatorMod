@@ -103,12 +103,17 @@ public:
 private:
     Launch on_top(const Face& face) const { return Launch{face.name, face.plane, true}; }
 
+    // The ways up onto `top` from the feet height `y`: asked from anywhere (a table within a reach) one per edge.
+    static std::vector<JudgedVariant> up_onto(const Face& top, double y, std::int64_t state, const std::string& name, const Reach& reach) {
+        return reach.limits ? entered_by_edge(top, y, state, name, reach) : entered(top, y, state, name, After::top, reach);
+    }
+
     // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the next
     // state; a level step and a step over leave the launch by a way off it too.
     std::vector<JudgedVariant> step_variants(GroundKind kind, const Face& onto) const {
-        const bool off = kind == GroundKind::level_step || kind == GroundKind::step_over;
-        const std::vector<JudgedVariant> entries = entered(onto, top_, 0, "case:outside", After::top, off ? walks_ : jumps_);
-        return off ? off_and_entered(ways_, entries) : entries;
+        if (kind == GroundKind::level_step || kind == GroundKind::step_over)
+            return off_and_entered(ways_, entered(onto, top_, 0, "case:outside", After::top, walks_));
+        return up_onto(onto, top_, 0, "case:outside", jumps_);
     }
 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
@@ -207,8 +212,8 @@ private:
         for (const BlipOutline& blip : outline_blips(lower, above, landed, traces_))
             for (const Face* higher : *blip.higher) {
                 const std::vector<JudgedVariant> onto =
-                    blip.kind == EndingKind::blip      ? entered(*higher, y, landing, "blip:wall_avoid", After::top, reach)
-                    : blip.kind == EndingKind::blip_up ? entered(*higher, y, landing, "blip_up:outside", After::top, reach)
+                    blip.kind == EndingKind::blip      ? up_onto(*higher, y, landing, "blip:wall_avoid", reach)
+                    : blip.kind == EndingKind::blip_up ? up_onto(*higher, y, landing, "blip_up:outside", reach)
                                                        : cornered_rows(*higher, y, landing);
                 std::vector<EndingVariant> variants;
                 for (const JudgedVariant& v : off_landings(landings, onto, reach))

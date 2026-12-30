@@ -307,9 +307,10 @@ TEST(BackwardRepairTests, AStepAcrossTheInsideCornerOfATopEndsOnItsFloor) {
 }
 
 TEST(BackwardRepairTests, ABlipWhoseFirstPathEndsOverMissingFloorGetsAnotherOne) {
-    // `high` is a U above `low`, open towards the start: no floor between its arms, from z -0.7 to 1.7. The replay stops a blip
-    // that ends there on the lower top, which no way leads past.
-    const Scene scene = course({{"start", {0, 0, -3, 2, 1, 4}}, {"low", {4, 0, -4, 12, .5, 5}}, {"high", {9, .5, -2, 11, 1, 3}}, {"arm1", {6, .5, -2, 9, 1, -1}}, {"arm2", {6, .5, 2, 9, 1, 3}}, {"goal", {14, 0, 0, 16, 1, 2}}});
+    // `high` is above `low`, with a thin arm towards the start: no floor where x < 6.3 and z > 0.4. The jump comes from far down
+    // in z and lands on `low` at z 0.2 or more, so past the arm's X- edge it goes on over that corner. The replay stops a blip that
+    // ends there on the lower top, which no way leads past.
+    const Scene scene = course({{"start", {2, 0, -6, 4, 1, -3}}, {"low", {4, 0, .5, 12, .5, 6}}, {"high", {6.6, .5, .1, 9, 1, 3}}, {"arm", {6, .5, 0, 9, 1, .1}}, {"goal", {12, 0, 0, 14, 1, 2}}}, {3., -4.});
     Course c(scene);
     const Face& high = scene_geometry(c.scene).block_top("high");
     const auto over = [&](const std::array<double, 2>& at) {
