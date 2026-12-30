@@ -345,13 +345,14 @@ private:
             if (events_.judged && !aside_) events_.judged(state, total_, ticks, moves, verdict, repair);
         };
         const Begin begin{state.place, failing_.fastest(state.place)};
-        if (!solver_.possible(moves, begin)) {
+        std::vector<std::optional<Path>> paths;
+        if (!solver_.possible(moves, begin, &paths)) {
             ++out_.counts.impossible, ++here.impossible;
             say("impossible");
             return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return !solver_.possible(run, begin); });
         }
         if (!options_.repair_lists) return 0;
-        const RepairedList repaired = repair_unfinished(moves, begin);
+        const RepairedList repaired = repair_unfinished(moves, begin, std::move(paths));
         say(repaired.verdict == Verdict::clear ? "clear" : repaired.verdict == Verdict::hits ? "hits" : "undecided", &repaired);
         if (repaired.verdict == Verdict::clear) ++here.clear;
         if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
@@ -374,11 +375,12 @@ private:
         if (!fresh) return fail->second;
         const Begin begin = players_begin(all_);
         const auto impossible = [&](const std::vector<int>& run) { return !solver_.possible(run, begin); };
-        if (impossible(moves)) return fail->second = shortest_beginning(moves, impossible);
+        std::vector<std::optional<Path>> paths;
+        if (!solver_.possible(moves, begin, &paths)) return fail->second = shortest_beginning(moves, impossible);
         std::vector<ConstraintRow> through;
         if (options_.repair_lists) {
             // First as an unfinished list, which settles most of them: past the sides of walls, and any path will do.
-            RepairedList repaired = repair_unfinished(moves, begin);
+            RepairedList repaired = repair_unfinished(moves, begin, std::move(paths));
             if (repaired.verdict == Verdict::hits) {
                 ++out_.counts.routes_that_hit;
                 return fail->second = shortest_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; });
@@ -395,11 +397,13 @@ private:
         return fail->second;
     }
 
-    // It begins with the way its list without the first move got past the walls.
-    RepairedList repair_unfinished(const std::vector<int>& moves, const Begin& begin) {
+    // It begins with the way its list without the first move got past the walls. `paths`: of the solver's `possible` for it,
+    // when that was just asked.
+    RepairedList repair_unfinished(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>> paths = {}) {
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = begin;
+        wanted.first_paths = std::move(paths);
         wanted.unfinished = true;
         if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
         RepairedList repaired = repair(wanted);

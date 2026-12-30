@@ -140,9 +140,14 @@ std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arriv
     return path_of(problem, answer);
 }
 
-std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin) {
-    for (const Arrival& arrival : arrivals(begin))
-        if (const std::optional<Path> path = solve(moves, arrival, begin.speed)) return ListEnd{path->positions.back(), path->leaves};
+std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths) {
+    for (const Arrival& arrival : arrivals(begin)) {
+        std::optional<Path> path = solve(moves, arrival, begin.speed);
+        std::optional<ListEnd> end;
+        if (path) end = {path->positions.back(), path->leaves};
+        if (paths) paths->push_back(std::move(path));
+        if (end) return end;
+    }
     return std::nullopt;
 }
 

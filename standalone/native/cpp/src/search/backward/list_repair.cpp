@@ -443,7 +443,8 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         const auto [made, fresh] = starts.try_emplace(&arrival);
         Start& start = made->second;
         if (fresh) {
-            start.path = solver.solve(list.moves, arrival, list.begin.speed);
+            const std::size_t nth = starts.size() - 1;  // the arrivals come in their order, in either pass
+            start.path = nth < list.first_paths.size() ? list.first_paths[nth] : solver.solve(list.moves, arrival, list.begin.speed);
             if (start.path) start.program = solver.program(list.moves, arrival, *start.path);
         }
         if (!start.path) return false;

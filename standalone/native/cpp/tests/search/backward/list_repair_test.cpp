@@ -116,6 +116,34 @@ TEST(BackwardRepairTests, ThePathWithoutRowsIsSolvedOnce) {
     EXPECT_EQ(1, solves());
 }
 
+TEST(BackwardRepairTests, PathsHandedOnAreNotSolvedAgain) {
+    // From behind the post the first arrivals may be impossible and the first possible one may hit, so the repair goes on to
+    // arrivals nobody asked yet. It ends the same, with as many solves fewer as paths it was handed.
+    for (const double wide : {.5, 12.}) {
+        Course c = gap_with_post(wide);
+        ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+        std::int64_t before = c.solver.solves();
+        ASSERT_TRUE(c.solver.possible(list.moves, list.begin, &list.first_paths));
+        const std::int64_t asked = c.solver.solves() - before;
+        ASSERT_FALSE(list.first_paths.empty());
+        EXPECT_TRUE(list.first_paths.back());
+        EXPECT_TRUE(std::none_of(list.first_paths.begin(), list.first_paths.end() - 1, [](const auto& path) { return path.has_value(); }));
+
+        before = c.solver.solves();
+        const RepairedList handed = c.repair(list);
+        const std::int64_t with = c.solver.solves() - before;
+        list.first_paths.clear();
+        before = c.solver.solves();
+        const RepairedList afresh = c.repair(list);
+        EXPECT_EQ(asked, c.solver.solves() - before - with) << wide;
+        EXPECT_EQ(afresh.verdict, handed.verdict) << wide;
+        EXPECT_EQ(afresh.checks, handed.checks) << wide;
+        EXPECT_EQ(afresh.way, handed.way) << wide;
+        ASSERT_EQ(afresh.path.has_value(), handed.path.has_value()) << wide;
+        if (afresh.path) EXPECT_EQ(afresh.path->positions, handed.path->positions);
+    }
+}
+
 TEST(BackwardRepairTests, AWayThatFailsLeavesNothingBehind) {
     // The way holds the player in front of the post's middle where they pass it, so its one try hits. The repair from scratch
     // checks its paths with the same program and has to end as if there had been no way.
