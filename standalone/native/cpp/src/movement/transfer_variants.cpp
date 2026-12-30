@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -17,6 +18,50 @@ using Rows = std::vector<ConstraintRow>;
 Rows joined(Rows a, const Rows& b) {
     a.insert(a.end(), b.begin(), b.end());
     return a;
+}
+
+// A part of a face's edges on one line with no wall and no gap in it.
+struct Stretch {
+    const Edge* edge;  // one of them: its line and the way it faces
+    double lo, hi;
+    bool wall_at_lo, wall_at_hi;  // whether it ends at a wall, not where the edge does
+};
+
+// Those of the face's edges that `counts` takes: edges that touch are one, a wall at the face's plane parts one in two.
+std::vector<Stretch> open_stretches(const Face& face, const std::function<bool(const Edge&)>& counts) {
+    std::vector<Stretch> open;
+    for (const Edge& e : face.edges)
+        if (e.axis != 1 && counts(e))
+            for (const auto& [lo, hi] : open_parts(e, face.plane)) open.push_back({&e, lo, hi, lo > e.lo, hi < e.hi});
+    std::sort(open.begin(), open.end(), [](const Stretch& a, const Stretch& b) {
+        return std::tie(a.edge->axis, a.edge->sign, a.edge->coordinate, a.lo) < std::tie(b.edge->axis, b.edge->sign, b.edge->coordinate, b.lo);
+    });
+    std::vector<Stretch> out;
+    for (const Stretch& s : open) {
+        const bool goes_on = !out.empty() && out.back().edge->axis == s.edge->axis && out.back().edge->sign == s.edge->sign &&
+                             std::fabs(out.back().edge->coordinate - s.edge->coordinate) <= kEdgeTolerance && s.lo <= out.back().hi + kEdgeTolerance;
+        if (!goes_on) out.push_back(s);
+        else if (s.hi > out.back().hi) out.back().hi = s.hi, out.back().wall_at_hi = s.wall_at_hi;
+    }
+    return out;
+}
+
+// The box past the edge's line, on its outside or over the face, as far as a tick moves (kJumpTick), from `lo` to `hi` along it.
+Region beside(const Edge& edge, bool outside, double lo, double hi) {
+    const std::size_t across = edge.axis == 0 ? 0 : 1, along = 1 - across;
+    const double far = edge.coordinate + static_cast<double>(outside ? edge.sign : -edge.sign) * kJumpTick;
+    Region out;
+    out[across] = std::min(edge.coordinate, far), out[across + 2] = std::max(edge.coordinate, far);
+    out[along] = lo, out[along + 2] = hi;
+    return out;
+}
+
+// Outside the edge (outside_row, first), and in `box` on its other sides.
+Rows outside_in(const Edge& edge, const Region& box, std::int64_t state, const std::string& name) {
+    Rows out{outside_row(edge, state, name)};
+    for (ConstraintRow& r : rectangle_rows(box, state, name))
+        if (r.mode != out.front().mode || r.cmp != out.front().cmp) out.push_back(std::move(r));
+    return out;
 }
 
 }  // namespace
@@ -80,50 +125,25 @@ std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t stat
 }
 
 std::vector<JudgedVariant> entered_by_edge(const Face& face, double y, std::int64_t state, const std::string& name, const Reach& reach) {
-    // The edges with an open side at `y`, those that touch on one line as one, each between its outermost open ends.
-    struct Stretch {
-        const Edge* edge;
-        double lo, hi;
-    };
-    std::vector<Stretch> stretches;
-    for (const Edge& e : face.edges)
-        if (e.axis != 1 && exposed(face, e, y))
-            if (const auto open = open_parts(e, face.plane); !open.empty()) stretches.push_back({&e, open.front()[0], open.back()[1]});
-    std::sort(stretches.begin(), stretches.end(), [](const Stretch& a, const Stretch& b) {
-        return std::tie(a.edge->axis, a.edge->sign, a.edge->coordinate, a.lo) < std::tie(b.edge->axis, b.edge->sign, b.edge->coordinate, b.lo);
-    });
-    std::vector<Stretch> whole;
-    for (const Stretch& s : stretches) {
-        const bool goes_on = !whole.empty() && whole.back().edge->axis == s.edge->axis && whole.back().edge->sign == s.edge->sign &&
-                             std::fabs(whole.back().edge->coordinate - s.edge->coordinate) <= kEdgeTolerance && s.lo <= whole.back().hi + kEdgeTolerance;
-        if (goes_on) whole.back().hi = std::max(whole.back().hi, s.hi);
-        else whole.push_back(s);
-    }
-
     std::vector<Region> rectangles;
     for (const Region& r : face.regions)
         if (reach.from_launch({{state + 1, r}})) rectangles.push_back(r);
     std::vector<JudgedVariant> out;
-    for (const auto& [edge, lo, hi] : whole) {
+    for (const Stretch& s : open_stretches(face, [&](const Edge& e) { return exposed(face, e, y); })) {
+        const Edge* edge = s.edge;
         const bool faces_x = edge->axis == 0;
-        const std::size_t across = faces_x ? 0 : 1, along = 1 - across;
-        // Both boxes go as far from the line as a tick moves. Along it, the one the player meets the side from ends where the
-        // edge does, the other a tick's move further.
-        const double outward = static_cast<double>(edge->sign) * kJumpTick;
-        Region before, after;
-        before[across] = edge->coordinate + std::min(0., outward), before[across + 2] = edge->coordinate + std::max(0., outward);
-        after[across] = edge->coordinate - std::max(0., outward), after[across + 2] = edge->coordinate - std::min(0., outward);
-        Region &met = faces_x ? before : after, &other = faces_x ? after : before;
-        met[along] = lo + kSolverMargin, met[along + 2] = hi - kSolverMargin;
-        other[along] = lo - kJumpTick, other[along + 2] = hi + kJumpTick;
+        // Along the edge, the box the player meets its side from ends where the edge does, the other a tick's move further.
+        const auto box = [&](bool outside) {
+            return outside == faces_x ? beside(*edge, outside, s.lo + kSolverMargin, s.hi - kSolverMargin)
+                                      : beside(*edge, outside, s.lo - kJumpTick, s.hi + kJumpTick);
+        };
+        const Region after = box(false);
         std::vector<Region> parts;  // of the top
         for (const Region& r : rectangles)
             if (const std::optional<Region> part = within(r, after)) parts.push_back(*part);
         if (parts.empty()) continue;
         const Region onto = bounding_region(parts);
-        Rows rows{outside_row(*edge, state, name)};
-        for (ConstraintRow& r : rectangle_rows(before, state, name))
-            if (r.mode != rows.front().mode || r.cmp != rows.front().cmp) rows.push_back(std::move(r));
+        Rows rows = outside_in(*edge, box(true), state, name);
         const std::size_t span = rows.size();
         rows = with_part(joined(std::move(rows), rectangle_rows(onto, state + 1, region_rows(After::top))), RowPart::variant);
         out.push_back(JudgedVariant{{std::move(rows), onto, 0, span, std::nullopt, std::nullopt},
@@ -148,6 +168,43 @@ std::vector<JudgedVariant> ways_off_launch(const Face& face, bool supported) {
                                         std::move(crossed), std::nullopt});
         }
     return distinct(out);
+}
+
+std::vector<JudgedVariant> ways_off_by_edge(const Face& face, bool supported) {
+    if (!supported) return {JudgedVariant{}};
+    std::vector<JudgedVariant> out;
+    for (const Stretch& s : open_stretches(face, [](const Edge&) { return true; })) {
+        const Edge* edge = s.edge;
+        const std::size_t across = edge->axis == 0 ? 0 : 1, along = 1 - across;
+        // No run tick gets past a wall it starts beside: a wall is at least the player's width deep.
+        const Region past = beside(*edge, true, s.wall_at_lo ? s.lo + kSolverMargin : s.lo - kJumpTick,
+                                   s.wall_at_hi ? s.hi - kSolverMargin : s.hi + kJumpTick);
+        // Whether a region with its side `side` on the edge's line lies along it.
+        const auto on_edge = [&](const Region& r, std::size_t side) {
+            return std::fabs(r[side] - edge->coordinate) <= kEdgeTolerance &&
+                   std::min(r[along + 2], s.hi) - std::max(r[along], s.lo) > kEdgeTolerance;
+        };
+        const std::size_t outer = edge->sign > 0 ? across : across + 2, inner = edge->sign > 0 ? across + 2 : across;
+        // The free areas along the edge, that near to it: mostly one, as they differ farther off. The face has no floor in one.
+        std::vector<Region> parts;
+        for (const FaceSide& way : face.ways) {
+            if (!on_edge(way.region, outer)) continue;
+            Region free = way.region;
+            for (const std::size_t k : {0, 1}) free[k] += kSolverMargin, free[k + 2] -= kSolverMargin;
+            if (const std::optional<Region> part = within(free, past)) parts.push_back(*part);
+        }
+        const SideBound crossed{edge->axis == 0 ? Axis::x : Axis::z, edge->sign, edge->coordinate};
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            bool in_another = false;
+            for (std::size_t j = 0; j < parts.size() && !in_another; ++j)
+                in_another = j != i && within(parts[i], parts[j]) == parts[i] && (parts[i] != parts[j] || j < i);
+            if (in_another) continue;
+            const Rows rows = with_part(outside_in(*edge, parts[i], 0, "walk_off:" + face.name), RowPart::variant);
+            for (const Region& r : face.regions)
+                if (on_edge(r, inner)) out.push_back(JudgedVariant{{rows, std::nullopt, 0, 0, std::nullopt, r}, {crossed}, std::nullopt});
+        }
+    }
+    return out;
 }
 
 std::vector<JudgedVariant> off_and_entered(const std::vector<JudgedVariant>& ways, const std::vector<JudgedVariant>& entries) {

@@ -54,11 +54,12 @@ std::vector<JudgedVariant> contact_rectangles(const Face& face, std::int64_t sta
 std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t state, const std::string& name, After after,
                                    const Reach& reach);
 
-// The ways up onto a top with one variant per edge, for a table that asks from anywhere (choices_from_anywhere): outside the
-// edge at `state`, then in the box around the parts of the top's rectangles in reach that lie within a tick's move of it
-// (kJumpTick). Edges that touch on one line are one, a gap between two parts them. The player meets the edge's side between
-// its two ends, which is what makes Minecraft step: X moves before Z, so one facing x at the z of `state`, one facing z at
-// the x of the next. What stands beside the edge and where the top has no floor is left to the repair.
+// The ways onto a top from beside it with one variant per edge, for a table that asks from anywhere
+// (choices_from_anywhere): outside the edge at `state`, then in the box around the parts of the top's rectangles in reach
+// that lie within a tick's move of it (kJumpTick). Edges that touch on one line are one, a gap or a wall parts them. The
+// player meets the edge's side between its two ends, which is what makes Minecraft step: X moves before Z, so one facing x
+// at the z of `state`, one facing z at the x of the next. What stands beside the edge and where the top has no floor is left
+// to the repair.
 std::vector<JudgedVariant> entered_by_edge(const Face& face, double y, std::int64_t state, const std::string& name,
                                            const Reach& reach);
 
@@ -67,6 +68,14 @@ std::vector<JudgedVariant> entered_by_edge(const Face& face, double y, std::int6
 // (way_class's, never a bound cut back at a wall) on the rectangle's side, so on a concave face one way is forward from
 // one arm and backward from the other. A pretend face has no support to leave: one variant without rows.
 std::vector<JudgedVariant> ways_off_launch(const Face& face, bool supported);
+
+// The same for a table that asks from anywhere, by edge as in entered_by_edge: past the edge's line at the walk-off input's
+// state, in a free area along the edge (Face::ways) as far as a tick moves from it. The areas differ mostly farther off, so
+// that is one for most edges; where another part of the face is that near, there may be more, and none holds any of its floor.
+// A walk-off meets no side, so wherever the player ends off the face they walked off it, also around the edge's end, but not
+// past a wall that ends it. Each rectangle the edge borders has its own variant with the same rows: which landings lie behind
+// the player is judged by the rectangle they leave.
+std::vector<JudgedVariant> ways_off_by_edge(const Face& face, bool supported);
 
 // Each variant of `entries` (entered) with each way off the launch (`ways`, a walk-off's) on the same state, when the
 // two hold together: the player is over neither face. The way in's rows stay first, so its span and judged rectangle do.

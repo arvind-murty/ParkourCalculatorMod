@@ -67,7 +67,7 @@ public:
     Builder(const Scene& scene, const SceneGeometry& geometry, const Launch& launch, const TransferReach* limits)
         : geometry_(geometry), launch_(launch), top_(launch.feet), from_(geometry.face(launch.face)), jumps_{limits, true},
           walks_{limits, false}, outline_(outline_transfers(geometry, launch, near_faces(scene, geometry, launch), traces_)),
-          ways_(ways_off_launch(from_, launch.supported)) {}
+          ways_(limits ? ways_off_by_edge(from_, launch.supported) : ways_off_launch(from_, launch.supported)) {}
 
     TransferTable build(const std::function<void(AirborneStart&&)>& take) {
         TransferTable out;
@@ -103,8 +103,8 @@ public:
 private:
     Launch on_top(const Face& face) const { return Launch{face.name, face.plane, true}; }
 
-    // The ways up onto `top` from the feet height `y`: asked from anywhere (a table within a reach) one per edge.
-    static std::vector<JudgedVariant> up_onto(const Face& top, double y, std::int64_t state, const std::string& name, const Reach& reach) {
+    // The ways onto `top` from beside it at the feet height `y`: asked from anywhere (a table within a reach) one per edge.
+    static std::vector<JudgedVariant> onto_top(const Face& top, double y, std::int64_t state, const std::string& name, const Reach& reach) {
         return reach.limits ? entered_by_edge(top, y, state, name, reach) : entered(top, y, state, name, After::top, reach);
     }
 
@@ -112,8 +112,8 @@ private:
     // state; a level step and a step over leave the launch by a way off it too.
     std::vector<JudgedVariant> step_variants(GroundKind kind, const Face& onto) const {
         if (kind == GroundKind::level_step || kind == GroundKind::step_over)
-            return off_and_entered(ways_, entered(onto, top_, 0, "case:outside", After::top, walks_));
-        return up_onto(onto, top_, 0, "case:outside", jumps_);
+            return off_and_entered(ways_, onto_top(onto, top_, 0, "case:outside", walks_));
+        return onto_top(onto, top_, 0, "case:outside", jumps_);
     }
 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
@@ -212,8 +212,8 @@ private:
         for (const BlipOutline& blip : outline_blips(lower, above, landed, traces_))
             for (const Face* higher : *blip.higher) {
                 const std::vector<JudgedVariant> onto =
-                    blip.kind == EndingKind::blip      ? up_onto(*higher, y, landing, "blip:wall_avoid", reach)
-                    : blip.kind == EndingKind::blip_up ? up_onto(*higher, y, landing, "blip_up:outside", reach)
+                    blip.kind == EndingKind::blip      ? onto_top(*higher, y, landing, "blip:wall_avoid", reach)
+                    : blip.kind == EndingKind::blip_up ? onto_top(*higher, y, landing, "blip_up:outside", reach)
                                                        : cornered_rows(*higher, y, landing);
                 std::vector<EndingVariant> variants;
                 for (const JudgedVariant& v : off_landings(landings, onto, reach))

@@ -56,6 +56,13 @@ bool up_an_edge(const Scene& scene, const Launch& launch, const Profile& profile
     });
 }
 
+// Whether a move walks off the launch: a walk-off, whatever it ends in, a level step or a step over. From anywhere they are
+// one per edge (AWalkOffIsOnePerEdgeAndAllowsWhateverTheReplayDoes). A step over a notch of the launch itself isn't one.
+bool by_a_way_off(const Profile& profile) {
+    return std::any_of(profile.position_constraints.begin(), profile.position_constraints.end(),
+                       [](const ConstraintRow& r) { return r.name && r.name->rfind("walk_off:", 0) == 0; });
+}
+
 // Every other move the open generators give on `launch`, asked standing in each rectangle and after each run tick there, with
 // those that differ in nothing but their rectangles as one, held to the box around them.
 std::set<std::string> asked_one_by_one(const Scene& scene, const Launch& launch) {
@@ -89,7 +96,7 @@ std::set<std::string> asked_one_by_one(const Scene& scene, const Launch& launch)
                     later.program = std::make_shared<const Program>(append_choice(*later.program, choice).value());
                     asks.push_back(std::move(later));
                 }
-                if (up_an_edge(scene, launch, choice.profile)) continue;
+                if (up_an_edge(scene, launch, choice.profile) || by_a_way_off(choice.profile)) continue;
                 Profile rest = choice.profile;
                 for (ConstraintRow& r : rest.position_constraints)
                     if (holds_rectangle(rest.case_events, r)) r.rhs = 0.;
@@ -112,9 +119,11 @@ std::set<std::string> asked_one_by_one(const Scene& scene, const Launch& launch)
 constexpr double kNoLimit = 100.;  // a speed that reaches every rectangle in time: the open generators know no reach
 
 std::set<std::string> asked_once(const Scene& scene, const Launch& launch) {
-    std::set<std::string> out, up;
-    for (const MovementChoice& choice : choices_from_anywhere(scene, launch, kNoLimit, [] {}))
-        EXPECT_TRUE((up_an_edge(scene, launch, choice.profile) ? up : out).insert(text_of(choice.profile, choice.terminal_support)).second);  // none twice
+    std::set<std::string> out, by_edge;
+    for (const MovementChoice& choice : choices_from_anywhere(scene, launch, kNoLimit, [] {})) {
+        std::set<std::string>& one = up_an_edge(scene, launch, choice.profile) || by_a_way_off(choice.profile) ? by_edge : out;
+        EXPECT_TRUE(one.insert(text_of(choice.profile, choice.terminal_support)).second);  // none twice
+    }
     return out;
 }
 
@@ -159,35 +168,134 @@ TEST(GenerationAnywhereTests, APretendFaceToo) {
     }
 }
 
+using Point = std::array<double, 2>;
+
+// Whether the rows at `state` allow the player at `at`.
+bool holds(const std::vector<ConstraintRow>& rows, std::int64_t state, const Point& at, double slack) {
+    return std::all_of(rows.begin(), rows.end(), [&](const ConstraintRow& r) {
+        const double v = at[r.mode == ConstraintMode::x ? 0 : 1];
+        return r.t1 != state || (r.cmp == Comparison::less_equal ? v <= r.rhs + slack : v >= r.rhs - slack);
+    });
+}
+
+bool over(const Face& top, const Point& p, double slack) {
+    return std::any_of(top.regions.begin(), top.regions.end(), [&](const Region& r) {
+        return r[0] - slack <= p[0] && p[0] <= r[2] + slack && r[1] - slack <= p[1] && p[1] <= r[3] + slack;
+    });
+}
+
+// The same numbers on every machine.
+struct Random {
+    unsigned seed = 1;
+    double operator()(double lo, double hi) {
+        seed = seed * 1103515245u + 12345u;
+        return lo + (hi - lo) * static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
+    }
+};
+
+TEST(GenerationAnywhereTests, AWalkOffIsOnePerEdgeAndAllowsWhateverTheReplayDoes) {
+    // A top shaped like a U, one arm shorter than a tick's move, over a floor far below. A wall stands against the middle of its
+    // Z+ edge and another along all of its X- edge.
+    const Scene scene = course({{"start", {-3, 0, -3, 0, 1, 3}}, {"arm1", {0, 0, -3, 2, 1, -1}}, {"arm2", {0, 0, 1, .5, 1, 3}},
+                                {"part", {-2, 0, 3.6, 0, 4, 4.6}}, {"all", {-4.6, 0, -5, -3.6, 4, 5}},
+                                {"floor", {-12, -3, -12, 12, -2, 12}}, {"goal", {14, 0, 0, 15, 1, 1}}}, {-1., 0.});
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const Face& top = geometry.block_top("start");
+    std::size_t closed = 0, in_part = 0;
+    for (const Edge& e : top.edges) {
+        const std::size_t parts = open_parts(e, top.plane).size();
+        closed += parts == 0, in_part += parts == 2;
+    }
+    EXPECT_EQ(1u, closed);
+    EXPECT_EQ(1u, in_part);
+    std::vector<MovementChoice> offs;
+    for (MovementChoice& m : choices_from_anywhere(scene, geometry.launch_on(top.name), kNoLimit, [] {}))
+        if (by_a_way_off(m.profile) && m.profile.case_events.empty() && m.terminal_support == geometry.block_top("floor").name) offs.push_back(std::move(m));
+    EXPECT_EQ(top.edges.size() - closed + in_part, offs.size());  // the wall in the middle parts its edge in two
+    Random random;
+    int off = 0, around_an_end = 0, in_the_wall = 0;
+    for (int i = 0; i < 200000; ++i) {
+        const Point from{random(-3.3, 2.3), random(-3.3, 3.3)}, move{random(-.5, .5), random(-.5, .5)}, to{from[0] + move[0], from[1] + move[1]};
+        const auto allowed = [&](double slack) {
+            return std::any_of(offs.begin(), offs.end(), [&](const MovementChoice& m) { return holds(m.profile.position_constraints, 0, to, slack); });
+        };
+        if (over(top, to, 0.)) EXPECT_FALSE(allowed(0.)) << "still on the top: " << to[0] << ' ' << to[1];
+        if (!over(top, from, 0.) || over(top, to, 1e-3)) continue;
+        SceneCheckRequest request;
+        request.positions = {{from[0], 1., from[1]}, {to[0], 1., to[1]}};
+        request.movement = {{move[0], -.0784, move[1]}};
+        request.expected_ground = {true, true};
+        const bool clear = check_scene(geometry, *scene.collision_scene, request, std::nullopt).feasible;
+        if (clear) EXPECT_TRUE(allowed(2e-4)) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
+        off += clear, around_an_end += clear && to[0] > .8 && to[1] > 3.3;
+        if (to[1] <= 3.31 || to[0] <= -2.29 || to[0] >= .29) continue;
+        EXPECT_FALSE(allowed(2e-4)) << "in the wall: " << to[0] << ' ' << to[1];
+        ++in_the_wall;
+    }
+    EXPECT_GT(off, 5000);
+    EXPECT_GT(around_an_end, 50);
+    EXPECT_GT(in_the_wall, 500);
+}
+
+TEST(GenerationAnywhereTests, ALevelStepAndAStepOverAreWhatTheReplayTakesForThem) {
+    // Two run ticks from the start face over a gap onto a top shaped like a U, as high or a little lower: the first ends beside
+    // both, the second meets the top's side.
+    std::map<MovementCase, int> steps;
+    Random random;
+    int held = 0;
+    for (const double height : {1., .95}) {
+        const Scene scene = course({{"start", {-3, 0, -3, 1, 1, 5}}, {"spine", {3.6, 0, -3, 5, height, 5}}, {"arm1", {2, 0, -2, 3.6, height, 1}},
+                                    {"arm2", {2, 0, 2.2, 3.6, height, 4}}, {"goal", {14, 0, 0, 15, 1, 1}}});
+        const SceneGeometry& geometry = scene_geometry(scene);
+        const Face &top = geometry.block_top("spine"), &pad = geometry.block_top("start");
+        const MovementCase kind = height == 1. ? MovementCase::normal_step : MovementCase::step_over;
+        std::vector<MovementChoice> choices;
+        for (MovementChoice& m : choices_from_anywhere(scene, geometry.launch_on(pad.name), kNoLimit, [] {}))
+            if (by_a_way_off(m.profile) && m.profile.case_events.size() == 1 && m.profile.case_events.front().movement_case == kind) choices.push_back(std::move(m));
+        ASSERT_FALSE(choices.empty());
+        for (int i = 0; i < 300000; ++i) {
+            const Point on{random(.8, 1.3), random(-3.2, 5.2)}, from{on[0] + random(0., .5), on[1] + random(-.5, .5)},
+                to{from[0] + random(-.5, .5), from[1] + random(-.5, .5)};
+            if (over(pad, from, 1e-3) || over(top, from, 1e-3) || !over(top, to, 0.)) continue;
+            SceneCheckRequest request;
+            request.positions = {{on[0], 1., on[1]}, {from[0], 1., from[1]}, {to[0], 1., to[1]}};
+            request.movement = {{from[0] - on[0], -.0784, from[1] - on[1]}, {to[0] - from[0], -.0784, to[1] - from[1]}};
+            request.expected_ground = {true, true, true};
+            SceneContact contact;
+            contact.state = 2, contact.axis = 1, contact.direction = -1, contact.plane = 1., contact.face = top.name, contact.movement_case = kind;
+            request.contacts = {contact};
+            const bool stepped = check_scene(geometry, *scene.collision_scene, request, std::nullopt).feasible;
+            const auto allowed = [&](double slack) {
+                return std::any_of(choices.begin(), choices.end(), [&](const MovementChoice& m) {
+                    return holds(m.profile.position_constraints, 0, from, slack) && holds(m.profile.position_constraints, 1, to, slack);
+                });
+            };
+            steps[kind] += stepped;
+            if (stepped) EXPECT_TRUE(allowed(2e-4)) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
+            if (!allowed(0.)) continue;
+            EXPECT_TRUE(stepped) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
+            ++held;
+        }
+    }
+    EXPECT_EQ(2u, steps.size());
+    for (const auto& [kind, n] : steps) EXPECT_GT(n, 500);
+    EXPECT_GT(held, 1000);
+}
+
 TEST(GenerationAnywhereTests, AWayUpOverAnEdgeIsWhatTheReplayTakesForAStep) {
     // A top shaped like a U on the start face: its line at x 1.7 is two edges with a gap between them. For random places on the
     // tick up onto it, a move allows them exactly when the replay takes the tick for that step.
-    const auto holds = [](const std::vector<ConstraintRow>& rows, std::int64_t state, const std::array<double, 2>& at, double slack) {
-        return std::all_of(rows.begin(), rows.end(), [&](const ConstraintRow& r) {
-            const double v = at[r.mode == ConstraintMode::x ? 0 : 1];
-            return r.t1 != state || (r.cmp == Comparison::less_equal ? v <= r.rhs + slack : v >= r.rhs - slack);
-        });
-    };
     std::map<MovementCase, int> steps;
     int held = 0;
-    unsigned seed = 1;
-    const auto random = [&](double lo, double hi) {
-        seed = seed * 1103515245u + 12345u;
-        return lo + (hi - lo) * static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
-    };
+    Random random;
     for (const double height : {1.5, 1.1}) {
         const Scene scene = course({{"start", {-6, 0, -8, 10, 1, 9}}, {"spine", {3.6, 1, -3, 5, height, 5}}, {"arm1", {2, 1, -2, 3.6, height, 1}},
                                     {"arm2", {2, 1, 2.2, 3.6, height, 4}}, {"goal", {14, 0, 0, 15, 1, 1}}});
         const SceneGeometry& geometry = scene_geometry(scene);
         const Face& top = geometry.block_top("spine");
         const Launch launch = geometry.launch_on(geometry.block_top("start").name);
-        const auto over = [&](const std::array<double, 2>& p, double slack) {
-            return std::any_of(top.regions.begin(), top.regions.end(), [&](const Region& r) {
-                return r[0] - slack <= p[0] && p[0] <= r[2] + slack && r[1] - slack <= p[1] && p[1] <= r[3] + slack;
-            });
-        };
         // Whether the tick meets a side of the top between the ends of its edge: X moves first, then Z.
-        const auto meets_an_edge = [&](const std::array<double, 2>& from, const std::array<double, 2>& to) {
+        const auto meets_an_edge = [&](const Point& from, const Point& to) {
             return std::any_of(top.edges.begin(), top.edges.end(), [&](const Edge& e) {
                 const std::size_t across = e.axis == 0 ? 0 : 1;
                 const double sign = static_cast<double>(e.sign), along = e.axis == 0 ? from[1] : to[0];
@@ -207,8 +315,8 @@ TEST(GenerationAnywhereTests, AWayUpOverAnEdgeIsWhatTheReplayTakesForAStep) {
             const Profile& p = choices.front().profile;
             const auto t = static_cast<std::size_t>(input);
             for (int i = 0; i < 20000; ++i) {
-                const std::array<double, 2> move{random(-.68, .68), random(-.68, .68)}, from{random(1., 6.), random(-4., 6.)}, to{from[0] + move[0], from[1] + move[1]};
-                if (over(from, 1e-3)) continue;
+                const Point move{random(-.68, .68), random(-.68, .68)}, from{random(1., 6.), random(-4., 6.)}, to{from[0] + move[0], from[1] + move[1]};
+                if (over(top, from, 1e-3)) continue;
                 SceneCheckRequest request;
                 request.positions = {{from[0], feet, from[1]}, {to[0], p.position.at(t + 1), to[1]}};
                 request.movement = {{move[0], p.jump.at(t) ? kJumpVelocity : p.velocity.at(t), move[1]}};
@@ -224,10 +332,10 @@ TEST(GenerationAnywhereTests, AWayUpOverAnEdgeIsWhatTheReplayTakesForAStep) {
                     });
                 };
                 steps[kind] += stepped;
-                if (stepped && over(to, 0.)) EXPECT_TRUE(allowed(2e-4)) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
+                if (stepped && over(top, to, 0.)) EXPECT_TRUE(allowed(2e-4)) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
                 if (!allowed(0.)) continue;
                 EXPECT_TRUE(meets_an_edge(from, to)) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
-                if (over(to, 0.)) EXPECT_TRUE(stepped) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
+                if (over(top, to, 0.)) EXPECT_TRUE(stepped) << from[0] << ' ' << from[1] << " to " << to[0] << ' ' << to[1];
                 ++held;
             }
             EXPECT_EQ(top.edges.size(), choices.size());  // one move for each edge, however many rectangles lie behind it

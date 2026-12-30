@@ -34,9 +34,17 @@ places get theirs.
   (`entered_by_edge`, `movement/transfer_variants`). The tick before, the player is outside the edge; the tick after, in the box
   around the parts of the top within a tick's move of it. They meet its side between its two ends, as only that makes
   Minecraft step: X moves before Z, so at an edge facing x it is the z before the tick that lies between them, at one facing z
-  the x after it. Edges that touch on one line are one, a gap between two parts them. What stands beside the edge is the
-  repair's to go round, like the parts of the top without floor. A walk-off, a level step and a step over have a move for each
-  way off or into a face, and a corner's moves are one per corner.
+  the x after it. Edges that touch on one line are one, a gap or a wall parts them. What stands beside the edge is the
+  repair's to go round, like the parts of the top without floor. A level step and a step over go onto their top the same way,
+  and a corner's moves are one per corner.
+- **A way off a face is one move per edge too** (owner, 2026-12-29): a walk-off, a level step and a step over
+  (`ways_off_by_edge`). On the tick that takes them off, the player ends past the edge's line, in a free area along the edge
+  and within a tick's move of it. The areas differ mostly farther off, so nearly every edge has one; where another part of
+  the face is that near there may be more, as none may hold its floor. The player isn't held between the edge's ends: a
+  walk-off meets no side, so round the end they left over the next edge and still walked off. A wall along part of an edge
+  parts it like a gap: each open part is a move of its own and ends at the wall, which no run tick gets past. A move tried
+  alone isn't checked on the tick that takes the player off, which is the move's before it: a wall there shows once that
+  move is in front.
 - **An arrival** is a way for a row of moves to begin on a place: behind the last tick of any move that ends there (a run
   tick, a landing, a step or a blip), which starts and ends anywhere that move allows. The player's own start is one place
   and one speed and is kept apart.

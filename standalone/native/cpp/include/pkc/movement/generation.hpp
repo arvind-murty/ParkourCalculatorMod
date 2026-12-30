@@ -110,8 +110,9 @@ std::vector<MovementChoice> generate_choices(MovementType kind, const Generation
 // Every move off `launch`, at rest on it, from anywhere on it at any speed up to `fastest`, for the backward search: what
 // the open generators give in each of its rectangles, standing there and after a run tick, but moves that differ in
 // nothing but their rectangles are one, held to the box around them, and a step, slab boost, blip or blip up is one per edge
-// it goes up over (docs/design/BACKWARD_SEARCH.md#places-and-moves). Only rectangles a player gets between in time count,
-// from the launch on, at the most they can move on ordinary ground. `check` is asked all along and may throw to stop.
+// it goes over, a walk-off, level step or step over one per edge it leaves by
+// (docs/design/BACKWARD_SEARCH.md#places-and-moves). Only rectangles a player gets between in time count, from the launch
+// on, at the most they can move on ordinary ground. `check` is asked all along and may throw to stop.
 std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Launch& launch, double fastest,
                                                   const std::function<void()>& check);
 

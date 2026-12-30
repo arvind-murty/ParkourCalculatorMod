@@ -59,17 +59,25 @@ std::vector<std::vector<ConstraintRow>> rows_of(const std::vector<TransferVarian
 }
 
 TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
-    // Every pair of a start's and an ending's variant, then every ground move's variants, in order. Those that go up over an
-    // edge apart: within a reach they are one per edge.
+    // Every pair of a start's and an ending's variant, then every ground move's variants, in order. Those that go onto a top or
+    // off the launch by an edge apart: within a reach they are one per edge.
     struct Move {
         bool jumping;
         std::string text;
-        HeldRegions start, ending;  // the start's with its launch rectangle
-        std::string edges;          // the lines it goes up over; empty: none
+        HeldRegions start, ending;     // the start's with its launch rectangle
+        std::string edges;             // the lines it goes onto a top over; empty: none
+        std::vector<std::string> off;  // the lines its way off the launch is held by: by edge, the edge's own first
+        bool by_edge() const { return !edges.empty() || !off.empty(); }
     };
-    const auto line_of = [](const TransferVariant& v) {
-        const ConstraintRow& r = v.rows.at(v.crossing_begin);
+    const auto text_of_row = [](const ConstraintRow& r) {
         return std::string(r.mode == ConstraintMode::x ? "x" : "z") + (r.cmp == Comparison::less_equal ? "<=" : ">=") + std::to_string(r.rhs) + ";";
+    };
+    const auto line_of = [&](const TransferVariant& v) { return text_of_row(v.rows.at(v.crossing_begin)); };
+    const auto lines_off = [&](const TransferVariant& v) {
+        std::vector<std::string> out;
+        for (const ConstraintRow& r : v.rows)
+            if (r.name && r.name->rfind("walk_off:", 0) == 0) out.push_back(text_of_row(r));
+        return out;
     };
     const auto held_of = [](const TransferVariant& v) {
         HeldRegions out = held_regions(v.rows);
@@ -84,25 +92,29 @@ TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
         for (const FlightEnding& e : s.endings)
             for (const EndingVariant& v : e.variants)
                 for (const auto& [group, list] : {std::pair{"f", &v.forward}, {"s", &v.side}, {"b", &v.backward}})
-                    for (const std::size_t i : *list)
+                    for (const std::size_t i : *list) {
+                        const std::vector<std::string> off = lines_off(s.variants.at(i));
+                        // A way off that crosses several edges may be in another group than one of them.
                         out.push_back({s.kind != StartKind::walk_off,
-                                       text_of(static_cast<int>(s.kind), s.via.value_or("-") + group, e.target, e.airtime, *e.trace),
+                                       text_of(static_cast<int>(s.kind), s.via.value_or("-") + (off.empty() ? group : ""), e.target, e.airtime, *e.trace),
                                        held_of(s.variants.at(i)), held_of(v),
                                        (s.kind == StartKind::slab_boost ? line_of(s.variants.at(i)) : "") +
-                                           (e.kind == EndingKind::blip || e.kind == EndingKind::blip_up ? line_of(v) : "")});
+                                           (e.kind == EndingKind::blip || e.kind == EndingKind::blip_up ? line_of(v) : ""),
+                                       off});
+                    }
     };
     const auto add_ground = [&](std::vector<Move>& out, const TransferTable& table) {
         std::vector<GroundMove> ground = table.ground;
-        if (table.run_step) ground.push_back(*table.run_step);
+        if (table.run_step) ground.push_back(*table.run_step);  // over a notch of the launch: by rectangles
         for (const GroundMove& g : ground)
             for (const TransferVariant& v : g.variants)
                 out.push_back({g.kind == GroundKind::slab_boost,
                                "ground " + text_of(static_cast<int>(g.kind), "", g.target, g.airtime, *g.trace), held_of(v), {},
-                               g.kind == GroundKind::step || g.kind == GroundKind::slab_boost ? line_of(v) : ""});
+                               table.run_step && g.target == table.run_step->target ? "" : line_of(v), lines_off(v)});
     };
     const Scene s = course();
     const SceneGeometry& geometry = scene_geometry(s);
-    std::size_t kept = 0, left_out = 0, over_edges = 0;
+    std::size_t kept = 0, left_out = 0, over_edges = 0, off_edges = 0;
     for (const Launch& launch : {geometry.launch_on("start"), geometry.launch_on("ledge"), Launch{"start", 2.2, false}})
         for (const double furthest : {100., 5., 2.}) {
             // Nothing past an x, and no two states farther apart than so much a tick, less when walking.
@@ -126,22 +138,25 @@ TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
             EXPECT_EQ(!plain.run_tick, !table.run_tick);
             add_ground(within, table);
             std::vector<Move> expected;
-            std::set<std::pair<std::string, std::string>> up;  // what goes up over which edges
-            for (const Move& m : all)
-                if (!m.edges.empty()) up.insert({m.text, m.edges});
+            std::set<std::pair<std::string, std::string>> over;  // what goes over which edges
+            for (const Move& m : all) {
+                if (!m.edges.empty() && m.off.empty()) over.insert({m.text, m.edges});
+                for (const std::string& line : m.off) over.insert({m.text, line + m.edges});
+            }
             for (const Move& m : within)
-                if (!m.edges.empty()) {
-                    ++over_edges;
-                    EXPECT_TRUE(up.count({m.text, m.edges})) << m.text << " over " << m.edges;
+                if (m.by_edge()) {
+                    const std::string edges = (m.off.empty() ? "" : m.off.front()) + m.edges;
+                    ++over_edges, off_edges += !m.off.empty();
+                    EXPECT_TRUE(over.count({m.text, edges})) << m.text << " over " << edges;
                 }
             for (const Move& m : all) {
                 if (!reach.from_launch(m.jumping, m.start) || !reach.from_launch(m.jumping, m.ending) ||
                     !reach.all_along(m.jumping, held_by_both(m.start, m.ending)))
                     continue;
-                if (m.edges.empty()) expected.push_back(m);
+                if (!m.by_edge()) expected.push_back(m);
             }
-            within.erase(std::remove_if(within.begin(), within.end(), [](const Move& m) { return !m.edges.empty(); }), within.end());
-            all.erase(std::remove_if(all.begin(), all.end(), [](const Move& m) { return !m.edges.empty(); }), all.end());
+            within.erase(std::remove_if(within.begin(), within.end(), [](const Move& m) { return m.by_edge(); }), within.end());
+            all.erase(std::remove_if(all.begin(), all.end(), [](const Move& m) { return m.by_edge(); }), all.end());
             ASSERT_EQ(expected.size(), within.size());
             for (std::size_t i = 0; i < within.size(); ++i) {
                 EXPECT_EQ(expected[i].text, within[i].text);
@@ -152,6 +167,7 @@ TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
     EXPECT_GT(kept, 50u);
     EXPECT_GT(left_out, 50u);
     EXPECT_GT(over_edges, 10u);
+    EXPECT_GT(off_edges, 10u);
 }
 
 TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingThere) {

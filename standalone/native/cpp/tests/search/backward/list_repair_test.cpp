@@ -334,12 +334,16 @@ TEST(BackwardRepairTests, ABlipWhoseFirstPathEndsOverMissingFloorGetsAnotherOne)
 TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
     // Two tops of one height, 0.2 apart in player space. Some of the steps leave the first over its X- or X+ edge and come
     // back in x on the next tick, while the feet are below both tops: from in front of the second top (z 0.5) only the gap
-    // lets them.
+    // lets them. The steps onto it over its X- and X+ edges don't come from there.
     Course c(course({{"start", {0, 0, -2, 1, 1, 0}}, {"low", {0, 0, 0, 1, .5, .8}}, {"far", {0, 0, .8, 1, 1, 3}}, {"goal", {0, 0, 5, 1, 1, 7}}}, {.5, -1.}));
     const int far = face_place(c.all, "far");
     int steps = 0;
     for (const int id : moves_between(c.all, c.all.start, far)) {
-        if (c.all.move(id).name != "step") continue;
+        const std::vector<ConstraintRow>& rows = c.all.move(id).choice->profile.position_constraints;
+        const bool from_in_front = std::any_of(rows.begin(), rows.end(), [](const ConstraintRow& r) {
+            return r.name == "case:outside" && r.mode == ConstraintMode::z && r.cmp == Comparison::less_equal && r.rhs < .5;
+        });
+        if (c.all.move(id).name != "step" || !from_in_front) continue;
         ListRepair list{{id, test::run_tick(c.all, far)}, {c.all.start, .3}};
         if (!c.solver.possible(list.moves, list.begin)) continue;  // whatever it hits
         ++steps;
@@ -353,7 +357,7 @@ TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
         const std::array<double, 2>& leaves = repaired.path->positions.front();
         EXPECT_TRUE(leaves[1] > .3 && leaves[1] < .5) << leaves[0] << ' ' << leaves[1];
     }
-    EXPECT_EQ(7, steps);
+    EXPECT_EQ(3, steps);  // off the first over its X-, X+ and Z+ edges
 }
 
 TEST(BackwardRepairTests, RunningOutOfTimeIsNoVerdict) {

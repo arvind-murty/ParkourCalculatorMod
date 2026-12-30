@@ -161,9 +161,11 @@ struct TransferReach {
     std::function<bool(bool jumping, const HeldRegions& held)> from_launch;  // each region, from one rectangle of the face
     std::function<bool(bool jumping, const HeldRegions& held)> all_along;    // each later region from each earlier one
 };
-// The table with only the variants, and pairs of a start's and an ending's, in `reach`, and one variant per edge for a step, a
-// slab boost, a blip and a blip up instead of one per way in and rectangle (entered_by_edge). Each airborne start goes to `take`
-// when it is done, in the table's order, and the table returned has none, so that no two are held at once.
+// The table with only the variants, and pairs of a start's and an ending's, in `reach`. A step onto another top, a slab
+// boost, a blip and a blip up have a variant for each edge of that top, not for each way in and rectangle
+// (entered_by_edge); a walk-off, a level step and a step over have one for each edge they leave by (ways_off_by_edge). Each
+// airborne start goes to `take` when it is done, in the table's order, and the table returned has none, so that no two are
+// held at once.
 TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, const Launch& launch,
                              const TransferReach& reach, const std::function<void(const AirborneStart&)>& take);
 
