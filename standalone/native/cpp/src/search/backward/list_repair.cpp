@@ -118,13 +118,8 @@ public:
         RepairOptions options;
         options.seconds = options.candidate_seconds = INFINITY;  // the tries and `check` end it
         options.rank_equal_cost = true;
-        options.ways_past = [this](const HitPoint& hit) -> std::optional<Ways> {
-            if (list_.unfinished) return sides(hit);
-            // A lone move and a whole route keep the generator's ways, but it has none past missing floor where they end.
-            const bool ends_there = hit.hit.tick + 1 == program_->program.profile.duration;
-            return ends_there ? floor_sides(hit, geometry_.face(hit.hit.face)) : std::nullopt;
-        };
-        options.defer_last_movement = all_.move(list_.moves.back()).to != all_.goal;
+        options.ways_past = [this](const HitPoint& hit) { return sides(hit); };
+        // No hit is left to a move behind (defer_last_movement): it changes nothing about the ticks of these.
         options.missing_floor = arrival_.over;
         options.geometry = collision_;
         options.faces = borrowed(geometry_);
@@ -159,35 +154,89 @@ public:
 private:
     using Ways = std::vector<std::vector<ConstraintRow>>;
 
-    // The ways past a wall or missing floor, by the side of it the player is on during the ticks in a row the path is
-    // inside it. The generator keeps tops, undersides and walls the path only sweeps through (none here).
+    // The ways past a hit: each side of what was hit the player can be on at that tick. Every path that doesn't meet it then is
+    // on one of them, so none is left out. None when the path meets nothing of the face by these rules: the hit gets the
+    // generator's ways.
     std::optional<Ways> sides(const HitPoint& hit) const {
         const Face& face = geometry_.face(hit.hit.face);
         if (std::optional<Ways> ways = floor_sides(hit, face)) return ways;
-        return face.axis == 1 || face.floor_edge ? std::nullopt : wall_sides(hit, face);
+        if (face.floor_edge) return std::nullopt;
+        for (const CaseEvent& c : program_->program.profile.case_events)
+            if (c.input == hit.hit.tick) return step_sides(hit, c, face);
+        return face.axis == 1 ? level_sides(hit, face) : wall_sides(hit, face);
+    }
+
+    // A top or an underside is met by a tick's Y move, which comes first: where the tick starts.
+    std::optional<Ways> level_sides(const HitPoint& hit, const Face& face) const {
+        const std::array<double, 2>& at = hit.positions.at(static_cast<std::size_t>(hit.hit.tick));
+        for (const std::int64_t solid : face.members) {
+            const NumBox& box = geometry_.boxes().at(static_cast<std::size_t>(solid));
+            if (box[0] < at[0] && at[0] < box[3] && box[2] < at[1] && at[1] < box[5])
+                return round(face, {box[0], box[2], box[3], box[5]}, hit.hit.tick, hit.hit.tick, hit.hit.tick);
+        }
+        return std::nullopt;
     }
 
     // A tick's X move ends at (x after, z before) and its Z move at (x after, z after), so a tick is past the wall when its
     // x after is beside it, or when both its z are in front of it, or both behind. A tick that walks past a low block is past
-    // it by its z after alone.
+    // it by its z after alone. When an underside leaves this path no room for that, another path can still walk past: one
+    // on a side of the underside for the whole tick.
     std::optional<Ways> wall_sides(const HitPoint& hit, const Face& face) const {
-        // The face's member the path stays in longest.
+        // The face's member the path stays in longest. Any it is in now would do: another one left is hit again. In none, the
+        // tick got past this face's corner and ended on another low block, which the replay doesn't name.
         std::optional<std::int64_t> wall;
         std::int64_t ticks = 0;
-        for (const std::int64_t solid : face.members) {
+        const auto look_at = [&](std::int64_t solid) {
             std::int64_t n = 0;
             while (inside(solid, hit.positions, hit.hit.tick + n)) ++n;
             if (n > ticks) ticks = n, wall = solid;
-        }
+        };
+        for (const std::int64_t solid : face.members) look_at(solid);
+        if (!wall)
+            for (std::size_t solid = 0; solid < geometry_.boxes().size(); ++solid) look_at(static_cast<std::int64_t>(solid));
         if (!wall) return std::nullopt;
-        // In the first jump the ticks after this one may be left to the move in front (`checked`).
-        if (hit.hit.tick < first_landing_) ticks = 1;
         const NumBox& box = geometry_.boxes().at(static_cast<std::size_t>(*wall));
-        return round(face, {box[0], box[2], box[3], box[5]}, ticks, [&](std::int64_t n, bool z) {
-            const std::int64_t before = hit.hit.tick + n;
-            const bool after_only = !z || walks_past(*wall, hit.positions, before);
-            return std::array<std::int64_t, 2>{after_only ? before + 1 : before, before + 1};
-        });
+        const std::int64_t before = hit.hit.tick, after = before + 1;
+        const auto t = static_cast<std::size_t>(before);
+        const double feet = root_->envelopes().states.at(t).y[0];
+        const bool low = low_corner(root_->profile(), before, feet, box[4]);
+        const NumBox* under = low ? no_room_to_step_up(geometry_, feet, box[4], hit.positions.at(t), hit.positions.at(t + 1)) : nullptr;
+        Ways ways = round(face, {box[0], box[2], box[3], box[5]}, after, low && !under ? after : before, after);
+        if (under)
+            for (std::vector<ConstraintRow>& way : round(face, {(*under)[0], (*under)[2], (*under)[3], (*under)[5]}, before, before, after))
+                ways.push_back(std::move(way));
+        return ways;
+    }
+
+    // A tick that steps has to meet some solids and miss others, at its feet and at the height the step rises to, and the
+    // replay names only a side it stepped from. What it meets is settled by where it starts and ends, before or past each side
+    // of them. So a path that fares better has one of the two on another side of a solid this one passes or steps onto.
+    std::optional<Ways> step_sides(const HitPoint& hit, const CaseEvent& step, const Face& face) const {
+        const std::int64_t before = hit.hit.tick, after = before + 1;
+        const auto t = static_cast<std::size_t>(before);
+        const Interval &at = root_->envelopes().states.at(t).y, &moves = root_->envelopes().phases.at(t).x.y;
+        const double feet = std::min(at[0], moves[0]), raised = std::max(at[1], moves[1]) + kStepHeight;
+        const std::array<double, 2>&from = hit.positions.at(t), &to = hit.positions.at(t + 1);
+        const std::vector<std::int64_t> onto = step.face ? geometry_.face(*step.face).members : std::vector<std::int64_t>{};
+        Ways ways;
+        const auto offer = [&](bool z, bool below, double plane, std::int64_t state) {
+            const std::optional<ConstraintRow> row = beyond(face, z, below, plane, state);
+            if (row && std::none_of(ways.begin(), ways.end(), [&](const auto& way) { return way.front() == *row; })) ways.push_back({*row});
+        };
+        for (std::size_t i = 0; i < geometry_.boxes().size(); ++i) {
+            const NumBox& box = geometry_.boxes()[i];
+            const auto over = [&](std::size_t axis, std::size_t p) { return box[axis] < std::max(from[p], to[p]) && std::min(from[p], to[p]) < box[axis + 3]; };
+            const bool passed = box[1] < raised && feet < box[4] && over(0, 0) && over(2, 1);
+            if (!passed && std::find(onto.begin(), onto.end(), static_cast<std::int64_t>(i)) == onto.end()) continue;
+            for (const bool z : {false, true})
+                for (const std::int64_t state : {before, after}) {
+                    const double low = box[z ? 2 : 0], high = box[z ? 5 : 3], p = hit.positions.at(static_cast<std::size_t>(state))[z ? 1 : 0];
+                    if (p < high) offer(z, p > low, low, state);
+                    if (p > low) offer(z, p >= high, high, state);
+                }
+        }
+        if (ways.empty()) return std::nullopt;
+        return ways;
     }
 
     // Whether the path's `tick` walks past a solid's corners (pkc::walks_past).
@@ -209,12 +258,12 @@ private:
             const auto is_part = [&](const Face& part) { return part.name == face.name; };
             return missing && (face.floor_edge || std::any_of(missing->tops.begin(), missing->tops.end(), is_part)) ? missing : nullptr;
         };
-        std::int64_t from = hit.hit.tick + (face.floor_edge ? 1 : 0);  // an edge is crossed by the tick before
-        const SceneGeometry::MissingFloor* missing = missing_at(from);
-        if (!missing && from + 1 == profile.duration) missing = missing_at(++from);  // where the program ends (missing_floor)
+        std::int64_t at = hit.hit.tick + (face.floor_edge ? 1 : 0);  // an edge is crossed by the tick before
+        const SceneGeometry::MissingFloor* missing = missing_at(at);
+        if (!missing && at + 1 == profile.duration) missing = missing_at(++at);  // where the program ends (missing_floor)
         if (!missing) return std::nullopt;
-        const Face* top = stood.at(from);
-        // The part's rectangle the path stays over longest.
+        const Face* top = stood.at(at);
+        // The part's rectangle the path stays over longest. Any it is over now would do, as for a wall.
         const Rect* over = nullptr;
         std::int64_t starts = 0;
         for (const Face& part : missing->tops)
@@ -226,50 +275,42 @@ private:
                     return r[0] - kSolverMargin <= p[0] && p[0] <= r[2] + kSolverMargin && r[1] - kSolverMargin <= p[1] && p[1] <= r[3] + kSolverMargin;
                 };
                 std::int64_t n = 0;
-                while (within(from + n)) ++n;
+                while (within(at + n)) ++n;
                 if (n > starts) starts = n, over = &r;
             }
         if (!over) return std::nullopt;
-        return round(face, *over, starts, [&](std::int64_t n, bool) { return std::array<std::int64_t, 2>{from + n, from + n}; });
+        return round(face, *over, at, at, at);
     }
 
-    // The ways round `box` [x0, z0, x1, z1] for `ticks` ticks: on one side of it all along, or on one for the first ticks
-    // and on a side of the other axis after. `held`: the first and last state that hold the n-th tick to a side in z or x.
-    Ways round(const Face& face, const Rect& box, std::int64_t ticks,
-               const std::function<std::array<std::int64_t, 2>(std::int64_t n, bool z)>& held) const {
-        enum Side { x_below, x_above, z_below, z_above };
-        const auto along_z = [](Side side) { return side == z_below || side == z_above; };
+    // The sides of `box` [x0, z0, x1, z1]: x held from state `x_from` to `last`, or z from `z_from` to there. One the list can't
+    // be on by then is left out.
+    Ways round(const Face& face, const Rect& box, std::int64_t x_from, std::int64_t z_from, std::int64_t last) const {
         Ways out;
-        // `first` for the first `switched` ticks and `then` after. Left out when the list can't be on that side by then.
-        const auto offer = [&](Side first, Side then, std::int64_t switched) {
-            std::vector<ConstraintRow> rows;
-            for (std::int64_t n = 0; n < ticks; ++n) {
-                const Side side = n < switched ? first : then;
-                const bool z = along_z(side), below = side == x_below || side == z_below;
-                const double plane = box[(z ? 1 : 0) + (below ? 0 : 2)], bound = below ? plane - kSolverMargin : plane + kSolverMargin;
-                const auto [begin, end] = held(n, z);
-                for (std::int64_t state = begin; state <= end; ++state) {
-                    const SpaceBox& reach = root_->envelopes().states.at(static_cast<std::size_t>(state));
-                    const Interval& range = z ? reach.z : reach.x;
-                    if (below ? range[0] > bound : range[1] < bound) return;
-                    ConstraintRow row;
-                    row.name = "avoidance:" + face.name;
-                    row.mode = z ? ConstraintMode::z : ConstraintMode::x;
-                    row.cmp = below ? Comparison::less_equal : Comparison::greater_equal;
-                    row.rhs = bound;
-                    row.t1 = state;
-                    rows.push_back(std::move(row));
-                }
+        for (const bool z : {false, true})
+            for (const bool below : {true, false}) {
+                std::vector<ConstraintRow> rows;
+                std::int64_t state = z ? z_from : x_from;
+                for (; state <= last; ++state)
+                    if (std::optional<ConstraintRow> row = beyond(face, z, below, box[(z ? 1 : 0) + (below ? 0 : 2)], state)) rows.push_back(std::move(*row));
+                    else break;
+                if (state > last) out.push_back(std::move(rows));
             }
-            out.push_back(std::move(rows));
-        };
-        constexpr std::array<Side, 4> kSides{x_below, x_above, z_below, z_above};
-        for (const Side side : kSides) offer(side, side, ticks);
-        for (const Side first : kSides)
-            for (const Side then : kSides)
-                if (along_z(first) != along_z(then))
-                    for (std::int64_t switched = 1; switched < ticks; ++switched) offer(first, then, switched);
         return out;
+    }
+
+    // Below or above `plane` in x or z at `state`. None when the list can't be there by then.
+    std::optional<ConstraintRow> beyond(const Face& face, bool z, bool below, double plane, std::int64_t state) const {
+        const double bound = below ? plane - kSolverMargin : plane + kSolverMargin;
+        const SpaceBox& reach = root_->envelopes().states.at(static_cast<std::size_t>(state));
+        const Interval& range = z ? reach.z : reach.x;
+        if (below ? range[0] > bound : range[1] < bound) return std::nullopt;
+        ConstraintRow row;
+        row.name = "avoidance:" + face.name;
+        row.mode = z ? ConstraintMode::z : ConstraintMode::x;
+        row.cmp = below ? Comparison::less_equal : Comparison::greater_equal;
+        row.rhs = bound;
+        row.t1 = state;
+        return row;
     }
 
     // Whether the path's X or Z move of `tick` ends inside a solid, unless that tick steps onto it.

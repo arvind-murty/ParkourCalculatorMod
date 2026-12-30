@@ -554,8 +554,7 @@ private:
     // A whole route from the player's own start: every clear way around its walls is tried at full strength before it is
     // given up. That solve is local, so a "no" means not proven, never impossible. It speaks for every route that only differs
     // in an opening of as many ticks to the same face that gets no farther there in any direction. `through`: the way it got
-    // past the walls as an unfinished list, tried first. The generator's ways can miss it: they go round the whole of a wall,
-    // also where one of its blocks is the one the route lands on.
+    // past the walls as an unfinished list, tried first: finding it again would cost its solves once more.
     Finish finish(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
         if (services_.allowed && !services_.allowed(program_of(moves))) {
             ++out_.counts.routes_not_allowed;

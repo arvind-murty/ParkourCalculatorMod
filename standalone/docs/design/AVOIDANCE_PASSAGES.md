@@ -373,9 +373,9 @@ and once the corner is held that far, it is pruned
 investigation. Going on round a block's second corner is a hit on its next face. The
 switch climb ranks a hit point by its own objective, as a clean one.
 
-The backward search gives the loop its own ways past missing floor where a program ends, and for unfinished lists past any
-side face or missing floor (`RepairOptions::ways_past`, [repairing a list](BACKWARD_SEARCH.md#repairing-a-list)); nothing is ranked
-or dropped there. No other solve sets it.
+The backward search gives the loop its own ways past a hit (`RepairOptions::ways_past`,
+[repairing a list](BACKWARD_SEARCH.md#repairing-a-list)). Nothing is ranked or dropped there, and the same key again is a new hit
+point while it has such ways: they pass one block of a joined face, and the path can meet another. No other solve sets it.
 
 ### Deferred clips
 

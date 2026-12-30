@@ -66,31 +66,40 @@ impossible; solving its last move alone from where the shorter list ended can on
 missing floor are hits alike. Three verdicts:
 
 - **Clear:** one arrival gives a path that gets past the scene.
-- **Always hits:** the loop ended without one. That is no proof: which ways past a wall are offered depends on the path that
-  hit it.
+- **Always hits:** the loop ended without one. The ways past a hit leave none out, so nobody gets past the scene with these
+  moves, but for [what is left to the generator](#what-can-lose-a-route).
 - **Undecided:** the tries ran out (5,000 solves for an unfinished list, 400 for the others), a check failed for another
   reason than a hit, or the moves don't compose. An undecided list is kept.
 
-**The side of a wall, not the tick of a corner:** a way of an unfinished list past a wall says on which side of it the player
-is during the ticks in a row the path is inside it (`ArrivalRepair::sides`). That is one of its four sides all along, or one for
-the first ticks and a side of the other axis after; so no way turns twice, or goes from one side straight to the opposite
-one. A tick is past the wall when its x after is beside it, or its z before and after are both in front of it or both behind.
-A run tick [past a low block](STEPPING_CASES.md#walking-past-a-low-corner) only needs its z after there (`walks_past`).
-A side the list can't reach by then is left out without a solve. In the list's first jump a way holds for the hit's own tick
-only: the ones after may be left to the move in front (below). Missing floor is passed the same way, by the sides of the
-missing part, at the start of each tick in a row that needs floor and starts over it, and where a step ends the list.
+**The sides of what was hit, at that tick:** a way past a hit says on which of its four sides the player is on the hit's tick,
+and nothing of any other tick (`ArrivalRepair::sides`). Every path that doesn't meet it on that tick is on one of the four, so
+none is left out, whatever order of sides it goes past in: the next tick's side is for the next hit to say.
+
+- **A wall** is passed by a tick whose x after is beside it, or whose z before and after are both in front of it or both behind.
+  A run tick [past a low block](STEPPING_CASES.md#walking-past-a-low-corner) only needs its z after there (`walks_past`). When an
+  underside leaves the path that hit no room for that, one on a side of the underside may have it, so its sides count too. When
+  such a tick ends on another low block, the replay names only the first, and the sides are those of the one it ends on.
+- **A top or an underside** is met by the tick's Y move, which comes first: its sides are held where the tick starts.
+- **A tick that steps** has to meet some solids and miss others, at its feet and at the height the step rises to, and the replay
+  names only a side it stepped from. So each of its ways puts the tick's start or its end on the other side of one side of a solid
+  it passes or steps onto, back in over that solid too (`step_sides`).
+- **Missing floor** is passed by the sides of the missing part, where a tick that needs floor starts, and where a step ends the
+  list.
+
+A side the list can't reach by then is left out without a solve. The same hit again at the same tick isn't the end of a branch as
+it is [elsewhere](AVOIDANCE_PASSAGES.md#the-repair-tree): a way passes one block of a joined wall, or one rectangle of a missing part,
+and the path may meet another.
 
 These ways go through the loop by `RepairOptions::ways_past`: hits and ways wait in one order, by how far the rows moved the
 path in all, the least first, and every one is followed. Each solve asks for any path: nothing ranks them, and where an
-unfinished list starts is up to the move in front. Tops and undersides keep the generator's ways, and so do a lone move and a
-whole route: every tick of each, but for missing floor where they end, which the generator has no way past.
+unfinished list starts is up to the move in front. No hit is left to a move behind the list: it is on every path of a longer one
+too.
 
 **The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
 (`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it
 is repaired from scratch: the new move may need another way round. So a way can make a list clear, never drop one.
-A whole route solved at full strength begins with the rows it got through with as an unfinished list in the same way. The
-generator's ways can miss that one: they go round the whole of a wall, and where two blocks' sides line up and the route lands
-on one of them, each is out of reach.
+A whole route solved at full strength begins with the rows it got through with as an unfinished list in the same way, which
+saves finding them again.
 
 A wall hit in an unfinished list's first jump **waits** for the move put in front when the player may begin on either side of
 that wall (owner, 2026-12-27); from the landing on, the scene is still checked.
@@ -219,9 +228,9 @@ many ways round each other have no such face.
 Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
 can leave out a possible route is listed here. The answer has the fewest ticks the moves allow, except for:
 
-- **The ways past a hit that aren't offered**, in an unfinished list's repair ([above](#repairing-a-list)): past one wall or
-  missing part a way turns at most once and never goes from one side straight to the opposite one, and tops and undersides
-  have the generator's ways only. So a list dropped as "always hits" could have a way past after all.
+- **What the ways past a hit don't cover** ([above](#repairing-a-list)): they stay 0.0001 off a side, so a path that has to pass
+  closer is lost. A step that only works by meeting a solid this path misses, other than the one it steps onto, isn't offered. A
+  hit that fits none of the rules gets the generator's ways, which can leave some out.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a

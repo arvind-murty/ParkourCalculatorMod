@@ -196,6 +196,11 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 // step up, with room to step up (docs/design/STEPPING_CASES.md#walking-past-a-low-corner).
 bool walks_past(const SceneGeometry& geometry, const VariantProfile& profile, std::int64_t tick, double feet, double top,
                 const std::array<double, 2>& from, const std::array<double, 2>& to);
+// Its two halves: whether `tick` is such a run tick wherever it goes, and the block whose underside leaves no room to step up
+// between `from` and `to`, or null.
+bool low_corner(const VariantProfile& profile, std::int64_t tick, double feet, double top);
+const NumBox* no_room_to_step_up(const SceneGeometry& geometry, double feet, double top, const std::array<double, 2>& from,
+                                 const std::array<double, 2>& to);
 
 // Where a hit's corners may sit: the corner moves' ticks [lo, hi], the tick corners start from, and whether they climb
 // forward only; and what deferral reads (docs/design/AVOIDANCE_PASSAGES.md#deferred-clips).

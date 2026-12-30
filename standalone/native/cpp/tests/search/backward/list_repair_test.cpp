@@ -4,6 +4,7 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -185,24 +186,41 @@ struct SecondJump : Course {
     }
 };
 
-TEST(BackwardRepairTests, OneWayHoldsForEveryTickInsideTheWall) {
-    // Beside the post, then behind it for as long as the path was inside: one solve past the first hit.
+TEST(BackwardRepairTests, AWayHoldsForTheHitsTickOnly) {
+    // A tick beside the post is held by its z before and after, one in front or behind by its x after. What the path does on
+    // the ticks after it is for the next hit to say, so no order of sides is left out.
     SecondJump c(.3, 4);
     int solves = 0;
     const RepairedList repaired = c.repair(c.list, [&] { ++solves; });
     ASSERT_EQ(Verdict::clear, repaired.verdict);
-    EXPECT_EQ(2, solves);
-    std::vector<std::int64_t> beside, behind;
-    for (const ConstraintRow& row : repaired.way) {
-        const bool x = row.mode == ConstraintMode::x;
-        (x ? behind : beside).push_back(*row.t1);
-        if (x) EXPECT_EQ(Comparison::greater_equal, row.cmp);
-        EXPECT_NEAR(x ? 8.8 : .6, std::fabs(row.rhs), 2e-4);
+    ASSERT_FALSE(repaired.way.empty());
+    EXPECT_LE(repaired.way.size(), 2u * static_cast<std::size_t>(solves - 1));
+    for (std::size_t i = 0; i < repaired.way.size(); ++i) {
+        const ConstraintRow& row = repaired.way[i];
+        if (row.mode == ConstraintMode::x) {
+            EXPECT_NEAR(row.cmp == Comparison::less_equal ? 7.7 : 8.8, row.rhs, 2e-4);
+            continue;
+        }
+        EXPECT_NEAR(.6, std::fabs(row.rhs), 2e-4);
+        ASSERT_LT(i + 1, repaired.way.size());
+        EXPECT_EQ(ConstraintMode::z, repaired.way[i + 1].mode);
+        EXPECT_EQ(*row.t1 + 1, *repaired.way[++i].t1);
     }
-    // A tick beside is held by its z before and after, a tick behind by its x after.
-    ASSERT_GT(behind.size(), 1u);
-    for (std::size_t i = 1; i < behind.size(); ++i) EXPECT_EQ(behind[i - 1] + 1, behind[i]);
-    EXPECT_EQ((std::vector<std::int64_t>{behind.front() - 2, behind.front() - 1}), beside);
+}
+
+TEST(BackwardRepairTests, AMoveAloneLeavesNoHitToTheNextMove) {
+    // A jump that meets the underside of `beyond` and goes on from the air. Every one hits a side near its end, where the next
+    // move goes on from. That one changes nothing about the ticks before it.
+    Course c(course({{"start", {-4, 0, -2, -2, 1, 1}}, {"low", {0, 0, 0, 1, 1, 1}}, {"goal", {1, .5, -1, 2, 1.5, 2}}, {"under", {0, 3.25, 0, 1.5, 4.25, 1}}, {"beyond", {1, 3.5, 0, 2, 6.25, 2}}}, {-3., 0.}));
+    int jumps = 0;
+    for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
+        const PlaceMove& m = c.all.moves[id];
+        const int move = static_cast<int>(id);
+        if (in_words(c.all, {move}) != "jump under beyond" || !c.solver.possible({move}, {m.from, kFastest})) continue;
+        ++jumps;
+        EXPECT_EQ(1u, moves_that_hit_alone(c.scene, c.all, {move}, c.solver, [] {}).count(move));
+    }
+    EXPECT_GT(jumps, 0);
 }
 
 TEST(BackwardRepairTests, ARunTickIsPastALowBlockWhereItEnds) {
@@ -235,29 +253,127 @@ TEST(BackwardRepairTests, ARunTickIsPastALowBlockWhereItEnds) {
     EXPECT_EQ(both, held(1.5, true));   // no room to step up
 }
 
-TEST(BackwardRepairTests, TheSidesOfAWallLoseNoListTheCornersGetPast) {
-    // As a whole route the list tries the generator's ways, each corner on every tick.
-    for (const double wide : {.3, .8, 1.2, 1.6, 1.8, 2.5})
-        for (const std::size_t runs : {0, 2, 4}) {
-            SecondJump c(wide, runs);
-            const Verdict sides = c.repair(c.list).verdict;
-            c.list.unfinished = false;
-            EXPECT_EQ(c.repair(c.list).verdict, sides) << wide << ' ' << runs;
-            EXPECT_EQ(wide < 1.7 ? Verdict::clear : Verdict::hits, sides) << wide << ' ' << runs;
-        }
+TEST(BackwardRepairTests, WhatElseIsHitAtTheSameTickIsPassedToo) {
+    // A wall of two blocks is one face, and a gap round posts one missing part of several rectangles. A way past one of them
+    // can end in another at the same tick, which is a new hit though it goes by the same name.
+    const Scene wall = course({{"start", {-3, 0, -.5, 2, 1, .5}}, {"goal", {6.25, 0, -2.5, 7.25, 1, -1.5}}, {"post0", {3.5, 1, -1, 3.75, 4, -.75}}, {"post1", {3.5, 1, -.75, 4, 4, 1.75}}}, {-2.5, 0.});
+    const Scene gap = course({{"start", {-3, 0, -.75, 2, 1, .75}}, {"goal", {5, 0, 1, 6, 1, 2}}, {"post0", {-.75, 1, -2.75, .5, 2.5, -.25}}, {"post1", {-.75, 1, -1.5, .5, 2.5, .25}},
+                              {"post2", {-1.25, 1, -1.5, -.75, 2.5, -1}}, {"post3", {1, 1, -1.5, 2.5, 2.5, .5}}}, {-2.5, 0.});
+    for (const Scene& scene : {wall, gap}) {
+        Course c(scene, {scene_geometry(scene).start_face(scene).name, "goal"});
+        EXPECT_EQ(Verdict::clear, c.repair({{c.jump(c.all.start, c.all.goal)}, {c.all.start, .3}}).verdict);
+    }
 }
 
-TEST(BackwardRepairTests, InTheFirstJumpAWayHoldsForTheHitsTickOnly) {
-    // The ticks after it may be left to the move in front.
-    Course c = gap_with_post(.5);
-    ListRepair list{std::vector<int>(6, test::run_tick(c.all, c.all.start)), players_begin(c.all)};
-    list.moves.push_back(c.jump(c.all.start, c.all.goal));
-    list.unfinished = true;
-    const RepairedList repaired = c.repair(list);
-    ASSERT_EQ(Verdict::clear, repaired.verdict);
-    ASSERT_EQ(2u, repaired.way.size());
-    for (const ConstraintRow& row : repaired.way) EXPECT_EQ(ConstraintMode::z, row.mode);
-    EXPECT_EQ(*repaired.way[0].t1 + 1, *repaired.way[1].t1);
+TEST(BackwardRepairTests, ACornerUnderACeilingIsStillCutBesideIt) {
+    // The jump begins behind a run tick past the corner of a half block. A ceiling over part of the way leaves the first path
+    // no room to walk past it, and beside the ceiling there is.
+    Course c(course({{"start", {-3, 0, -1, 2, 1, 1}}, {"goal", {5.25, 0, -1, 6.25, 1, 0}}, {"block", {1.5, 1, -1.25, 2.5, 1.5, 1}}, {"ceiling", {1.25, 2.9, -.75, 2, 3.5, 1.5}}}, {-2.5, 0.}));
+    EXPECT_EQ(Verdict::clear, c.repair({{c.jump(c.all.start, c.all.goal)}, {c.all.start, .3}}).verdict);
+}
+
+TEST(BackwardRepairTests, ATickPastOneLowCornerIsPassedBesideTheBlockItEndsOn) {
+    // Two half blocks at the edges of the start. A run tick that cuts the corner of one can end on the other, and the replay
+    // names only the one it stepped at.
+    Course c(course({{"start", {0, 0, 0, 1, 1, 1}}, {"goal", {-4, 0, -4, -3, 1, -3}}, {"low0", {-.25, 1, -.625, .25, 1.5, -.375}}, {"low1", {-.625, 1, .125, -.375, 1.5, .75}}}, {.5, .5}));
+    int jumps = 0;
+    for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
+        const ListRepair list{{static_cast<int>(id)}, {c.all.moves[id].from, kFastest}};
+        if (c.all.moves[id].name != "jump" || c.all.moves[id].to != c.all.goal || !c.solver.possible(list.moves, list.begin)) continue;
+        ++jumps;
+        EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves) << " from " << c.all.place(list.begin.place).name();
+    }
+    EXPECT_GT(jumps, 0);
+}
+
+TEST(BackwardRepairTests, ACeilingIsPassedBesideWhereTheHeadMeetsIt) {
+    // A ceiling over the gap, too low to jump under: only a jump beside it gets over.
+    for (const double wide : {.5, 12.}) {
+        Course c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"ceiling", {2.5, 3.5, -wide, 3.5, 4, wide}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
+        const RepairedList repaired = c.repair({{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}});
+        ASSERT_EQ(wide < 1. ? Verdict::clear : Verdict::hits, repaired.verdict) << wide;
+        for (const ConstraintRow& row : repaired.way) EXPECT_NEAR(wide + .3, std::fabs(row.rhs), 2e-4);
+    }
+    // Between four of them, only a way that says nothing of the ticks before and after gets through.
+    Course c(course({{"start", {-3, 0, -.25, 2, 1, .25}}, {"goal", {4.5, 0, 1, 5.5, 1, 2}}, {"over0", {1.5, 3.3, -1.25, 2, 3.8, -.5}}, {"over1", {3.5, 3.8, 0, 5, 4.3, 1.25}},
+                     {"over2", {1, 2.9, -3, 1.75, 3.4, -2.5}}, {"over3", {2.75, 3.7, -.75, 3.5, 4.2, 1.5}}}, {-2.5, 0.}));
+    EXPECT_EQ(Verdict::clear, c.repair({{c.jump(c.all.start, c.all.goal)}, {c.all.start, .3}}).verdict);
+}
+
+TEST(BackwardRepairTests, AStepsTickIsPastWhatItMeetsAboveItsFeet) {
+    // A grind under `under` from a height kept over `low`, then a blip onto the goal. While the grind's tick steps it also
+    // meets `beyond`, whose bottom is above the feet, so it ends in front of that one's near side.
+    Course c(course({{"start", {-4, 0, -2, -2, 1, 1}}, {"low", {0, 0, 0, .75, .75, 1}}, {"goal", {.75, .5, 0, 1.75, 1.25, 2}}, {"under", {-.5, 3.25, 0, .5, 4.25, 1}}, {"beyond", {.75, 3.75, 0, 1.75, 6.25, 2}}}, {-3., 0.}));
+    int grinds = 0;
+    for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
+        const PlaceMove& m = c.all.moves[id];
+        const ListRepair list{{static_cast<int>(id)}, {m.from, kFastest}};
+        if (m.name != "grind+blip" || m.to != c.all.goal || !c.all.place(m.from).pretend() || !c.solver.possible(list.moves, list.begin)) continue;
+        ++grinds;
+        EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves);
+    }
+    EXPECT_GT(grinds, 0);
+}
+
+TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
+    // Up two stairs, the second behind the first: a boost onto one, and a step on from its flight. The first path meets the
+    // lower stair's side alone, which is no step onto the higher one. One that starts the tick a little nearer meets both.
+    Course c(course({{"start", {0, 0, 0, 1, 1, 1}}, {"one", {0, 0, -2, 1, 1.5, -1}}, {"goal", {-.5, 0, -3, 1, 2, -2}}}, {.5, .5}));
+    const int one = face_place(c.all, "one");
+    int pairs = 0;
+    for (const int boost : moves_between(c.all, c.all.start, one))
+        for (const int step : moves_between(c.all, one, c.all.goal)) {
+            const ListRepair list{{boost, step}, {c.all.start, kFastest}};
+            if (c.all.move(boost).name != "boost" || c.all.move(step).name != "step" || !c.solver.possible(list.moves, list.begin)) continue;
+            ++pairs;
+            EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves);
+        }
+    EXPECT_GT(pairs, 0);
+}
+
+TEST(BackwardRepairTests, NothingAlwaysHitsThatIsClearFromAnotherPath) {
+    // The repair begun from random other paths, on courses made to be tight: whatever it gets past the scene, it does from
+    // the first path too.
+    const std::vector<Scene> scenes{
+        course({{"start", {-3, 0, -1, 2, 1, 1}}, {"goal", {5.25, 0, -1, 6.25, 1, 0}}, {"block", {1.5, 1, -1.25, 2.5, 1.5, 1}}, {"ceiling", {1.25, 2.9, -.75, 2, 3.5, 1.5}}}, {-2.5, 0.}),
+        course({{"start", {-3, 0, -.5, 2, 1, .5}}, {"goal", {5.5, 0, 0, 6.5, 1, 1}}, {"post0", {3.5, 1, -1.25, 5, 4, 1.25}}, {"post1", {.75, 1, -.5, 2, 4, .25}}, {"post2", {3.25, 1, .25, 4, 4, 1.5}}}, {-2.5, 0.}),
+        course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {1.5, 1, -.5, 2, 4, .5}}, {"ceiling", {2.5, 3.5, -1.5, 3.5, 4, 1.}}, {"goal", {5, 0, -1, 6, 1, 1}}}, {-2.5, 0.})};
+    std::mt19937 random(7);
+    const auto part = [&] { return static_cast<double>(random() % 1000) / 1000.; };
+    int clear = 0;
+    for (const Scene& scene : scenes) {
+        Course c(scene, {scene_geometry(scene).start_face(scene).name, "goal"});
+        for (const std::size_t runs : {0, 1, 3}) {
+            ListRepair list{std::vector<int>(runs, test::run_tick(c.all, c.all.start)), {c.all.start, .3}};
+            list.moves.push_back(c.jump(c.all.start, c.all.goal));
+            list.tries = 5000;
+            const Verdict verdict = c.repair(list).verdict;
+            const std::int64_t ticks = static_cast<std::int64_t>(runs) + c.all.move(list.moves.back()).ticks;
+            for (int i = 0; i < 30; ++i) {
+                ConstraintRow row;
+                row.mode = random() % 2 ? ConstraintMode::z : ConstraintMode::x;
+                row.cmp = random() % 2 ? Comparison::less_equal : Comparison::greater_equal;
+                row.t1 = -static_cast<std::int64_t>(random() % static_cast<unsigned>(ticks));
+                row.rhs = row.mode == ConstraintMode::z ? 4. * part() - 2. : 6. * part();
+                ListRepair other = list;
+                other.way = {row}, other.way_tries = 60, other.tries = 0;
+                if (c.repair(other).verdict != Verdict::clear) continue;
+                ++clear;
+                EXPECT_NE(Verdict::hits, verdict) << in_words(c.all, list.moves);
+            }
+        }
+    }
+    EXPECT_GT(clear, 0);
+}
+
+TEST(BackwardRepairTests, AListGetsRoundAnyPostItsJumpReachesTheEndOf) {
+    for (const double wide : {.3, .8, 1.2, 1.6, 1.8, 2.5})
+        for (const std::size_t runs : {0, 2, 4})
+            for (const bool unfinished : {false, true}) {
+                SecondJump c(wide, runs);
+                c.list.unfinished = unfinished;
+                EXPECT_EQ(wide < 1.7 ? Verdict::clear : Verdict::hits, c.repair(c.list).verdict) << wide << ' ' << runs;
+            }
 }
 
 TEST(BackwardRepairTests, TheWayThatMovesThePathLeastComesFirst) {
@@ -300,28 +416,20 @@ TEST(BackwardRepairTests, ARunGoesPastMissingFloorAtAnyTick) {
 TEST(BackwardRepairTests, AListIsOnAnySideOfMissingFloorWhereItsTicksStart) {
     // A post near the start top's end leaves no floor from x 5.075 to 5.925 and z 0.075 to 0.925. The goal is `far` behind
     // it in -z and further along in +x: beginning in front of the post is away from the goal, and a way past it still.
-    const auto past = [](double far) {
+    for (const double far : {3.5, 4.}) {
         Course c(course({{"start", {0, 0, 0, 6, 1, 1}}, {"post", {5.375, 1, .375, 5.625, 2.5, .625}}, {"goal", {6, 0, -far - 1, 7, 1, -far}}}, {1., .5}));
         ListRepair list{std::vector<int>(3, test::run_tick(c.all, c.all.start)), {c.all.start, .3}};
         list.moves.push_back(c.jump(c.all.start, c.all.goal));
         list.unfinished = true;
         int solves = 0;
         const RepairedList repaired = c.repair(list, [&] { ++solves; });
-        EXPECT_EQ(Verdict::clear, repaired.verdict);
-        EXPECT_EQ(2, solves);
-        return repaired.way;
-    };
-    const std::vector<ConstraintRow> front = past(3.5);
-    ASSERT_EQ(1u, front.size());
-    EXPECT_EQ(ConstraintMode::x, front[0].mode);
-    EXPECT_EQ(Comparison::less_equal, front[0].cmp);
-    EXPECT_NEAR(5.075, front[0].rhs, 2e-4);
-    // Over the missing part at two starts: in front of it at the first, beside it at the second.
-    const std::vector<ConstraintRow> both = past(4.);
-    ASSERT_EQ(2u, both.size());
-    EXPECT_EQ(ConstraintMode::x, both[0].mode);
-    EXPECT_EQ(ConstraintMode::z, both[1].mode);
-    EXPECT_EQ(*both[0].t1 + 1, *both[1].t1);
+        EXPECT_EQ(Verdict::clear, repaired.verdict) << far;
+        EXPECT_EQ(2, solves) << far;
+        ASSERT_EQ(1u, repaired.way.size()) << far;
+        EXPECT_EQ(ConstraintMode::x, repaired.way[0].mode);
+        EXPECT_EQ(Comparison::less_equal, repaired.way[0].cmp);
+        EXPECT_NEAR(5.075, repaired.way[0].rhs, 2e-4);
+    }
 }
 
 TEST(BackwardRepairTests, AStepAcrossTheInsideCornerOfATopEndsOnItsFloor) {
