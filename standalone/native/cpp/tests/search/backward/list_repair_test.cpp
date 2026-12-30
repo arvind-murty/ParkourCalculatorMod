@@ -145,25 +145,13 @@ TEST(BackwardRepairTests, AHitTheNextMoveCouldAvoidIsLeftToIt) {
     EXPECT_EQ(0, c.repair(list).waited);
 }
 
-TEST(BackwardRepairTests, AListThatOnlyHasToTouchTheGoalMayBlipThere) {
+TEST(BackwardRepairTests, SteppingUpAsItLandsIsNoLanding) {
     // The goal is a strip in front of a higher block, too far off to come down on it slowly: every jump meets the block as it
-    // lands and steps up. That is no landing, but the player was there.
+    // lands and steps up.
     Course c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"goal", {6.9, 0, -2, 7, 1, 2}}, {"behind", {7, 0, -2, 9, 1.5, 2}}}));
     ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
     ASSERT_TRUE(c.solver.possible(list.moves, list.begin));
     EXPECT_EQ(Verdict::hits, c.repair(list).verdict);
-    list.touch_ends = true;
-    EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
-    // One search's answer about a move onto its goal says nothing to another that goes on from there.
-    TriedAlone tried;
-    for (int i = 0; i < 2; ++i) {
-        EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, list.moves, c.solver, [] {}, tried, true).empty());
-        EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, list.moves, c.solver, [] {}, tried).count(list.moves[0]));
-    }
-    // A wall on the way is still one.
-    Course wall = gap_with_post(12.);
-    list.moves = {wall.jump(wall.all.start, wall.all.goal)};
-    EXPECT_EQ(Verdict::hits, wall.repair(list).verdict);
 }
 
 TEST(BackwardRepairTests, AHitWaitsOnlyWhenTheStartingSideIsUnclear) {

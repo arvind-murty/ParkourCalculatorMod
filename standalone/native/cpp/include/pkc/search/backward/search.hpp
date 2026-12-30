@@ -24,15 +24,11 @@ struct BackwardOptions {
     bool drop_moves_that_hit_alone = true;
     bool lower_arrivals = true;     // fastest_arrivals, else kFastest everywhere
     bool learn_failing = true;      // FailingRuns
+    bool remember_reasons = true;   // Reasons say as much as they can, else only of the very list they were found for
     bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
     bool repair_lists = true;       // an unfinished list that always hits is dropped
-    bool meet_beginnings = true;    // Beginnings, else every list is made longer back to the player's start
-    std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
-    std::int64_t free_solves = 5000;                   // that beginnings may take whatever the lists cost
-    bool solve_to_faces = true;           // KnownTicks by searches of their own; only with meet_beginnings
-    std::int64_t before_faces = 100000;   // solves a search takes before it asks for any
-    bool known_routes_first = true;       // a list is tried behind the known route to the face it begins on
-    bool spare_like_failed = true;        // a whole route isn't solved at full strength when one like it failed
+    std::int64_t rows = 312;        // EarliestTicks::make
+    bool spare_like_failed = true;  // a whole route isn't solved at full strength when one like it failed
 };
 
 struct BackwardServices {
@@ -63,10 +59,9 @@ struct OpenRoute {
 };
 
 struct BackwardCounts {
-    std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
-    std::int64_t routes_that_hit = 0, routes_not_allowed = 0;                               // whole ones
+    std::int64_t taken = 0, impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
+    std::int64_t routes_that_hit = 0, routes_not_allowed = 0;         // whole ones
     std::int64_t routes_spared = 0;  // not solved at full strength, as one like it failed; among the open ones too
-    std::int64_t pairs = 0;  // whole routes made of a beginning and a list, possible or not
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };
@@ -102,18 +97,16 @@ struct BackwardResult {
 
 // What the search does, for the tests and the port's comparison; every one may be empty.
 struct BackwardEvents {
-    std::function<void(const EarliestTicks& earliest, const FailingRuns& impossible, std::int64_t rows)> made_rows;
-    // Where the lists of this total meet the beginnings: at its start, and again when that was too late.
-    std::function<void(std::int64_t total, std::int64_t cut)> chose_cut;
-    // A list judged: how, and what its repair found (none for `whole`, `impossible` and `known impossible`).
+    std::function<void(const EarliestTicks& earliest, const FailingRuns& failing)> set_up;  // for each limit
+    // A list judged: how, and what its repair found (none for `whole` and `impossible`).
     std::function<void(PlaceState begins, std::int64_t total, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict,
                        const RepairedList* repair)>
         judged;
 };
 
-// Lists of moves that end on the goal are taken by the least total they could still have: their own ticks and the earliest
-// tick their first move can begin. Nothing is left out but the impossible and what always hits, so the first route from the
-// player's own start that works at full strength is the fastest one.
+// Lists of moves that end on the goal are made longer back to the player's own start, for one total of ticks after another.
+// Nothing is left out but what can't make the total, the impossible and what always hits, so the first route that works at full
+// strength is the fastest one.
 BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
                                const BackwardServices& services, const BackwardEvents& events = {});
 

@@ -160,23 +160,36 @@ moves bring a place a new way to arrive or a faster one, what they ruled out fro
 
 ## The search
 
-`backward/search` takes the lists that end on the goal by the least total they could still have: their own ticks plus the
-earliest tick their first move can begin. It puts moves in front of those that stay.
+`backward/search` looks for a route of one total of ticks after another. For each it begins at the goal and follows the lists
+back to the player's start, depth first (`Search::follow`): it puts every move in front of a list that could still make the
+total, judges the longer list, and goes on from it before it takes the next one. A list that is judged keeps its verdict.
 
-- **The limit rises by itself.** It starts at the ticks to go from the start by the map. Once every list within it is judged
-  and no route works, it goes up by 4 (`kLimitStep`): the moves a longer route could use are added, the limits above are
-  brought up to date, and the lists are taken from the goal again. A list that stays, stays, and one ruled out is judged again
-  only as [above](#limits). The search ends without a route when no list could go on within a greater limit and no place is
-  left without its moves.
-- A list makes only the longer lists of the total at hand and comes back for the next total, so few lists wait.
-- **A list's verdict never depends on the earliest ticks**, only on the list, its place and the fastest arrival there. So
-  verdicts are kept when the search makes more rows for later ticks and starts over from the goal.
-- More rows are made by counts of work, never by the clock, so a run repeats exactly. Within a limit no more are made once
-  they don't bring the goal's earliest tick up: each batch is four times the last, and what it then still leaves out are few
-  lists.
-- A list and a beginning that [meet](#meeting-in-the-middle) make a **whole route**. It is repaired from the player's exact start
-  first, as an unfinished list is, and solved at full strength unless it always hits. That path goes back into the repair
-  loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
+- **Why nothing in front of a list works is remembered** (`Reasons`). Once everything in front of it was tried, that is a
+  reason: *in this state, a list that begins with these moves can't begin before this tick*. It names only as many moves as the
+  failures in front of the list needed, often none, and holds for every list there that begins with the same ones. Those are
+  skipped until a total lets them begin that late. The next total is the least one a reason still allows.
+
+  | With a move in front the list | Its tick | Moves of the list it needs |
+  | --- | --- | --- |
+  | begins with a [failing beginning](#limits) of some length | never | that length, less the new move |
+  | can't begin in time, by the earliest ticks or a reason | that tick, and the new move's ticks | as many as that looked at, less the new move |
+  | was followed, and nothing in front of it worked | the tick that came back, and the new move's ticks | what came back, less the new move |
+  | is, without a move in front, a whole route that doesn't work | never | as many as fail from the player's own start |
+
+  The least tick and the most moves of all of them make the reason. What fewest moves say comes first when a list is looked up.
+  A search that is stopped on the way leaves no reason for the lists it was in.
+- **The limit rises by itself.** It starts at the ticks to go from the start by the map. Once no route within it is left, it goes
+  up by 4 (`kLimitStep`): the moves a longer route could use are added and the limits above are brought up to date. A list that
+  stays, stays, and one ruled out is judged again only as [above](#limits).
+- **A reason outlives that rise** (`Reasons::limit_rose`), but its tick is cut to the first one a route past the old limit could be
+  there at: that limit and a tick more, less the ticks to go. A route that is there sooner had only moves and ways to arrive that
+  were listed. "Never" stays only when nothing was left out for the limit and no place gained a way to arrive. The search ends
+  without a route when the goal's own reason says never like that, and no place is left without its moves.
+- **A list's verdict never depends on the earliest ticks**, only on the list, its place and the fastest arrival there.
+- Rows are made by counts of work, never by the clock, so a run repeats exactly.
+- A list that begins at the player's start is a **whole route**. It is repaired from the exact start first, as an unfinished
+  list is, and solved at full strength unless it always hits. That path goes back into the repair loop, which checks it and
+  repairs on. The first route that works is the answer (owner, 2026-12-28).
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
 - **A failed route speaks for others like it** (`splits_of`, `gets_as_far`): those with the same moves behind a landing on an
@@ -185,30 +198,6 @@ earliest tick their first move can begin. It puts moves in front of those that s
   as far as it gets on the way round the walls its own repair found, the other as far as it would get without walls: another way
   round them may get farther than the one found, and measured too short it would be left out for one that got less far. They
   stay open without a solve of their own.
-
-### Meeting in the middle
-
-Making every list longer all the way back would go over the same openings again and again, mostly for lists that no real start
-gets to in time. So lists stop at a tick, the **cut**, and are put behind the rows of moves from the player's own start that
-get there (`backward/beginnings`).
-
-- **Every route of a total has one move that begins before the cut and ends at it or later.** A list of that total whose next
-  move in front would be that one isn't made longer. It asks for the beginnings that end with such a move, on its place, at
-  the tick it begins on. Each pair is a route of exactly that total, so none is left out and none is tried twice. It needs no
-  anchor or face that every route passes.
-- **Only beginnings some list can still use are made longer.** From the lists that ask, the moves' own ticks give the last
-  tick at which standing on each place is still of use. The beginnings are one tree, solved from the exact start without the
-  scene, each at most once in a run.
-- **The cut is chosen at the start of each total** (`choose_cut`) and goes later while the solves for beginnings and pairs stay
-  below half of those for lists, plus some to begin with (`BackwardOptions::free_solves`). Pairs are counted before any is
-  tried. On the first totals few lists ask, so any cut looks cheap: it moves at most ten ticks a total, and goes back when a
-  total takes more than was left. The lists of that total are then taken from the goal again; verdicts, beginnings and the
-  pairs already tried are kept.
-- **A list asks again at every later total**, so with a list that stays and a start that can reach it the search has always
-  something left to try. It ends without a route only when no list stays.
-- **When [the limit rises](#within-a-limit)**, every route within the old one was tried, so lists ask only at greater totals. The
-  beginnings are kept: one that ends on a place without its moves, or with a move that hits alone, waits, as the place may get
-  its moves and the move may be judged again.
 
 ### Faces on the way
 

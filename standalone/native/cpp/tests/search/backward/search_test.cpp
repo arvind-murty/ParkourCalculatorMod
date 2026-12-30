@@ -88,9 +88,9 @@ TEST(BackwardSearchTests, EveryLimitOffGivesTheSameTicks) {
         EXPECT_EQ(ticks, without(&BackwardOptions::drop_moves_that_hit_alone));
         EXPECT_EQ(ticks, without(&BackwardOptions::lower_arrivals));
         EXPECT_EQ(ticks, without(&BackwardOptions::learn_failing));
+        EXPECT_EQ(ticks, without(&BackwardOptions::remember_reasons));
         EXPECT_EQ(ticks, without(&BackwardOptions::time_first_moves));
         EXPECT_EQ(ticks, without(&BackwardOptions::repair_lists));
-        EXPECT_EQ(ticks, without(&BackwardOptions::meet_beginnings));
     }
 }
 
@@ -105,29 +105,24 @@ std::string in_full(const PlaceMoves& all, int id) {
     return out.str();
 }
 
-TEST(BackwardSearchTests, MeetingTheBeginningsLeavesNoRouteOut) {
-    // Every whole route up to some total, with none accepted: the same ones, each once, as when lists are made longer all the
-    // way back. With less to spare the cut goes later more slowly and has to go back.
+TEST(BackwardSearchTests, AReasonLeavesNoRouteOut) {
+    // Every whole route up to some total, with none accepted: the same ones, each once, whether a reason holds for all lists that
+    // begin alike or only for the one it was found for.
     const Scene hops = course({{"start", {-2, 0, -1, 2, 1, 1}}, {"a", {4, 0, -1, 6, 1, 1}}, {"b", {8, 0, -1, 10, 1, 1}}, {"goal", {12, 0, -1, 14, 1, 1}}});
-    int goes_back = 0, leaps = 0;
+    std::array<std::int64_t, 2> judged{};
     for (const auto& [scene, anchors, last] : std::vector<std::tuple<Scene, std::vector<std::string>, std::int64_t>>{
              {stairs(), {"start", "goal"}, 31},
              {detour(), {"start", "goal"}, 27},
              {detour(), {"start", "aside", "goal"}, 31},
              {hops, {"start", "goal"}, 41},
              {hops, {"start", "a", "b", "goal"}, 41}}) {
-        const auto routes = [&](bool meet, std::int64_t free) {
+        const auto routes = [&](bool remember) {
             BackwardOptions options;
-            options.meet_beginnings = meet;
-            options.free_solves = free;
+            options.remember_reasons = remember;
             options.repair_lists = false;  // so no list is dropped for its hits
             std::vector<std::vector<int>> whole;
-            std::int64_t total = 0, cut = 0;
+            std::int64_t total = 0;
             BackwardEvents events;
-            events.chose_cut = [&](std::int64_t of, std::int64_t next) {
-                goes_back += next < cut, leaps += next - cut > of - total && total > 0;
-                total = of, cut = next;
-            };
             events.judged = [&](PlaceState, std::int64_t of, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
                 total = std::max(total, of);
                 if (verdict.rfind("whole", 0) == 0 && ticks <= last) whole.push_back(moves);
@@ -136,7 +131,7 @@ TEST(BackwardSearchTests, MeetingTheBeginningsLeavesNoRouteOut) {
             none_works.full_strength = [](const Problem&) { return NumericalResult{}; };
             none_works.check = [&] { if (total > last) throw Timeout(Termination::deadline, "far enough"); };
             const BackwardResult result = search_backward(scene, anchors, options, none_works, events);
-            EXPECT_EQ(meet, result.counts.pairs > 0);
+            judged[remember] += result.counts.taken;
             std::set<std::vector<std::string>> out;
             for (const std::vector<int>& moves : whole) {
                 std::vector<std::string> route;
@@ -145,12 +140,11 @@ TEST(BackwardSearchTests, MeetingTheBeginningsLeavesNoRouteOut) {
             }
             return out;
         };
-        const std::set<std::vector<std::string>> all_the_way = routes(false, 0);
-        EXPECT_GT(all_the_way.size(), 3u);
-        for (const std::int64_t free : {0, 20, 200, 5000}) EXPECT_EQ(all_the_way, routes(true, free)) << anchors.size() << " anchors, " << free;
+        const std::set<std::vector<std::string>> all_of_them = routes(false);
+        EXPECT_GT(all_of_them.size(), 3u);
+        EXPECT_EQ(all_of_them, routes(true)) << anchors.size() << " anchors";
     }
-    EXPECT_GT(goes_back, 0);
-    EXPECT_GT(leaps, 0);
+    EXPECT_LT(judged[1], judged[0]);
 }
 
 // A row of four jumps with a turn, a wall on the straight way and a wide step aside. Every route goes over `a` and `b`.
@@ -159,93 +153,21 @@ Scene hops() {
                    {"c", {12, 0, 1, 14, 1, 5}}, {"goal", {16, 0, -1, 18, 1, 1}}});
 }
 
-// Solves to faces from the first total on, or not at all. With hardly any rows the earliest ticks are far too early, so there
-// are many totals before one has a route.
-BackwardOptions with_faces(bool on) {
-    BackwardOptions options;
-    options.solve_to_faces = on;
-    options.before_faces = 0;
-    options.first_rows = options.most_rows = 1;
-    return options;
-}
-
-TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
-    // The same ticks with them and without, whichever faces are anchors, and what is known of a face is what a search of its
-    // own finds, or less where it was stopped.
-    int reached = 0, stopped = 0;
+TEST(BackwardSearchTests, WhateverIsRememberedTheTicksStayTheSame) {
+    // Hardly any rows make the earliest ticks far too early, so there are many totals and limits before one has a route, and much
+    // is remembered from one to the next. Whichever faces are anchors.
     for (const auto& [scene, anchors] : std::vector<std::pair<Scene, std::vector<std::string>>>{{stairs(), {"start", "goal"}},
                                                                                                 {detour(), {"start", "goal"}},
                                                                                                 {hops(), {"start", "goal"}},
                                                                                                 {hops(), {"start", "b", "goal"}},
                                                                                                 {hops(), {"start", "a", "b", "c", "goal"}}}) {
-        const BackwardResult without = search_backward(scene, anchors, with_faces(false), services());
-        const BackwardResult with = search_backward(scene, anchors, with_faces(true), services());
-        EXPECT_TRUE(without.faces.empty());
-        ASSERT_TRUE(without.route && with.route);
-        EXPECT_EQ(without.route->ticks, with.route->ticks);
-        for (const SearchedFace& face : with.faces) {
-            SCOPED_TRACE(face.face + " behind " + std::to_string(face.behind));
-            Scene there = scene;
-            there.goal_face = face.face;
-            std::vector<std::string> up_to(anchors.begin(), anchors.begin() + face.behind + 1);
-            up_to.push_back(face.face);
-            const std::int64_t ticks = search_backward(there, up_to, with_faces(false), services()).route.value().ticks;
-            if (face.reached) EXPECT_EQ(ticks, face.tick);
-            else EXPECT_LE(face.tick, ticks);
-            ++(face.reached ? reached : stopped);
-        }
+        BackwardOptions few;
+        few.rows = 1;
+        const std::int64_t ticks = search_backward(scene, anchors, few, services()).route.value().ticks;
+        EXPECT_EQ(ticks, search_backward(scene, anchors, {}, services()).route.value().ticks);
+        few.remember_reasons = few.learn_failing = false;
+        EXPECT_EQ(ticks, search_backward(scene, anchors, few, services()).route.value().ticks);
     }
-    EXPECT_GT(reached, 0);
-    EXPECT_GT(stopped, 0);
-}
-
-TEST(BackwardSearchTests, AFaceIsReachedByABlipOverIt) {
-    // Past the wall there is so little of `low` left that the first ones to come down on it meet `high` and step up. Standing on
-    // it takes a tick more, and is what a course that ends there asks for. The first whole routes fail, so that the search goes
-    // on until it knows `low`.
-    const Scene scene = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"low", {3, .5, .25, 4.5, 1, .75}}, {"high", {4.5, .5, .25, 6, 1.5, .75}},
-                                {"wall", {3.25, .5, -1, 3.5, 4.5, 1}}, {"goal", {9, 1, 2.25, 10, 2, 2.75}}});
-    BackwardServices late = services();
-    late.full_strength = [](const Problem& p) { return p.ticks > 30 && p.ticks < 37 ? NumericalResult{} : relaxed(p); };
-    const BackwardResult result = search(scene, with_faces(true), {}, late);
-    ASSERT_TRUE(result.route);
-    EXPECT_EQ(37, result.route->ticks);
-    const auto low = std::find_if(result.faces.begin(), result.faces.end(), [](const SearchedFace& f) { return f.face == "low#2"; });
-    ASSERT_NE(result.faces.end(), low);
-    EXPECT_TRUE(low->reached);
-    Scene there = scene;
-    there.goal_face = low->face;
-    const BackwardResult stood = search_backward(there, {"start", low->face}, with_faces(false), services());
-    ASSERT_TRUE(stood.route);
-    EXPECT_EQ(low->tick + 1, stood.route->ticks);
-}
-
-TEST(BackwardSearchTests, AKnownRouteToAFaceIsOnlyTriedSooner) {
-    // The way to `aside` is known to take 16 ticks. No whole route of up to 28 works, so each one has to come up: the same
-    // ones, each once, as when none is tried behind a known way first.
-    std::vector<std::set<std::vector<std::string>>> tried;
-    for (const bool known : {false, true}) {
-        BackwardOptions options = with_faces(true);
-        options.known_routes_first = known;
-        BackwardServices late = services();
-        late.full_strength = [](const Problem& p) { return p.ticks > 20 && p.ticks < 29 ? NumericalResult{} : relaxed(p); };
-        std::vector<std::vector<int>> whole;
-        BackwardEvents events;
-        events.judged = [&](PlaceState, std::int64_t, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
-            if (verdict.rfind("whole", 0) == 0 && ticks < 29) whole.push_back(moves);
-        };
-        const BackwardResult result = search(detour(), options, events, late);
-        ASSERT_TRUE(result.route);
-        EXPECT_EQ(29, result.route->ticks);
-        tried.emplace_back();
-        for (const std::vector<int>& moves : whole) {
-            std::vector<std::string> route;
-            for (const int id : moves) route.push_back(in_full(result.moves, id));
-            EXPECT_TRUE(tried.back().insert(route).second) << in_words(result.moves, moves);
-        }
-    }
-    EXPECT_GT(tried[0].size(), 3u);
-    EXPECT_EQ(tried[0], tried[1]);
 }
 
 TEST(BackwardSearchTests, ARouteLikeAFailedOneIsNotSolvedAgain) {
@@ -256,7 +178,8 @@ TEST(BackwardSearchTests, ARouteLikeAFailedOneIsNotSolvedAgain) {
     std::array<int, 2> solves{};
     std::array<BackwardResult, 2> results;
     for (const bool spare : {false, true}) {
-        BackwardOptions options = with_faces(false);  // those get their work by the solves
+        BackwardOptions options;
+        options.rows = 1;
         options.spare_like_failed = spare;
         BackwardServices weaker = services();
         weaker.full_strength = [&](Problem p) {
@@ -290,7 +213,6 @@ TEST(BackwardSearchTests, ARouteThatGetsFartherAnotherWayRoundTheWallsIsSolved) 
         return relaxed(p);
     };
     BackwardOptions options;
-    options.before_faces = 0;
     const BackwardResult result = search_backward(scene, {"start", "p1", "p2", "goal"}, options, weaker);
     options.spare_like_failed = false;
     const BackwardResult all_solved = search_backward(scene, {"start", "p1", "p2", "goal"}, options, weaker);
@@ -299,80 +221,57 @@ TEST(BackwardSearchTests, ARouteThatGetsFartherAnotherWayRoundTheWallsIsSolved) 
     for (const OpenRoute& left_out : result.open) EXPECT_NE(all_solved.route->moves, left_out.moves);
 }
 
-TEST(BackwardSearchTests, WhatAlwaysHitsIsRememberedForListsThatBeginAlike) {
-    // Jumps into the post always hit, whatever comes behind them. Without a memory each list that begins so is repaired itself.
-    std::array<int, 2> hits{};
+TEST(BackwardSearchTests, WhatFailsIsRememberedForListsThatBeginAlike) {
+    // Some lists are impossible and some always hit, whatever comes behind them. Without a memory each that begins so is judged
+    // itself. A place may gain a way to arrive with the next limit, so what is remembered counts within one.
+    const Scene scene = course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 2.5}}, {"aside", {2.5, 0, 3.5, 4, 1, 6}},
+                                {"middle", {4.5, 0, -2, 7, 1, 2}}, {"goal", {9.5, 0, -2, 12, 1, 2}}});
+    std::array<int, 2> failed{};
+    int hits = 0;
     for (const bool learn : {false, true}) {
         BackwardOptions options;
-        options.learn_failing = learn;
+        options.learn_failing = options.remember_reasons = learn;
         options.drop_moves_that_hit_alone = false;
-        std::vector<std::vector<int>> hit;
+        std::vector<std::vector<int>> known;
         BackwardEvents events;
         events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
-            if (verdict != "hits") return;
-            ++hits[learn];
-            if (learn)
-                for (const std::vector<int>& before : hit)
-                    EXPECT_FALSE(before.size() <= moves.size() && std::equal(before.begin(), before.end(), moves.begin()));
-            hit.push_back(moves);
+            if (verdict.rfind("whole", 0) == 0) return;
+            for (const std::vector<int>& before : known)
+                EXPECT_FALSE(before.size() <= moves.size() && std::equal(before.begin(), before.end(), moves.begin()));
+            if (verdict != "hits" && verdict != "impossible") return;
+            ++failed[learn], hits += verdict == "hits";
+            if (learn) known.push_back(moves);
         };
-        EXPECT_EQ(search(detour()).route.value().ticks, search(detour(), options, events).route.value().ticks);
+        events.set_up = [&](const EarliestTicks&, const FailingRuns&) { known.clear(); };
+        EXPECT_EQ(search(scene).route.value().ticks, search(scene, options, events).route.value().ticks);
     }
-    EXPECT_GT(hits[1], 0);
-    EXPECT_LT(hits[1], hits[0]);
+    EXPECT_GT(hits, 0);
+    EXPECT_GT(failed[1], 0);
+    EXPECT_LT(failed[1], failed[0]);
 }
 
 TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt) {
-    // With hardly any rows at first the earliest ticks are far too early, so the search starts over with more on the way, and
-    // it does for each greater limit. A list that stays, stays. One ruled out may only be judged again within a greater limit,
-    // as more moves may bring a new or a faster way to begin it.
+    // With hardly any rows the earliest ticks are far too early, so the search goes through several limits. A list that stays,
+    // stays. One ruled out may only be judged again within a greater limit, as more moves may bring a new or a faster way to
+    // begin it.
     BackwardOptions few;
-    few.first_rows = 1;
-    int more = 0, limits = 0, again = 0;
-    std::set<std::pair<PlaceState, std::vector<int>>> stays, out, whole;
+    few.rows = 1;
+    int limits = 0, again = 0;
+    std::set<std::vector<int>> stays, out, whole;
     BackwardEvents events;
-    events.made_rows = [&](const EarliestTicks&, const FailingRuns&, std::int64_t rows) {
-        if (rows > few.first_rows) ++more;
-        else ++limits, again += static_cast<int>(out.size()), out.clear();
-    };
-    events.judged = [&](PlaceState state, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
-        const std::pair<PlaceState, std::vector<int>> list{state, moves};
+    events.set_up = [&](const EarliestTicks&, const FailingRuns&) { ++limits, again += static_cast<int>(out.size()), out.clear(); };
+    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
         if (verdict.rfind("whole", 0) == 0) {
-            EXPECT_TRUE(whole.insert(list).second);
+            EXPECT_TRUE(whole.insert(moves).second);
             return;
         }
-        EXPECT_FALSE(stays.count(list));
-        EXPECT_TRUE((verdict == "clear" || verdict == "undecided" ? stays : out).insert(list).second);
+        EXPECT_FALSE(stays.count(moves));
+        EXPECT_TRUE((verdict == "clear" || verdict == "undecided" ? stays : out).insert(moves).second);
     };
     const BackwardResult result = search(detour(), few, events);
-    EXPECT_GT(more, 0);
     EXPECT_GT(limits, 1);
     EXPECT_GT(again, 0);
     EXPECT_EQ(search(detour()).route.value().ticks, result.route.value().ticks);
-}
-
-TEST(BackwardSearchTests, NoMoreRowsAreMadeOnceTheyDontMakeTheGoalLater) {
-    // 16 rows already bring the goal as late as any number does. No route is good enough, so the lists go on for a while.
-    BackwardOptions options;
-    options.first_rows = 16;
-    options.meet_beginnings = false;
-    int lists = 0, more = 0;
-    std::int64_t last = 0, before = 0;  // the goal's earliest tick with the last rows, and with those before
-    BackwardEvents events;
-    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { ++lists; };
-    events.made_rows = [&](const EarliestTicks& earliest, const FailingRuns&, std::int64_t rows) {
-        more += rows > options.first_rows;
-        if (rows > 4 * options.first_rows) EXPECT_GT(last, before) << rows;
-        before = last, last = earliest.at(PlaceState{1, 1});  // the goal, right after the start
-    };
-    BackwardServices with = services();
-    with.allowed = [](const Program&) { return false; };
-    with.check = [&] {
-        if (lists > 100) throw Timeout(Termination::deadline, "enough");
-    };
-    const BackwardResult result = search(detour(), options, events, with);
-    EXPECT_EQ("goal", result.moves.place(1).launch.face);
-    EXPECT_GT(more, 0);
 }
 
 TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
@@ -503,34 +402,6 @@ TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
     EXPECT_GT(judged, 0);
 }
 
-TEST(BackwardSearchTests, SearchesToFacesShareTheRunsWork) {
-    int asked = 0;
-    BackwardServices counting = services();
-    counting.check = counting.before_solve = [&] { ++asked; };
-    const BackwardResult whole = search(detour(), with_faces(true), {}, counting);
-    ASSERT_TRUE(whole.route);
-    ASSERT_EQ(1u, whole.faces.size());
-    int on_the_way = 0;  // stopped with a tick of the face known, but no route to it
-    for (int part = 1; part < 40; ++part) {
-        const int most = asked * part / 40;
-        SCOPED_TRACE(std::to_string(most) + " of " + std::to_string(asked));
-        int left = most;
-        BackwardServices limited = services();
-        limited.check = limited.before_solve = [&] {
-            ASSERT_GE(left, 0) << "asked again after the end";
-            if (!left--) throw Timeout(Termination::deadline, "a test's");
-        };
-        const BackwardResult stopped = search(detour(), with_faces(true), {}, limited);
-        EXPECT_FALSE(stopped.route);
-        EXPECT_EQ(Termination::deadline, stopped.ending.termination);
-        for (const SearchedFace& face : stopped.faces) {
-            EXPECT_LE(face.tick, whole.faces.front().tick);
-            on_the_way += !face.reached;
-        }
-    }
-    EXPECT_GT(on_the_way, 0);
-}
-
 TEST(BackwardSearchTests, ARouteTheCaseDoesNotAllowIsPassedOver) {
     // A case may name the inputs the first jump may come on (initialJumpInputs).
     const auto first_jump = [](const Program& program) {
@@ -552,7 +423,7 @@ TEST(BackwardSearchTests, EveryListJudgedIsCountedOnItsPlace) {
     PlaceCounts sum;
     for (const PlaceCounts& c : result.by_place)
         sum.clear += c.clear, sum.impossible += c.impossible, sum.hits += c.hits, sum.undecided += c.undecided;
-    EXPECT_EQ(result.counts.impossible + result.counts.known_impossible, sum.impossible);
+    EXPECT_EQ(result.counts.impossible, sum.impossible);
     EXPECT_EQ(result.counts.hits, sum.hits);
     EXPECT_EQ(result.counts.undecided, sum.undecided);
     EXPECT_EQ(result.counts.taken, sum.clear + sum.impossible + sum.hits + sum.undecided);
@@ -562,7 +433,7 @@ TEST(BackwardSearchTests, EveryListJudgedIsCountedOnItsPlace) {
 }
 
 TEST(BackwardSearchTests, TwoRunsAreTheSame) {
-    const auto run = [](const BackwardOptions& options) {
+    const auto run = [] {
         std::vector<std::string> out;
         BackwardEvents events;
         events.judged = [&](PlaceState state, std::int64_t total, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
@@ -570,12 +441,10 @@ TEST(BackwardSearchTests, TwoRunsAreTheSame) {
             for (const int id : moves) line += " " + std::to_string(id);
             out.push_back(line);
         };
-        const BackwardResult result = search(detour(), options, events);
-        for (const SearchedFace& face : result.faces) out.push_back(face.face + " " + std::to_string(face.tick) + " " + std::to_string(face.solves));
+        search(detour(), {}, events);
         return out;
     };
-    EXPECT_EQ(run({}), run({}));
-    EXPECT_EQ(run(with_faces(true)), run(with_faces(true)));
+    EXPECT_EQ(run(), run());
 }
 
 }  // namespace

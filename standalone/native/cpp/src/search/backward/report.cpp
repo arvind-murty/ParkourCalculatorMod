@@ -79,7 +79,7 @@ Value to_value(const BackwardResult& result) {
                    {"places", n(static_cast<std::int64_t>(all.places.size()))},
                    {"movesThatHitAlone", n(c.moves_that_hit_alone)},
                    {"lists", object({{"tried", n(c.taken)},
-                                     {"impossible", n(c.impossible + c.known_impossible)},
+                                     {"impossible", n(c.impossible)},
                                      {"hits", n(c.hits)},
                                      {"undecided", n(c.undecided)}})},
                    {"wholeRoutes", object({{"work", n(result.route.has_value())},

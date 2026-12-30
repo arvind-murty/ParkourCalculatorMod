@@ -51,9 +51,9 @@ inline backward::PlaceMoves every_move(const Scene& scene, const std::vector<std
 
 // moves_that_hit_alone of a search that knows no answer of another.
 inline std::set<int> hitting_alone(const Scene& scene, const backward::PlaceMoves& all, const std::vector<int>& moves, backward::ListSolver& solver,
-                                   const std::function<void()>& check = [] {}, bool touch_ends = false) {
+                                   const std::function<void()>& check = [] {}) {
     backward::TriedAlone tried;
-    return backward::moves_that_hit_alone(scene, all, moves, solver, check, tried, touch_ends);
+    return backward::moves_that_hit_alone(scene, all, moves, solver, check, tried);
 }
 
 // Gives `move` a changed copy of what searches share.
