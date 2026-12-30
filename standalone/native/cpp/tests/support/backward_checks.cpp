@@ -219,9 +219,11 @@ bool strictly_clear(const Scene& scene, ListSolver& solver, const ListRepair& li
         if (!program) continue;
         const Candidate candidate = candidate_of(*program, arrival, path);
         const Profile& profile = program->program.profile;
-        if (!missing_floor(geometry, profile, arrival.over, candidate) && !takeoff_ceiling(geometry, profile, candidate, program->ready.vertical) &&
-            check_geometry(geometry, scene.collision_scene.value(), program->ready.plan, candidate, program->ready.vertical, hooks, INFINITY).feasible)
-            return true;
+        try {
+            if (!missing_floor(geometry, profile, arrival.over, candidate) && !takeoff_ceiling(geometry, profile, candidate, program->ready.vertical) &&
+                check_geometry(geometry, scene.collision_scene.value(), program->ready.plan, candidate, program->ready.vertical, hooks, INFINITY).feasible)
+                return true;
+        } catch (const StartHasNoPlace&) {}  // the tick in front begins where no player can be: that is left to the move in front
     }
     return false;
 }

@@ -40,11 +40,11 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
         return args;
     };
     // Single seeds: 175, 215 and 100390 were wrong once, on the others whole routes fail. Of the stretches, 706 is the one whose low
-    // blocks and ceilings show a repair without its ways past those.
+    // blocks and ceilings show a repair without its ways past those. On 100157 a path of a list begins where no player can be.
     if (!full)
         return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"},
                 {"played", "0-9", "100000-100009"},
-                {"repair", "0-99", "100000-100019", linkcraft + "706-to-792.json"},
+                {"repair", "0-99", "100000-100019", "100157", linkcraft + "706-to-792.json"},
                 with({"ticks", real11})};
     return {{"plain", "110", "175", "215", "100135", "100295", "100305", "100390", "0-99", "100000-100099"},
             {"played", "0-99", "100000-100099"},
