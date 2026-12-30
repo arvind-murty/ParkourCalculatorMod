@@ -116,7 +116,7 @@ too.
 **The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
 (`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it
 is repaired from scratch: the new move may need another way round. So a way can make a list clear, never drop one. The path
-without any rows is solved once for both.
+without any rows is solved once for both, and the list's program is made once.
 A whole route solved at full strength begins with the rows it got through with as an unfinished list in the same way, which
 saves finding them again.
 

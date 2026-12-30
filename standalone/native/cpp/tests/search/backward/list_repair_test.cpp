@@ -116,6 +116,28 @@ TEST(BackwardRepairTests, ThePathWithoutRowsIsSolvedOnce) {
     EXPECT_EQ(1, solves());
 }
 
+TEST(BackwardRepairTests, AWayThatFailsLeavesNothingBehind) {
+    // The way holds the player in front of the post's middle where they pass it, so its one try hits. The repair from scratch
+    // checks its paths with the same program and has to end as if there had been no way.
+    Course c = gap_with_post(.5);
+    ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+    list.arrival = &c.all.place(c.all.start).arrivals.front();
+    const RepairedList alone = c.repair(list);
+    ASSERT_EQ(Verdict::clear, alone.verdict);
+    ConstraintRow above, below;
+    above.mode = below.mode = ConstraintMode::z, above.t1 = below.t1 = -8;
+    above.cmp = Comparison::greater_equal, above.rhs = -.1;
+    below.cmp = Comparison::less_equal, below.rhs = .1;
+    list.way = {above, below};
+    list.way_tries = 1;
+    const RepairedList after = c.repair(list);
+    ASSERT_EQ(Verdict::clear, after.verdict);
+    EXPECT_EQ(alone.checks + 1, after.checks);  // the way's own path was checked, and hit
+    EXPECT_EQ(alone.tries, after.tries);
+    EXPECT_EQ(alone.path->positions, after.path->positions);
+    EXPECT_EQ(alone.way, after.way);
+}
+
 TEST(BackwardRepairTests, OutOfTriesIsUndecided) {
     // Never dropped: with more tries the same list is clear, or known to hit.
     for (const double wide : {.5, 12.}) {
