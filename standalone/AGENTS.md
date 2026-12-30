@@ -16,12 +16,12 @@ Use [current state](docs/CURRENT_STATE.md) for ongoing work and [decisions and p
 | --- | --- |
 | New Codex/Claude/Antigravity sessions, worktrees and branches | [Agent setup](docs/AGENT_SETUP.md) |
 | Current capabilities, status and focus areas | [Current state](docs/CURRENT_STATE.md), [decisions](docs/DECISIONS_AND_PLANS.md) |
-| Where solver time goes and what speedups must preserve | [Performance](docs/PERFORMANCE.md) |
+| Before comparing speed; where solver time goes and what speedups must preserve | [Performance](docs/PERFORMANCE.md) |
 | Deferred work and resumption pointers | [Deferred-work register](docs/DEFERRED_WORK.md) |
 | Immediate Real11 questions | [Real11 guide](docs/REAL11_GUIDE.md), then linked candidate/question/call ledgers |
 | Code structure and function flow | [Architecture](docs/ARCHITECTURE.md), [code map](docs/CODE_MAP.md) |
 | Run, resume, build helpers, replay/export | [Runbook](docs/RUNBOOK.md) |
-| Tests and fixtures beyond Real11 | [Testing](docs/TESTING.md) |
+| Before running or writing any test: which to run when, course sets, fixtures | [Testing](docs/TESTING.md) |
 | Interpret output or debug failure | [Results and debugging](docs/RESULTS_AND_DEBUGGING.md) |
 | Write a fix or add a case | [Development](docs/DEVELOPMENT.md) |
 | Reuse mod physics/constraints | [Mod references](docs/MOD_REFERENCES.md) |
@@ -39,7 +39,7 @@ Use [current state](docs/CURRENT_STATE.md) for ongoing work and [decisions and p
 - Reuse existing models, movement/constraint builders and validation paths. Read the affected module's conventions before changing behavior; keep fixture-specific data out of generic algorithms.
 - Follow the [feature workflow](docs/DEVELOPMENT.md#keeping-the-codebase-clean) for every implementation: identify the existing owner and callers, keep shared rules in one implementation, and use the [layout](docs/LAYOUT.md) to place production code, tools, research and data.
 - Finish features with a cleanup review: remove superseded paths and temporary instrumentation, check dependency boundaries, run appropriate tests, and update affected documentation. Commit coherent working features with their related tests/docs/fixtures; documentation-only work does not require a commit.
-- Run focused standalone checks and widen according to the affected scope. See the runbook and testing guide for commands and native dependencies. Rebuild helpers only when needed; launch Minecraft or run mod checks only when the task calls for them.
+- Read the [testing guide](docs/TESTING.md) before you run or write a test. Run focused standalone checks and widen according to the affected scope. For a suspected bug or a changed rule, work out from the code what trips it and build a small course that does; random courses come after that and are never the evidence for one rule. Record and compare speed in instructions, never CPU or wall time ([measuring](docs/PERFORMANCE.md#measuring)). Rebuild helpers only when needed; launch Minecraft or run mod checks only when the task calls for them.
 - Distinguish numerical feasibility, scene validation and executable replay. A timeout, cap or local solver failure is not an infeasibility or optimality certificate.
 - Answer any question about a solve with a detailed, human-readable Markdown report file. Run the solve, or regenerate the report for an existing one, with the [solve report commands](docs/RUNBOOK.md#run-a-solve-and-report-it) ([what it contains](docs/RESULTS_AND_DEBUGGING.md#solve-reports)), then reply with the report's absolute path and a short summary.
 - Solve artifacts are huge: never print `report.md`, `report.json.gz`, `nodes.json`, `requests.json` or fixture JSON whole. Grep `report.md` for the node or line in question, and read the others with a small script that prints only the fields you need ([safe inspection](docs/RESULTS_AND_DEBUGGING.md#report-layout-and-safe-inspection)).

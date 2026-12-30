@@ -73,6 +73,9 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 
 ## Writing tests
 
+- **Build the course that trips the rule.** Say what would go wrong, read the rule's condition in the code, build two or three
+  faces that meet it, and show that the test reaches the rule. Then change one number at a time, on both sides of the condition.
+  Random courses come after that, for what nobody thought of: most never reach the rule in question.
 - One test file per source unit, at the unit's path: `src/search/comparison.cpp` is tested by
   `tests/search/comparison_test.cpp`.
 - `test::json_eq` compares JSON values (1 equals 1.0, object keys unordered) and names the first differing path;

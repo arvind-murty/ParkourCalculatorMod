@@ -2,8 +2,9 @@
 name: standalone-checks
 description: >-
   Build and verify standalone C++ solver changes and documentation updates
-  across release, UBSan, and ASan trees plus layout/doc tools. Use after editing
-  C++ code, tests, fixtures, or standalone docs before wrapping up work.
+  across release, UBSan, and ASan trees plus layout/doc tools, and compare the
+  speed of two versions. Use after editing C++ code, tests, fixtures, or
+  standalone docs before wrapping up work, and before any speed comparison.
 ---
 
 # Standalone Build, Test, and Doc Checks
@@ -33,7 +34,14 @@ Or build/record provenance with `python -m tools.native_cpp build [--variant san
 - **Milestones / before commit or push / orchestration, worker, replay, or persistence edits:** run the full suite in all three trees (`build/native/cpp`, `build/native/cpp-sanitize`, `build/native/cpp-address`).
 - Note: `LadderRegionTests.DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule` in `movement/ladder/episodes_test.cpp` is a known disabled test; report it if encountered without fixing unrelated ladder behavior.
 
-## 3. Documentation & Layout Checks
+- Search or repair changes also need a course set: [many courses](../../../docs/TESTING.md#many-courses).
+
+## 3. Speed
+
+Compare instructions, never CPU or wall time: run the old and the new `pkc_solve` once each on the same input under
+`/usr/bin/time -l` and compare "instructions retired" ([measuring](../../../docs/PERFORMANCE.md#measuring)).
+
+## 4. Documentation & Layout Checks
 
 - After adding, moving, or renaming tracked files: `python -m tools.docs_index`
 - After editing documentation: `python -m tools.check_docs`
