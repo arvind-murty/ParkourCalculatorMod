@@ -31,8 +31,9 @@ std::vector<int> moves_of(const MoveListPtr& list);
 
 // Those of `moves` that always hit even alone, from the fastest start anywhere on their place and past any side of a wall. One
 // whose repair is undecided isn't among them.
+// `touch_ends`: ListRepair's.
 std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, const std::vector<int>& moves, ListSolver& solver,
-                                   const std::function<void()>& check);
+                                   const std::function<void()>& check, bool touch_ends = false);
 
 // The most speed a player can arrive with on each place: no more than the fastest move onto it gives, started no faster than
 // the place before allows. Moves `without` are left out.
@@ -83,10 +84,10 @@ private:
     bool learns_;
 };
 
-// The tick before which nobody lands on a face, by a search of its own to there that asked for the anchors up to one and no
-// others. It holds for every route of the course that visited those by then, unless it touched the face before that anchor:
-// that search leaves such routes out. It leaves out those that blip over the face first too, but nobody lands sooner that way.
-// Unlike the others here it is no proof, as it rests on whole routes failing at full strength.
+// The tick before which nobody comes down on a face, whether they stay or blip there, by a search of its own to there that asked
+// for the anchors up to one and no others. It holds for every route of the course that visited those by then, unless it touched
+// the face before that anchor, or by a move with no plain landing in its place (plain_landing): that search leaves such routes
+// out. Unlike the others here it is no proof, as it rests on whole routes failing at full strength.
 class KnownTicks {
 public:
     const std::map<int, std::int64_t>& of(const std::string& face) const;  // by the last anchor asked for
@@ -134,6 +135,8 @@ public:
 
     std::int64_t at(PlaceState state) const;
     std::int64_t at(int place) const;                       // whatever was reached by then
+    // The earliest anyone who visited the anchor `reached` by then comes down on the face, whether they stay or blip there.
+    std::int64_t comes_down(int place, int reached) const;
     std::int64_t begins(PlaceState state, int move) const;  // the earliest `move` can begin from `state`
     std::vector<bool> moves_within() const;                 // by move: whether a route within the limit may have it
     bool ever(int place) const;  // whether moves not ruled out lead there at all, however many ticks they take
@@ -175,10 +178,10 @@ private:
     void combine(int sources);
     void combine_all();
     bool knows() const { return known_ && known_->raised(); }
-    void set_known(bool rows_made);  // known_here_; `rows_made`: every anchor has its rows
-    // The earliest a route that touched the state's face before the anchor `asked` can land there after it, by the moves' own
-    // ticks and what is known of each state so far.
-    std::int64_t lands_again(int state, int asked) const;
+    void set_known(bool rows_made);  // known_here_ and known_ends_; `rows_made`: every anchor has its rows
+    // By state, the earliest a route can end there that touched `face` before the anchor `asked`, or by one of the steps
+    // `unseen`, by the moves' own ticks and what is known of each state so far.
+    std::vector<std::int64_t> lands_again(const std::string& face, int asked, const std::vector<int>& unseen) const;
     int number_of(PlaceState state) const;  // -1: no route gets there
 
     const PlaceMoves& all_;
@@ -193,10 +196,17 @@ private:
     std::vector<bool> listed_;                      // by place
     std::vector<Step> steps_;
     std::vector<std::vector<int>> leaving_, into_;  // steps, by state; those leaving one in the order of their moves
+    struct Touch {  // a step that touches a face as it ends and doesn't stay
+        int step;
+        std::string face;
+        int landing;  // the place of its plain landing; -1: none
+    };
+    std::vector<Touch> touches_;
     std::vector<Source> sources_;                   // by anchor
     std::vector<std::int64_t> earliest_, begins_;   // by state, by step: from all anchors together
     std::vector<std::int64_t> anchors_;
     std::vector<std::int64_t> known_here_;          // by state: what `known_` says of every route that lands there; 0: nothing
+    std::vector<std::int64_t> known_ends_;          // by step: the same of when it ends, by the face it touches
     std::int64_t limit_ = kNever - 1, solved_ = 0;
 };
 

@@ -205,7 +205,7 @@ private:
         if (tried_alone_.size() < all_.moves.size()) tried_alone_.resize(all_.moves.size());
         if (!tried_alone_[static_cast<std::size_t>(move)]) {
             tried_alone_[static_cast<std::size_t>(move)] = true;
-            hits_.merge(moves_that_hit_alone(scene_, all_, {move}, solver_, services_.before_solve));
+            hits_.merge(moves_that_hit_alone(scene_, all_, {move}, solver_, services_.before_solve, touch_ends()));
         }
         return hits_.count(move) > 0;
     }
@@ -501,8 +501,13 @@ private:
         return false;
     }
 
-    RepairedList repair(const ListRepair& wanted) {
+    // A search to a face on the way tells when anyone first comes down on it, so a blip there counts. The course's goal has to be
+    // stood on.
+    bool touch_ends() const { return run_.course != this; }
+
+    RepairedList repair(ListRepair& wanted) {
         const Timer timer{out_.repair_seconds};
+        wanted.touch_ends = touch_ends();
         RepairedList out = repair_list(scene_, all_, solver_, wanted, services_.before_solve);
         out_.counts.checks += out.checks;
         out_.counts.waited += out.waited;
@@ -783,10 +788,7 @@ void Search::solve_to_faces() {
     for (const auto& [state, cost] : begins_cost_) all += static_cast<double>(cost);
     std::vector<std::pair<std::int64_t, FaceAfter>> faces;
     for (const auto& [face, through] : through_) {
-        // The least of a route's that visited the anchor by then.
-        std::int64_t tick = kNever;
-        for (int reached = face.second; reached < static_cast<int>(all_.anchors.size()); ++reached)
-            tick = std::min(tick, earliest_.at(PlaceState{through.place, reached}));
+        const std::int64_t tick = earliest_.comes_down(through.place, face.second);
         if (tick >= kNever) continue;
         double back = 0;  // of the lists that reach back at least that far
         for (const auto& [state, cost] : begins_cost_)

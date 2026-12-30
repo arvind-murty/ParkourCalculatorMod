@@ -199,6 +199,27 @@ TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
     EXPECT_GT(stopped, 0);
 }
 
+TEST(BackwardSearchTests, AFaceIsReachedByABlipOverIt) {
+    // Past the wall there is so little of `low` left that the first ones to come down on it meet `high` and step up. Standing on
+    // it takes a tick more, and is what a course that ends there asks for. The first whole routes fail, so that the search goes
+    // on until it knows `low`.
+    const Scene scene = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"low", {3, .5, .25, 4.5, 1, .75}}, {"high", {4.5, .5, .25, 6, 1.5, .75}},
+                                {"wall", {3.25, .5, -1, 3.5, 4.5, 1}}, {"goal", {9, 1, 2.25, 10, 2, 2.75}}});
+    BackwardServices late = services();
+    late.full_strength = [](const Problem& p) { return p.ticks > 30 && p.ticks < 37 ? NumericalResult{} : relaxed(p); };
+    const BackwardResult result = search(scene, with_faces(true), {}, late);
+    ASSERT_TRUE(result.route);
+    EXPECT_EQ(37, result.route->ticks);
+    const auto low = std::find_if(result.faces.begin(), result.faces.end(), [](const SearchedFace& f) { return f.face == "low#2"; });
+    ASSERT_NE(result.faces.end(), low);
+    EXPECT_TRUE(low->reached);
+    Scene there = scene;
+    there.goal_face = low->face;
+    const BackwardResult stood = search_backward(there, {"start", low->face}, with_faces(false), services());
+    ASSERT_TRUE(stood.route);
+    EXPECT_EQ(low->tick + 1, stood.route->ticks);
+}
+
 TEST(BackwardSearchTests, AKnownRouteToAFaceIsOnlyTriedSooner) {
     // The way to `aside` is known to take 16 ticks. No whole route of up to 28 works, so each one has to come up: the same
     // ones, each once, as when none is tried behind a known way first.

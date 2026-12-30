@@ -313,11 +313,20 @@ private:
                check_geometry(geometry_, collision_, ready.plan, candidate, ready.vertical, hooks, INFINITY).feasible;
     }
 
+    // Whether all that is wrong is that the last landing blips or steps up, where touching the goal is enough
+    // (ListRepair::touch_ends). A step in the air needs a top the feet came down on; should that be another one than the goal's,
+    // the goal's tick only gets too early.
+    bool touches_goal(const SceneCheck& check) const {
+        return list_.touch_ends && check.reason == SceneCheckReason::unplanned_step && *check.tick + 1 == program_->program.profile.duration &&
+               all_.move(list_.moves.back()).to == all_.goal;
+    }
+
     SceneCheck checked(const SceneGeometry& geometry, const CollisionScene& scene, const SceneCheckRequest& request, double seconds) {
         ++out_.checks;
         SceneCheck out;
         try {
             out = pkc::check_scene(geometry, scene, request, seconds);
+            if (touches_goal(out)) out = SceneCheck{}, out.feasible = true;
         } catch (const StartHasNoPlace&) {
             // The tick in front begins where no fall comes from, or off the lower face's edge in a step over onto a pretend
             // face. The list alone can't tell, so it isn't ruled out: the move put in front of it settles it.
@@ -333,6 +342,7 @@ private:
         rest.feasible = true;
         try {
             if (first_landing_ < program_->program.profile.duration) rest = check_from(geometry, scene, request, first_landing_ - 1, seconds);
+            if (touches_goal(rest)) rest = SceneCheck{}, rest.feasible = true;
         } catch (const std::invalid_argument&) {
             // The player still is in the wall when the first jump lands, or lands past the edge of a step. Wherever they come
             // from that's a hit, so it's repaired now.

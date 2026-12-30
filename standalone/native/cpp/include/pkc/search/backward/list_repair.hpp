@@ -46,6 +46,8 @@ struct ListRepair {
     // no clear path within `way_tries` solves per arrival: the new move may need another way round.
     std::vector<ConstraintRow> way;
     int way_tries = 3;
+    // A list to the goal ends as soon as the player touches its top: the last landing may blip or step up from it.
+    bool touch_ends = false;
 };
 
 // Repairs the list from each arrival until one gives a clear path. A wall hit and missing floor are repaired alike. `check`,

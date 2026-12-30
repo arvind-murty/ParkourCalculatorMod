@@ -183,14 +183,21 @@ finds out by itself when a player can really be on the faces its routes go throu
   next.
 - **How much work:** all of them together get as many solves as the search that asks has taken by itself. One that runs out
   stops and goes on before a later total (`Search::go_on`).
-- **What it tells** (`KnownTicks`): nobody lands on the face before the tick of the first route that works, or, stopped, before
-  the total it was at. A whole route whose repair ended undecided may work, so the tick never passes one. This holds in every
-  search of the run, for each route that visited at least the anchors it asked for. The earliest ticks take it in
+- **A blip counts as being there** (owner, 2026-12-29: a blip is normal movement). Whoever blips over a face, or steps up from
+  it as they land, comes down on it at that tick, the same tick a plain landing takes. So the last landing of such a search may
+  do either (`ListRepair::touch_ends`). The course's own goal has to be stood on.
+- **What it tells** (`KnownTicks`): nobody comes down on the face before the tick of the first route that works, or, stopped,
+  before the total it was at. A whole route whose repair ended undecided may work, so the tick never passes one. This holds in
+  every search of the run, for each route that visited at least the anchors it asked for. The earliest ticks take it in
   (`EarliestTicks::take_known`), and a search begins with the limit it gives.
-- **Where it doesn't hold:** for an anchor only touched on the way, as by a blip. And a search to a face behind an anchor leaves
-  out routes that touched the face before that anchor too. Those may land there again sooner than it says, so what holds for
-  every route is the lesser of its tick and the earliest they could be back by their moves' own ticks (`lands_again`). Going
-  back takes long, so this seldom gives anything away.
+- **It holds for a move that blips over the face or steps up from it too**, an anchor's as well, so the move can't end sooner.
+  That needs a plain landing on the face in its place: from the same place, in as many ticks, with the same pushes and with
+  limits that allow each of its paths (`plain_landing`). Nearly every such move has one.
+- **Where it doesn't hold:** a search to a face leaves out some routes that were over it before: those that touched it before
+  the last anchor it asked for, those that came down on it by a move with no plain landing, and those that blipped over it
+  but came down on a lower face. Such a route may land there again sooner than the tick says. So what holds for every route is
+  the lesser of the tick and the earliest it could be back by its moves' own ticks (`lands_again`). It doesn't hold either for
+  an anchor touched before a move's last tick, as in a slab boost.
 - **The earliest tick the asking search has** for the face is the limit the new one begins with. From the course's own search it
   is told to all as well. From a search to a face it isn't, as that one leaves out routes over that face.
 
@@ -226,9 +233,6 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
 - **A whole route left out for [one like it](#the-search) that failed** at full strength. Its opening gets no farther in any of
   eight directions, but could still end in a way the other's can't. Of the known routes this was measured on none is lost;
   looser comparisons lose some.
-- **A blip over [a face on the way](#faces-on-the-way) first:** the search to it leaves out routes that blip over the face
-  before they land on it, and its tick is taken to hold for them too. A blip loses the fall's speed, so the same flight
-  without it lands sooner.
 - **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
   through one can be missed, or its moves never listed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 

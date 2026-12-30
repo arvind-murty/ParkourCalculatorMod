@@ -11,6 +11,7 @@
 #include <tuple>
 
 #include "pkc/search/backward/list_repair.hpp"
+#include "pkc/search/backward/twins.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -130,11 +131,12 @@ std::vector<int> moves_of(const MoveListPtr& list) {
 }
 
 std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, const std::vector<int>& moves, ListSolver& solver,
-                                   const std::function<void()>& check) {
+                                   const std::function<void()>& check, bool touch_ends) {
     std::set<int> out;
     for (const int id : moves) {
         ListRepair alone;
         alone.moves = {id};
+        alone.touch_ends = touch_ends;
         alone.begin = {all.move(id).from, kFastest};
         if (repair_list(scene, all, solver, alone, check).verdict == Verdict::hits) out.insert(id);
     }
@@ -320,6 +322,11 @@ void EarliestTicks::add_steps(int from) {
         const int to = number({m.to, *reached}), step = static_cast<int>(steps_.size());  // `to` may add steps of its own first
         steps_.push_back({id, from, to, m.ticks});
         begins_.push_back(kNever);
+        if (known_)
+            if (const std::optional<std::string> face = touched_at_the_end(all_, m)) {
+                const std::optional<int> landing = plain_landing(all_, m);
+                touches_.push_back({step, *face, landing ? all_.move(*landing).to : -1});
+            }
         for (Source& source : sources_) source.tried.emplace_back(), source.begun.push_back(kNever);
         leaving_[static_cast<std::size_t>(from)].push_back(step);
         into_[static_cast<std::size_t>(to)].push_back(step);
@@ -547,36 +554,60 @@ void EarliestTicks::combine_all() {
 }
 
 void EarliestTicks::set_known(bool rows_made) {
-    known_here_.assign(states_.size(), 0);
+    known_here_.assign(states_.size(), 0), known_ends_.assign(steps_.size(), 0);
     if (!knows()) return;
+    std::map<std::string, std::vector<int>> unseen;  // by face: the steps over it its own search leaves out
+    for (const Touch& t : touches_) {
+        const Step& step = steps_[static_cast<std::size_t>(t.step)];
+        if (impossible_.known(step.move)) continue;
+        const Place& to = all_.place(states_[static_cast<std::size_t>(step.to)].place);
+        if (t.landing < 0) unseen[t.face].push_back(t.step);
+        if (to.pretend() && to.launch.face != t.face) unseen[to.launch.face].push_back(t.step);  // over a higher face, but down on the lower one
+    }
     struct Again {
-        std::size_t state;
+        std::int64_t* holds;
+        int ends;  // the state
+        const std::string* face;
         int asked;
         std::int64_t tick;
     };
     std::vector<Again> again;
-    for (std::size_t s = 0; s < states_.size(); ++s) {
-        const Place& p = all_.place(states_[s].place);
-        if (p.pretend()) continue;
-        if (p.anchor > 0) known_here_[s] = known_->on_anchor(p.launch.face, p.anchor - 1);
-        if (p.anchor >= 0) continue;
-        for (const auto& [asked, tick] : known_->of(p.launch.face)) {
-            if (!asked) known_here_[s] = tick;
-            else if (asked <= states_[s].reached) again.push_back({s, asked, tick});
-        }
-    }
+    // `holds` gets the earliest anyone comes down on the face `place`, with `reached` the last anchor before, and ends in the
+    // state `ends`.
+    const auto take = [&](std::int64_t& holds, int place, int reached, int ends) {
+        const Place& p = all_.place(place);
+        const auto known = [&](int asked, std::int64_t tick) {
+            if (!asked && !unseen.count(p.launch.face)) holds = tick;
+            else if (tick) again.push_back({&holds, ends, &p.launch.face, asked, tick});
+        };
+        if (p.anchor > 0) known(0, known_->on_anchor(p.launch.face, p.anchor - 1));
+        if (p.anchor < 0)
+            for (const auto& [asked, tick] : known_->of(p.launch.face))
+                if (asked <= reached) known(asked, tick);
+    };
+    for (std::size_t s = 0; s < states_.size(); ++s)
+        if (!all_.place(states_[s].place).pretend()) take(known_here_[s], states_[s].place, states_[s].reached, static_cast<int>(s));
+    // Whoever blips over a face or steps up from it comes down on it at that tick, where a plain landing would.
+    for (const Touch& t : touches_)
+        if (const Step& step = steps_[static_cast<std::size_t>(t.step)]; t.landing >= 0)
+            take(known_ends_[static_cast<std::size_t>(t.step)], t.landing, states_[static_cast<std::size_t>(step.from)].reached, step.to);
     if (again.empty()) return;
     // With what holds for every route, for now.
     if (rows_made) combine_all();
     else std::fill(anchors_.begin(), anchors_.end(), 0), combine(0);
-    std::vector<std::int64_t> holds;
-    for (const Again& a : again) holds.push_back(std::min(a.tick, lands_again(static_cast<int>(a.state), a.asked)));
-    for (std::size_t i = 0; i < again.size(); ++i) known_here_[again[i].state] = std::max(known_here_[again[i].state], holds[i]);
+    std::map<std::pair<std::string, int>, std::vector<std::int64_t>> back;  // lands_again, which doesn't look at what is set here
+    for (const Again& a : again) {
+        const auto [ticks, fresh] = back.try_emplace({*a.face, a.asked});
+        if (fresh) ticks->second = lands_again(*a.face, a.asked, unseen[*a.face]);
+        *a.holds = std::max(*a.holds, std::min(a.tick, ticks->second[static_cast<std::size_t>(a.ends)]));
+    }
 }
 
-std::int64_t EarliestTicks::lands_again(int state, int asked) const {
-    const std::string& face = all_.place(states_[static_cast<std::size_t>(state)].place).launch.face;
+std::vector<std::int64_t> EarliestTicks::lands_again(const std::string& face, int asked, const std::vector<int>& unseen) const {
     LeastFirst next;
+    for (const int id : unseen)
+        if (const std::int64_t begins = begins_[static_cast<std::size_t>(id)]; begins < kNever)
+            next.push({begins + steps_[static_cast<std::size_t>(id)].ticks, steps_[static_cast<std::size_t>(id)].to});
     for (std::size_t s = 0; s < states_.size(); ++s)
         if (states_[s].reached < asked && earliest_[s] < kNever && all_.place(states_[s].place).launch.face == face) next.push({earliest_[s], static_cast<int>(s)});
     for (std::size_t id = 0; id < steps_.size(); ++id) {  // or on the way of a move
@@ -586,19 +617,18 @@ std::int64_t EarliestTicks::lands_again(int state, int asked) const {
             if (v.face == face) next.push({begins_[id] + steps_[id].ticks, steps_[id].to});
         }
     }
-    std::vector<bool> known(states_.size(), false);
+    std::vector<std::int64_t> out(states_.size(), kNever);
     while (!next.empty()) {
         const auto [tick, at] = next.top();
         next.pop();
         const auto s = static_cast<std::size_t>(at);
-        if (known[s] || earliest_[s] >= kNever) continue;
-        known[s] = true;
-        if (at == state) return tick;
+        if (out[s] < kNever || earliest_[s] >= kNever) continue;
+        out[s] = tick;
         for (const int id : leaving_[s])
             if (begins_[static_cast<std::size_t>(id)] < kNever)
                 next.push({std::max(tick, begins_[static_cast<std::size_t>(id)]) + steps_[static_cast<std::size_t>(id)].ticks, steps_[static_cast<std::size_t>(id)].to});
     }
-    return kNever;
+    return out;
 }
 
 void EarliestTicks::combine(int sources) {
@@ -630,7 +660,8 @@ void EarliestTicks::combine(int sources) {
         for (const int id : leaving_[s]) {
             const Step& step = steps_[static_cast<std::size_t>(id)];
             if (impossible_.known(step.move)) continue;
-            const std::int64_t begins = from_anchors(there, reached, [&](const Source& source, int anchor) {
+            const std::int64_t from = std::max(there, known_ends_[static_cast<std::size_t>(id)] - step.ticks);
+            const std::int64_t begins = from_anchors(from, reached, [&](const Source& source, int anchor) {
                 return std::min({source.begun[static_cast<std::size_t>(id)], waiting(source, anchor, id), source.beyond[s]});
             });
             if (begins + step.ticks + to_go(step.to) > limit_) continue;
@@ -638,8 +669,8 @@ void EarliestTicks::combine(int sources) {
             next.push({begins + step.ticks, step.to});
             for (const PlaceVisit& v : all_.move(step.move).visits)
                 if (v.anchor > reached) {
-                    // What is known holds for a move that ends on the anchor, not for one that only passes it.
-                    const bool ends_there = v.tick == step.ticks && all_.place(states_[static_cast<std::size_t>(step.to)].place).anchor == v.anchor;
+                    // What is known of the state holds for a visit as the move ends, not for one on the way.
+                    const bool ends_there = v.tick == step.ticks;
                     std::int64_t& at = visited[static_cast<std::size_t>(v.anchor)];
                     at = std::min(at, std::max(begins + v.tick, ends_there ? known_here_[static_cast<std::size_t>(step.to)] : 0));
                 }
@@ -657,6 +688,20 @@ std::int64_t EarliestTicks::at(int place) const {
     std::int64_t out = kNever;
     if (static_cast<std::size_t>(place) < states_on_.size())
         for (const int s : states_on_[static_cast<std::size_t>(place)]) out = std::min(out, earliest_[static_cast<std::size_t>(s)]);
+    return out;
+}
+
+std::int64_t EarliestTicks::comes_down(int place, int reached) const {
+    std::int64_t out = kNever;
+    if (static_cast<std::size_t>(place) < states_on_.size())
+        for (const int s : states_on_[static_cast<std::size_t>(place)])
+            if (states_[static_cast<std::size_t>(s)].reached >= reached) out = std::min(out, earliest_[static_cast<std::size_t>(s)]);
+    for (const Touch& t : touches_) {
+        const Step& step = steps_[static_cast<std::size_t>(t.step)];
+        const std::int64_t begins = begins_[static_cast<std::size_t>(t.step)];
+        if (begins < kNever && states_[static_cast<std::size_t>(step.to)].reached >= reached && t.face == all_.place(place).launch.face)
+            out = std::min(out, begins + step.ticks);
+    }
     return out;
 }
 
