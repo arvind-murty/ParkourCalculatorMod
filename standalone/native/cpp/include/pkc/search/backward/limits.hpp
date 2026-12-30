@@ -86,6 +86,7 @@ private:
 // The tick before which nobody lands on a face, by a search of its own to there that asked for the anchors up to one and no
 // others. It holds for every route of the course that visited those by then, unless it touched the face before that anchor:
 // that search leaves such routes out. It leaves out those that blip over the face first too, but nobody lands sooner that way.
+// Unlike the others here it is no proof, as it rests on whole routes failing at full strength.
 class KnownTicks {
 public:
     const std::map<int, std::int64_t>& of(const std::string& face) const;  // by the last anchor asked for

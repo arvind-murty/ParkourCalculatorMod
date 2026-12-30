@@ -75,6 +75,10 @@ public:
 
     // Any path of the list from one arrival; none when it is impossible.
     std::optional<Path> solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more = {});
+    // How far any path of the list from one arrival gets at its end along `toward`, by x, z, speed in x and speed in z; none
+    // when that isn't known.
+    std::optional<double> farthest(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more,
+                                   const std::array<double, 4>& toward);
     // Whether the list is possible from any arrival, whatever it hits.
     bool possible(const std::vector<int>& moves, const Begin& begin) { return end_of(moves, begin).has_value(); }
     std::optional<ListEnd> end_of(const std::vector<int>& moves, const Begin& begin);
@@ -87,6 +91,8 @@ public:
     std::int64_t solves() const { return solves_; }
 
 private:
+    std::optional<Path> solve(const ListProblem& problem, const Arrival& arrival);
+
     const Scene& scene_;
     const PlaceMoves& all_;
     std::vector<Arrival> players_;

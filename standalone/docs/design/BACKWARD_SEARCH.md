@@ -140,6 +140,10 @@ earliest tick their first move can begin. It puts moves in front of those that s
   loop, which checks it and repairs on. The first route that works is the answer (owner, 2026-12-28).
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
+- **A failed route speaks for others like it** (`splits_of`, `gets_as_far`): those with the same moves behind a landing on an
+  anchor, or on [a face with a search of its own](#faces-on-the-way), whose opening up to there takes as many ticks and gets no
+  farther. That is the most and least x, z, speed in x and speed in z it can end with, within 0.001, on the way round the walls
+  the opening's own repair found. They stay open without a solve of their own.
 
 ### Meeting in the middle
 
@@ -219,6 +223,9 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
 - **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`). Missed on
   the way to [a face](#faces-on-the-way), it makes that face's tick too late, for every route through it.
+- **A whole route left out for [one like it](#the-search) that failed** at full strength. Its opening gets no farther in any of
+  eight directions, but could still end in a way the other's can't. Of the known routes this was measured on none is lost;
+  looser comparisons lose some.
 - **A blip over [a face on the way](#faces-on-the-way) first:** the search to it leaves out routes that blip over the face
   before they land on it, and its tick is taken to hold for them too. A blip loses the fall's speed, so the same flight
   without it lands sooner.

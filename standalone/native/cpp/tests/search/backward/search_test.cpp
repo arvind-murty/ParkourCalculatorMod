@@ -1,6 +1,7 @@
 #include "pkc/search/backward/search.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -224,6 +225,37 @@ TEST(BackwardSearchTests, AKnownRouteToAFaceIsOnlyTriedSooner) {
     }
     EXPECT_GT(tried[0].size(), 3u);
     EXPECT_EQ(tried[0], tried[1]);
+}
+
+TEST(BackwardSearchTests, ARouteLikeAFailedOneIsNotSolvedAgain) {
+    // With a little less than the game's push at full strength, routes of too few ticks fail. Those that open like one that
+    // failed are left open without a solve of their own. The answer and the open routes are the same.
+    const Scene scene = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {4, .5, -2.75, 5.5, 1.5, -1.25}}, {"p1", {8.5, .5, -3.75, 10.5, 1.5, -2.25}},
+                                {"p2", {13, 1, -2, 13.5, 2, -1}}, {"aside", {11.5, 1, .5, 13.5, 2, 1.5}}, {"goal", {16, .5, -2.5, 17.5, 1.5, -1.5}}});
+    std::array<int, 2> solves{};
+    std::array<BackwardResult, 2> results;
+    for (const bool spare : {false, true}) {
+        BackwardOptions options = with_faces(false);  // those get their work by the solves
+        options.spare_like_failed = spare;
+        BackwardServices weaker = services();
+        weaker.full_strength = [&](Problem p) {
+            ++solves[spare];
+            for (double& push : p.magnitude) push *= .97;
+            return relaxed(p);
+        };
+        results[spare] = search_backward(scene, {"start", "p0", "p1", "p2", "goal"}, options, weaker);
+        ASSERT_TRUE(results[spare].route);
+    }
+    EXPECT_EQ(0, results[0].counts.routes_spared);
+    EXPECT_GT(results[1].counts.routes_spared, 0);
+    EXPECT_LT(solves[1], solves[0]);
+    EXPECT_EQ(results[0].route->ticks, results[1].route->ticks);
+    const auto open = [](const BackwardResult& result) {
+        std::set<std::vector<int>> out;
+        for (const OpenRoute& route : result.open) out.insert(route.moves);
+        return out;
+    };
+    EXPECT_EQ(open(results[0]), open(results[1]));
 }
 
 TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt) {

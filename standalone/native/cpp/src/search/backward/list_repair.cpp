@@ -84,18 +84,6 @@ SceneCheck check_from(const SceneGeometry& geometry, const CollisionScene& scene
     return out;
 }
 
-// The repair's rows as limits of the list, whose first state is the program's state `lead`.
-std::vector<Limit> as_limits(const std::vector<ConstraintRow>& rows, std::int64_t lead) {
-    std::vector<Limit> out;
-    for (const ConstraintRow& row : rows) {
-        if (row.t2 || !row.t1 || !(row.mode == ConstraintMode::x || row.mode == ConstraintMode::z))
-            fail("a repair's row links two ticks or isn't a position");
-        out.push_back({row.mode == ConstraintMode::x ? 0 : 1, *row.t1 - lead, row.cmp == Comparison::less_equal ? -kOpen : row.rhs,
-                       row.cmp == Comparison::greater_equal ? kOpen : row.rhs});
-    }
-    return out;
-}
-
 // One list's repair from one arrival.
 class ArrivalRepair {
 public:
@@ -376,6 +364,17 @@ private:
 };
 
 }  // namespace
+
+std::vector<Limit> as_limits(const std::vector<ConstraintRow>& rows, std::int64_t lead) {
+    std::vector<Limit> out;
+    for (const ConstraintRow& row : rows) {
+        if (row.t2 || !row.t1 || !(row.mode == ConstraintMode::x || row.mode == ConstraintMode::z))
+            fail("a repair's row links two ticks or isn't a position");
+        out.push_back({row.mode == ConstraintMode::x ? 0 : 1, *row.t1 - lead, row.cmp == Comparison::less_equal ? -kOpen : row.rhs,
+                       row.cmp == Comparison::greater_equal ? kOpen : row.rhs});
+    }
+    return out;
+}
 
 RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list,
                          const std::function<void()>& check) {

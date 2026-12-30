@@ -26,6 +26,10 @@ struct RepairedList {
     std::int64_t waited = 0;  // wall hits in the first jump left to the move in front of it
 };
 
+// A repair's rows as limits of a list whose first state is their state `lead`. Those of RepairedList::way: minus the list's
+// ticks.
+std::vector<Limit> as_limits(const std::vector<ConstraintRow>& rows, std::int64_t lead);
+
 // A clear path solved at full strength within the rows its repair ended with, by the program's states; none when that fails.
 using FullStrength = std::function<std::optional<Path>(const Path& relaxed, const std::vector<ConstraintRow>& rows)>;
 

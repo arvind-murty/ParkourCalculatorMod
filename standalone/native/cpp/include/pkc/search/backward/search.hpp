@@ -32,6 +32,7 @@ struct BackwardOptions {
     bool solve_to_faces = true;           // KnownTicks by searches of their own; only with meet_beginnings
     std::int64_t before_faces = 100000;   // solves a search takes before it asks for any
     bool known_routes_first = true;       // a list is tried behind the known route to the face it begins on
+    bool spare_like_failed = true;        // a whole route isn't solved at full strength when one like it failed
 };
 
 struct BackwardServices {
@@ -57,12 +58,14 @@ struct BackwardRoute {
 struct OpenRoute {
     std::vector<int> moves;
     std::int64_t ticks = 0;
-    bool undecided = false;  // its repair ended undecided; else a clear way was found and none solved at full strength
+    // Its repair ended undecided; else a clear way was found and none solved at full strength, for it or for one like it.
+    bool undecided = false;
 };
 
 struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
     std::int64_t routes_that_hit = 0, routes_not_allowed = 0;                               // whole ones
+    std::int64_t routes_spared = 0;  // not solved at full strength, as one like it failed; among the open ones too
     std::int64_t pairs = 0;  // whole routes made of a beginning and a list, possible or not
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
