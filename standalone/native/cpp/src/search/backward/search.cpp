@@ -564,7 +564,7 @@ private:
         const std::vector<Split> splits = splits_of(moves);
         for (const Split& s : splits)
             if (const auto failed = failed_.find({s.rest, s.ticks}); failed != failed_.end())
-                if (const std::optional<Reach>& reach = reach_of(s.opening))
+                if (const std::optional<Reach>& reach = reach_of(s.opening, false))
                     for (const Reach& other : failed->second)
                         if (gets_as_far(other, *reach)) {
                             ++out_.counts.routes_spared;
@@ -574,7 +574,7 @@ private:
         const Finish end = solved_whole(moves, ticks, through);
         if (end == Finish::not_proven)
             for (const Split& s : splits)
-                if (const std::optional<Reach>& reach = reach_of(s.opening)) failed_[{s.rest, s.ticks}].push_back(*reach);
+                if (const std::optional<Reach>& reach = reach_of(s.opening, true)) failed_[{s.rest, s.ticks}].push_back(*reach);
         return end;
     }
 
@@ -601,32 +601,37 @@ private:
         return out;
     }
 
-    // How far an opening gets on the way round the walls its repair found: the most and least x, z, speed in x and in z it can
-    // end with. None when that isn't known.
+    // How far an opening gets: the most and least x, z, speed in x and in z it can end with. None when that isn't known.
+    // `round_walls`: on the way its repair found, for a route that failed. Another way may get farther, so it can be too
+    // short, which only leaves more to solve. A route about to be left out is taken as far as it gets without walls: too
+    // short there, it would be left out for one that got less far.
     using Reach = std::array<double, 8>;
     static bool gets_as_far(const Reach& a, const Reach& b) {
         for (std::size_t i = 0; i < a.size(); ++i)
             if (a[i] < b[i] - kAsFar) return false;
         return true;
     }
-    const std::optional<Reach>& reach_of(const std::vector<int>& opening) {
-        const auto [known, fresh] = reaches_.try_emplace(opening);
+    const std::optional<Reach>& reach_of(const std::vector<int>& opening, bool round_walls) {
+        const auto [known, fresh] = reaches_.try_emplace({opening, round_walls});
         if (!fresh) return known->second;
-        ListRepair wanted;
-        wanted.moves = opening;
-        wanted.begin = players_begin(all_);
-        wanted.unfinished = true;
-        wanted.tries = kListTries;
-        const RepairedList repaired = repair(wanted);
-        if (repaired.verdict != Verdict::clear) return known->second;
-        std::int64_t ticks = 0;
-        for (const int id : opening) ticks += all_.move(id).ticks;
-        const std::vector<Limit> way = as_limits(repaired.way, -ticks);
+        const Begin begin = players_begin(all_);
+        std::vector<Limit> way;
+        if (round_walls) {
+            ListRepair wanted;  // not `unfinished`: nothing comes in front of it, so no hit waits
+            wanted.moves = opening;
+            wanted.begin = begin;
+            wanted.tries = kListTries;
+            const RepairedList repaired = repair(wanted);
+            if (repaired.verdict != Verdict::clear) return known->second;
+            std::int64_t ticks = 0;
+            for (const int id : opening) ticks += all_.move(id).ticks;
+            way = as_limits(repaired.way, -ticks);
+        }
         Reach reach{};
         for (std::size_t i = 0; i < reach.size(); ++i) {
             std::array<double, 4> toward{};
             toward[i / 2] = i % 2 ? -1. : 1.;
-            const std::optional<double> most = solver_.farthest(opening, all_.player_start, wanted.begin.speed, way, toward);
+            const std::optional<double> most = solver_.farthest(opening, all_.player_start, begin.speed, way, toward);
             if (!most) return known->second;
             reach[i] = *most;
         }
@@ -753,7 +758,7 @@ private:
     std::set<std::vector<int>> known_tried_;          // whole routes that begin with a known one
     // The openings of routes that failed at full strength, by the rest behind them and their ticks.
     std::map<std::pair<std::vector<int>, std::int64_t>, std::vector<Reach>> failed_;
-    std::map<std::vector<int>, std::optional<Reach>> reaches_;
+    std::map<std::pair<std::vector<int>, bool>, std::optional<Reach>> reaches_;  // reach_of's
 };
 
 // The search to a face on the way: the same course up to there, with only the anchors before it.

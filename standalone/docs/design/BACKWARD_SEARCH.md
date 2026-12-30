@@ -154,8 +154,10 @@ earliest tick their first move can begin. It puts moves in front of those that s
   such routes (`BackwardResult::open`).
 - **A failed route speaks for others like it** (`splits_of`, `gets_as_far`): those with the same moves behind a landing on an
   anchor, or on [a face with a search of its own](#faces-on-the-way), whose opening up to there takes as many ticks and gets no
-  farther. That is the most and least x, z, speed in x and speed in z it can end with, within 0.001, on the way round the walls
-  the opening's own repair found. They stay open without a solve of their own.
+  farther. That is the most and least x, z, speed in x and speed in z it can end with, within 0.001. The one that failed is taken
+  as far as it gets on the way round the walls its own repair found, the other as far as it would get without walls: another way
+  round them may get farther than the one found, and measured too short it would be left out for one that got less far. They
+  stay open without a solve of their own.
 
 ### Meeting in the middle
 

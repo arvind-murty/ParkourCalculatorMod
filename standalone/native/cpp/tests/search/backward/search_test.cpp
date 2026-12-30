@@ -279,6 +279,26 @@ TEST(BackwardSearchTests, ARouteLikeAFailedOneIsNotSolvedAgain) {
     EXPECT_EQ(open(results[0]), open(results[1]));
 }
 
+TEST(BackwardSearchTests, ARouteThatGetsFartherAnotherWayRoundTheWallsIsSolved) {
+    // Walls stand in the first and the third gap. The shortest route's opening gets farther than on the way round the wall
+    // that its repair finds first. Taken as far as that way only, it was left out for one that had failed.
+    const Scene scene = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {3.5, 0, .75, 5, 1, 2.25}}, {"wall0", {2.25, 0, -.5, 2.5, 4, 2}}, {"p1", {7, 0, .75, 9, 1, 2.25}},
+                                {"p2", {12, .5, -.25, 13.5, 1.5, 1.25}}, {"wall2", {10.75, .5, -1.5, 11, 4.5, .5}}, {"goal", {15.5, .5, -1, 16.5, 1.5, 0}}});
+    BackwardServices weaker = services();
+    weaker.full_strength = [](Problem p) {
+        for (double& push : p.magnitude) push *= .97;
+        return relaxed(p);
+    };
+    BackwardOptions options;
+    options.before_faces = 0;
+    const BackwardResult result = search_backward(scene, {"start", "p1", "p2", "goal"}, options, weaker);
+    options.spare_like_failed = false;
+    const BackwardResult all_solved = search_backward(scene, {"start", "p1", "p2", "goal"}, options, weaker);
+    ASSERT_TRUE(result.route && all_solved.route);
+    EXPECT_EQ(all_solved.route->ticks, result.route->ticks);
+    for (const OpenRoute& left_out : result.open) EXPECT_NE(all_solved.route->moves, left_out.moves);
+}
+
 TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt) {
     // With hardly any rows at first the earliest ticks are far too early, so the search starts over with more on the way, and
     // it does for each greater limit. A list that stays, stays. One ruled out may only be judged again within a greater limit,
