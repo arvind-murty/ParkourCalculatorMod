@@ -131,7 +131,12 @@ Running out of time or being cancelled is never a verdict: the `Timeout` passes 
 What rules a list out without a repair, or puts it later in the queue (`backward/limits`). Each only ever leaves out what no
 route can use:
 
-- **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried.
+- **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried. The answer is kept for
+  each way to arrive and holds in every search of a run (`TriedAlone`), so only a new way asks for more solves. One way that
+  is clear or undecided keeps the move. The 5,000 solves are for all of a move's ways together, in the whole run. Off faces
+  of up to 50 edges the most one took is 527; off a very large one it can take far more and stay undecided (S44 of the
+  [deferred work](../DEFERRED_WORK.md)). A move onto the goal of a search to a face is asked by itself, as a touch counts
+  there.
 - **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows,
   and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
   air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
@@ -239,8 +244,9 @@ finds out by itself when a player can really be on the faces its routes go throu
 behind it before any other beginning. The two may be the whole route already, and then the last total is over much sooner. It is
 one of that total's pairs, so nothing is left out and it isn't tried again.
 
-All searches of a run share its time, its solver calls and [its moves](#places-and-moves). Each has its own places, tries the
-moves alone and works out its earliest ticks itself. The result's counts are the course's own search's, its seconds are of all.
+All searches of a run share its time, its solver calls, [its moves](#places-and-moves) and what those gave
+[when tried alone](#limits). Each has its own places and works out its earliest ticks itself. The result's counts are the
+course's own search's, its seconds are of all.
 
 This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
 many ways round each other have no such face.

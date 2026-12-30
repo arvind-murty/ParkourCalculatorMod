@@ -154,8 +154,12 @@ TEST(BackwardRepairTests, AListThatOnlyHasToTouchTheGoalMayBlipThere) {
     EXPECT_EQ(Verdict::hits, c.repair(list).verdict);
     list.touch_ends = true;
     EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
-    EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, list.moves, c.solver, [] {}).count(list.moves[0]));
-    EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, list.moves, c.solver, [] {}, true).empty());
+    // One search's answer about a move onto its goal says nothing to another that goes on from there.
+    TriedAlone tried;
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, list.moves, c.solver, [] {}, tried, true).empty());
+        EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, list.moves, c.solver, [] {}, tried).count(list.moves[0]));
+    }
     // A wall on the way is still one.
     Course wall = gap_with_post(12.);
     list.moves = {wall.jump(wall.all.start, wall.all.goal)};
@@ -218,7 +222,7 @@ TEST(BackwardRepairTests, AMoveAloneLeavesNoHitToTheNextMove) {
         const int move = static_cast<int>(id);
         if (in_words(c.all, {move}) != "jump under beyond" || !c.solver.possible({move}, {m.from, kFastest})) continue;
         ++jumps;
-        EXPECT_EQ(1u, moves_that_hit_alone(c.scene, c.all, {move}, c.solver, [] {}).count(move));
+        EXPECT_EQ(1u, test::hitting_alone(c.scene, c.all, {move}, c.solver).count(move));
     }
     EXPECT_GT(jumps, 0);
 }
@@ -229,7 +233,7 @@ TEST(BackwardRepairTests, AMoveAloneHasEnoughTriesToBeSettled) {
     Course c(course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {4.5, 0, .25, 5.5, 1, .75}}, {"p1", {8, 0, -.25, 9.5, 1, .25}}, {"wall", {6.75, 0, -1.5, 7, 4, .5}}, {"above", {7.5, 3, -2, 8.5, 4, 2}}, {"goal", {13, 0, -1.25, 13.5, 1, -.75}}}));
     const int jump = c.jump(face_place(c.all, "p0"), face_place(c.all, "p1"));
     int solves = 0;
-    EXPECT_EQ(1u, moves_that_hit_alone(c.scene, c.all, {jump}, c.solver, [&] { ++solves; }).count(jump));
+    EXPECT_EQ(1u, test::hitting_alone(c.scene, c.all, {jump}, c.solver, [&] { ++solves; }).count(jump));
     EXPECT_GT(solves, 400);
 }
 

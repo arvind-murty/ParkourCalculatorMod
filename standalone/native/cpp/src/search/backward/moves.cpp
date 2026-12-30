@@ -135,7 +135,7 @@ private:
     }
 
     // Every search lists the moves off a launch together, so an arrival one of them allows all of is never needed.
-    static void add_arrival_to(std::vector<std::shared_ptr<MadeMove>>& others, const std::shared_ptr<MadeMove>& move, Arrival arrival) {
+    void add_arrival_to(std::vector<std::shared_ptr<MadeMove>>& others, const std::shared_ptr<MadeMove>& move, Arrival arrival) {
         if (std::any_of(others.begin(), others.end(), [&](const auto& o) { return adds_nothing(arrival, *o->arrival); })) return;
         const auto kept = std::remove_if(others.begin(), others.end(), [&](const auto& o) {
             const bool dropped = adds_nothing(*o->arrival, arrival);
@@ -143,6 +143,10 @@ private:
             return dropped;
         });
         others.erase(kept, others.end());
+        const auto known = [&](const Launch& launch) { return &*launches_.insert(launch).first; };
+        const Alike alike{known(move->end), known(geometry_.launch_on(arrival.over)), arrival.keeps, arrival.run, arrival.movement_case,
+                          !arrival.front, arrival.stood, arrival.begin};
+        arrival.number = numbers_.try_emplace(alike, static_cast<int>(numbers_.size()) + 1).first->second;
         move->arrival = std::make_shared<const Arrival>(std::move(arrival));
         others.push_back(move);
     }
@@ -268,8 +272,11 @@ private:
     const SceneGeometry& geometry_;
     const std::string start_;
     std::optional<TransferTargets> transfers_;  // while a map is made
-    std::set<Launch> launches_;  // that `targets_` point to
+    std::set<Launch> launches_;  // that `targets_` and `numbers_` point to
     std::map<Launch, std::vector<std::pair<const Launch*, std::int64_t>>> targets_;
+    // Where a way to arrive ends, the face it starts over, and all of it that adds_nothing compares.
+    using Alike = std::tuple<const Launch*, const Launch*, double, bool, std::optional<MovementCase>, bool, Rect, Rect>;
+    std::map<Alike, int> numbers_;
     std::map<Launch, Reached> pretend_;
     std::map<Launch, std::vector<std::shared_ptr<const MadeMove>>> moves_;
 };

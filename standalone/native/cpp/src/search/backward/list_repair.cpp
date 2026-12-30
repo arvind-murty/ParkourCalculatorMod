@@ -442,15 +442,23 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         ArrivalRepair(scene, all, solver, list, arrival, check, tries, out).run(std::move(*program), *first, way);
         return out.path.has_value();
     };
+    std::vector<const Arrival*> arrivals{list.arrival};
+    if (!list.arrival) {
+        arrivals.clear();
+        for (const Arrival& arrival : solver.arrivals(list.begin)) arrivals.push_back(&arrival);
+    }
     if (!list.way.empty())
-        for (const Arrival& arrival : solver.arrivals(list.begin)) {
+        for (const Arrival* arrival : arrivals) {
             int tries = list.way_tries;
-            if (settles(arrival, list.way, tries)) return out;
+            if (settles(*arrival, list.way, tries)) return out;
             out.verdict = Verdict::hits;  // not clear this way says nothing about the list
         }
     int tries = list.tries;
-    for (const Arrival& arrival : solver.arrivals(list.begin))
-        if (settles(arrival, {}, tries) || tries <= 0) return out;
+    for (const Arrival* arrival : arrivals) {
+        const bool settled = settles(*arrival, {}, tries);
+        out.tries = list.tries - tries;
+        if (settled || tries <= 0) break;
+    }
     return out;
 }
 

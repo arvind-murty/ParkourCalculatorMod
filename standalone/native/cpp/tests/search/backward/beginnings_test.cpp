@@ -26,7 +26,7 @@ struct Prepared {
     ImpossibleRuns impossible;
     EarliestTicks earliest;
     Prepared(Scene from, const std::vector<std::string>& anchors)
-        : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all), hits(moves_that_hit_alone(scene, all, every(), solver, [] {})),
+        : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all), hits(test::hitting_alone(scene, all, every(), solver)),
           impossible(all, solver), earliest(all, solver, impossible, [] {}) {
         impossible.start_over(fastest_arrivals(all, hits, [] {}), hits);
         earliest.make(50);

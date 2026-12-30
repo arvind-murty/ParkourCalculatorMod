@@ -4,12 +4,14 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/search/backward/limits.hpp"
 #include "pkc/search/backward/moves.hpp"
 #include "support/values.hpp"
 
@@ -45,6 +47,13 @@ inline backward::PlaceMoves every_move(const Scene& scene, const std::vector<std
     backward::MoveLister lister(moves, anchors, map, check);
     for (std::size_t place = 0; place < lister.all().places.size(); ++place) lister.list(static_cast<int>(place));
     return lister.take();
+}
+
+// moves_that_hit_alone of a search that knows no answer of another.
+inline std::set<int> hitting_alone(const Scene& scene, const backward::PlaceMoves& all, const std::vector<int>& moves, backward::ListSolver& solver,
+                                   const std::function<void()>& check = [] {}, bool touch_ends = false) {
+    backward::TriedAlone tried;
+    return backward::moves_that_hit_alone(scene, all, moves, solver, check, tried, touch_ends);
 }
 
 // Gives `move` a changed copy of what searches share.

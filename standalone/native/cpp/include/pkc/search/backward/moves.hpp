@@ -43,6 +43,7 @@ struct Arrival {
     std::string over;                             // the face it starts over
     std::shared_ptr<const Program> program;       // the program before it
     std::shared_ptr<const MovementChoice> front;  // the tick itself; none when the program begins after it
+    int number = 0;  // in every search of a run the same for ways that are alike (CourseMoves); 0: the player's own start
     std::int64_t lead() const { return front ? 1 : 0; }
 };
 

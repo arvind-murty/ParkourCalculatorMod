@@ -15,6 +15,7 @@
 
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/backward/list.hpp"
+#include "pkc/search/backward/list_repair.hpp"
 #include "pkc/search/backward/moves.hpp"
 
 namespace pkc::backward {
@@ -29,11 +30,27 @@ using MoveListPtr = std::shared_ptr<const MoveList>;
 MoveListPtr longer(int move, const MoveListPtr& rest, std::int64_t ticks);
 std::vector<int> moves_of(const MoveListPtr& list);
 
+// What moves gave when they were tried alone, for every search of a run. It holds for the way the player arrived, so a place
+// that gains one asks for that one only.
+class TriedAlone {
+public:
+    std::optional<Verdict> of(const MadeMove& move, const Arrival& arrival) const;
+    void add(const MadeMove& move, const Arrival& arrival, Verdict verdict, int tries);
+    int tries_left(const MadeMove& move) const;  // ListRepair::tries for all of its ways to arrive together
+
+private:
+    struct Tried {
+        int tries = 0;
+        std::map<int, Verdict> verdicts;  // by Arrival::number
+    };
+    std::map<const MadeMove*, Tried> moves_;
+};
+
 // Those of `moves` that always hit even alone, from the fastest start anywhere on their place and past any side of a wall. One
-// whose repair is undecided isn't among them.
-// `touch_ends`: ListRepair's.
+// whose repair is undecided isn't among them. `tried` is asked first and told after, but not of a move onto the goal when a
+// touch ends the list there (`touch_ends`, ListRepair's): another search may go on from that face.
 std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, const std::vector<int>& moves, ListSolver& solver,
-                                   const std::function<void()>& check, bool touch_ends = false);
+                                   const std::function<void()>& check, TriedAlone& tried, bool touch_ends = false);
 
 // The most speed a player can arrive with on each place: no more than the fastest move onto it gives, started no faster than
 // the place before allows. Moves `without` are left out.

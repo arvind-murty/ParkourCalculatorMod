@@ -24,6 +24,7 @@ struct RepairedList {
     std::vector<ConstraintRow> way;  // the rows the repair ended with for it, their ticks counted back from the list's end
     std::int64_t checks = 0;  // scene checks
     std::int64_t waited = 0;  // wall hits in the first jump left to the move in front of it
+    int tries = 0;            // solves, of ListRepair::tries
 };
 
 // A repair's rows as limits of a list whose first state is their state `lead`. Those of RepairedList::way: minus the list's
@@ -36,6 +37,7 @@ using FullStrength = std::function<std::optional<Path>(const Path& relaxed, cons
 struct ListRepair {
     std::vector<int> moves;
     Begin begin;
+    const Arrival* arrival = nullptr;  // set: only this one of the place it begins on
     // Solves before the list counts as undecided. That costs more than settling it: an undecided list is made longer, and an
     // undecided move is in many lists.
     int tries = 5000;

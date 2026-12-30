@@ -10,7 +10,6 @@
 #include <queue>
 #include <tuple>
 
-#include "pkc/search/backward/list_repair.hpp"
 #include "pkc/search/backward/twins.hpp"
 
 namespace pkc::backward {
@@ -131,16 +130,48 @@ std::vector<int> moves_of(const MoveListPtr& list) {
 }
 
 std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, const std::vector<int>& moves, ListSolver& solver,
-                                   const std::function<void()>& check, bool touch_ends) {
+                                   const std::function<void()>& check, TriedAlone& tried, bool touch_ends) {
     std::set<int> out;
     for (const int id : moves) {
+        const PlaceMove& move = all.move(id);
+        TriedAlone own;
+        TriedAlone& answers = touch_ends && move.to == all.goal ? own : tried;
         ListRepair alone;
         alone.moves = {id};
         alone.touch_ends = touch_ends;
-        alone.begin = {all.move(id).from, kFastest};
-        if (repair_list(scene, all, solver, alone, check).verdict == Verdict::hits) out.insert(id);
+        alone.begin = {move.from, kFastest};
+        const std::vector<Arrival>& arrivals = solver.arrivals(alone.begin);
+        // One way that doesn't always hit keeps the move, so a known one spares the rest.
+        const auto stays = [](std::optional<Verdict> verdict) { return verdict && *verdict != Verdict::hits; };
+        bool hits = std::none_of(arrivals.begin(), arrivals.end(), [&](const Arrival& a) { return stays(answers.of(*move.made, a)); });
+        for (std::size_t i = 0; i < arrivals.size() && hits; ++i) {
+            if (answers.of(*move.made, arrivals[i])) continue;
+            alone.arrival = &arrivals[i];
+            alone.tries = answers.tries_left(*move.made);
+            const RepairedList repaired = repair_list(scene, all, solver, alone, check);
+            answers.add(*move.made, arrivals[i], repaired.verdict, repaired.tries);
+            hits = repaired.verdict == Verdict::hits;
+        }
+        if (hits) out.insert(id);
     }
     return out;
+}
+
+std::optional<Verdict> TriedAlone::of(const MadeMove& move, const Arrival& arrival) const {
+    const auto known = moves_.find(&move);
+    if (known == moves_.end()) return std::nullopt;
+    const auto verdict = known->second.verdicts.find(arrival.number);
+    return verdict == known->second.verdicts.end() ? std::nullopt : std::optional(verdict->second);
+}
+
+void TriedAlone::add(const MadeMove& move, const Arrival& arrival, Verdict verdict, int tries) {
+    Tried& of = moves_[&move];
+    of.verdicts[arrival.number] = verdict, of.tries += tries;
+}
+
+int TriedAlone::tries_left(const MadeMove& move) const {
+    const auto known = moves_.find(&move);
+    return ListRepair{}.tries - (known == moves_.end() ? 0 : known->second.tries);
 }
 
 std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check) {

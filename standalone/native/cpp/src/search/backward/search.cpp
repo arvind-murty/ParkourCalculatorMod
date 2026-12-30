@@ -65,6 +65,7 @@ struct SearchRun {
     const BackwardOptions& options;
     BackwardServices on_the_way;  // of the searches to faces
     KnownTicks known{};
+    TriedAlone tried{};
     std::map<FaceAfter, std::unique_ptr<FaceSearch>> faces{};
     const Search* course = nullptr;  // the course's own
     std::int64_t face_solves() const;  // of all searches to faces
@@ -206,7 +207,7 @@ private:
         if (tried_alone_.size() < all_.moves.size()) tried_alone_.resize(all_.moves.size());
         if (!tried_alone_[static_cast<std::size_t>(move)]) {
             tried_alone_[static_cast<std::size_t>(move)] = true;
-            hits_.merge(moves_that_hit_alone(scene_, all_, {move}, solver_, services_.before_solve, touch_ends()));
+            hits_.merge(moves_that_hit_alone(scene_, all_, {move}, solver_, services_.before_solve, run_.tried, touch_ends()));
         }
         return hits_.count(move) > 0;
     }

@@ -541,12 +541,59 @@ TEST(BackwardLimitsTests, OnlyMovesThatHitAloneAreLeftOut) {
     Limits c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
     std::vector<int> every(c.all.moves.size());
     std::iota(every.begin(), every.end(), 0);
-    const std::set<int> hits = moves_that_hit_alone(c.scene, c.all, every, c.solver, nothing);
+    const std::set<int> hits = test::hitting_alone(c.scene, c.all, every, c.solver);
     EXPECT_TRUE(hits.count(moves_between(c.all, c.all.start, c.all.goal).front()));
     for (const int id : c.all.out_of[static_cast<std::size_t>(c.all.start)])
         if (c.all.move(id).run) EXPECT_FALSE(hits.count(id));
     const std::vector<int> round = moves_between(c.all, face_place(c.all, "aside"), c.all.goal);
     EXPECT_TRUE(std::any_of(round.begin(), round.end(), [&](int id) { return !hits.count(id); }));
+}
+
+TEST(BackwardLimitsTests, AMoveIsTriedAloneOnceForEachWayToArrive) {
+    // A post across the way, and a course asked for one place at a time: the ways to arrive on a place grow. What is asked again
+    // is what was never tried, and another search of the run, to `aside`, asks nothing it finds answered. Both get what they
+    // would alone.
+    const Scene scene = course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
+    CourseMoves moves(scene, "start");
+    TriedAlone tried;
+    int again = 0, spared = 0;
+    const auto check = [&](const std::string& goal) {
+        const PlaceMap map(moves, goal, nothing);
+        MoveLister lister(moves, {"start", goal}, map, nothing);
+        const PlaceMoves& all = lister.all();
+        ListSolver solver(scene, all);
+        std::vector<int> every;
+        for (std::size_t place = 0; place < all.places.size(); ++place) {
+            lister.list(static_cast<int>(place));
+            every.resize(all.moves.size());
+            std::iota(every.begin(), every.end(), 0);
+            int asked = 0, alone = 0;
+            const std::set<int> hits = moves_that_hit_alone(scene, all, every, solver, [&] { ++asked; }, tried);
+            EXPECT_EQ(test::hitting_alone(scene, all, every, solver, [&] { ++alone; }), hits) << goal << ' ' << place;
+            EXPECT_LE(asked, alone);
+            spared += alone - asked;
+            moves_that_hit_alone(scene, all, every, solver, [&] { ++again; }, tried);
+        }
+    };
+    check("goal"), check("aside");
+    EXPECT_EQ(0, again);
+    EXPECT_GT(spared, 0);
+}
+
+TEST(BackwardLimitsTests, AnUndecidedMoveIsNotTriedAgain) {
+    // Its tries are for all of its ways together, and one undecided way keeps it.
+    Limits c(stairs());
+    const int id = moves_between(c.all, c.all.start, c.all.goal).empty() ? c.all.out_of[0].front() : moves_between(c.all, c.all.start, c.all.goal).front();
+    const MadeMove& move = *c.all.move(id).made;
+    const std::vector<Arrival>& arrivals = c.all.place(c.all.start).arrivals;
+    ASSERT_FALSE(arrivals.empty());
+    TriedAlone tried;
+    const int all = tried.tries_left(move);
+    tried.add(move, arrivals.front(), Verdict::undecided, all);
+    EXPECT_EQ(0, tried.tries_left(move));
+    int asked = 0;
+    EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, {id}, c.solver, [&] { ++asked; }, tried).empty());
+    EXPECT_EQ(0, asked);
 }
 
 }  // namespace
