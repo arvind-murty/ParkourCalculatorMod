@@ -143,8 +143,12 @@ private:
         if (options_.lower_arrivals) fastest = fastest_arrivals(all_, without, services_.check, speeds_);
         for (std::size_t place = 0; place < fastest_.size(); ++place)
             if (fastest[place] > fastest_[place]) gained_.insert(static_cast<int>(place));
-        for (auto it = judged_.begin(); it != judged_.end();)
-            it = it->second && gained_.count(all_.move(it->first.front()).from) ? judged_.erase(it) : std::next(it);
+        const auto judge_again = [&](auto& known) {
+            for (auto it = known.begin(); it != known.end();)
+                it = it->second && gained_.count(all_.move(it->first.front()).from) ? known.erase(it) : std::next(it);
+        };
+        judge_again(judged_);
+        judge_again(beginnings_);
         fastest_ = fastest;
         // What failed from kFastest while the moves were listed fails from these arrivals too.
         std::set<std::vector<int>> runs = failing_.runs();
@@ -353,7 +357,14 @@ private:
         if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
         if (repaired.verdict != Verdict::hits) return 0;
         ++out_.counts.hits, ++here.hits;
-        return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; });
+        return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return beginning_hits(run, begin); });
+    }
+    // Whether a beginning of a list always hits, unless it was asked before, or judged as a list itself.
+    bool beginning_hits(const std::vector<int>& run, const Begin& begin) {
+        if (const auto judged = judged_.find(run); judged != judged_.end()) return judged->second > 0;
+        const auto [known, fresh] = beginnings_.try_emplace(run, false);
+        if (fresh) known->second = repair_unfinished(run, begin).verdict == Verdict::hits;
+        return known->second;
     }
 
     // From the player's own start, as a whole route: how many of its first moves fail; 0: it works and is the answer, or, on the
@@ -507,6 +518,7 @@ private:
     std::set<int> gained_;           // places with a new way to arrive since their lists were judged
     std::vector<double> fastest_;    // the arrivals they were judged with
 
+    std::map<std::vector<int>, bool> beginnings_;                  // whether a beginning of a list that hits does too
     std::map<std::vector<int>, std::size_t> judged_, routes_;      // by list: judge's answer; as_a_route's
     std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)
 };

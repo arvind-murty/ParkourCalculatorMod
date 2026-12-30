@@ -144,7 +144,9 @@ route can use, as far as "always hits" can be trusted ([below](#what-can-lose-a-
 - **Failing beginnings** (`FailingRuns`). Of a list that is impossible or always hits, halving finds how few of its first moves
   already fail, and every list that begins with them is out. Rows that turn out impossible give impossible runs too, by the
   shortest of at most eight moves they end with. An ending found possible is asked again only for a slower start: more speed
-  or another way to arrive takes no path away.
+  or another way to arrive takes no path away. Whether a beginning always hits is asked once too (`Search::beginning_hits`),
+  but that answer goes when its place gains a way to arrive or a faster one, which may get past the wall. How many ways there
+  are doesn't tell: a new one takes the place of those it allows all of.
 - **Earliest ticks** for each place and each move (`EarliestTicks`): rows of moves from the player's own start and from each
   anchor on, without the scene. They are aimed at one face after another, the nearest first: the row with the least ticks so
   far plus the least own ticks still to go is made longer first, so a big start face doesn't use them up. From the start they

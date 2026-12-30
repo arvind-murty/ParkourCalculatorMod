@@ -323,6 +323,34 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
     EXPECT_EQ(search(detour()).route.value().ticks, result.route.value().ticks);
 }
 
+TEST(BackwardSearchTests, WhatIsKnownToFailFailsHoweverThePlayerArrives) {
+    // With a greater limit a place gains a way to arrive, and a beginning that always hit from the others gets past its wall from
+    // that one. An answer from before would rule out every list that begins with it.
+    const test::RandomCourse random = test::random_course(100010);
+    const Scene scene = random.scene();
+    const FailingRuns* failing = nullptr;
+    std::optional<FailingRuns> last;  // as the search left them
+    int limits = 0;
+    BackwardEvents events;
+    events.set_up = [&](const EarliestTicks&, const FailingRuns& known) { ++limits, failing = &known; };
+    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { last.emplace(*failing); };
+    const BackwardResult result = search_backward(scene, random.faces(scene), test::eager_search(), services(), events);
+    ASSERT_TRUE(result.route);
+    EXPECT_GT(limits, 1);
+    ListSolver solver(scene, result.moves);
+    int hits = 0;
+    for (const std::vector<int>& run : last.value().runs()) {
+        const int place = result.moves.move(run.front()).from;
+        ListRepair list;
+        list.moves = run, list.unfinished = true;
+        list.begin = {place, last->fastest(place)};
+        if (!solver.possible(run, list.begin)) continue;
+        ++hits;
+        EXPECT_EQ(Verdict::hits, repair_list(scene, result.moves, solver, list, [] {}).verdict) << in_words(result.moves, run);
+    }
+    EXPECT_GT(hits, 0);
+}
+
 TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
     // The way behind the start leads on and on, but it is out of the way of any route of so few ticks.
     std::vector<std::pair<std::string, std::array<double, 6>>> blocks{

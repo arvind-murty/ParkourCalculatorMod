@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "support/backward.hpp"
+#include "support/random_courses.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -198,6 +199,37 @@ TEST(BackwardMovesTests, EveryArrivalGivesAStart) {
     const std::vector<Arrival>& low = all.place(face_place(all, "low")).arrivals;
     EXPECT_TRUE(low.front().run);
     EXPECT_TRUE(std::any_of(low.begin(), low.end(), [](const Arrival& a) { return !a.run && !a.movement_case && a.front; }));
+}
+
+TEST(BackwardMovesTests, APlaceIsNamedWhenItsWaysToArriveChange) {
+    // Also when a new way takes the place of others it allows all of: their number may stay the same.
+    const test::RandomCourse random = test::random_course(100012);
+    const Scene scene = random.scene();
+    const std::vector<std::string> faces = random.faces(scene);
+    const PlaceMap map(scene, faces.front(), faces.back(), [] {});
+    MoveLister lister(scene, faces, map, [] {});
+    const PlaceMoves& all = lister.all();
+    const auto ways = [&] {
+        std::vector<std::vector<int>> out;
+        for (const Place& p : all.places) {
+            out.emplace_back();
+            for (const Arrival& a : p.arrivals) out.back().push_back(a.number);
+        }
+        return out;
+    };
+    int as_many = 0;
+    for (std::size_t place = 0; place < all.places.size(); ++place) {
+        std::vector<std::vector<int>> before = ways();
+        const std::set<int> gained = lister.list(static_cast<int>(place));
+        const std::vector<std::vector<int>> after = ways();
+        before.resize(after.size());
+        for (std::size_t p = 0; p < after.size(); ++p) {
+            if (before[p] == after[p]) continue;
+            EXPECT_TRUE(gained.count(static_cast<int>(p))) << all.places[p].name();
+            as_many += before[p].size() == after[p].size();
+        }
+    }
+    EXPECT_GT(as_many, 0);
 }
 
 TEST(BackwardMovesTests, ThePlayersOwnStartIsOnePlaceAndOneSpeed) {
