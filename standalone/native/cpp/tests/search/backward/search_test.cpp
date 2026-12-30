@@ -389,6 +389,19 @@ TEST(BackwardSearchTests, AFullStrengthPathThatHitsIsRepairedOn) {
         if (q[0] > 2.7 + 1e-3 && q[0] < 3.8 - 1e-3) EXPECT_GE(std::fabs(q[1]), .8 - 1e-3);
 }
 
+TEST(BackwardSearchTests, AWallInLineWithTheGoalsOwnSideIsPassed) {
+    // The side of a wall on the way lines up with the side of a block the route lands on, so both are one face. The way past
+    // goes round the wall alone: round the whole face nobody lands there.
+    const Scene over_the_step = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"middle", {3, 0, 1.25, 3.5, 1, 2.75}}, {"wall", {4.75, -.5, 3, 5, 3.5, 4.5}},
+                                        {"ceiling", {5, 3, 2, 5.5, 4, 6}}, {"low", {5.5, -.5, 3.5, 6, 0, 4.5}}, {"goal", {6, -.5, 3.5, 8, .5, 4.5}}});
+    const Scene off_a_notch = course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"arm", {-1.5, 0, 1, -.5, 1, 3}}, {"aside", {3.1, -.5, -2, 4.1, .5, -1}},
+                                      {"middle", {4.7, -1, -2.25, 6.2, 0, .25}}, {"middle_arm", {4.7, -1, .25, 5.7, 0, .75}}, {"goal", {6.8, -1.5, -1.25, 8.8, -.5, .25}}});
+    const BackwardResult first = search(over_the_step), second = search_backward(off_a_notch, {"arm+start", "goal"}, {}, services());
+    ASSERT_TRUE(first.route && second.route);
+    EXPECT_EQ(29, first.route->ticks);
+    EXPECT_EQ(25, second.route->ticks);
+}
+
 TEST(BackwardSearchTests, AGoalReachedByAStepIsStoodOn) {
     // The goal is a slab on `ledge`, and a post before its near end leaves a corner of it without floor. The shortest way up
     // from the ledge ends over that corner, and the replay alone doesn't mind.

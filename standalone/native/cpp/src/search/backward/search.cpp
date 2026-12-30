@@ -408,6 +408,7 @@ private:
     void try_whole(const std::vector<int>& moves, const std::vector<int>& list, std::int64_t total) {
         ++out_.counts.pairs;
         if (!solver_.possible(moves, players_begin(all_))) return;
+        std::vector<ConstraintRow> through;
         if (options_.repair_lists) {
             // First as an unfinished list, which settles most of them: past the sides of walls, and any path will do.
             ListRepair wanted;
@@ -416,12 +417,14 @@ private:
             wanted.unfinished = true;
             wanted.tries = kListTries;
             if (const auto way = ways_.find(list); way != ways_.end()) wanted.way = way->second;
-            if (repair(wanted).verdict == Verdict::hits) {
+            RepairedList repaired = repair(wanted);
+            if (repaired.verdict == Verdict::hits) {
                 ++out_.counts.routes_that_hit;
                 return;
             }
+            through = std::move(repaired.way);
         }
-        const Finish end = finish(moves, total);
+        const Finish end = finish(moves, total, through);
         if (events_.judged) events_.judged({all_.start, 0}, total, total, moves, "whole " + std::to_string(static_cast<int>(end)), nullptr);
     }
 
@@ -468,7 +471,7 @@ private:
         };
         // Whether it is a route never changes; whether it stays may be judged again.
         if (!beginnings_ && list.state == PlaceState{all_.start, 0} && whole_.insert(moves).second && solver_.possible(moves, players_begin(all_))) {
-            const Finish end = finish(moves, list.ticks);
+            const Finish end = finish(moves, list.ticks, {});
             say("whole " + std::to_string(static_cast<int>(end)));
             if (end == Finish::works) return true;
         }
@@ -550,13 +553,15 @@ private:
 
     // A whole route from the player's own start: every clear way around its walls is tried at full strength before it is
     // given up. That solve is local, so a "no" means not proven, never impossible. It speaks for every route that only differs
-    // in an opening of as many ticks to the same face that gets no farther there in any direction.
-    Finish finish(const std::vector<int>& moves, std::int64_t ticks) {
+    // in an opening of as many ticks to the same face that gets no farther there in any direction. `through`: the way it got
+    // past the walls as an unfinished list, tried first. The generator's ways can miss it: they go round the whole of a wall,
+    // also where one of its blocks is the one the route lands on.
+    Finish finish(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
         if (services_.allowed && !services_.allowed(program_of(moves))) {
             ++out_.counts.routes_not_allowed;
             return Finish::not_allowed;
         }
-        if (!options_.spare_like_failed) return solved_whole(moves, ticks);
+        if (!options_.spare_like_failed) return solved_whole(moves, ticks, through);
         const std::vector<Split> splits = splits_of(moves);
         for (const Split& s : splits)
             if (const auto failed = failed_.find({s.rest, s.ticks}); failed != failed_.end())
@@ -567,7 +572,7 @@ private:
                             out_.open.push_back({moves, ticks, false});
                             return Finish::not_proven;
                         }
-        const Finish end = solved_whole(moves, ticks);
+        const Finish end = solved_whole(moves, ticks, through);
         if (end == Finish::not_proven)
             for (const Split& s : splits)
                 if (const std::optional<Reach>& reach = reach_of(s.opening)) failed_[{s.rest, s.ticks}].push_back(*reach);
@@ -630,12 +635,13 @@ private:
         return known->second;
     }
 
-    Finish solved_whole(const std::vector<int>& moves, std::int64_t ticks) {
+    Finish solved_whole(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
         std::optional<BackwardRoute> solved;  // the last one
         int ways = 0;
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = players_begin(all_);
+        wanted.way = through;
         wanted.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>& rows) -> std::optional<Path> {
             ++ways;
             std::optional<BackwardRoute> route = at_full_strength(moves, rows);
