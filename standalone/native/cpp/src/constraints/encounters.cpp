@@ -548,24 +548,32 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
     return out;
 }
 
-bool walks_past(const SceneGeometry& geometry, const VariantProfile& profile, std::int64_t tick, double feet, double top,
-                const std::array<double, 2>& from, const std::array<double, 2>& to) {
+bool low_corner(const VariantProfile& profile, std::int64_t tick, double feet, double top) {
     const auto input = static_cast<std::size_t>(tick);
-    if (!(feet < top && top <= feet + kStepHeight) || input >= profile.grounded.size() || !profile.grounded[input]) return false;
     // On the ground it left again, by no case.
-    if (std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) { return c.input == tick; }) ||
-        std::none_of(profile.contact_events.begin(), profile.contact_events.end(), [&](const ContactEvent& e) {
-            return e.offset == tick && e.axis == Axis::y && e.direction == -1 && e.role == ContactRole::landing && e.plane == feet;
-        }))
-        return false;
+    return feet < top && top <= feet + kStepHeight && input < profile.grounded.size() && profile.grounded[input] &&
+           std::none_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) { return c.input == tick; }) &&
+           std::any_of(profile.contact_events.begin(), profile.contact_events.end(), [&](const ContactEvent& e) {
+               return e.offset == tick && e.axis == Axis::y && e.direction == -1 && e.role == ContactRole::landing && e.plane == feet;
+           });
+}
+
+const NumBox* no_room_to_step_up(const SceneGeometry& geometry, double feet, double top, const std::array<double, 2>& from,
+                                 const std::array<double, 2>& to) {
     // The game rises from everywhere the tick passes over at once. An underside over the block itself counts, which the face
     // table leaves out: it is inside the block's own box.
     const auto over = [&](const NumBox& b, std::size_t axis, std::size_t at) {
         return b[axis] < std::max(from[at], to[at]) && std::min(from[at], to[at]) < b[axis + 3];
     };
-    return std::none_of(geometry.boxes().begin(), geometry.boxes().end(), [&](const NumBox& b) {
+    const auto low = std::find_if(geometry.boxes().begin(), geometry.boxes().end(), [&](const NumBox& b) {
         return feet <= b[1] && b[1] < top && over(b, 0, 0) && over(b, 2, 1);
     });
+    return low == geometry.boxes().end() ? nullptr : &*low;
+}
+
+bool walks_past(const SceneGeometry& geometry, const VariantProfile& profile, std::int64_t tick, double feet, double top,
+                const std::array<double, 2>& from, const std::array<double, 2>& to) {
+    return low_corner(profile, tick, feet, top) && !no_room_to_step_up(geometry, feet, top, from, to);
 }
 
 VariantProfile variant_profile(const Profile& profile) {

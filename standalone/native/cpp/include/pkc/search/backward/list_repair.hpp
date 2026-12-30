@@ -36,11 +36,10 @@ using FullStrength = std::function<std::optional<Path>(const Path& relaxed, cons
 struct ListRepair {
     std::vector<int> moves;
     Begin begin;
-    int tries = 400;  // solves before the list counts as undecided
-    // Moves come in front of the list, and may settle a wall hit in its first jump. A way past a wall or missing floor says
-    // which side of it the player is on, not on which tick they round a corner, and the ways that move the path least are
-    // solved first. A lone move and a whole route try the generator's ways, every tick of each.
-    bool unfinished = false;
+    // Solves before the list counts as undecided. That costs more than settling it: an undecided list is made longer, and an
+    // undecided move is in many lists.
+    int tries = 5000;
+    bool unfinished = false;  // moves come in front of the list, and may settle a wall hit in its first jump
     FullStrength at_full_strength;  // set: a clear path counts only when it is also clear at full strength
     // RepairedList::way of the list without its first move. The repair begins with it, and again without it when that gives
     // no clear path within `way_tries` solves per arrival: the new move may need another way round.
@@ -50,8 +49,9 @@ struct ListRepair {
     bool touch_ends = false;
 };
 
-// Repairs the list from each arrival until one gives a clear path. A wall hit and missing floor are repaired alike. `check`,
-// asked before each solve, throws a Timeout when the run is out of time or cancelled; it passes through, never a verdict.
+// Repairs the list from each arrival until one gives a clear path. Every hit is repaired alike, missing floor too: the ways
+// past are the sides of what was hit at that tick, and those that move the path least are solved first. `check`, asked before
+// each solve, throws a Timeout when the run is out of time or cancelled; it passes through, never a verdict.
 RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list,
                          const std::function<void()>& check);
 

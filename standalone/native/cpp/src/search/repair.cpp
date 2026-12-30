@@ -1336,8 +1336,9 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     // The same face, hit tick and cover rectangle again in one path means the repair did not move the hit: that
     // branch is pruned (false) and logged in repeatedHits, unless the path keeps a corner of the face that can still be
     // held on through the hit's move (extends_corner: a corner before the hit that its path already met). That holds it
-    // past the hit's tick, so the same hit after it is pruned. Without a generator nothing can repair a hit, so it ends
-    // its branch (false).
+    // past the hit's tick, so the same hit after it is pruned. A hit with ways of its own (RepairOptions::ways_past) goes
+    // on: they pass one block of a joined wall, or one rectangle of a gap, and the path may be in another at that tick.
+    // Without a generator nothing can repair a hit, so it ends its branch (false).
     if (!source_) return false;
     const Face& face = scene().face(collision.face.value());
     const std::int64_t rectangle = collision.rectangle.value();
@@ -1347,11 +1348,6 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     const HitPathEntry entry{hit.begin, hit.face, hit.tick, rectangle};
     const std::vector<HitPathEntry> path = b.meta ? b.meta->path : std::vector<HitPathEntry>{};
     const std::string key = branch_key(b.rows);
-    if (std::find(path.begin(), path.end(), entry) != path.end() &&
-        !source_->extends_corner(hit, b.rows, b.meta ? b.meta->turned : std::vector<TurnedSide>{})) {
-        repeated_hits_.push_back({entry, path, key});
-        return false;
-    }
     HitPoint record;
     record.key = key;
     record.origin = b.meta ? b.meta->origin : "";
@@ -1365,6 +1361,11 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
         if (k == key) record.selected = v;
     record.warm_yaw = best.candidate.yaw;
     record.positions = best.candidate.positions;
+    if (std::find(path.begin(), path.end(), entry) != path.end() && !(o_.ways_past && o_.ways_past(record)) &&
+        !source_->extends_corner(hit, b.rows, b.meta ? b.meta->turned : std::vector<TurnedSide>{})) {
+        repeated_hits_.push_back({entry, path, key});
+        return false;
+    }
     record.rank = candidate_rank(best, sense());
     if (settling_) {  // the climb ranks a hit timing by its objective, as a clean one
         settling_->rank = record.rank;
