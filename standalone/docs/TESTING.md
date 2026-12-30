@@ -162,8 +162,8 @@ are outside the search (deferred M6). Report it explicitly if encountered; do no
 mechanism during non-ladder work. The other disabled tests are the stale parity snapshots above and two of the learned
 search's guide points (`TightGuidePointTests`, `ContactGuideTests` in `frame/guide_points_test.cpp`).
 
-For new runs record source revision plus dirty diff, compiler and build tree, command, wall time,
-counts/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute
+For new runs record source revision plus dirty diff, compiler and build tree, command,
+[instructions](PERFORMANCE.md#measuring) when speed matters, counts/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute
 for explaining an exclusion or generation defect. Unknown outcomes remain in the audit. Documentation changes need
 local navigation/inventory validation, not solver reruns.
 
