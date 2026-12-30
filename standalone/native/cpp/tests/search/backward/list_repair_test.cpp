@@ -187,6 +187,36 @@ TEST(BackwardRepairTests, OneWayHoldsForEveryTickInsideTheWall) {
     EXPECT_EQ((std::vector<std::int64_t>{behind.front() - 2, behind.front() - 1}), beside);
 }
 
+TEST(BackwardRepairTests, ARunTickIsPastALowBlockWhereItEnds) {
+    // Runs toward +x into a block on the start face, a jump behind them. Past its +z end each tick is held by its z after alone
+    // when the player could step onto the block, else by its z before too.
+    const auto held = [](double top, bool ceiling) {  // the states held beyond that end
+        std::vector<std::pair<std::string, std::array<double, 6>>> blocks{
+            {"start", {-2, 0, -2, 4, 1, 2}}, {"block", {2, 1, -2, 3, top, .2}}, {"goal", {5.5, 0, -2, 9, 1, 4}}};
+        if (ceiling) blocks.push_back({"ceiling", {2, 2.9, -2, 3, 3.5, .2}});
+        const Scene scene = course(blocks, {1., .3});
+        const std::string face = scene_geometry(scene).start_face(scene).name;
+        Course c(scene, {face, "goal"});
+        ListRepair list{std::vector<int>(9, test::run_tick(c.all, c.all.start)), players_begin(c.all)};
+        list.moves.push_back(c.jump(c.all.start, c.all.goal));
+        list.unfinished = true;
+        const RepairedList repaired = c.repair(list);
+        EXPECT_EQ(Verdict::clear, repaired.verdict) << top << ceiling;
+        std::vector<std::int64_t> out;
+        for (const ConstraintRow& row : repaired.way) {
+            EXPECT_EQ(ConstraintMode::z, row.mode);
+            EXPECT_NEAR(.5, row.rhs, 2e-4);
+            out.push_back(*row.t1);
+        }
+        return out;
+    };
+    const std::vector<std::int64_t> low = held(1.5, false);
+    ASSERT_EQ(1u, low.size());
+    const std::vector<std::int64_t> both{low[0] - 1, low[0]};
+    EXPECT_EQ(both, held(1.7, false));  // too high to step onto
+    EXPECT_EQ(both, held(1.5, true));   // no room to step up
+}
+
 TEST(BackwardRepairTests, TheSidesOfAWallLoseNoListTheCornersGetPast) {
     // As a whole route the list tries the generator's ways, each corner on every tick.
     for (const double wide : {.3, .8, 1.2, 1.6, 1.8, 2.5})

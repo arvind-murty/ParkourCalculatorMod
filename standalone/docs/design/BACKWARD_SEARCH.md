@@ -75,6 +75,7 @@ missing floor are hits alike. Three verdicts:
 is during the ticks in a row the path is inside it (`ArrivalRepair::sides`). That is one of its four sides all along, or one for
 the first ticks and a side of the other axis after; so no way turns twice, or goes from one side straight to the opposite
 one. A tick is past the wall when its x after is beside it, or its z before and after are both in front of it or both behind.
+A run tick [past a low block](STEPPING_CASES.md#walking-past-a-low-corner) only needs its z after there (`walks_past`).
 A side the list can't reach by then is left out without a solve. In the list's first jump a way holds for the hit's own tick
 only: the ones after may be left to the move in front (below). Missing floor is passed the same way, by the sides of the
 missing part, at the start of each tick in a row that needs floor and starts over it, and where a step ends the list.

@@ -191,6 +191,12 @@ private:
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile, std::int64_t through,
                                                                      const std::string& start_face);
 
+// Whether input `tick`, moving from `from` to `to` with the feet at `feet`, gets past a corner of a block with its top at
+// `top` like a Z face's, whichever side it meets first: only where it ends counts. That is a run tick past a top at most a
+// step up, with room to step up (docs/design/STEPPING_CASES.md#walking-past-a-low-corner).
+bool walks_past(const SceneGeometry& geometry, const VariantProfile& profile, std::int64_t tick, double feet, double top,
+                const std::array<double, 2>& from, const std::array<double, 2>& to);
+
 // Where a hit's corners may sit: the corner moves' ticks [lo, hi], the tick corners start from, and whether they climb
 // forward only; and what deferral reads (docs/design/AVOIDANCE_PASSAGES.md#deferred-clips).
 struct SwitchWindow {

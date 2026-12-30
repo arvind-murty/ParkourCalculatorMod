@@ -90,7 +90,9 @@ Z face, Y for a top or underside). The options (`build_options`):
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
-  first. H at k is where tick k-1's A move ended: made with the face at the player's height, it
+  first. So is E's z for an X face when tick k is a run tick that
+  [walks past a low corner](STEPPING_CASES.md#walking-past-a-low-corner) (`held_states`).
+  H at k is where tick k-1's A move ended: made with the face at the player's height, it
   stayed in front, or it went through the opening and that is an earlier corner. Made above or below the
   face it could cross the plane anywhere and has no corner of its own, so tick k's corner then holds E's
   bounds alone (user, 2026-12-28), and has no hit rows. A Z face's player still short of the

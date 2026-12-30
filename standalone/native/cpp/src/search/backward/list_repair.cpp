@@ -180,23 +180,33 @@ private:
     }
 
     // A tick's X move ends at (x after, z before) and its Z move at (x after, z after), so a tick is past the wall when its
-    // x after is beside it, or when both its z are in front of it, or both behind.
+    // x after is beside it, or when both its z are in front of it, or both behind. A tick that walks past a low block is past
+    // it by its z after alone.
     std::optional<Ways> wall_sides(const HitPoint& hit, const Face& face) const {
         // The face's member the path stays in longest.
-        const NumBox* wall = nullptr;
+        std::optional<std::int64_t> wall;
         std::int64_t ticks = 0;
         for (const std::int64_t solid : face.members) {
             std::int64_t n = 0;
             while (inside(solid, hit.positions, hit.hit.tick + n)) ++n;
-            if (n > ticks) ticks = n, wall = &geometry_.boxes().at(static_cast<std::size_t>(solid));
+            if (n > ticks) ticks = n, wall = solid;
         }
         if (!wall) return std::nullopt;
         // In the first jump the ticks after this one may be left to the move in front (`checked`).
         if (hit.hit.tick < first_landing_) ticks = 1;
-        return round(face, {(*wall)[0], (*wall)[2], (*wall)[3], (*wall)[5]}, ticks, [&](std::int64_t n, bool z) {
+        const NumBox& box = geometry_.boxes().at(static_cast<std::size_t>(*wall));
+        return round(face, {box[0], box[2], box[3], box[5]}, ticks, [&](std::int64_t n, bool z) {
             const std::int64_t before = hit.hit.tick + n;
-            return std::array<std::int64_t, 2>{z ? before : before + 1, before + 1};
+            const bool after_only = !z || walks_past(*wall, hit.positions, before);
+            return std::array<std::int64_t, 2>{after_only ? before + 1 : before, before + 1};
         });
+    }
+
+    // Whether the path's `tick` walks past a solid's corners (pkc::walks_past).
+    bool walks_past(std::int64_t solid, const std::vector<std::array<double, 2>>& path, std::int64_t tick) const {
+        const auto t = static_cast<std::size_t>(tick);
+        return pkc::walks_past(geometry_, root_->profile(), tick, root_->envelopes().states.at(t).y[0],
+                               geometry_.boxes().at(static_cast<std::size_t>(solid))[4], path.at(t), path.at(t + 1));
     }
 
     // Floor is needed where a tick starts and where a step ends the program, so each of these is on a side of the missing part.
@@ -286,7 +296,8 @@ private:
         const NumBox& box = geometry_.boxes().at(static_cast<std::size_t>(solid));
         const Interval& feet = root_->envelopes().phases.at(t).x.y;
         const auto within = [&](std::size_t axis, double at) { return box[axis] < at && at < box[axis + 3]; };
-        return box[1] < feet[1] && feet[0] < box[4] && within(0, path[t + 1][0]) && (within(2, path[t][1]) || within(2, path[t + 1][1]));
+        return box[1] < feet[1] && feet[0] < box[4] && within(0, path[t + 1][0]) &&
+               (within(2, path[t + 1][1]) || (within(2, path[t][1]) && !walks_past(solid, path, tick)));
     }
 
     SolveResult solved(const Route& branch, const SolveHooks& hooks) {

@@ -9,8 +9,10 @@
 
 #include <gtest/gtest.h>
 
+#include "codec.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
+#include "pkc/constraints/variants.hpp"
 #include "pkc/vertical.hpp"
 #include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
@@ -107,6 +109,51 @@ TEST(SharedContactTests, AWalkPastALowCornerIsNoStep) {
     // Too tall to step onto, or no room to rise: the X side stops the player.
     EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 2, 2]]", -.4, 2.2, .2, 1, fall, 1, true, true));
     EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2], [-2, 2.9, 0, 2, 3.5, 4]]", -.4, 2.2, .2, 1, fall, 1, true, true));
+}
+
+// What the repair takes for a walk past a corner is what the replay lets past its X side.
+TEST(SharedContactTests, WalksPastSaysWhatTheReplayDoes) {
+    const std::array<double, 2> from{-.4, 2.2}, to{-.2, 2.4};
+    ContactEvent floor;
+    floor.axis = Axis::y, floor.direction = -1, floor.offset = 0, floor.plane = 1., floor.role = ContactRole::landing;
+    const VariantProfile run{{true, true}, {floor}, {}, {}};
+    const auto geometry_of = [](const Value& solids) {
+        std::vector<Box> boxes;
+        std::vector<std::string> ids;
+        for (const Value& v : items(solids)) {
+            boxes.push_back(codec::from_value<Box>(v, "box"));
+            ids.push_back("s" + std::to_string(ids.size()));
+        }
+        return SceneGeometry(boxes, ids);
+    };
+    const auto lets_past = [&](const Value& solids) {
+        const Value on = object({{"state", i(1)}, {"axis", i(1)}, {"plane", r(1)}, {"direction", i(-1)}, {"face", text("s0")}});
+        return feasible(scene_check(box_scene(solids), array({point(r(from[0]), r(1), r(from[1])), point(r(to[0]), r(1), r(to[1]))}),
+                                    json("[[0.2, -0.0784000015258789, 0.2]]"), json("[true, true]"), 5, array({on})));
+    };
+    struct Case {
+        const char* what;
+        double top;
+        const char* ceiling;  // what is over the block, or nothing
+        bool past;
+    };
+    for (const Case& c : std::vector<Case>{{"half a block high", 1.5, "", true},
+                                           {"too high to step onto", 1.7, "", false},
+                                           {"a ceiling over the start only", 1.5, ", [-2, 2.9, 0, -0.65, 3.5, 4]", false},
+                                           {"a ceiling over the block only", 1.5, ", [0, 2.9, 0, 2, 3.5, 2]", false},
+                                           {"a ceiling with room for the step", 1.5, ", [-2, 3.31, 0, 2, 4, 4]", true},
+                                           {"a low ceiling elsewhere", 1.5, ", [-4, 2.9, -4, -2, 3.5, -2]", true}}) {
+        SCOPED_TRACE(c.what);
+        const Value solids = json("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, " + std::to_string(c.top) + ", 2]" + c.ceiling + "]");
+        const SceneGeometry geometry = geometry_of(solids);
+        EXPECT_EQ(c.past, lets_past(solids));
+        EXPECT_EQ(c.past, walks_past(geometry, run, 0, 1., c.top, from, to));
+    }
+    // Only a run tick: a jump or a landing at the same corner is a case of its own (above), and so is a planned step.
+    const SceneGeometry open = geometry_of(json("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2]]"));
+    EXPECT_FALSE(walks_past(open, {{true, false}, {}, {}, {}}, 0, 1., 1.5, from, to));
+    EXPECT_FALSE(walks_past(open, {{false, true}, {floor}, {}, {}}, 0, 1.1, 1.5, from, to));
+    EXPECT_FALSE(walks_past(open, {{true, true}, {floor}, {CaseEvent{}}, {}}, 0, 1., 1.5, from, to));
 }
 
 TEST(SharedContactTests, RawWallClipAndOutwardFollowingMovement) {
