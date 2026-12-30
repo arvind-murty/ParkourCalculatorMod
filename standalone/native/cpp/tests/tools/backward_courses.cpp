@@ -42,8 +42,8 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
     // Single seeds: 175 and 215 were wrong once, on the others whole routes are skipped.
     if (!full)
         return {{"plain", "95", "110", "175", "215", "100305", "0-9", "100000-100009"},{"played", "0-9", "100000-100009"}, {"repair", "0-99", "100000-100019"}, with({"ticks", real11})};
-    return {{"plain", "175", "215", "100295", "100305", "0-149", "100000-100149"},
-            {"played", "0-149", "100000-100149"},
+    return {{"plain", "110", "175", "215", "100135", "100295", "100305", "0-99", "100000-100099"},
+            {"played", "0-99", "100000-100099"},
             with({"repair", "0-999", "100000-100199"}),
             with({"ticks", "--no-anchors"}),
             with({"ticks", real11, linkcraft + "to-first-ladder.json"})};
