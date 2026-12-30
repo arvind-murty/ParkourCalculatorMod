@@ -187,8 +187,9 @@ total, judges the longer list, and goes on from it before it takes the next one.
 - A list that begins at the player's start is a **whole route**. It is repaired from the exact start first, as an unfinished
   list is, and solved at full strength unless it always hits. That path goes back into the repair loop, which checks it and
   repairs on. The first route that works is the answer (owner, 2026-12-28).
-- The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
-  such routes (`BackwardResult::open`).
+- At full strength a [proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof) comes first: it finds a path or rules the
+  route out on that way past the walls. Only where it is undecided does the local solve run, whose "no" proves nothing. The
+  search goes on after either "no", and the result names such routes (`BackwardResult::open`), the ones ruled out too.
 - **A failed route speaks for others like it** (`splits_of`, `gets_as_far`): those with the same moves behind a landing on an
   anchor, or on [a face solved to](#faces-on-the-way), whose opening up to there takes as many ticks and gets no
   farther. That is the most and least x, z, speed in x and speed in z it can end with, within 0.001. The one that failed is taken
@@ -238,7 +239,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
-- **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`). Missed on
+- **The full-strength solve of a whole route is local** where [the proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof)
+  is undecided: it can miss one that is possible (`BackwardResult::open`). Missed on
   the way to [a face](#faces-on-the-way), it makes that face's tick too late, for every route through it.
 - **A whole route left out for [one like it](#the-search) that failed** at full strength. Its opening gets no farther in any of
   eight directions, but could still end in a way the other's can't. And openings are measured with pushes of any size, while the
@@ -261,7 +263,7 @@ pretend faces in a row (owner, 2026-12-26), and going back to an anchor already 
 replay (`replay_witness`) checks as a forward one.
 
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
-  solves of the limits and of a list before its repair aren't calls.
+  solves of the limits, of a list before its repair and inside a full-strength proof aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
   `totalTicks` was judged. Time and cancelling stop it while it makes the map too; then it has no moves.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).
