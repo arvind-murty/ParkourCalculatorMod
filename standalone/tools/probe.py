@@ -10,6 +10,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import time
 
 from tools.paths import STANDALONE_ROOT
@@ -185,7 +186,7 @@ def run(args):
     return codes
 
 
-def main():
+def main(given):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     p = commands.add_parser('start', help='make the folder of a new probe, build/probes/NAME')
@@ -197,11 +198,13 @@ def main():
     p.add_argument('--test', action='append', default=[], metavar='tests/FILE_test.cpp', help='run these existing tests as well')
     p.add_argument('--reach', metavar='src/FILE.cpp:FIRST-LAST', help='show how often these lines and each side of their conditions ran')
     p.add_argument('--seconds', type=float, default=120, help='stop a program after this long (default 120)')
-    p.add_argument('arguments', nargs='*', metavar='-- ARGUMENT', help="the program's own arguments, such as --gtest_filter=NAME")
+    p.epilog = "What follows -- are the program's own arguments, such as --gtest_filter=NAME."
     p.set_defaults(run=run)
-    args = parser.parse_args()
+    split = given.index('--') if '--' in given else len(given)
+    args = parser.parse_args(given[:split])
+    args.arguments = given[split + 1:]
     args.run(args)
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

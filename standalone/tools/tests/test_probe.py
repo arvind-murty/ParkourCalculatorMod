@@ -63,6 +63,14 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'changed in the tree'):
             probe.changed_sources(self.folder)
 
+    def test_what_follows_two_dashes_goes_to_the_program(self):
+        with mock.patch.object(probe, 'run') as run:
+            probe.main(['run', 'try', '--seconds', '5', '--', '--gtest_filter=A.B', 'quick'])
+            probe.main(['run', 'try'])
+        first, second = [call.args[0] for call in run.call_args_list]
+        self.assertEqual((5, ['--gtest_filter=A.B', 'quick']), (first.seconds, first.arguments))
+        self.assertEqual([], second.arguments)
+
     def test_a_program_is_stopped_with_all_it_started(self):
         self.folder.mkdir()
         output, left = self.folder / 'out.txt', self.folder / 'left'
