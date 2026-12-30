@@ -98,6 +98,24 @@ TEST(BackwardRepairTests, AWayThatDoesNotFitSettlesNothing) {
     }
 }
 
+TEST(BackwardRepairTests, ThePathWithoutRowsIsSolvedOnce) {
+    // Nothing is in the way, so the first path is clear. A way no path fits is out without a solve, and the pass after it has
+    // the first path already.
+    Course c(course({{"start", {-3, 0, -2, 2, 1, 2}}, {"goal", {4.5, 0, -2, 7, 1, 2}}}));
+    ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
+    list.arrival = &c.all.place(c.all.start).arrivals.front();
+    const auto solves = [&] {
+        const std::int64_t before = c.solver.solves();
+        EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
+        return c.solver.solves() - before;
+    };
+    EXPECT_EQ(1, solves());
+    ConstraintRow row;
+    row.cmp = Comparison::greater_equal, row.rhs = 100., row.t1 = -1;
+    list.way = {row};
+    EXPECT_EQ(1, solves());
+}
+
 TEST(BackwardRepairTests, OutOfTriesIsUndecided) {
     // Never dropped: with more tries the same list is clear, or known to hit.
     for (const double wide : {.5, 12.}) {

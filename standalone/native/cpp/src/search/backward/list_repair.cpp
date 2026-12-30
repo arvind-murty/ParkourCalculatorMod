@@ -107,6 +107,7 @@ public:
     // `way`: the rows to begin with (ListRepair::way), or none.
     void run(ListProgram program, const Path& first, const std::vector<ConstraintRow>& way) {
         program_ = std::move(program);
+        first_ = &first;
         const Profile& profile = program_->program.profile;
         root_ = root_generator(geometry_, *program_, arrival_, list_.begin, on_, first);
         first_landing_ = landing_segments(variant_profile(profile), profile.duration, on_).front().second;
@@ -355,7 +356,8 @@ private:
         --tries_;
         const std::vector<ConstraintRow> rows(branch.constraints.begin() + static_cast<std::ptrdiff_t>(own_rows_), branch.constraints.end());
         SolveResult out;
-        std::optional<Path> path = solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
+        // Without rows it is the first path's own problem.
+        std::optional<Path> path = rows.empty() ? *first_ : solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
         // A clear path at full strength is the answer, for the loop to check and go on repairing like any other.
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
         if (!path) return out;
@@ -418,6 +420,7 @@ private:
     std::unique_ptr<ConstraintVariants> root_;
     std::int64_t first_landing_ = 0;  // the tick the first jump lands on
     std::size_t own_rows_ = 0;        // the route's rows before any repair's
+    const Path* first_ = nullptr;     // solved without any repair's rows
     Path last_;                       // the path the loop checks now
     std::vector<ConstraintRow> last_rows_;  // the repair's rows it was solved with
     std::optional<Path> clear_;
@@ -429,9 +432,12 @@ private:
 RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list,
                          const std::function<void()>& check) {
     RepairedList out;
+    std::map<const Arrival*, std::optional<Path>> firsts;  // solved once for both passes
     // Whether the arrival's repair settles the list, or its moves don't compose.
     const auto settles = [&](const Arrival& arrival, const std::vector<ConstraintRow>& way, int& tries) {
-        const std::optional<Path> first = solver.solve(list.moves, arrival, list.begin.speed);
+        const auto [solved, fresh] = firsts.try_emplace(&arrival);
+        if (fresh) solved->second = solver.solve(list.moves, arrival, list.begin.speed);
+        const std::optional<Path>& first = solved->second;
         if (!first) return false;
         std::optional<ListProgram> program = solver.program(list.moves, arrival, *first);
         if (!program) {

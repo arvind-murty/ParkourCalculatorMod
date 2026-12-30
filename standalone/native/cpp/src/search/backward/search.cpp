@@ -140,7 +140,7 @@ private:
         for (std::size_t id = 0; id < within.size(); ++id)
             if (!within[id]) without.insert(static_cast<int>(id));
         std::vector<double> fastest(all_.places.size(), kFastest);
-        if (options_.lower_arrivals) fastest = fastest_arrivals(all_, without, services_.check);
+        if (options_.lower_arrivals) fastest = fastest_arrivals(all_, without, services_.check, speeds_);
         for (std::size_t place = 0; place < fastest_.size(); ++place)
             if (fastest[place] > fastest_[place]) gained_.insert(static_cast<int>(place));
         for (auto it = judged_.begin(); it != judged_.end();)
@@ -500,6 +500,7 @@ private:
     bool aside_ = false;                                   // on the way to a face now
     std::int64_t most_ = kNever;                           // lists that may take
     TriedAlone tried_;
+    SolvedSpeeds speeds_;
     std::set<int> hits_;             // the moves that hit alone
     std::vector<bool> tried_alone_;  // by move
     std::set<std::vector<int>> kept_;  // the runs that failed before the moves for this limit were listed
