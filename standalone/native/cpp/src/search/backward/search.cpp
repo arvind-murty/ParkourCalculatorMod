@@ -27,7 +27,7 @@ constexpr double kMostLists = .5, kLeastBack = .02;
 constexpr std::int64_t kFaceLists = 3;
 constexpr std::pair<std::int64_t, std::int64_t> kAskAgain{11, 10};
 
-enum class Finish { works, not_proven, hits, undecided, not_allowed };
+enum class Finish { works, not_proven, hits, undecided, not_allowed, impossible };
 
 // Adds a scope's seconds.
 struct Timer {
@@ -404,8 +404,8 @@ private:
     }
 
     // A whole route from the player's own start: every clear way around its walls is tried at full strength before it is
-    // given up. A "no" may only mean that the solve found none. `through`: the way it got past the walls as an unfinished list,
-    // tried first: finding it again would cost its solves once more.
+    // given up. It is only settled when each was proven impossible, else it stays open. `through`: the way it got past the walls as
+    // an unfinished list, tried first: finding it again would cost its solves once more.
     Finish finish(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
         if (!aside_ && services_.allowed && !services_.allowed(program_of(moves))) {  // it may be though its beginning alone isn't
             ++out_.counts.routes_not_allowed;
@@ -413,6 +413,7 @@ private:
         }
         std::optional<BackwardRoute> solved;  // the last one
         int ways = 0;
+        bool ruled_out = true;  // every way that failed
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = players_begin(all_);
@@ -420,7 +421,7 @@ private:
         wanted.way = through;
         wanted.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>& rows) -> std::optional<Path> {
             ++ways;
-            std::optional<BackwardRoute> route = at_full_strength(moves, rows);
+            std::optional<BackwardRoute> route = at_full_strength(moves, rows, ruled_out);
             if (!route) return std::nullopt;
             solved = std::move(route);
             Path out = relaxed;
@@ -437,9 +438,9 @@ private:
             out_.route = std::move(solved);
             return Finish::works;
         }
-        if (!ways && repaired.verdict == Verdict::hits) {
-            ++out_.counts.routes_that_hit;
-            return Finish::hits;
+        if (repaired.verdict == Verdict::hits && ruled_out) {
+            ++(ways ? out_.counts.routes_impossible : out_.counts.routes_that_hit);
+            return ways ? Finish::impossible : Finish::hits;
         }
         out_.open.push_back({moves, ticks, !ways});
         return ways ? Finish::not_proven : Finish::undecided;
@@ -452,8 +453,9 @@ private:
         return out;
     }
 
-    // The solver's own problem for a whole route with its repair's rows, every tick's push as strong as the game's.
-    std::optional<BackwardRoute> at_full_strength(const std::vector<int>& moves, const std::vector<ConstraintRow>& rows) {
+    // The solver's own problem for a whole route with its repair's rows, every tick's push as strong as the game's. `ruled_out`
+    // ends when it fails without a proof.
+    std::optional<BackwardRoute> at_full_strength(const std::vector<int>& moves, const std::vector<ConstraintRow>& rows, bool& ruled_out) {
         BackwardRoute out;
         out.moves = moves;
         out.program = program_of(moves);
@@ -463,14 +465,15 @@ private:
         out.problem = numerical_problem(out.route, out.plan, compile_coefficients(coefficient_request(out.route, out.plan)), nullptr);
         services_.before_solve();
         const double began = seconds_now();
-        const NumericalResult result = services_.full_strength(out.problem);
+        FullStrengthProof known = services_.full_strength(out.problem);
         const double took = seconds_now() - began;
         out_.full_strength_seconds += took, out_.repair_seconds -= took;
-        if (!result.feasible || !result.candidate) {
+        if (!known.path) {
             services_.check();  // a cancelled solve is no "not proven"
+            if (known.verdict != FullStrengthVerdict::impossible) ruled_out = false;
             return std::nullopt;
         }
-        out.candidate = *result.candidate;
+        out.candidate = std::move(*known.path);
         return out;
     }
 

@@ -189,7 +189,8 @@ total, judges the longer list, and goes on from it before it takes the next one.
   repairs on. The first route that works is the answer (owner, 2026-12-28).
 - At full strength a [proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof) comes first: it finds a path or rules the
   route out on that way past the walls. Only where it is undecided does the local solve run, whose "no" proves nothing. The
-  search goes on after either "no", and the result names such routes (`BackwardResult::open`), the ones ruled out too.
+  search goes on after either "no". A route is settled when every way past its walls was ruled out; the result names the others
+  (`BackwardResult::open`).
 
 ### Faces on the way
 

@@ -104,7 +104,7 @@ Value without_anchors(const Value& fixture) {
     return object(task);
 }
 
-std::function<NumericalResult(const Problem&)> weakened(double strength) {
+std::function<FullStrengthProof(const Problem&)> weakened(double strength) {
     return [strength](const Problem& problem) {
         RelaxedServices services;
         services.full = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) { return NumericalResult{}; };
@@ -112,7 +112,9 @@ std::function<NumericalResult(const Problem&)> weakened(double strength) {
         services.remember = [](const std::string&, const std::string&, const NumericalResult&) {};
         Problem weaker = problem;
         for (double& push : weaker.magnitude) push *= strength;
-        return relaxed_dispatch(weaker, INFINITY, false, DispatchMode::solve, {}, services);
+        NumericalResult result = relaxed_dispatch(weaker, INFINITY, false, DispatchMode::solve, {}, services);
+        if (!result.feasible || !result.candidate) return FullStrengthProof{};
+        return FullStrengthProof{FullStrengthVerdict::possible, std::move(result.candidate)};
     };
 }
 

@@ -25,7 +25,7 @@ using test::course;
 using test::stairs;
 
 // Stands in for the full-strength solve: the relaxed one, so every clear route works.
-const std::function<NumericalResult(const Problem&)> relaxed = test::weakened(1.);
+const std::function<FullStrengthProof(const Problem&)> relaxed = test::weakened(1.);
 BackwardServices services() { return {relaxed, [] {}, [] {}, {}}; }
 
 // From `start` past a post that is too wide to jump round, over `aside` to `goal`.
@@ -112,8 +112,8 @@ std::set<std::vector<std::string>> all_routes(const Scene& scene, const std::vec
     const Rect goal = scene_geometry(scene).block_top("goal").regions.front();
     BackwardServices none_works = services();
     none_works.full_strength = [&](const Problem& p) {
-        const NumericalResult out = relaxed(p);
-        return out.candidate && out.candidate->positions.back()[0] > goal[0] - 1e-6 ? NumericalResult{} : out;
+        const FullStrengthProof out = relaxed(p);
+        return out.path && out.path->positions.back()[0] > goal[0] - 1e-6 ? FullStrengthProof{} : out;
     };
     none_works.check = [&] { if (total > last) throw Timeout(Termination::deadline, "far enough"); };
     result = search_backward(scene, anchors, options, none_works, events);
@@ -344,16 +344,45 @@ TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
 }
 
 TEST(BackwardSearchTests, ARouteNotProvenDoesNotEndTheSearch) {
-    // The full-strength solve is local, so its "no" is no proof: the route is reported and the search goes on.
-    int asked = 0;
-    BackwardServices first_fails = services();
-    first_fails.full_strength = [&](const Problem& p) { return asked++ ? relaxed(p) : NumericalResult{}; };
-    const BackwardResult result = search(stairs(), {}, {}, first_fails);
-    ASSERT_TRUE(result.route);
-    ASSERT_EQ(1u, result.open.size());
-    EXPECT_FALSE(result.open.front().undecided);
-    EXPECT_LE(result.open.front().ticks, result.route->ticks);
-    EXPECT_NE(result.open.front().moves, result.route->moves);
+    // The full-strength solve is local, so its "no" is no proof: the route is reported and the search goes on. One that was proven
+    // impossible is settled, and only counted.
+    for (const FullStrengthVerdict verdict : {FullStrengthVerdict::undecided, FullStrengthVerdict::impossible}) {
+        int asked = 0;
+        BackwardServices first_fails = services();
+        first_fails.full_strength = [&](const Problem& p) { return asked++ ? relaxed(p) : FullStrengthProof{verdict, std::nullopt}; };
+        const BackwardResult result = search(stairs(), {}, {}, first_fails);
+        ASSERT_TRUE(result.route);
+        const bool proven = verdict == FullStrengthVerdict::impossible;
+        EXPECT_EQ(proven, result.counts.routes_impossible);
+        ASSERT_EQ(proven ? 0u : 1u, result.open.size());
+        if (proven) continue;
+        EXPECT_FALSE(result.open.front().undecided);
+        EXPECT_LE(result.open.front().ticks, result.route->ticks);
+        EXPECT_NE(result.open.front().moves, result.route->moves);
+    }
+}
+
+TEST(BackwardSearchTests, ARouteStaysOpenUnlessEveryWayPastItsWallsIsRuledOut) {
+    // A post in front of the goal has a way past it on either side. Only one of the first route's is proven impossible.
+    const Scene scene = course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -.5, 3.5, 5, .5}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
+    for (const bool all : {false, true}) {
+        int asked = 0;
+        std::vector<int> first;  // the solves asked for the first route
+        BackwardServices none_works = services();
+        none_works.full_strength = [&](const Problem&) {
+            return FullStrengthProof{all || !asked++ ? FullStrengthVerdict::impossible : FullStrengthVerdict::undecided, std::nullopt};
+        };
+        BackwardEvents events;
+        events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string& verdict, const RepairedList*) {
+            if (verdict.rfind("whole", 0) == 0) first.push_back(asked);
+        };
+        none_works.check = [&] { if (!first.empty()) throw Timeout(Termination::deadline, "one is enough"); };
+        const BackwardResult result = search(scene, {}, events, none_works);
+        ASSERT_EQ(1u, first.size());
+        if (!all) EXPECT_GT(first.front(), 1);  // more ways than one
+        EXPECT_EQ(all, result.counts.routes_impossible);
+        EXPECT_EQ(all ? 0u : 1u, result.open.size());
+    }
 }
 
 TEST(BackwardSearchTests, AFullStrengthPathThatHitsIsRepairedOn) {

@@ -939,21 +939,19 @@ BackwardSearchResult search_backward_routes(Run& run, const SearchTask& task, co
     services.before_solve = [&] { unless_cancelled(), work.before_solve(); };
     services.allowed = [&task](const Program& program) { return within_caps(task.caps, program); };
     services.full_strength = [&](const Problem& problem) {
-        const double asked = seconds_now();
-        const FullStrengthProof proof = prove_full_strength(problem, services.check);
-        const auto answer = [&](NumericalStatus status, NumericalTermination termination) {
-            return decided_result(problem, asked, status, proof.path, termination, std::nullopt, std::nullopt);
-        };
-        const NumericalResult result =
-            proof.verdict == FullStrengthVerdict::possible ? answer(NumericalStatus::feasible, NumericalTermination::disk_finished)
-            : proof.verdict == FullStrengthVerdict::impossible
-                ? answer(NumericalStatus::unknown, NumericalTermination::quadrant_infeasible)
-                : relaxed_dispatch(problem, work_only() ? INFINITY : kFrameEndSeconds, false, DispatchMode::full_strength, {}, relaxed);
+        FullStrengthProof known = prove_full_strength(problem, services.check);
+        bool launched = false;
+        if (known.verdict == FullStrengthVerdict::undecided) {
+            NumericalResult result =
+                relaxed_dispatch(problem, work_only() ? INFINITY : kFrameEndSeconds, false, DispatchMode::full_strength, {}, relaxed);
+            launched = result.worker_launched;
+            if (result.feasible && result.candidate) known = {FullStrengthVerdict::possible, std::move(result.candidate)};
+        }
         work.count("frameEnds");
-        work.count("frameEndRejections", !result.feasible);
-        work.count("workerLaunches", result.worker_launched);
-        work.count("frameEndIpoptCalls", result.worker_launched);
-        return result;
+        work.count("frameEndRejections", !known.path);
+        work.count("workerLaunches", launched);
+        work.count("frameEndIpoptCalls", launched);
+        return known;
     };
     const std::vector<std::string> anchors = build_guides(task.scene, task.goal, settings.anchor_policy).anchors;
     BackwardSearchResult out;

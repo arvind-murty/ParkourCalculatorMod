@@ -84,6 +84,7 @@ Value to_value(const BackwardResult& result) {
                                      {"undecided", n(c.undecided)}})},
                    {"wholeRoutes", object({{"work", n(result.route.has_value())},
                                            {"open", n(static_cast<std::int64_t>(result.open.size()))},
+                                           {"impossible", n(c.routes_impossible)},
                                            {"hit", n(c.routes_that_hit)},
                                            {"notAllowed", n(c.routes_not_allowed)}})},
                    {"byFace", by_face(result)},

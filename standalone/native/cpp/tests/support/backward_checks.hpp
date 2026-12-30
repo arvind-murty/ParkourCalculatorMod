@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "pkc/numerics/full_strength_proof.hpp"
 #include "pkc/numerics/model.hpp"
-#include "pkc/numerics/result.hpp"
 #include "pkc/search/backward/list_repair.hpp"
 #include "pkc/search/backward/search.hpp"
 #include "pkc/value.hpp"
@@ -28,8 +28,8 @@ Solved solve_backward(const Value& fixture, int solves, const std::string& worke
 Value without_anchors(const Value& fixture);
 
 // Stands in for the full-strength solve: the relaxed one, with `strength` of every push. It has a path whenever there is one, so
-// two searches that differ in their answer differ in the search.
-std::function<NumericalResult(const Problem&)> weakened(double strength);
+// two searches that differ in their answer differ in the search. It proves nothing impossible.
+std::function<FullStrengthProof(const Problem&)> weakened(double strength);
 
 // The search without what may leave out a route it need not try: what failed is remembered of the very list only, and nothing is
 // solved to on the way.

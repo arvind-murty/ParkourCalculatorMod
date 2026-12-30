@@ -108,7 +108,7 @@ def render(report):
     lines += table(['Measure', 'Value'], [
         ['Moves', f'{search["moves"]} between {search["places"]} places, {search["movesThatHitAlone"]} of them always hit even alone'],
         ['Rows of moves tried', lists['tried']],
-        ['Whole routes tried', f'{sum(whole.values())}: {whole["work"]} worked, {whole["open"]} not settled, {whole["hit"]} always hit'
+        ['Whole routes tried', f'{sum(whole.values())}: {whole["work"]} worked, {whole["open"]} not settled, {whole["impossible"]} impossible at full strength, {whole["hit"]} always hit'
                                +(f', {whole["notAllowed"]} with a first jump the case does not allow' if whole['notAllowed'] else '')],
         ['Solves / scene checks', f'{search["solves"]} / {search["sceneChecks"]}']])
     columns = ('clear', 'impossible', 'hits', 'undecided')

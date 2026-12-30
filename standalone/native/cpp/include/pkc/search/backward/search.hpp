@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "pkc/gate.hpp"
-#include "pkc/numerics/solver.hpp"
+#include "pkc/numerics/full_strength_proof.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/backward/limits.hpp"
@@ -33,7 +33,8 @@ struct BackwardOptions {
 };
 
 struct BackwardServices {
-    std::function<NumericalResult(const Problem&)> full_strength;  // of a whole route; brings its own time limit
+    // Whether a whole route can be done at full strength, by the proof or any solve. A solve brings its own time limit.
+    std::function<FullStrengthProof(const Problem&)> full_strength;
     // Each throws a Timeout when the run is out of time, out of solver calls or cancelled. `before_solve` counts one call: a
     // solve a list's repair asks for, or a whole route's at full strength.
     std::function<void()> check, before_solve;
@@ -55,13 +56,14 @@ struct BackwardRoute {
 struct OpenRoute {
     std::vector<int> moves;
     std::int64_t ticks = 0;
-    // Its repair ended undecided; else a clear way was found and none solved at full strength.
+    // Its repair ended undecided; else a clear way was found, none solved at full strength, and not every one was ruled out.
     bool undecided = false;
 };
 
 struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
-    std::int64_t routes_that_hit = 0, routes_not_allowed = 0;         // whole ones
+    // Whole routes. Impossible: every way past the walls was, at full strength.
+    std::int64_t routes_that_hit = 0, routes_impossible = 0, routes_not_allowed = 0;
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };
