@@ -3,7 +3,7 @@
 | Root | Contents and dependency direction |
 | --- | --- |
 | `native/cpp/` | The solver (CMake, C++17). `include/pkc/` holds the public headers and `src/` their implementation, one directory per responsibility (below). It builds the `pkc_core` library and the executables `pkc_solve` (one task's anchor search, its report a checkpoint store), `pkc_ipopt` (one fixed numerical problem), `pkc_report` (a saved report as JSON) and `pkc_numerics_worker` (the IPOPT worker, linked against casadi's C++ library). `third_party/clarabel/Cargo.lock` pins Clarabel's crates. |
-| `native/cpp/tests/` | The GoogleTest suite, one test file per source unit under the same path, plus `support/` builders. `ctest` runs it ([testing](TESTING.md)). |
+| `native/cpp/tests/` | The GoogleTest suite, one test file per source unit under the same path, plus `support/` builders. `ctest` runs it ([testing](TESTING.md)). `pkc_backward_courses` is a program apart from it, for [more courses](TESTING.md#many-courses) than it has time for. |
 | `tests/fixtures/` | The test data the C++ suite reads: scenes, saved candidates and requests, and whole-unit [expected outputs](TESTING.md#expected-output-fixtures). |
 | `cases/` | Curated runnable user tasks. Real11 physical anchors are a maintained derived input; its README records domain/configuration changes. |
 | `native/java/`, `native/gradle/` | The Java movement compiler adapters and their Gradle build/export/replay tasks. They reuse the mod's physics. The solver needs none of them at run time: they generate `native/cpp/src/coefficient_tables.inc`, are the reference for movement coefficients, and own executable replay/export. |

@@ -17,10 +17,10 @@
 
 namespace pkc::test {
 
-// A course of named boxes [x0, y0, z0, x1, y1, z1]: from block `start`, whose top is 1, to block `goal`. The player begins
-// at (at[0], at[1]) on `start` with `speed` in x and z.
-inline Scene course(const std::vector<std::pair<std::string, std::array<double, 6>>>& blocks, std::array<double, 2> at = {0., 0.},
-                    std::array<double, 2> speed = {0., 0.}) {
+// The request of a course of named boxes [x0, y0, z0, x1, y1, z1]: from block `start`, whose top is 1, to block `goal`. The
+// player begins at (at[0], at[1]) on `start` with `speed` in x and z.
+inline Value course_request(const std::vector<std::pair<std::string, std::array<double, 6>>>& blocks, std::array<double, 2> at = {0., 0.},
+                            std::array<double, 2> speed = {0., 0.}) {
     Named named;
     for (const auto& [id, box] : blocks) {
         Array corners;
@@ -30,7 +30,12 @@ inline Scene course(const std::vector<std::pair<std::string, std::array<double, 
     Object request = fields(boxes_request(array({real(at[0]), real(1.), real(at[1])}),
                                           array({real(speed[0]), real(-0.0784000015258789), real(speed[1])}), -90, named));
     put(request, "geometryBounds", json("[-20, -32, -20, 40, 12, 20]"));
-    return prepare_scene(object(request));
+    return object(request);
+}
+
+inline Scene course(const std::vector<std::pair<std::string, std::array<double, 6>>>& blocks, std::array<double, 2> at = {0., 0.},
+                    std::array<double, 2> speed = {0., 0.}) {
+    return prepare_scene(course_request(blocks, at, speed));
 }
 
 // From `start` to `goal` over a step: `high` is half a block taller than `low` and flush with it. A flight that meets a

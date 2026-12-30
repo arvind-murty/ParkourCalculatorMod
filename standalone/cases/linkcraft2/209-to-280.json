@@ -1,0 +1,47 @@
+{
+  "request": {
+    "version": 1,
+    "sceneModel": "collision_boxes",
+    "geometryBounds": [712, -200, -1101, 739, 29.5, -1085],
+    "initial": {"position": [734.10819653172177, 21.5, -1090.2569699978967], "velocity": [-0.29468935913908245, -0.078400001525878907, 0.035073348518689741], "yaw": 0},
+    "startBlock": "b1",
+    "goalBlock": "b8",
+    "blocks": [
+      {"id": "b1", "boxes": [[732, 21, -1090, 735, 21.5, -1089]]},
+      {"id": "b2", "boxes": [[733, 21, -1091, 734, 21.5, -1090]]},
+      {"id": "b3", "boxes": [[722, 15, -1089, 723, 16, -1088]]},
+      {"id": "b4", "boxes": [[721, 15, -1089, 722, 17, -1088]]},
+      {"id": "b5", "boxes": [[721, 16, -1090, 722, 17, -1089]]},
+      {"id": "b6", "boxes": [[720, 17, -1091, 721, 18, -1090]]},
+      {"id": "b7", "boxes": [[718, 17, -1096, 721, 18, -1095]]},
+      {"id": "b8", "boxes": [[716, 18, -1096, 717, 19, -1094]]},
+      {"id": "b9", "boxes": [[717, 17, -1096, 718, 19, -1095]]},
+      {"id": "b10", "boxes": [[720, 16, -1090, 721, 18, -1089]]},
+      {"id": "b11", "boxes": [[715, 18, -1098, 716, 19, -1094]]},
+      {"id": "b12", "boxes": [[719, 17, -1091, 720, 19, -1090]]},
+      {"id": "b13", "boxes": [[715, 19, -1097, 716, 20, -1094]]},
+      {"id": "b14", "boxes": [[716, 18, -1098, 717, 20, -1097]]},
+      {"id": "b15", "boxes": [[730, 20, -1092, 732, 20.5, -1091]]},
+      {"id": "b16", "boxes": [[730, 20, -1090, 731, 21, -1089]]},
+      {"id": "b17", "boxes": [[731, 20.5, -1090, 734, 21, -1089]]},
+      {"id": "b18", "boxes": [[733, 20, -1092, 734, 21, -1091]]},
+      {"id": "b19", "boxes": [[735, 20, -1091, 736, 21, -1089]]}
+    ],
+    "inputs": {"force45": true, "sprint": true, "incomingSprint": true},
+    "objective": {"axis": "Z", "sense": "MAX"},
+    "maxWallHits": 0,
+    "maxContactCombinations": 0,
+    "movementSearch": {"types": ["normal", "ceiling", "stepping"]}
+  },
+  "settings": {"seconds": 300, "candidate_seconds": 2},
+  "provenance": {"purpose": "Linkcraft II, ticks 209 to 280 of the 810-tick route, blocks within 1 of it"},
+  "terminalGoal": {"kind": "landing", "block": "b8"},
+  "anchorSearch": {
+    "version": 1,
+    "anchors": ["b3", "b4", "b6", "b7"],
+    "turnaround": {"degrees": 110, "spatialMargin": 0.3},
+    "solveEveryDecisionLevels": 1,
+    "feasibilityPolicy": "numerical_oracle",
+    "observability": true
+  }
+}
