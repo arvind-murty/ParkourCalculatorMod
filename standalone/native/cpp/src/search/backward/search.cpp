@@ -23,7 +23,7 @@ namespace {
 // would: a list costs about as much as this many rows (19 on Real11, 70 to 110 where many lists always hit). Too many rows
 // cost more than too few: the last batch is the largest and rules out the fewest lists.
 constexpr std::int64_t kMoreRows = 4, kRowsPerList = 20;
-constexpr int kListTries = 5000;  // an undecided list is made longer, which costs more than settling it
+constexpr int kFullStrengthTries = 400;  // each clear way costs a whole route a full-strength solve
 // The limit on a route's ticks goes up by so many at a time. Each has a setup of its own, and one too high lists moves no route
 // needs.
 constexpr std::int64_t kLimitStep = 4;
@@ -415,7 +415,6 @@ private:
             wanted.moves = moves;
             wanted.begin = players_begin(all_);
             wanted.unfinished = true;
-            wanted.tries = kListTries;
             if (const auto way = ways_.find(list); way != ways_.end()) wanted.way = way->second;
             RepairedList repaired = repair(wanted);
             if (repaired.verdict == Verdict::hits) {
@@ -492,7 +491,6 @@ private:
         wanted.moves = moves;
         wanted.begin = begin;
         wanted.unfinished = true;
-        wanted.tries = kListTries;
         if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
         RepairedList repaired = repair(wanted);
         if (!repaired.way.empty()) ways_[moves] = std::move(repaired.way);
@@ -620,7 +618,6 @@ private:
             ListRepair wanted;  // not `unfinished`: nothing comes in front of it, so no hit waits
             wanted.moves = opening;
             wanted.begin = begin;
-            wanted.tries = kListTries;
             const RepairedList repaired = repair(wanted);
             if (repaired.verdict != Verdict::clear) return known->second;
             std::int64_t ticks = 0;
@@ -645,6 +642,7 @@ private:
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = players_begin(all_);
+        wanted.tries = kFullStrengthTries;
         wanted.way = through;
         wanted.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>& rows) -> std::optional<Path> {
             ++ways;

@@ -223,6 +223,16 @@ TEST(BackwardRepairTests, AMoveAloneLeavesNoHitToTheNextMove) {
     EXPECT_GT(jumps, 0);
 }
 
+TEST(BackwardRepairTests, AMoveAloneHasEnoughTriesToBeSettled) {
+    // A jump round a wall and on under a low ceiling, which hits one or the other on every way: several hundred solves show it.
+    // Left undecided, it would be in every list that goes through here.
+    Course c(course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {4.5, 0, .25, 5.5, 1, .75}}, {"p1", {8, 0, -.25, 9.5, 1, .25}}, {"wall", {6.75, 0, -1.5, 7, 4, .5}}, {"above", {7.5, 3, -2, 8.5, 4, 2}}, {"goal", {13, 0, -1.25, 13.5, 1, -.75}}}));
+    const int jump = c.jump(face_place(c.all, "p0"), face_place(c.all, "p1"));
+    int solves = 0;
+    EXPECT_EQ(1u, moves_that_hit_alone(c.scene, c.all, {jump}, c.solver, [&] { ++solves; }).count(jump));
+    EXPECT_GT(solves, 400);
+}
+
 TEST(BackwardRepairTests, ARunTickIsPastALowBlockWhereItEnds) {
     // Runs toward +x into a block on the start face, a jump behind them. Past its +z end each tick is held by its z after alone
     // when the player could step onto the block, else by its z before too.
@@ -346,7 +356,6 @@ TEST(BackwardRepairTests, NothingAlwaysHitsThatIsClearFromAnotherPath) {
         for (const std::size_t runs : {0, 1, 3}) {
             ListRepair list{std::vector<int>(runs, test::run_tick(c.all, c.all.start)), {c.all.start, .3}};
             list.moves.push_back(c.jump(c.all.start, c.all.goal));
-            list.tries = 5000;
             const Verdict verdict = c.repair(list).verdict;
             const std::int64_t ticks = static_cast<std::int64_t>(runs) + c.all.move(list.moves.back()).ticks;
             for (int i = 0; i < 30; ++i) {

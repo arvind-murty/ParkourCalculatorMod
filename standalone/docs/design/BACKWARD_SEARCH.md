@@ -68,8 +68,8 @@ missing floor are hits alike. Three verdicts:
 - **Clear:** one arrival gives a path that gets past the scene.
 - **Always hits:** the loop ended without one. The ways past a hit leave none out, so nobody gets past the scene with these
   moves, but for [what is left to the generator](#what-can-lose-a-route).
-- **Undecided:** the tries ran out (5,000 solves for an unfinished list, 400 for the others), a check failed for another
-  reason than a hit, or the moves don't compose. An undecided list is kept.
+- **Undecided:** the tries ran out (5,000 solves, 400 for a whole route at full strength), a check failed for another reason
+  than a hit, or the moves don't compose. An undecided list is kept.
 
 **The sides of what was hit, at that tick:** a way past a hit says on which of its four sides the player is on the hit's tick,
 and nothing of any other tick (`ArrivalRepair::sides`). Every path that doesn't meet it on that tick is on one of the four, so

@@ -36,7 +36,9 @@ using FullStrength = std::function<std::optional<Path>(const Path& relaxed, cons
 struct ListRepair {
     std::vector<int> moves;
     Begin begin;
-    int tries = 400;  // solves before the list counts as undecided
+    // Solves before the list counts as undecided. That costs more than settling it: an undecided list is made longer, and an
+    // undecided move is in many lists.
+    int tries = 5000;
     bool unfinished = false;  // moves come in front of the list, and may settle a wall hit in its first jump
     FullStrength at_full_strength;  // set: a clear path counts only when it is also clear at full strength
     // RepairedList::way of the list without its first move. The repair begins with it, and again without it when that gives
