@@ -124,7 +124,8 @@ public:
             if (route.undecided) out = std::min(out, route.ticks);
         return out;
     }
-    const BackwardResult& so_far() const { return out_; }
+    const BackwardResult& so_far() const { return out_; }  // but for its moves
+    const PlaceMoves& moves() const { return all_; }
 
 private:
     struct Busy {
@@ -274,6 +275,7 @@ private:
                 if (options_.solve_to_faces) goes_through(next.state, moves, solves);
             }
             if (fresh && stays->second) staying_.push_back({next.state, next.ticks});
+            if (stays->second && !out_.route && options_.known_routes_first) try_known(next, moves);
             if (stays->second && !out_.route) grow(next);
         }
         // No route within the limit is left to try, so with a greater one the lists of these totals are only made again.
@@ -314,14 +316,18 @@ private:
         begins_cost_[at] += solves;
         std::set<FaceAfter> seen;
         for (const int id : moves) {
-            const Place& place = all_.place(at.place);
-            const FaceAfter face{place.launch.face, place.anchor >= 0 ? place.anchor - 1 : at.reached};
-            if (!place.pretend() && at.place != all_.start && at.place != all_.goal && seen.insert(face).second) {
-                Through& through = through_[face];
+            if (const std::optional<FaceAfter> face = face_of(at); face && seen.insert(*face).second) {
+                Through& through = through_[*face];
                 through.place = at.place, through.solves += solves;
             }
             at = {all_.move(id).to, anchor_after(all_, all_.move(id), at.reached).value()};
         }
+    }
+    // The face stood on and the anchor before it; none on a pretend face, the start or the goal.
+    std::optional<FaceAfter> face_of(PlaceState at) const {
+        const Place& place = all_.place(at.place);
+        if (place.pretend() || at.place == all_.start || at.place == all_.goal) return std::nullopt;
+        return FaceAfter{place.launch.face, place.anchor >= 0 ? place.anchor - 1 : at.reached};
     }
 
     // Solves to the faces most lists go through that reach back farther than they are, in the order a route comes to them. All
@@ -391,6 +397,11 @@ private:
         services_.check();
         std::vector<int> moves = beginnings_->moves(beginning);
         moves.insert(moves.end(), list.begin(), list.end());
+        if (!known_tried_.count(moves)) try_whole(moves, list, newest_total_);
+    }
+
+    // A whole route: `list` with another beginning in front.
+    void try_whole(const std::vector<int>& moves, const std::vector<int>& list, std::int64_t total) {
         ++out_.counts.pairs;
         if (!solver_.possible(moves, players_begin(all_))) return;
         if (options_.repair_lists) {
@@ -406,9 +417,16 @@ private:
                 return;
             }
         }
-        const Finish end = finish(moves, newest_total_);
-        if (events_.judged) events_.judged({all_.start, 0}, newest_total_, newest_total_, moves, "whole " + std::to_string(static_cast<int>(end)), nullptr);
+        const Finish end = finish(moves, total);
+        if (events_.judged) events_.judged({all_.start, 0}, total, total, moves, "whole " + std::to_string(static_cast<int>(end)), nullptr);
     }
+
+    // A list that begins on a face the run knows a route to, at the tick it gets there, may make a whole route with it. That
+    // pair is one of this total's; it only comes first.
+    void try_known(const Waiting& list, const std::vector<int>& moves);
+    // Another search's moves from the start by this one's numbers. None when one isn't listed here, or when they don't end in
+    // `state`.
+    std::optional<std::vector<int>> own_numbers(const PlaceMoves& there, const std::vector<int>& moves, PlaceState state) const;
 
     PlaceState goal() const { return {all_.goal, static_cast<int>(all_.anchors.size()) - 1}; }
 
@@ -642,6 +660,7 @@ private:
     std::int64_t asked_faces_at_ = -1;                // the last total before which this search solved to faces
     std::int64_t face_solves_ = 0;                    // what they have taken
     std::int64_t known_then_ = 0;                     // KnownTicks::raised when the earliest ticks were last brought up to date
+    std::set<std::vector<int>> known_tried_;          // whole routes that begin with a known one
 };
 
 // The search to a face on the way: the same course up to there, with only the anchors before it.
@@ -707,6 +726,46 @@ void Search::solve_to_faces() {
         face_solves_ += taken();
         run_.known.raise(face.first, face.second, to.fewest());
     }
+}
+
+void Search::try_known(const Waiting& list, const std::vector<int>& moves) {
+    const std::optional<FaceAfter> face = face_of(list.state);
+    const auto known = face ? run_.faces.find(*face) : run_.faces.end();
+    if (known == run_.faces.end()) return;
+    const Search& there = known->second->search;
+    const std::optional<BackwardRoute>& route = there.so_far().route;
+    if (!route || route->ticks + list.ticks != list.total) return;
+    std::optional<std::vector<int>> whole = own_numbers(there.moves(), route->moves, list.state);
+    if (!whole) return;
+    whole->insert(whole->end(), moves.begin(), moves.end());
+    if (known_tried_.insert(*whole).second) try_whole(*whole, moves, list.total);
+}
+
+std::optional<std::vector<int>> Search::own_numbers(const PlaceMoves& there, const std::vector<int>& moves, PlaceState state) const {
+    const auto same_limits = [](const PlaceMove& a, const PlaceMove& b) {
+        return a.pushes == b.pushes && std::equal(a.limits.begin(), a.limits.end(), b.limits.begin(), b.limits.end(), [](const Limit& x, const Limit& y) {
+                   return std::tie(x.axis, x.state, x.low, x.high) == std::tie(y.axis, y.state, y.low, y.high);
+               });
+    };
+    std::vector<int> out;
+    PlaceState at{all_.start, 0};
+    for (const int id : moves) {
+        const PlaceMove& wanted = there.move(id);
+        // The last move ends on that search's goal and may have other limits here.
+        int alike = -1, same = -1;
+        for (const int own : all_.out_of[static_cast<std::size_t>(at.place)]) {
+            const PlaceMove& m = all_.move(own);
+            if (!(all_.place(m.to).launch == there.place(wanted.to).launch) || m.ticks != wanted.ticks || m.name != wanted.name) continue;
+            alike = own;
+            if (same_limits(m, wanted)) same = own;
+        }
+        const int own = same >= 0 ? same : alike;
+        const std::optional<int> reached = own >= 0 ? anchor_after(all_, all_.move(own), at.reached) : std::nullopt;
+        if (!reached) return std::nullopt;
+        out.push_back(own);
+        at = {all_.move(own).to, *reached};
+    }
+    return at == state ? std::optional(std::move(out)) : std::nullopt;
 }
 
 }  // namespace

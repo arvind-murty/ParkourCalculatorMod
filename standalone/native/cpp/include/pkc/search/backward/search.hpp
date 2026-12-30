@@ -31,6 +31,7 @@ struct BackwardOptions {
     std::int64_t free_solves = 5000;                   // that beginnings may take whatever the lists cost
     bool solve_to_faces = true;           // KnownTicks by searches of their own; only with meet_beginnings
     std::int64_t before_faces = 100000;   // solves a search takes before it asks for any
+    bool known_routes_first = true;       // a list is tried behind the known route to the face it begins on
 };
 
 struct BackwardServices {

@@ -198,6 +198,34 @@ TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
     EXPECT_GT(stopped, 0);
 }
 
+TEST(BackwardSearchTests, AKnownRouteToAFaceIsOnlyTriedSooner) {
+    // The way to `aside` is known to take 16 ticks. No whole route of up to 28 works, so each one has to come up: the same
+    // ones, each once, as when none is tried behind a known way first.
+    std::vector<std::set<std::vector<std::string>>> tried;
+    for (const bool known : {false, true}) {
+        BackwardOptions options = with_faces(true);
+        options.known_routes_first = known;
+        BackwardServices late = services();
+        late.full_strength = [](const Problem& p) { return p.ticks > 20 && p.ticks < 29 ? NumericalResult{} : relaxed(p); };
+        std::vector<std::vector<int>> whole;
+        BackwardEvents events;
+        events.judged = [&](PlaceState, std::int64_t, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
+            if (verdict.rfind("whole", 0) == 0 && ticks < 29) whole.push_back(moves);
+        };
+        const BackwardResult result = search(detour(), options, events, late);
+        ASSERT_TRUE(result.route);
+        EXPECT_EQ(29, result.route->ticks);
+        tried.emplace_back();
+        for (const std::vector<int>& moves : whole) {
+            std::vector<std::string> route;
+            for (const int id : moves) route.push_back(in_full(result.moves, id));
+            EXPECT_TRUE(tried.back().insert(route).second) << in_words(result.moves, moves);
+        }
+    }
+    EXPECT_GT(tried[0].size(), 3u);
+    EXPECT_EQ(tried[0], tried[1]);
+}
+
 TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt) {
     // With hardly any rows at first the earliest ticks are far too early, so the search starts over with more on the way, and
     // it does for each greater limit. A list that stays, stays. One ruled out may only be judged again within a greater limit,

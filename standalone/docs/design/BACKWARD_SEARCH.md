@@ -190,6 +190,10 @@ finds out by itself when a player can really be on the faces its routes go throu
 - **The earliest tick the asking search has** for the face is the limit the new one begins with. From the course's own search it
   is told to all as well. From a search to a face it isn't, as that one leaves out routes over that face.
 
+**A known route comes first** (`try_known`): once a route to a face is known, a list that begins there at just that tick is tried
+behind it before any other beginning. The two may be the whole route already, and then the last total is over much sooner. It is
+one of that total's pairs, so nothing is left out and it isn't tried again.
+
 All searches of a run share its time and its solver calls. Each lists its own moves. The result's counts are the course's own
 search's, its seconds are of all.
 
