@@ -308,7 +308,8 @@ std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const P
                 const double off = std::max({r[0] - at[0], at[0] - r[2], 0.}) + std::max({r[1] - at[1], at[1] - r[3], 0.});
                 if (off < nearest) nearest = off, part = &f;
             }
-        if (part) return hit(state, *part, at, -1);
+        // No tick starts where the program ends: the one that ends there has the hit.
+        if (part) return hit(std::min(state, profile.duration - 1), *part, at, -1);
     }
     return std::nullopt;
 }
@@ -1100,12 +1101,11 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
     if (no_floor) {
         // A step that would end over missing floor meets nothing to step onto, so the replay fails on the step's own tick,
-        // without a face. A step that ends the program has no tick after it for the hit: that failure stays the replay's.
-        const bool steps_there = no_floor->state < profile.duration &&
-                                 std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) {
-                                     const Stepping s = stepping(c);
-                                     return s.after == After::top && s.state == no_floor->state;
-                                 });
+        // without a face, or a blip's on the lower top.
+        const bool steps_there = std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) {
+            const Stepping s = stepping(c);
+            return s.after == After::top && s.state == no_floor->state;
+        });
         const std::int64_t fails = no_floor->state - (steps_there ? 1 : 0);
         if (checked.feasible || !checked.tick || *checked.tick >= fails) return no_floor->check;
     }

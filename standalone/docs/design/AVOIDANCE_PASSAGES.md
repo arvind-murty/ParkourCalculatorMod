@@ -242,14 +242,14 @@ encounter per hit face.
 
 A top that is no plain rectangle leaves parts of the box around it without floor. A program held to one of the top's
 rectangles never meets them, and every program the search generates is. One held to the whole box can ask its repair to
-treat them as hits (`RepairOptions::missing_floor`; only the [backward search](BACKWARD_SEARCH.md#repairing-a-list) does, whose unfinished lists
-bring their own ways past it). Only the detection is special, the repair is a wall's:
+treat them as hits (`RepairOptions::missing_floor`; only the [backward search](BACKWARD_SEARCH.md#repairing-a-list) does, and
+brings its own ways past it). Only the detection is special, the repair is a wall's:
 
 - Floor is needed where a grounded tick starts, since its Y move comes first. `missing_floor` (`search/repair`) finds the
   first landing, run tick or step that stands over a missing part. It counts when it comes before the replay's own hit.
   A step that would end there meets nothing to step onto, so the replay fails a tick earlier, on the step's own tick and
-  without a face; that failure counts as the missing floor. Not when the step ends the program: no tick is left to hold the
-  hit, and the point is rejected without one.
+  without a face, or for a blip on the lower top; that failure counts as the missing floor. Only where the step ends counts,
+  whichever way its edge faces. A step that ends the program is held to its floor too: the hit is on the program's last tick.
 - Each edge of the top beside a missing part is a wall just above and below the top's height
   (`SceneGeometry::missing_floor`), so only feet on the top meet it: a jump passes over it. An end with no floor beyond
   is closed. The hit is on the edge crossed by the tick before.
@@ -371,8 +371,9 @@ and once the corner is held that far, it is pruned
 investigation. Going on round a block's second corner is a hit on its next face. The
 switch climb ranks a hit point by its own objective, as a clean one.
 
-The backward search's unfinished lists give the loop their own ways past a side face or missing floor (`RepairOptions::ways_past`,
-[repairing a list](BACKWARD_SEARCH.md#repairing-a-list)) and nothing is ranked or dropped there. No other solve sets it.
+The backward search gives the loop its own ways past missing floor where a program ends, and for unfinished lists past any
+side face or missing floor (`RepairOptions::ways_past`, [repairing a list](BACKWARD_SEARCH.md#repairing-a-list)); nothing is ranked
+or dropped there. No other solve sets it.
 
 ### Deferred clips
 

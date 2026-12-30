@@ -262,6 +262,19 @@ TEST(BackwardSearchTests, AFullStrengthPathThatHitsIsRepairedOn) {
         if (q[0] > 2.7 + 1e-3 && q[0] < 3.8 - 1e-3) EXPECT_GE(std::fabs(q[1]), .8 - 1e-3);
 }
 
+TEST(BackwardSearchTests, AGoalReachedByAStepIsStoodOn) {
+    // The goal is a slab on `ledge`, and a post before its near end leaves a corner of it without floor. The shortest way up
+    // from the ledge ends over that corner, and the replay alone doesn't mind.
+    const Scene scene = course({{"start", {0, 0, -1, 1, 1, 0}}, {"ledge", {1, -1, -11, 2, 0, -5}}, {"goal", {1, 0, -11, 2, .5, -6}}, {"post", {1.375, 0, -5.625, 1.625, 1.5, -5.375}}}, {.5, -.5});
+    const BackwardResult result = search(scene);
+    ASSERT_TRUE(result.route);
+    const std::array<double, 2>& end = result.route->candidate.positions.back();
+    const Face& goal = scene_geometry(scene).block_top("goal");
+    EXPECT_TRUE(std::any_of(goal.regions.begin(), goal.regions.end(), [&](const Rect& r) {
+        return r[0] - 1e-6 <= end[0] && end[0] <= r[2] + 1e-6 && r[1] - 1e-6 <= end[1] && end[1] <= r[3] + 1e-6;
+    })) << end[0] << ' ' << end[1];
+}
+
 TEST(BackwardSearchTests, NothingLeftIsNoRoute) {
     // Too far for any jump.
     const BackwardResult result = search(course({{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {20, 0, -2, 22, 1, 2}}}));

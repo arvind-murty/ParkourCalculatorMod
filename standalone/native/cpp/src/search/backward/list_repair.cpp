@@ -130,7 +130,12 @@ public:
         RepairOptions options;
         options.seconds = options.candidate_seconds = INFINITY;  // the tries and `check` end it
         options.rank_equal_cost = true;
-        if (list_.unfinished) options.ways_past = [this](const HitPoint& hit) { return sides(hit); };
+        options.ways_past = [this](const HitPoint& hit) -> std::optional<Ways> {
+            if (list_.unfinished) return sides(hit);
+            // A lone move and a whole route keep the generator's ways, but it has none past missing floor where they end.
+            const bool ends_there = hit.hit.tick + 1 == program_->program.profile.duration;
+            return ends_there ? floor_sides(hit, geometry_.face(hit.hit.face)) : std::nullopt;
+        };
         options.defer_last_movement = all_.move(list_.moves.back()).to != all_.goal;
         options.missing_floor = arrival_.over;
         options.geometry = collision_;
@@ -194,23 +199,31 @@ private:
         });
     }
 
-    // Floor is needed where a tick starts, so each start is on a side of the missing part. None when nothing is missing.
+    // Floor is needed where a tick starts and where a step ends the program, so each of these is on a side of the missing part.
+    // None when nothing is missing.
     std::optional<Ways> floor_sides(const HitPoint& hit, const Face& face) const {
-        const std::int64_t from = hit.hit.tick + (face.floor_edge ? 1 : 0);  // an edge is crossed by the tick before
-        const std::map<std::int64_t, const Face*> stood = tops_stood_on(geometry_, program_->program.profile, arrival_.over);
-        const auto at = stood.find(from);
-        const SceneGeometry::MissingFloor* missing = at == stood.end() ? nullptr : geometry_.missing_floor(at->second->name);
+        const Profile& profile = program_->program.profile;
+        const std::map<std::int64_t, const Face*> stood = tops_stood_on(geometry_, profile, arrival_.over);
+        // What the top stood on at `state` lacks, when `face` is of it.
+        const auto missing_at = [&](std::int64_t state) -> const SceneGeometry::MissingFloor* {
+            const auto top = stood.find(state);
+            const SceneGeometry::MissingFloor* missing = top == stood.end() ? nullptr : geometry_.missing_floor(top->second->name);
+            const auto is_part = [&](const Face& part) { return part.name == face.name; };
+            return missing && (face.floor_edge || std::any_of(missing->tops.begin(), missing->tops.end(), is_part)) ? missing : nullptr;
+        };
+        std::int64_t from = hit.hit.tick + (face.floor_edge ? 1 : 0);  // an edge is crossed by the tick before
+        const SceneGeometry::MissingFloor* missing = missing_at(from);
+        if (!missing && from + 1 == profile.duration) missing = missing_at(++from);  // where the program ends (missing_floor)
         if (!missing) return std::nullopt;
-        const auto is_part = [&](const Face& part) { return part.name == face.name; };
-        if (!face.floor_edge && std::none_of(missing->tops.begin(), missing->tops.end(), is_part)) return std::nullopt;
+        const Face* top = stood.at(from);
         // The part's rectangle the path stays over longest.
         const Rect* over = nullptr;
         std::int64_t starts = 0;
         for (const Face& part : missing->tops)
             for (const Rect& r : part.cover) {
                 const auto within = [&](std::int64_t state) {
-                    const auto top = stood.find(state);
-                    if (top == stood.end() || top->second != at->second) return false;
+                    const auto on = stood.find(state);
+                    if (on == stood.end() || on->second != top) return false;
                     const std::array<double, 2>& p = hit.positions.at(static_cast<std::size_t>(state));
                     return r[0] - kSolverMargin <= p[0] && p[0] <= r[2] + kSolverMargin && r[1] - kSolverMargin <= p[1] && p[1] <= r[3] + kSolverMargin;
                 };

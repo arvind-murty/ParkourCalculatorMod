@@ -77,12 +77,12 @@ the first ticks and a side of the other axis after; so no way turns twice, or go
 one. A tick is past the wall when its x after is beside it, or its z before and after are both in front of it or both behind.
 A side the list can't reach by then is left out without a solve. In the list's first jump a way holds for the hit's own tick
 only: the ones after may be left to the move in front (below). Missing floor is passed the same way, by the sides of the
-missing part, at the start of each tick in a row that needs floor and starts over it.
+missing part, at the start of each tick in a row that needs floor and starts over it, and where a step ends the list.
 
 These ways go through the loop by `RepairOptions::ways_past`: hits and ways wait in one order, by how far the rows moved the
 path in all, the least first, and every one is followed. Each solve asks for any path: nothing ranks them, and where an
 unfinished list starts is up to the move in front. Tops and undersides keep the generator's ways, and so do a lone move and a
-whole route: every tick of each.
+whole route: every tick of each, but for missing floor where they end, which the generator has no way past.
 
 **The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
 (`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it

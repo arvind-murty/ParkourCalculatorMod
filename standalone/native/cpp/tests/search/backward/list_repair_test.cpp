@@ -297,11 +297,37 @@ TEST(BackwardRepairTests, AStepAcrossTheInsideCornerOfATopEndsOnItsFloor) {
                 EXPECT_GT(std::min(from[0], from[1]), 1.3);
                 EXPECT_LT(std::min(to[0], to[1]), 1.3);
             }
-            // The step alone has no tick after it to hold a hit where it ends: no verdict, so it is kept.
-            EXPECT_EQ(Verdict::undecided, c.repair({{id}, {c.all.start, .4}}).verdict);
+            // The step alone too, though no tick starts where it ends.
+            const RepairedList alone = c.repair({{id}, {c.all.start, .4}});
+            ASSERT_EQ(Verdict::clear, alone.verdict);
+            EXPECT_LT(std::min(alone.path->positions.back()[0], alone.path->positions.back()[1]), 1.3);
         }
         EXPECT_EQ(1, steps);
     }
+}
+
+TEST(BackwardRepairTests, ABlipWhoseFirstPathEndsOverMissingFloorGetsAnotherOne) {
+    // `high` is a U above `low`, open towards the start: no floor between its arms, from z -0.7 to 1.7. The replay stops a blip
+    // that ends there on the lower top, which no way leads past.
+    const Scene scene = course({{"start", {0, 0, -3, 2, 1, 4}}, {"low", {4, 0, -4, 12, .5, 5}}, {"high", {9, .5, -2, 11, 1, 3}}, {"arm1", {6, .5, -2, 9, 1, -1}}, {"arm2", {6, .5, 2, 9, 1, 3}}, {"goal", {14, 0, 0, 16, 1, 2}}});
+    Course c(scene);
+    const Face& high = scene_geometry(c.scene).block_top("high");
+    const auto over = [&](const std::array<double, 2>& at) {
+        return std::any_of(high.regions.begin(), high.regions.end(), [&](const Rect& r) { return r[0] - 1e-6 <= at[0] && at[0] <= r[2] + 1e-6 && r[1] - 1e-6 <= at[1] && at[1] <= r[3] + 1e-6; });
+    };
+    int first_ends_over_none = 0;
+    for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
+        const PlaceMove& m = c.all.moves[id];
+        if (m.name != "blip" || c.all.place(m.to).launch.face != high.name) continue;
+        const std::vector<Arrival>& arrivals = c.all.place(m.from).arrivals;
+        const auto from = std::find_if(arrivals.begin(), arrivals.end(), [&](const Arrival& a) { return c.solver.solve({static_cast<int>(id)}, a, kFastest).has_value(); });
+        if (from == arrivals.end() || over(c.solver.solve({static_cast<int>(id)}, *from, kFastest)->positions.back())) continue;
+        ++first_ends_over_none;
+        const RepairedList repaired = c.repair({{static_cast<int>(id)}, {m.from, kFastest}});
+        ASSERT_EQ(Verdict::clear, repaired.verdict) << in_words(c.all, {static_cast<int>(id)});
+        EXPECT_TRUE(over(repaired.path->positions.back()));
+    }
+    EXPECT_GT(first_ends_over_none, 0);
 }
 
 TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
