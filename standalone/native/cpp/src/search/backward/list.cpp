@@ -67,7 +67,7 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
     p.radius = {kFirstReach, most_moved(arrival, speed)};
     p.friction = {0., arrival.keeps};
     for (const int id : moves) {
-        const PlaceMove& m = all.move(id);
+        const MadeMove& m = *all.move(id).made;
         for (const double r : m.pushes) p.radius.push_back(r + kDiskAllowance);
         p.friction.insert(p.friction.end(), m.frictions.begin(), m.frictions.end());
     }
@@ -88,7 +88,7 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
     };
     std::int64_t from = kMadeUp;
     for (const int id : moves) {
-        for (const Limit& l : all.move(id).limits) add(l, from);
+        for (const Limit& l : all.move(id).made->limits) add(l, from);
         from += all.move(id).ticks;
     }
     for (const Limit& l : more) add(l, kMadeUp);
@@ -169,11 +169,11 @@ std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const B
 std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove& move) {
     TickProblem p;
     p.velocity = from.speed;
-    for (const double r : move.pushes) p.radius.push_back(r + kDiskAllowance);
-    p.friction = move.frictions;
+    for (const double r : move.made->pushes) p.radius.push_back(r + kDiskAllowance);
+    p.friction = move.made->frictions;
     const std::size_t ticks = p.radius.size();
     for (std::size_t a = 0; a < 2; ++a) p.low[a].assign(ticks + 1, -kOpen), p.high[a].assign(ticks + 1, kOpen);
-    for (const Limit& l : move.limits) {
+    for (const Limit& l : move.made->limits) {
         const auto a = static_cast<std::size_t>(l.axis), s = static_cast<std::size_t>(l.state);
         if (s > ticks) continue;
         p.low[a][s] = std::max(p.low[a][s], l.low - from.at[a]);
@@ -197,7 +197,7 @@ std::optional<ListProgram> ListSolver::program(const std::vector<int>& moves, co
     const Scene own = scene_from(scene_, arrival.over, {std::clamp(at[0], over[0], over[2]), std::clamp(at[1], over[1], over[3])}, speed);
     std::optional<Program> program = arrival.front ? append_choice(*arrival.program, *arrival.front) : std::optional<Program>(*arrival.program);
     for (const int id : moves)
-        if (program) program = append_choice(*program, *all_.move(id).choice);
+        if (program) program = append_choice(*program, *all_.move(id).made->choice);
     if (!program) return std::nullopt;
     Preparation ready = gate_prepare(own, geometry, *program, false);
     Coefficients compiled = compile_coefficients(coefficient_request(ready.route, ready.plan));

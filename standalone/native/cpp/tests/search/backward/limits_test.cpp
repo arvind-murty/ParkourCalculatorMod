@@ -238,7 +238,7 @@ TEST(BackwardLimitsTests, AKnownTickOfAnAnchorHoldsForAStepUpFromIt) {
         const int low = face_place(c.all, "low");
         if (!plain)
             for (PlaceMove& m : c.all.moves)
-                if (m.to == low && m.from == c.all.start) m.pushes.back() *= .99;
+                if (m.to == low && m.from == c.all.start) test::remake(m, [](MadeMove& made) { made.pushes.back() *= .99; });
         KnownTicks known;
         EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
         earliest.make(200);
@@ -264,7 +264,7 @@ TEST(BackwardLimitsTests, AKnownTickHoldsForABlipOverTheFace) {
         ASSERT_FALSE(over.empty());
         if (!plain)
             for (PlaceMove& m : c.all.moves)
-                if (m.to == low && m.from == c.all.start) m.pushes.back() *= .99;
+                if (m.to == low && m.from == c.all.start) test::remake(m, [](MadeMove& made) { made.pushes.back() *= .99; });
         KnownTicks known;
         EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
         earliest.make(200);
@@ -426,8 +426,9 @@ TEST(BackwardLimitsTests, EveryRouteWithinTheLimitHasItsMovesListed) {
         for (const std::int64_t rows : {3, 300}) {
             Limits whole(course(blocks), anchors);
             const std::vector<std::vector<int>> all_rows = possible_rows(whole, 34, 4000);
-            const PlaceMap map(whole.scene, "start", "goal", nothing);
-            MoveLister lister(whole.scene, anchors, map, nothing);
+            CourseMoves moves(whole.scene, "start");
+            const PlaceMap map(moves, "goal", nothing);
+            MoveLister lister(moves, anchors, map, nothing);
             const PlaceMoves& all = lister.all();
             ListSolver solver(whole.scene, all);
             ImpossibleRuns impossible(all, solver);

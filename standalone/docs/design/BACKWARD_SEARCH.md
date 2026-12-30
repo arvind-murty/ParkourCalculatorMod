@@ -11,6 +11,10 @@ fallback").
 hundreds of thousands of moves, nearly all where no route within reason goes. [Within a limit](#within-a-limit) says which
 places get theirs.
 
+- **A run makes each move once** (`CourseMoves`, `MadeMove`), also when it [solves to faces on the way](#faces-on-the-way):
+  what a move is depends on its launch alone, not on the goal or the anchors, and so do the targets the map is made of. A
+  search only adds its own numbers and which anchors the move visits (`PlaceMove`). A move that ends on a pretend face over
+  its goal ends on the goal there, and on the pretend face for every other search.
 - **The map** (`backward/place_map`) comes first: every place there is, and the fewest ticks from it to the goal, without a
   move. `TransferTargets` (`movement/transfer_targets`) gives the targets of a place's transfer table with their fewest
   ticks, asking only whether the rectangles a move would stand in are in reach of one another. No move the table gives is
@@ -224,8 +228,8 @@ finds out by itself when a player can really be on the faces its routes go throu
 behind it before any other beginning. The two may be the whole route already, and then the last total is over much sooner. It is
 one of that total's pairs, so nothing is left out and it isn't tried again.
 
-All searches of a run share its time and its solver calls. Each lists its own moves. The result's counts are the course's own
-search's, its seconds are of all.
+All searches of a run share its time, its solver calls and [its moves](#places-and-moves). Each has its own places, tries the
+moves alone and works out its earliest ticks itself. The result's counts are the course's own search's, its seconds are of all.
 
 This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
 many ways round each other have no such face.

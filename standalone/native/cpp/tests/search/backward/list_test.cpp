@@ -71,12 +71,12 @@ TEST(BackwardListTests, NoMoveGetsPastTheSpeedLimits) {
     double closest = 0;
     for (const PlaceMove& m : all.moves) {
         double speed = kFastest;
-        for (std::size_t t = 0; t < m.pushes.size(); ++t) {
-            const double moved = speed + m.pushes[t];
-            if (t || !m.choice->profile.jump.at(0)) EXPECT_LE(moved, t ? kMostInAir : kMostOnGround) << m.name << ' ' << t;
-            speed = moved * m.frictions[t];
+        for (std::size_t t = 0; t < m.made->pushes.size(); ++t) {
+            const double moved = speed + m.made->pushes[t];
+            if (t || !m.made->choice->profile.jump.at(0)) EXPECT_LE(moved, t ? kMostInAir : kMostOnGround) << m.made->name << ' ' << t;
+            speed = moved * m.made->frictions[t];
         }
-        EXPECT_LE(speed, kFastest) << m.name;
+        EXPECT_LE(speed, kFastest) << m.made->name;
         closest = std::max(closest, speed);
     }
     EXPECT_GT(closest, kFastest - 1e-3);  // a jump of two ticks gets there
@@ -91,7 +91,7 @@ TEST(BackwardListTests, AJumpIsListedAsFarAsAPlayerGets) {
         const PlaceMoves all = test::every_move(scene, {"start", "goal"});
         ListSolver solver(scene, all);
         for (const int id : moves_between(all, all.start, all.goal)) {
-            if (all.move(id).name != "jump") continue;
+            if (all.move(id).made->name != "jump") continue;
             EXPECT_DOUBLE_EQ(listed ? listed + .02 : 3.5, gap);
             listed = gap;
             if (solver.possible({id}, {all.start, kFastest})) farthest = gap;
@@ -225,7 +225,7 @@ TEST(BackwardListTests, OneMoreMoveAgreesWithTheWholeRow) {
             if (!after) continue;
             ++yes;
             EXPECT_TRUE(solver.possible({first, second}, players_begin(all))) << in_words(all, {first, second});
-            for (const Limit& l : all.move(second).limits)
+            for (const Limit& l : all.move(second).made->limits)
                 if (l.state == all.move(second).ticks) {
                     EXPECT_GE(after->at[static_cast<std::size_t>(l.axis)], l.low - 1e-6);
                     EXPECT_LE(after->at[static_cast<std::size_t>(l.axis)], l.high + 1e-6);

@@ -17,9 +17,9 @@ TEST(BackwardTwinsTests, ABlipHasThePlainLandingInAsManyTicks) {
     for (const PlaceMove& m : all.moves) {
         const std::optional<std::string> touched = touched_at_the_end(all, m);
         const bool pretend = all.place(m.to).pretend();
-        if (pretend) EXPECT_TRUE(touched) << m.name;
+        if (pretend) EXPECT_TRUE(touched) << m.made->name;
         if (!touched) {
-            EXPECT_FALSE(plain_landing(all, m)) << m.name;
+            EXPECT_FALSE(plain_landing(all, m)) << m.made->name;
             continue;
         }
         ++(pretend ? over : onto);
@@ -30,7 +30,7 @@ TEST(BackwardTwinsTests, ABlipHasThePlainLandingInAsManyTicks) {
         EXPECT_EQ(*touched, all.place(plain.to).launch.face);
         EXPECT_FALSE(all.place(plain.to).pretend());
         EXPECT_EQ(m.ticks, plain.ticks);
-        EXPECT_EQ(m.pushes, plain.pushes);
+        EXPECT_EQ(m.made->pushes, plain.made->pushes);
         EXPECT_FALSE(touched_at_the_end(all, plain));
     }
     EXPECT_GT(over, 0);
@@ -51,10 +51,11 @@ TEST(BackwardTwinsTests, ALandingThatDiffersIsNone) {
             return !plain_landing(other, other.moves[id]);
         };
         EXPECT_TRUE(without([](PlaceMove& m) { ++m.ticks; }));
-        EXPECT_TRUE(without([](PlaceMove& m) { m.pushes.back() *= .5; }));
-        EXPECT_TRUE(without([](PlaceMove& m) { m.limits.push_back({0, m.ticks, 0., 0.}); }));
+        const auto without_made = [&](const auto& change) { return without([&](PlaceMove& m) { test::remake(m, change); }); };
+        EXPECT_TRUE(without_made([](MadeMove& m) { m.pushes.back() *= .5; }));
+        EXPECT_TRUE(without_made([](MadeMove& m) { m.limits.push_back({0, m.ticks, 0., 0.}); }));
         EXPECT_TRUE(without([&](PlaceMove& m) { m.to = all.goal; }));
-        EXPECT_FALSE(without([](PlaceMove& m) { m.limits.clear(); }));  // wider is fine
+        EXPECT_FALSE(without_made([](MadeMove& m) { m.limits.clear(); }));  // wider is fine
     }
 }
 

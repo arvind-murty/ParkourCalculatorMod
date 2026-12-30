@@ -23,9 +23,9 @@ Value route_moves(const PlaceMoves& all, const BackwardRoute& route) {
     for (const int id : route.moves) {
         const PlaceMove& m = all.move(id);
         Array visits;
-        for (const PlaceVisit& v : m.visits) visits.push_back(object({{"tick", integer_value(begin + v.tick)}, {"face", text(v.face)}}));
+        for (const FaceVisit& v : m.made->visits) visits.push_back(object({{"tick", integer_value(begin + v.tick)}, {"face", text(v.face)}}));
         out.push_back(object({{"ticks", array({integer_value(begin), integer_value(begin + m.ticks)})},
-                              {"name", text(m.name)},
+                              {"name", text(m.made->name)},
                               {"run", boolean(m.run)},
                               {"from", place_value(all.place(m.from))},
                               {"to", place_value(all.place(m.to))},

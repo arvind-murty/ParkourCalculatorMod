@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "pkc/movement/transfer_targets.hpp"
+#include "pkc/search/backward/moves.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -23,9 +23,10 @@ double fastest_off(const Scene& scene, const std::string& start, const Launch& l
     return launch.face == start ? std::max(kFastest, std::hypot(speed[0], speed[2])) : kFastest;
 }
 
-PlaceMap::PlaceMap(const Scene& scene, const std::string& start, const std::string& goal, const std::function<void()>& check) {
+PlaceMap::PlaceMap(CourseMoves& moves, const std::string& goal, const std::function<void()>& check) {
+    const Scene& scene = moves.scene();
+    const std::string& start = moves.start();
     const SceneGeometry& geometry = scene_geometry(scene);
-    TransferTargets targets(scene);
     const Launch first = geometry.launch_on(start), last = geometry.launch_on(goal);
     std::vector<Launch> places{first};
     std::map<Launch, std::size_t> numbers{{first, 0}};
@@ -44,8 +45,8 @@ PlaceMap::PlaceMap(const Scene& scene, const std::string& start, const std::stri
         check();
         const Launch here = places[from];  // a copy: more are added on the way
         if (here == last) continue;
-        for (const auto& [target, ticks] : targets.of(here, fastest_off(scene, start, here))) {
-            const Launch& to = target.face == goal ? last : target;  // over the goal counts as on it (goal_arrival)
+        for (const auto& [target, ticks] : moves.targets(here)) {
+            const Launch& to = target->face == goal ? last : *target;  // over the goal counts as on it (goal_arrival)
             if (here.supported || to.supported) into[number(to)].push_back({from, ticks});
             else onto_pretend.push_back({to, {from, ticks}});
         }

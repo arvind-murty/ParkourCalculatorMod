@@ -12,6 +12,8 @@
 
 namespace pkc::backward {
 
+class CourseMoves;
+
 // No route gets there.
 inline constexpr std::int64_t kNever = 1000000;
 
@@ -20,8 +22,8 @@ inline constexpr std::int64_t kNever = 1000000;
 // some real face leads to as well: at most one in a row (owner, 2026-12-26).
 class PlaceMap {
 public:
-    // `start` and `goal` are faces. `check` is asked all along and may throw to stop.
-    PlaceMap(const Scene& scene, const std::string& start, const std::string& goal, const std::function<void()>& check);
+    // From the course's start to the face `goal`. `check` is asked all along and may throw to stop.
+    PlaceMap(CourseMoves& moves, const std::string& goal, const std::function<void()>& check);
 
     bool has(const Launch& place) const { return to_go_.count(place); }
     // No route from there is shorter: its transfers take this many ticks, or the distance does. kNever when there is none.

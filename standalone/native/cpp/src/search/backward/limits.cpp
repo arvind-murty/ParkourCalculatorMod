@@ -612,10 +612,9 @@ std::vector<std::int64_t> EarliestTicks::lands_again(const std::string& face, in
         if (states_[s].reached < asked && earliest_[s] < kNever && all_.place(states_[s].place).launch.face == face) next.push({earliest_[s], static_cast<int>(s)});
     for (std::size_t id = 0; id < steps_.size(); ++id) {  // or on the way of a move
         if (begins_[id] >= kNever || states_[static_cast<std::size_t>(steps_[id].from)].reached >= asked) continue;
-        for (const PlaceVisit& v : all_.move(steps_[id].move).visits) {
-            if (v.anchor >= asked) break;
-            if (v.face == face) next.push({begins_[id] + steps_[id].ticks, steps_[id].to});
-        }
+        const PlaceMove& move = all_.move(steps_[id].move);
+        for (std::size_t v = 0; v < move.anchors.size() && move.anchors[v] < asked; ++v)
+            if (move.made->visits[v].face == face) next.push({begins_[id] + steps_[id].ticks, steps_[id].to});
     }
     std::vector<std::int64_t> out(states_.size(), kNever);
     while (!next.empty()) {
@@ -667,12 +666,13 @@ void EarliestTicks::combine(int sources) {
             if (begins + step.ticks + to_go(step.to) > limit_) continue;
             begins_[static_cast<std::size_t>(id)] = begins;
             next.push({begins + step.ticks, step.to});
-            for (const PlaceVisit& v : all_.move(step.move).visits)
-                if (v.anchor > reached) {
+            const PlaceMove& move = all_.move(step.move);
+            for (std::size_t v = 0; v < move.anchors.size(); ++v)
+                if (move.anchors[v] > reached) {
                     // What is known of the state holds for a visit as the move ends, not for one on the way.
-                    const bool ends_there = v.tick == step.ticks;
-                    std::int64_t& at = visited[static_cast<std::size_t>(v.anchor)];
-                    at = std::min(at, std::max(begins + v.tick, ends_there ? known_here_[static_cast<std::size_t>(step.to)] : 0));
+                    const std::int64_t tick = move.made->visits[v].tick;
+                    std::int64_t& at = visited[static_cast<std::size_t>(move.anchors[v])];
+                    at = std::min(at, std::max(begins + tick, tick == step.ticks ? known_here_[static_cast<std::size_t>(step.to)] : 0));
                 }
         }
     }

@@ -99,9 +99,9 @@ std::string in_full(const PlaceMoves& all, int id) {
     const PlaceMove& m = all.move(id);
     std::ostringstream out;
     out.precision(17);
-    out << all.place(m.from).name() << " > " << all.place(m.to).name() << ": " << m.name << ' ' << m.ticks;
-    for (std::size_t t = 0; t < static_cast<std::size_t>(m.ticks); ++t) out << (m.choice->profile.jump.at(t) ? 'J' : '-');
-    for (const Limit& l : m.limits) out << ' ' << l.axis << ' ' << l.state << ' ' << l.low << ' ' << l.high;
+    out << all.place(m.from).name() << " > " << all.place(m.to).name() << ": " << m.made->name << ' ' << m.ticks;
+    for (std::size_t t = 0; t < static_cast<std::size_t>(m.ticks); ++t) out << (m.made->choice->profile.jump.at(t) ? 'J' : '-');
+    for (const Limit& l : m.made->limits) out << ' ' << l.axis << ' ' << l.state << ' ' << l.low << ' ' << l.high;
     return out.str();
 }
 
@@ -432,7 +432,8 @@ TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
     // between two of them. It gives back what it had.
     int asked = 0, listing = 0;
     const Scene scene = detour();
-    PlaceMap(scene, "start", "goal", [&] { ++listing; });  // nothing is listed before it
+    CourseMoves moves(scene, "start");
+    PlaceMap(moves, "goal", [&] { ++listing; });  // nothing is listed before it
     ASSERT_GT(listing, 1);
     BackwardServices counting = services();
     counting.check = counting.before_solve = [&] { ++asked; };

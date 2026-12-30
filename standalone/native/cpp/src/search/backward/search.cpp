@@ -60,6 +60,7 @@ struct FaceSearch;
 // What the searches of a run share: the course's own and those to faces on the way.
 struct SearchRun {
     const Scene& scene;
+    CourseMoves& course_moves;
     const std::vector<std::string>& anchors;
     const BackwardOptions& options;
     BackwardServices on_the_way;  // of the searches to faces
@@ -672,7 +673,7 @@ private:
     // A whole route's program.
     Program program_of(const std::vector<int>& moves) const {
         Program out = *all_.player_start.program;
-        for (const int id : moves) out = append_choice(out, *all_.move(id).choice).value();
+        for (const int id : moves) out = append_choice(out, *all_.move(id).made->choice).value();
         return out;
     }
 
@@ -767,8 +768,8 @@ struct FaceSearch {
     Search search;
 
     FaceSearch(SearchRun& run, const FaceAfter& face, std::int64_t from)
-        : scene(to_face(run.scene, face.first)), anchors(up_to(run.anchors, face)), map(scene, anchors.front(), anchors.back(), run.on_the_way.check),
-          lister(scene, anchors, map, run.on_the_way.check), search(run, scene, map, lister, run.on_the_way, events, from) {}
+        : scene(to_face(run.scene, face.first)), anchors(up_to(run.anchors, face)), map(run.course_moves, anchors.back(), run.on_the_way.check),
+          lister(run.course_moves, anchors, map, run.on_the_way.check), search(run, scene, map, lister, run.on_the_way, events, from) {}
 
 private:
     static Scene to_face(Scene scene, const std::string& goal) {
@@ -833,28 +834,15 @@ void Search::try_known(const Waiting& list, const std::vector<int>& moves) {
 }
 
 std::optional<std::vector<int>> Search::own_numbers(const PlaceMoves& there, const std::vector<int>& moves, PlaceState state) const {
-    const auto same_limits = [](const PlaceMove& a, const PlaceMove& b) {
-        return a.pushes == b.pushes && std::equal(a.limits.begin(), a.limits.end(), b.limits.begin(), b.limits.end(), [](const Limit& x, const Limit& y) {
-                   return std::tie(x.axis, x.state, x.low, x.high) == std::tie(y.axis, y.state, y.low, y.high);
-               });
-    };
     std::vector<int> out;
     PlaceState at{all_.start, 0};
     for (const int id : moves) {
-        const PlaceMove& wanted = there.move(id);
-        // The last move ends on that search's goal and may have other limits here.
-        int alike = -1, same = -1;
-        for (const int own : all_.out_of[static_cast<std::size_t>(at.place)]) {
-            const PlaceMove& m = all_.move(own);
-            if (!(all_.place(m.to).launch == there.place(wanted.to).launch) || m.ticks != wanted.ticks || m.name != wanted.name) continue;
-            alike = own;
-            if (same_limits(m, wanted)) same = own;
-        }
-        const int own = same >= 0 ? same : alike;
-        const std::optional<int> reached = own >= 0 ? anchor_after(all_, all_.move(own), at.reached) : std::nullopt;
+        const std::vector<int>& off = all_.out_of[static_cast<std::size_t>(at.place)];
+        const auto own = std::find_if(off.begin(), off.end(), [&](int m) { return all_.move(m).made == there.move(id).made; });
+        const std::optional<int> reached = own != off.end() ? anchor_after(all_, all_.move(*own), at.reached) : std::nullopt;
         if (!reached) return std::nullopt;
-        out.push_back(own);
-        at = {all_.move(own).to, *reached};
+        out.push_back(*own);
+        at = {all_.move(*own).to, *reached};
     }
     return at == state ? std::optional(std::move(out)) : std::nullopt;
 }
@@ -864,9 +852,10 @@ std::optional<std::vector<int>> Search::own_numbers(const PlaceMoves& there, con
 BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
                                const BackwardServices& services, const BackwardEvents& events) {
     const double started = seconds_now();
+    CourseMoves course_moves(scene, anchors.front());
     std::optional<PlaceMap> map;
     try {
-        map.emplace(scene, anchors.front(), anchors.back(), services.check);
+        map.emplace(course_moves, anchors.back(), services.check);
     } catch (const Timeout& stopped) {
         BackwardResult out;
         out.ending = {stopped.termination, stopped.message};
@@ -874,8 +863,8 @@ BackwardResult search_backward(const Scene& scene, const std::vector<std::string
         return out;
     }
     const double mapped = seconds_now() - started;
-    MoveLister lister(scene, anchors, *map, services.check);
-    SearchRun run{scene, anchors, options, services};
+    MoveLister lister(course_moves, anchors, *map, services.check);
+    SearchRun run{scene, course_moves, anchors, options, services};
     run.on_the_way.allowed = nullptr;  // a route may be allowed though its beginning alone isn't
     Search course(run, scene, *map, lister, services, events);
     run.course = &course;

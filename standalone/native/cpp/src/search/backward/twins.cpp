@@ -12,7 +12,7 @@ namespace {
 constexpr double kSameLimit = 1e-6;  // limits closer than this are the same
 
 // Whether every path within `narrow`'s limits is within `wide`'s.
-bool allows(const PlaceMove& wide, const PlaceMove& narrow) {
+bool allows(const MadeMove& wide, const MadeMove& narrow) {
     std::map<std::pair<int, std::int64_t>, std::pair<double, double>> held;
     for (const Limit& l : narrow.limits) {
         auto& [low, high] = held.try_emplace({l.axis, l.state}, -kOpen, kOpen).first->second;
@@ -28,7 +28,7 @@ bool allows(const PlaceMove& wide, const PlaceMove& narrow) {
 }  // namespace
 
 std::optional<std::string> touched_at_the_end(const PlaceMoves& all, const PlaceMove& move) {
-    const std::vector<CaseEvent>& cases = move.choice->profile.case_events;
+    const std::vector<CaseEvent>& cases = move.made->choice->profile.case_events;
     if (!cases.empty())
         if (const Stepping last = stepping(cases.back()); last.landing && last.state == move.ticks) return last.landing->face;
     const Place& to = all.place(move.to);
@@ -41,8 +41,8 @@ std::optional<int> plain_landing(const PlaceMoves& all, const PlaceMove& move) {
     for (const int id : all.out_of[static_cast<std::size_t>(move.from)]) {
         const PlaceMove& m = all.move(id);
         const Place& to = all.place(m.to);
-        if (!to.pretend() && to.launch.face == *lower && m.ticks == move.ticks && m.pushes == move.pushes && !touched_at_the_end(all, m) &&
-            allows(m, move))
+        if (!to.pretend() && to.launch.face == *lower && m.ticks == move.ticks && m.made->pushes == move.made->pushes &&
+            !touched_at_the_end(all, m) && allows(*m.made, *move.made))
             return id;
     }
     return std::nullopt;
