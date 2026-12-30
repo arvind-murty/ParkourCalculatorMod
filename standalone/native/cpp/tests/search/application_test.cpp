@@ -170,6 +170,9 @@ TEST(BackwardSolveTests, TheOptionPicksTheSearch) {
     EXPECT_TRUE(is(key(key(moves.back(), "to"), "face"), "goal"));
     EXPECT_GT(number(key(key(result, "work"), "solverCalls")), 0);
     EXPECT_GT(number(key(key(result, "work"), "frameEnds")), 0);
+    // The full-strength proof has the answer here, so IPOPT isn't asked.
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(result, "work"), "frameEndIpoptCalls")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(result, "work"), "workerLaunches")));
     // The forward search is the default, says nothing of the other one, and is no faster here.
     const Value forward = key(to_value(solve_case(backward_fixture(), [] {
         SolveCaseOptions options;

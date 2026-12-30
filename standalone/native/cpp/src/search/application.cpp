@@ -28,6 +28,7 @@
 #include "pkc/movement/settings.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
+#include "pkc/numerics/full_strength_proof.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
@@ -938,8 +939,16 @@ BackwardSearchResult search_backward_routes(Run& run, const SearchTask& task, co
     services.before_solve = [&] { unless_cancelled(), work.before_solve(); };
     services.allowed = [&task](const Program& program) { return within_caps(task.caps, program); };
     services.full_strength = [&](const Problem& problem) {
-        NumericalResult result =
-            relaxed_dispatch(problem, work_only() ? INFINITY : kFrameEndSeconds, false, DispatchMode::full_strength, {}, relaxed);
+        const double asked = seconds_now();
+        const FullStrengthProof proof = prove_full_strength(problem, services.check);
+        const auto answer = [&](NumericalStatus status, NumericalTermination termination) {
+            return decided_result(problem, asked, status, proof.path, termination, std::nullopt, std::nullopt);
+        };
+        const NumericalResult result =
+            proof.verdict == FullStrengthVerdict::possible ? answer(NumericalStatus::feasible, NumericalTermination::disk_finished)
+            : proof.verdict == FullStrengthVerdict::impossible
+                ? answer(NumericalStatus::unknown, NumericalTermination::quadrant_infeasible)
+                : relaxed_dispatch(problem, work_only() ? INFINITY : kFrameEndSeconds, false, DispatchMode::full_strength, {}, relaxed);
         work.count("frameEnds");
         work.count("frameEndRejections", !result.feasible);
         work.count("workerLaunches", result.worker_launched);
