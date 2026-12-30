@@ -551,7 +551,7 @@ std::optional<ChainAnchor> prefix_chain(const Program& program) {
     return *program.children_chain;
 }
 
-std::optional<Program> append(const Program& program, const MovementChoice& choice, bool rebuild) {
+std::optional<Program> append(const Program& program, const MovementChoice& choice, bool rebuild, bool keyed) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
     if (size < 1 || size > kMaxMoveInputs) pkc::fail("movement choice duration is out of range");
@@ -594,7 +594,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     if (program.repair_state && !skip_repair_state(*program.repair_state)) result.repair_state = program.repair_state;
     result.committed_through = program.committed_through;
     result.turned = program.turned;
-    result.prefix_chain = prefix_chain(program);
+    if (keyed) result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
     // A solved decision's rectangles are settled: only the moves since it are still checked.
     for (const OwnPlace& place : program.own_places)
@@ -620,12 +620,12 @@ MovementChoice choice_from_value(const Value& value) {
     return choice;
 }
 
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice) {
-    return append(program, choice, false);
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, bool keyed) {
+    return append(program, choice, false, keyed);
 }
 
 std::optional<Program> append_choice_rebuilt(const Program& program, const MovementChoice& choice) {
-    return append(program, choice, true);
+    return append(program, choice, true, true);
 }
 
 std::string program_physics_key(const Program& program) {
