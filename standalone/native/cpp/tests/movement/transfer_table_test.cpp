@@ -170,6 +170,37 @@ TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
     EXPECT_GT(off_edges, 10u);
 }
 
+TEST(TransferTableTests, AnEndingNoCeilingSpotGetsToIsNotWorkedOut) {
+    // A long floor with a low ceiling over its X- end only; past its X+ end a lower top with higher ones behind it. A jump
+    // from the floor's X+ end blips there, one that hits the ceiling can't.
+    const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 40, 12, 10],
+        "initial": {"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "floor", "goalBlock": "low", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "floor", "boxes": [[0, 1, 0, 20, 2, 2]]}, {"id": "lid", "boxes": [[0, 4.5, 0, 1, 5.5, 2]]},
+                   {"id": "low", "boxes": [[20, 0, 0, 22, 1.5, 2]]}, {"id": "a", "boxes": [[22, 0, 0, 23, 1.7, 0.6]]},
+                   {"id": "b", "boxes": [[22, 0, 0.6, 23, 1.85, 1.3]]}, {"id": "c", "boxes": [[22, 0, 1.3, 23, 2, 2]]}]})"));
+    const SceneGeometry& geometry = scene_geometry(s);
+    std::map<StartKind, std::size_t> pairs, blips;  // blips past the X+ end looked at and given, by start
+    std::size_t looked_at = 0;
+    const TransferReach reach{[](bool, const HeldRegions&) { return true; },
+                              [&](bool, const HeldRegions& held) {
+                                  looked_at += std::count_if(held.begin(), held.end(), [](const auto& h) { return h.second[0] > 19; }) > 1;
+                                  for (const auto& [i, a] : held)
+                                      for (const auto& [j, b] : held)
+                                          if (i < j && apart(a, b) > .7 * static_cast<double>(j - i)) return false;
+                                  return true;
+                              }};
+    transfer_table(s, geometry, geometry.launch_on("floor"), reach, [&](const AirborneStart& start) {
+        pairs[start.kind] += std::exchange(looked_at, 0);
+        for (const FlightEnding& e : start.endings) blips[start.kind] += e.kind == EndingKind::blip && e.via == "low";
+    });
+    EXPECT_GT(blips[StartKind::jump], 0u);
+    EXPECT_GT(pairs[StartKind::jump], 0u);
+    ASSERT_TRUE(blips.count(StartKind::ceiling));
+    EXPECT_EQ(blips[StartKind::ceiling], 0u);
+    EXPECT_EQ(pairs[StartKind::ceiling], 0u);
+}
+
 TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingThere) {
     const Scene s = course();
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};

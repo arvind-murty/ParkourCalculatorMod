@@ -160,10 +160,11 @@ private:
     std::optional<AirborneStart> airborne(const StartOutline& outline) {
         if (outline.landings.empty()) return std::nullopt;
         std::vector<JudgedVariant> variants = start_variants(outline);
-        const Reach& reach = outline.kind == StartKind::walk_off ? walks_ : jumps_;
+        Reach reach = outline.kind == StartKind::walk_off ? walks_ : jumps_;
         keep_in_reach(variants, reach);
         if (variants.empty()) return std::nullopt;
         const std::vector<HeldRegions> held = held_by(variants);
+        reach.starts = &held;
         AirborneStart start{outline.kind, std::nullopt, {}, {}, outline.hit, outline.vertical};
         if (outline.via) start.via = outline.via->name;
         for (const auto& [face, landed] : outline.landings) {

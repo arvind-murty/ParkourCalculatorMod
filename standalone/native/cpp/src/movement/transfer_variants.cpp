@@ -66,6 +66,12 @@ Rows outside_in(const Edge& edge, const Region& box, std::int64_t state, const s
 
 }  // namespace
 
+bool Reach::from_launch(const HeldRegions& held) const {
+    if (!limits) return true;
+    const auto gets_there = [&](const HeldRegions& start) { return hold_together(start, held) && all_along(start, held); };
+    return limits->from_launch(jumping, held) && (!starts || std::any_of(starts->begin(), starts->end(), gets_there));
+}
+
 bool Reach::all_along(const HeldRegions& a, const HeldRegions& b) const {
     return !limits || limits->all_along(jumping, held_by_both(a, b));
 }

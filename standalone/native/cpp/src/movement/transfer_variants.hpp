@@ -28,7 +28,10 @@ struct JudgedVariant : TransferVariant {
 struct Reach {
     const TransferReach* limits = nullptr;
     bool jumping = true;
-    bool from_launch(const HeldRegions& held) const { return !limits || limits->from_launch(jumping, held); }
+    // An ending's: what each variant of its start holds. A start under a small ceiling gets to little of what is in reach
+    // of a big launch face, so an ending none of them gets to is out before it is worked out.
+    const std::vector<HeldRegions>* starts = nullptr;
+    bool from_launch(const HeldRegions& held) const;
     bool all_along(const HeldRegions& a, const HeldRegions& b) const;
 };
 
