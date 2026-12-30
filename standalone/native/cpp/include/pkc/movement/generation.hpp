@@ -51,8 +51,8 @@ struct GenerationContext {
     std::optional<std::string> deferred_side;  // SearchNotes::deferred_side of the decision
     std::optional<std::int64_t> frame_id;  // the expanding frame's
     InteractionGate* gate = nullptr;  // null: no reachability gate, for a context with any_start only
-    // The moves are wanted from anywhere on the launch at any speed, so there is no reach to judge them by: the backward
-    // search, and tests. Without a gate and without this, generation throws.
+    // The moves are wanted from anywhere on the launch at any speed, so there is no reach to judge them by: tests (the
+    // backward search has choices_from_anywhere). Without a gate and without this, generation throws.
     bool any_start = false;
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once
@@ -79,9 +79,9 @@ const SceneGeometry& context_geometry(const GenerationContext& context);
 // start point. None when the player does not stand on `face`, or starts in none of its rectangles.
 std::optional<Region> last_held_rectangle(const GenerationContext& context, const Face& face);
 
-// Whether a move's row holds the player on a face's rectangle: a contact's, a case's landing's or its position after's. A
-// corner's tangent rows share the underside's name but hold no rectangle.
-bool holds_rectangle(const Profile& profile, const ConstraintRow& row);
+// Whether a row of a move with `cases` holds the player on a face's rectangle: a contact's, a case's landing's or its
+// position after's. A corner's tangent rows share the underside's name but hold no rectangle.
+bool holds_rectangle(const std::vector<CaseEvent>& cases, const ConstraintRow& row);
 // A move's rows split into its rectangles (holds_rectangle), by state from its start, and every other row, and the summed
 // area of its rectangles.
 struct RectangleSplit {
@@ -106,5 +106,14 @@ std::vector<bool> duplicate_moves(const GenerationContext& context, bool jumping
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context` that it asks for (`wanted`), in
 // generation order. A context checkBudget that throws stops it. Throws without a gate unless the context says any_start.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
+
+// Every move off `launch`, at rest on it, from anywhere on it at any speed up to `fastest`, for the backward search: what
+// the open generators give in each of its rectangles, standing there and after a run tick, but moves that differ in
+// nothing but their rectangles are one, held to the box around them, and a step, slab boost, blip or blip up is one per edge
+// it goes over, a walk-off, level step or step over one per edge it leaves by
+// (docs/design/BACKWARD_SEARCH.md#places-and-moves). Only rectangles a player gets between in time count, from the launch
+// on, at the most they can move on ordinary ground. `check` is asked all along and may throw to stop.
+std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Launch& launch, double fastest,
+                                                  const std::function<void()>& check);
 
 }  // namespace pkc

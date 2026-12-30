@@ -13,8 +13,8 @@ solver's own.
 - Search: a depth-first search over decision nodes along a guide plan of automatically found
   [encounter groups](design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups); each frame examines its whole queue,
   then chooses by ticks and objective ([execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
-- A second search, `pkc_solve --search backward`: rows of moves from the goal back to the start, by the fewest ticks they
-  could have ([backward search](design/BACKWARD_SEARCH.md)). Never both in one run.
+- A second search, `pkc_solve --search backward`: rows of moves from the goal back to the player's start, one total of ticks
+  after another ([backward search](design/BACKWARD_SEARCH.md)). Never both in one run.
 - Generation: every move is one choice from the ground to its landing, taken from its launch's
   [transfer table](design/OBSTACLE_RELEVANCE.md#selected-shared-interface); each rectangle and edge it can use is its
   own program. Programs with the same inputs and landing are siblings, whatever they launched from: they are solved
@@ -34,7 +34,8 @@ solver's own.
 - Output: a solve report ([results and debugging](RESULTS_AND_DEBUGGING.md)), checkpoints for resume
   ([checkpoint storage](CHECKPOINT_STORAGE.md)) and, with `--records`, the per-candidate
   [search records](design/SEARCH_RECORDS.md).
-- Cases: the Real11 cases under `cases/real11/` ([Real11 guide](REAL11_GUIDE.md)).
+- Cases: the Real11 cases under `cases/real11/` ([Real11 guide](REAL11_GUIDE.md)), and two
+  stretches of the full Linkcraft II map ([Linkcraft II cases](../cases/linkcraft2/README.md)).
 
 ## Active work
 

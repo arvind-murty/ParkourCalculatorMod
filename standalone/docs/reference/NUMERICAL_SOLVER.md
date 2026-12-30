@@ -207,6 +207,26 @@ else `tick_solver` (with `workerLaunched` when the polish ran). `frameEnd` recor
 certificates and IPOPT's `worker_finished` verdicts are cached per run under the
 problem fingerprint; a cache hit reports 0 calls and 0 solves.
 
+### Full-strength proof
+
+`prove_full_strength` (`numerics/full_strength_proof.hpp`) says whether a problem can be met with every tick's push at full
+strength, whatever its objective, with the [tick solver](#tick-solver) alone. The [backward search](../design/BACKWARD_SEARCH.md#the-search)
+asks it about a whole route before the [full-strength solve](#frame-end-re-solves), which it still runs when the proof is undecided.
+
+1. Solve the problem without its objective. Infeasible: nothing in this part of the directions, on to the next part.
+   Undecided: the whole answer is `undecided`.
+2. Solve again with each push pulled outward along itself. Without this most ticks stay short that needn't, and many problems
+   end undecided.
+3. No tick more than 1e-5 short: up to 10 more pulls bring the pushes to within 1e-8 of full, and `validate` at their facings
+   decides between `possible`, with that path, and `undecided`. The path is any one, not the best for the objective.
+4. Otherwise split the direction of the tick that is shortest, first into quarters around its push, later into halves. Each
+   part asks for at least the push that its two ends' chord leaves along its middle, which every full push within it has. So
+   the parts together hold every full-strength path. Go on with the deepest part, then the least short one.
+5. No part left: `impossible`, a proof. More than `kFullStrengthParts` parts: `undecided`.
+
+The [sector check](#post-alarm-pipeline) splits the same way, but has no pull, stops after 7 solves and counts a part it
+couldn't decide as impossible. Neither knows the game's small-speed rule, like every problem with threshold 0.
+
 ## Problem format, version 1
 
 Ticks are zero-based. Positions and stored velocities have `n+1` states, and yaw/input arrays have `n` entries. Position at state `t` precedes input `t`; that input produces state `t+1`. `base` is in radians; `yaw` and all facing constraints are in absolute degrees.

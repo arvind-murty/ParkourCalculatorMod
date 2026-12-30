@@ -2,21 +2,25 @@
 #pragma once
 
 #include <array>
+#include <functional>
+#include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/search/backward/limits.hpp"
 #include "pkc/search/backward/moves.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
 
-// A course of named boxes [x0, y0, z0, x1, y1, z1]: from block `start`, whose top is 1, to block `goal`. The player begins
-// at (at[0], at[1]) on `start` with `speed` in x and z.
-inline Scene course(const std::vector<std::pair<std::string, std::array<double, 6>>>& blocks, std::array<double, 2> at = {0., 0.},
-                    std::array<double, 2> speed = {0., 0.}) {
+// The request of a course of named boxes [x0, y0, z0, x1, y1, z1]: from block `start`, whose top is 1, to block `goal`. The
+// player begins at (at[0], at[1]) on `start` with `speed` in x and z.
+inline Value course_request(const std::vector<std::pair<std::string, std::array<double, 6>>>& blocks, std::array<double, 2> at = {0., 0.},
+                            std::array<double, 2> speed = {0., 0.}) {
     Named named;
     for (const auto& [id, box] : blocks) {
         Array corners;
@@ -26,13 +30,34 @@ inline Scene course(const std::vector<std::pair<std::string, std::array<double, 
     Object request = fields(boxes_request(array({real(at[0]), real(1.), real(at[1])}),
                                           array({real(speed[0]), real(-0.0784000015258789), real(speed[1])}), -90, named));
     put(request, "geometryBounds", json("[-20, -32, -20, 40, 12, 20]"));
-    return prepare_scene(object(request));
+    return object(request);
+}
+
+inline Scene course(const std::vector<std::pair<std::string, std::array<double, 6>>>& blocks, std::array<double, 2> at = {0., 0.},
+                    std::array<double, 2> speed = {0., 0.}) {
+    return prepare_scene(course_request(blocks, at, speed));
 }
 
 // From `start` to `goal` over a step: `high` is half a block taller than `low` and flush with it. A flight that meets a
 // corner of `high` keeps its height over `low`: a corner blip, which ends on a pretend face.
 inline Scene stairs() {
     return course({{"start", {-2, 0, -2, 2, 1, 2}}, {"low", {4, 0, -2, 5, 1, 2}}, {"high", {5, 0, -2, 7, 1.5, 2}}, {"goal", {9, 0, -2, 11, 1.5, 2}}});
+}
+
+// Every place a player can get to and every move between them. The search itself only lists what a route within its limit may
+// need.
+inline backward::PlaceMoves every_move(const Scene& scene, const std::vector<std::string>& anchors, const std::function<void()>& check = [] {}) {
+    const backward::PlaceMap map(scene, anchors.front(), anchors.back(), check);
+    backward::MoveLister lister(scene, anchors, map, check);
+    for (std::size_t place = 0; place < lister.all().places.size(); ++place) lister.list(static_cast<int>(place));
+    return lister.take();
+}
+
+// moves_that_hit_alone of a search that knows no answer of another.
+inline std::set<int> hitting_alone(const Scene& scene, const backward::PlaceMoves& all, const std::vector<int>& moves, backward::ListSolver& solver,
+                                   const std::function<void()>& check = [] {}) {
+    backward::TriedAlone tried;
+    return backward::moves_that_hit_alone(scene, all, moves, solver, check, tried);
 }
 
 // The place that is face `name`.

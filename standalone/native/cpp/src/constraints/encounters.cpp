@@ -106,12 +106,27 @@ struct Piece {
     std::array<bool, 2> closed{};    // a side face's: whether its lower and upper height edges are closed
 };
 
+// Whether tick `tick` of the path walks past the ends of an X face (walks_past): all of it at the feet's height is low, and
+// nothing hides the rest of it.
+bool walks_past_end(const ConstraintVariants& owner, const Face& face, std::int64_t tick) {
+    const auto& path = owner.inputs().reference;
+    const auto t = static_cast<std::size_t>(tick);
+    if (!path || t + 1 >= path->size() || t >= owner.inputs().envelopes.states.size()) return false;
+    const double feet = owner.inputs().envelopes.states[t].y[0];
+    double top = -kInf;
+    for (std::size_t k = 0; k < face.cover.size(); ++k)
+        if (at_height(face, k, feet, feet)) top = std::max(top, face.closed.at(k)[2] ? kInf : side_extent(face, k)[1]);
+    return walks_past(owner.geometry(), owner.profile(), tick, feet, top, (*path)[t], (*path)[t + 1]);
+}
+
 // The states at which tick `tick`'s move at `phase` is held to a side of `face` bounded on `axis`: phase_states, or for
 // a floor edge, which nobody runs into, where the tick starts in front of it and where it ends past its end. That is
-// a Z face's corner whichever way the edge faces (user, 2026-12-27).
-std::vector<std::int64_t> held_states(const Face& face, std::int64_t tick, MovementPhase phase, Axis axis) {
-    if (!face.floor_edge) return phase_states(tick, phase, axis);
-    return {static_cast<int>(axis) == face.axis ? tick : tick + 1};
+// a Z face's corner whichever way the edge faces (user, 2026-12-27). So is an X face's that the tick walks past.
+std::vector<std::int64_t> held_states(const ConstraintVariants& owner, const Face& face, std::int64_t tick,
+                                      MovementPhase phase, Axis axis) {
+    if (face.floor_edge) return {static_cast<int>(axis) == face.axis ? tick : tick + 1};
+    if (face.axis == 0 && axis == Axis::z && walks_past_end(owner, face, tick)) return {tick + 1};
+    return phase_states(tick, phase, axis);
 }
 
 std::vector<Piece> pieces_of(const Face& face) {
@@ -345,7 +360,7 @@ std::optional<Rehit> rehit_of(const ConstraintVariants& owner, const Face& face,
         const double u = position[bound.axis == Axis::x ? 0 : 2];
         if (static_cast<double>(bound.direction) * (u - bound.plane) > kEdgeTolerance) continue;  // beyond the edge
         const std::optional<std::int64_t> held = last_held(owner, face.name, bound);
-        const std::vector<std::int64_t> states = held_states(face, hit, along, bound.axis);
+        const std::vector<std::int64_t> states = held_states(owner, face, hit, along, bound.axis);
         const std::int64_t reads = *std::min_element(states.begin(), states.end());
         if (held && *held < reads && (!out || *held > out->held)) out = Rehit{t.face, bound, *held, reads};
     }
@@ -531,6 +546,34 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
     std::vector<std::pair<std::int64_t, std::int64_t>> out;
     for (std::size_t i = 0; i + 1 < sorted.size(); ++i) out.emplace_back(sorted[i], sorted[i + 1]);
     return out;
+}
+
+bool low_corner(const VariantProfile& profile, std::int64_t tick, double feet, double top) {
+    const auto input = static_cast<std::size_t>(tick);
+    // On the ground it left again, by no case.
+    return feet < top && top <= feet + kStepHeight && input < profile.grounded.size() && profile.grounded[input] &&
+           std::none_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) { return c.input == tick; }) &&
+           std::any_of(profile.contact_events.begin(), profile.contact_events.end(), [&](const ContactEvent& e) {
+               return e.offset == tick && e.axis == Axis::y && e.direction == -1 && e.role == ContactRole::landing && e.plane == feet;
+           });
+}
+
+const NumBox* no_room_to_step_up(const SceneGeometry& geometry, double feet, double top, const std::array<double, 2>& from,
+                                 const std::array<double, 2>& to) {
+    // The game rises from everywhere the tick passes over at once. An underside over the block itself counts, which the face
+    // table leaves out: it is inside the block's own box.
+    const auto over = [&](const NumBox& b, std::size_t axis, std::size_t at) {
+        return b[axis] < std::max(from[at], to[at]) && std::min(from[at], to[at]) < b[axis + 3];
+    };
+    const auto low = std::find_if(geometry.boxes().begin(), geometry.boxes().end(), [&](const NumBox& b) {
+        return feet <= b[1] && b[1] < top && over(b, 0, 0) && over(b, 2, 1);
+    });
+    return low == geometry.boxes().end() ? nullptr : &*low;
+}
+
+bool walks_past(const SceneGeometry& geometry, const VariantProfile& profile, std::int64_t tick, double feet, double top,
+                const std::array<double, 2>& from, const std::array<double, 2>& to) {
+    return low_corner(profile, tick, feet, top) && !no_room_to_step_up(geometry, feet, top, from, to);
 }
 
 VariantProfile variant_profile(const Profile& profile) {
@@ -753,7 +796,9 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             owner.metric("phaseChecks");
             const std::int64_t at_phase = 3 * tick + p;
             const PhaseBoxes& boxes = envelopes.phases.at(tick);
-            const SpaceBox& bounds = phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
+            const SpaceBox& moved = phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
+            // A floor edge is met where the tick starts, as floor is needed there (missing_floor), not where it moves to.
+            const SpaceBox bounds = face.floor_edge ? SpaceBox{boxes.y.x, moved.y, boxes.y.z} : moved;
             const auto [y_lo, y_hi] = range_of(bounds, ConstraintMode::y);
             const auto at_height = active(face, pieces, phase, y_lo, y_hi);
             if (at_height.empty()) scanned.push_back({at_phase, false, false, false});
@@ -782,7 +827,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 reach.rect = face.axis == 0   ? Rect{b[1], b[2], b[4], b[5]}
                              : face.axis == 1 ? Rect{b[0], b[2], b[3], b[5]}
                                               : Rect{b[0], b[1], b[3], b[4]};
-                queries.push_back(region_query(tick, phase, reach.box));
+                queries.push_back(region_query(tick, face.floor_edge ? MovementPhase::y : phase, reach.box));
                 reachable.push_back(std::move(reach));
             }
             const std::vector<ReachVerdict> checks = interaction_reachability_many(envelopes, queries);
@@ -799,8 +844,10 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 owner.metric("excludedPhases");
                 continue;
             }
-            const auto states_x = held_states(face, tick, phase, Axis::x),
-                       states_z = held_states(face, tick, phase, Axis::z);
+            // Beside a floor edge's end counts where the tick starts too; only a corner's row there is one tick on.
+            const std::vector<std::int64_t> start{tick};
+            const auto states_x = face.floor_edge ? start : held_states(owner, face, tick, phase, Axis::x),
+                       states_z = face.floor_edge ? start : held_states(owner, face, tick, phase, Axis::z);
             std::vector<std::pair<std::int64_t, std::vector<ConstraintRow>>> faces;
             std::vector<Rect> reachable_cover;
             for (const auto& r : reachable) reachable_cover.push_back(r.rect);
@@ -893,7 +940,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     // A top or underside's ways off it, as the walk-off leaves its launch face.
     if (face.axis == 1) {
         std::vector<std::int64_t> leave;
-        for (const FaceSide& way : ways_off(face)) leave.push_back(index(encounter_side(way)));
+        for (const FaceSide& way : face.ways) leave.push_back(index(encounter_side(way)));
         result.leave_sides = std::move(leave);
     }
     result.sides = sides;
@@ -1054,7 +1101,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
     auto corner_rows = [&](std::int64_t side, std::int64_t tick, MovementPhase move) {
         std::vector<ConstraintRow> rows;
         for (const SideBound& bound : side_at(item, side).bounds) {
-            const auto states = held_states(hit_face, tick, move, bound.axis);
+            const auto states = held_states(owner, hit_face, tick, move, bound.axis);
             rows.push_back(owner.face_row(bound, *std::min_element(states.begin(), states.end()), face));
         }
         return canonical_rows(rows);
@@ -1100,8 +1147,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         for (std::int64_t s = rehit->held + 1; s <= rehit->reads; ++s)
             rows.push_back(owner.face_row(rehit->bound, s, face));
         const MovementPhase along = hit_face.axis == 0 ? MovementPhase::x : MovementPhase::z;
-        const std::vector<std::int64_t> lag = held_states(hit_face, 0, along, rehit->bound.axis);
-        const std::int64_t offset = *std::min_element(lag.begin(), lag.end());
+        const std::int64_t offset = rehit->reads - *item.hit_tick;
         const std::int64_t p = hit_face.axis == 0 ? 1 : 2;
         Spans spans;
         for (std::size_t s = 0; s < item.sides->size(); ++s) {

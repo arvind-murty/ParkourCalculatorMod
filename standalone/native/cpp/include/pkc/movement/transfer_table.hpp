@@ -19,8 +19,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -146,5 +148,25 @@ struct TransferTable {
 // Every transfer from `launch` with its feet. Ceiling and grind starts only when the scene allows ceiling hits;
 // walk-offs onto faces other than a supported launch's own (a pretend face's player falls onto the face under it).
 TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, const Launch& launch);
+
+// The region a move's rows hold the player in at each state (held_regions, movement/cases).
+using HeldRegions = std::vector<std::pair<std::int64_t, Region>>;
+// The state of a transfer's launch rectangle: the tick before its first input.
+inline constexpr std::int64_t kBeforeStart = -1;
+
+// What is in reach when the player may start anywhere on the launch face, asked before a variant's rows are written: a
+// large face has millions of variants and few in reach. `jumping`: whether the transfer's first input jumps. Both may
+// only say no to what is impossible, and to a variant when they do to a part of it.
+struct TransferReach {
+    std::function<bool(bool jumping, const HeldRegions& held)> from_launch;  // each region, from one rectangle of the face
+    std::function<bool(bool jumping, const HeldRegions& held)> all_along;    // each later region from each earlier one
+};
+// The table with only the variants, and pairs of a start's and an ending's, in `reach`. A step onto another top, a slab
+// boost, a blip and a blip up have a variant for each edge of that top, not for each way in and rectangle
+// (entered_by_edge); a walk-off, a level step and a step over have one for each edge they leave by (ways_off_by_edge). Each
+// airborne start goes to `take` when it is done, in the table's order, and the table returned has none, so that no two are
+// held at once.
+TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, const Launch& launch,
+                             const TransferReach& reach, const std::function<void(const AirborneStart&)>& take);
 
 }  // namespace pkc

@@ -22,11 +22,11 @@ whenever it has casadi; without it they fail rather than skip.
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
-| The [backward search](design/BACKWARD_SEARCH.md) | `search/backward/`, on courses of two to four faces (`support/backward.hpp`); as a case's search `search/application_test.cpp` (`BackwardSolveTests`); its report page: `python -B -m unittest tools.tests.test_backward` |
+| The [backward search](design/BACKWARD_SEARCH.md) | `search/backward/`, on courses of two to six faces (`support/backward.hpp`, whose `every_move` lists a whole course): the map of places against the moves (`place_map_test.cpp`), what each limit lists against every route within it (`limits_test.cpp`), the ticks found on the way to a goal against searches to each face alone (`search_test.cpp`); as a case's search `search/application_test.cpp` (`BackwardSolveTests`); on whole courses `integration/backward_courses_test.cpp`, and [many more](#many-courses) after a change to what it lists, repairs, rules out or skips; its report page: `python -B -m unittest tools.tests.test_backward` |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Unplanned contacts: the replay or the take-off check finds a contact the program does not plan and the repair tree avoids it | `search/application_test.cpp` (`UnplannedContactTests`); the take-off check: `search/repair_test.cpp` (`TakeoffCeilingTests`); a take-off's repair ways and the sort toward a case's position after: `constraints/encounters_test.cpp` (`EncounterTests`); grounded moves held over their top, so no unplanned walk-off: `movement/generation_test.cpp` (`GroundedStateTests`) |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
-| The transfer table and generation from the ground: every generated move's entry and rows, the stored ticks against the approach (a ceiling hit's, grind's and cancel's against its own trace), a whole land ending for every start kind, each side tag against the helpers that write its way in, every move's kind 1 and kind 2 judgements against the helpers (`EveryMovesJudgementsAreItsHelpersCombined`); each whole ceiling hit, grind and cancel equal to its start then its ending built apart, and every choice from the ground grounded within its approach | `movement/transfer_table_test.cpp` (`TransferTableTests`), `movement/cases_test.cpp` (`SideVariantTests`), `movement/generation_test.cpp` (`GenerationTests.EachWholeMoveIsItsStartThenItsEnding`, `GenerationTests.EveryChoiceFromTheGroundEndsGroundedWithinItsApproach`) |
+| The transfer table and generation from the ground: every generated move's entry and rows, the stored ticks against the approach (a ceiling hit's, grind's and cancel's against its own trace), a whole land ending for every start kind, each side tag against the helpers that write its way in, every move's kind 1 and kind 2 judgements against the helpers (`EveryMovesJudgementsAreItsHelpersCombined`); each whole ceiling hit, grind and cancel equal to its start then its ending built apart, and every choice from the ground grounded within its approach; the targets without the rows equal to the table's | `movement/transfer_table_test.cpp` (`TransferTableTests`), `movement/transfer_targets_test.cpp`, `movement/cases_test.cpp` (`SideVariantTests`), `movement/generation_test.cpp` (`GenerationTests.EachWholeMoveIsItsStartThenItsEnding`, `GenerationTests.EveryChoiceFromTheGroundEndsGroundedWithinItsApproach`) |
 | Full acceptance | `search/ordered_route_test.cpp` |
 | Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
@@ -37,9 +37,39 @@ whenever it has casadi; without it they fail rather than skip.
 | Debug events | `tools/solve_test.cpp` (`DebugEventsOnlyAddRecords`), `search/repair_test.cpp` (`DebugEventsDescribeTheTreeAndChangeNothing`, `AConfirmationThatClipsAFaceOpensItsNode`), `constraints/encounters_test.cpp` (`TheEncounterDebugEventListsItsOptions`); the reader: `python -B -m unittest tools.tests.test_debug` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` |
 
-The numerics tests (`numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`, `worker_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling. Reuse these instead of creating a second acceptance oracle.
+The numerics tests (`numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, `full_strength_proof_test.cpp`, real-worker `solver_test.cpp`, `worker_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling. Reuse these instead of creating a second acceptance oracle.
 
 Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; interrupted generation and screens resume without losing a choice.
+
+## Many courses
+
+`build/native/cpp/tests/pkc_backward_courses` runs the [backward search](design/BACKWARD_SEARCH.md) on whole courses, one line a
+course, and exits with 1 when one is wrong. A change to what the search lists, repairs, rules out or skips can lose a route
+without failing a unit test: run a set after it.
+
+| Set | Processor time | When |
+| --- | --- | --- |
+| `BackwardCoursesTests` in the suite | about 10 seconds | with the suite |
+| `pkc_backward_courses quick` | about a minute | after such a change |
+| `pkc_backward_courses full` | 10 to 20 minutes | before such a change is merged or pushed |
+
+A set runs all four checks, which can also be run alone on any course (`pkc_backward_courses` without arguments prints how):
+
+| Check | What it compares | What it can't see |
+| --- | --- | --- |
+| `played` | The search with a player who presses random keys, through the solver's own simulation (`support/random_player.hpp`). A play faster than the search's route is a route the search lost | Courses too long for random keys |
+| `plain` | The search with itself without solving to faces on the way, and remembering of each failure only the very list that failed | What both leave out: a move never listed, a path the repair drops |
+| `repair` | The repair with clear paths found from random other ones: a list that has one can't always hit, and past every hit one of the ways offered has to fit it (`ListRepair::observe_ways`), even when another way gives an answer | Anything outside the repair, and corners as rare as those `search/backward/list_repair_test.cpp` builds |
+| `ticks` | Nothing: the ticks as `pkc_solve` finds them, real full strength and final replay included. For comparing two versions line by line, and with the [ticks known from elsewhere](../cases/linkcraft2/README.md) | |
+
+- **Limits count solves, never seconds,** so a busy machine changes how long a run takes and not what it says. A course that
+  ends `out of solves` says nothing; one that begins or stops doing so shows a change in cost.
+- **Random courses** (`support/random_courses.hpp`) are named by their seed, and a seed's course never changes. From 100000 on
+  they have ceilings.
+- **`plain` and `played` put a relaxed solve in place of the one at full strength,** and `plain` gives it less push on every
+  fifth seed so that some whole routes fail.
+- **Speed:** compare instructions (`/usr/bin/time -l`), which repeat to 0.1%, not seconds. IPOPT runs in a process of its own
+  and isn't counted.
 
 ## Writing tests
 

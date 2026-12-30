@@ -58,6 +58,149 @@ std::vector<std::vector<ConstraintRow>> rows_of(const std::vector<TransferVarian
     return out;
 }
 
+TEST(TransferTableTests, ATableWithinReachIsThePlainOneLessWhatIsOut) {
+    // Every pair of a start's and an ending's variant, then every ground move's variants, in order. Those that go onto a top or
+    // off the launch by an edge apart: within a reach they are one per edge.
+    struct Move {
+        bool jumping;
+        std::string text;
+        HeldRegions start, ending;     // the start's with its launch rectangle
+        std::string edges;             // the lines it goes onto a top over; empty: none
+        std::vector<std::string> off;  // the lines its way off the launch is held by: by edge, the edge's own first
+        bool by_edge() const { return !edges.empty() || !off.empty(); }
+    };
+    const auto text_of_row = [](const ConstraintRow& r) {
+        return std::string(r.mode == ConstraintMode::x ? "x" : "z") + (r.cmp == Comparison::less_equal ? "<=" : ">=") + std::to_string(r.rhs) + ";";
+    };
+    const auto line_of = [&](const TransferVariant& v) { return text_of_row(v.rows.at(v.crossing_begin)); };
+    const auto lines_off = [&](const TransferVariant& v) {
+        std::vector<std::string> out;
+        for (const ConstraintRow& r : v.rows)
+            if (r.name && r.name->rfind("walk_off:", 0) == 0) out.push_back(text_of_row(r));
+        return out;
+    };
+    const auto held_of = [](const TransferVariant& v) {
+        HeldRegions out = held_regions(v.rows);
+        if (v.launch) out.push_back({kBeforeStart, *v.launch});
+        return out;
+    };
+    const auto text_of = [](int kind, const std::string& via, const Launch& target, std::int64_t airtime, const Trace& trace) {
+        return std::to_string(kind) + " " + via + " > " + target.face + " " + std::to_string(target.feet) + " in " +
+               std::to_string(airtime) + "/" + std::to_string(trace.ticks);
+    };
+    const auto add_start = [&](std::vector<Move>& out, const AirborneStart& s) {
+        for (const FlightEnding& e : s.endings)
+            for (const EndingVariant& v : e.variants)
+                for (const auto& [group, list] : {std::pair{"f", &v.forward}, {"s", &v.side}, {"b", &v.backward}})
+                    for (const std::size_t i : *list) {
+                        const std::vector<std::string> off = lines_off(s.variants.at(i));
+                        // A way off that crosses several edges may be in another group than one of them.
+                        out.push_back({s.kind != StartKind::walk_off,
+                                       text_of(static_cast<int>(s.kind), s.via.value_or("-") + (off.empty() ? group : ""), e.target, e.airtime, *e.trace),
+                                       held_of(s.variants.at(i)), held_of(v),
+                                       (s.kind == StartKind::slab_boost ? line_of(s.variants.at(i)) : "") +
+                                           (e.kind == EndingKind::blip || e.kind == EndingKind::blip_up ? line_of(v) : ""),
+                                       off});
+                    }
+    };
+    const auto add_ground = [&](std::vector<Move>& out, const TransferTable& table) {
+        std::vector<GroundMove> ground = table.ground;
+        if (table.run_step) ground.push_back(*table.run_step);  // over a notch of the launch: by rectangles
+        for (const GroundMove& g : ground)
+            for (const TransferVariant& v : g.variants)
+                out.push_back({g.kind == GroundKind::slab_boost,
+                               "ground " + text_of(static_cast<int>(g.kind), "", g.target, g.airtime, *g.trace), held_of(v), {},
+                               table.run_step && g.target == table.run_step->target ? "" : line_of(v), lines_off(v)});
+    };
+    const Scene s = course();
+    const SceneGeometry& geometry = scene_geometry(s);
+    std::size_t kept = 0, left_out = 0, over_edges = 0, off_edges = 0;
+    for (const Launch& launch : {geometry.launch_on("start"), geometry.launch_on("ledge"), Launch{"start", 2.2, false}})
+        for (const double furthest : {100., 5., 2.}) {
+            // Nothing past an x, and no two states farther apart than so much a tick, less when walking.
+            const TransferReach reach{
+                [&](bool jumping, const HeldRegions& held) {
+                    return std::all_of(held.begin(), held.end(), [&](const auto& h) { return h.second[0] < furthest - !jumping; });
+                },
+                [&](bool jumping, const HeldRegions& held) {
+                    for (const auto& [i, a] : held)
+                        for (const auto& [j, b] : held)
+                            if (i < j && apart(a, b) > (jumping ? .05 : .02) * furthest * static_cast<double>(j - i)) return false;
+                    return true;
+                }};
+            std::vector<Move> all, within;
+            const TransferTable plain = transfer_table(s, geometry, launch);
+            for (const AirborneStart& start : plain.starts) add_start(all, start);
+            add_ground(all, plain);
+            const TransferTable table =
+                transfer_table(s, geometry, launch, reach, [&](const AirborneStart& start) { add_start(within, start); });
+            EXPECT_TRUE(table.starts.empty());
+            EXPECT_EQ(!plain.run_tick, !table.run_tick);
+            add_ground(within, table);
+            std::vector<Move> expected;
+            std::set<std::pair<std::string, std::string>> over;  // what goes over which edges
+            for (const Move& m : all) {
+                if (!m.edges.empty() && m.off.empty()) over.insert({m.text, m.edges});
+                for (const std::string& line : m.off) over.insert({m.text, line + m.edges});
+            }
+            for (const Move& m : within)
+                if (m.by_edge()) {
+                    const std::string edges = (m.off.empty() ? "" : m.off.front()) + m.edges;
+                    ++over_edges, off_edges += !m.off.empty();
+                    EXPECT_TRUE(over.count({m.text, edges})) << m.text << " over " << edges;
+                }
+            for (const Move& m : all) {
+                if (!reach.from_launch(m.jumping, m.start) || !reach.from_launch(m.jumping, m.ending) ||
+                    !reach.all_along(m.jumping, held_by_both(m.start, m.ending)))
+                    continue;
+                if (!m.by_edge()) expected.push_back(m);
+            }
+            within.erase(std::remove_if(within.begin(), within.end(), [](const Move& m) { return m.by_edge(); }), within.end());
+            all.erase(std::remove_if(all.begin(), all.end(), [](const Move& m) { return m.by_edge(); }), all.end());
+            ASSERT_EQ(expected.size(), within.size());
+            for (std::size_t i = 0; i < within.size(); ++i) {
+                EXPECT_EQ(expected[i].text, within[i].text);
+                EXPECT_TRUE(expected[i].start == within[i].start && expected[i].ending == within[i].ending) << within[i].text;
+            }
+            kept += within.size(), left_out += all.size() - within.size();
+        }
+    EXPECT_GT(kept, 50u);
+    EXPECT_GT(left_out, 50u);
+    EXPECT_GT(over_edges, 10u);
+    EXPECT_GT(off_edges, 10u);
+}
+
+TEST(TransferTableTests, AnEndingNoCeilingSpotGetsToIsNotWorkedOut) {
+    // A long floor with a low ceiling over its X- end only; past its X+ end a lower top with higher ones behind it. A jump
+    // from the floor's X+ end blips there, one that hits the ceiling can't.
+    const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 40, 12, 10],
+        "initial": {"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "floor", "goalBlock": "low", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "floor", "boxes": [[0, 1, 0, 20, 2, 2]]}, {"id": "lid", "boxes": [[0, 4.5, 0, 1, 5.5, 2]]},
+                   {"id": "low", "boxes": [[20, 0, 0, 22, 1.5, 2]]}, {"id": "a", "boxes": [[22, 0, 0, 23, 1.7, 0.6]]},
+                   {"id": "b", "boxes": [[22, 0, 0.6, 23, 1.85, 1.3]]}, {"id": "c", "boxes": [[22, 0, 1.3, 23, 2, 2]]}]})"));
+    const SceneGeometry& geometry = scene_geometry(s);
+    std::map<StartKind, std::size_t> pairs, blips;  // blips past the X+ end looked at and given, by start
+    std::size_t looked_at = 0;
+    const TransferReach reach{[](bool, const HeldRegions&) { return true; },
+                              [&](bool, const HeldRegions& held) {
+                                  looked_at += std::count_if(held.begin(), held.end(), [](const auto& h) { return h.second[0] > 19; }) > 1;
+                                  for (const auto& [i, a] : held)
+                                      for (const auto& [j, b] : held)
+                                          if (i < j && apart(a, b) > .7 * static_cast<double>(j - i)) return false;
+                                  return true;
+                              }};
+    transfer_table(s, geometry, geometry.launch_on("floor"), reach, [&](const AirborneStart& start) {
+        pairs[start.kind] += std::exchange(looked_at, 0);
+        for (const FlightEnding& e : start.endings) blips[start.kind] += e.kind == EndingKind::blip && e.via == "low";
+    });
+    EXPECT_GT(blips[StartKind::jump], 0u);
+    EXPECT_GT(pairs[StartKind::jump], 0u);
+    ASSERT_TRUE(blips.count(StartKind::ceiling));
+    EXPECT_EQ(blips[StartKind::ceiling], 0u);
+    EXPECT_EQ(pairs[StartKind::ceiling], 0u);
+}
+
 TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingThere) {
     const Scene s = course();
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};

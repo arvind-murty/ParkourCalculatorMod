@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/validation/numerical.hpp"
+#include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
@@ -71,6 +72,9 @@ TEST(EnvelopeTests, SteppingTicksMoveAtTheirCasesStoppingHeight) {
     };
     const std::vector<Case> cases{
         {"normal_step", {1., 1., 1.5, 1.5}, "null", "", 1.5},
+        // Without a rise the feet drop off the edge first, below the top whose side they meet.
+        {"normal_step", {1., 1., 1., 1.}, "null", "", 1. - kRestFall},
+        {"step_over", {1., 1., 1., 1.}, "null", R"(, "higherHeight": 0.9375)", 1. - kRestFall},
         {"slab_boost", {1., 1., 1.5, 1.5}, "0.375", "", 1.5},
         {"blip", {2., 1.25, 1.5, 1.5}, "null", R"(, "lowerHeight": 1.0, "higherHeight": 1.5)", 1.},
         {"blip_up", {2., 1.25, 1.25, 1.25}, "null", R"(, "lowerHeight": 1.0, "higherHeight": 1.125)", 1.},

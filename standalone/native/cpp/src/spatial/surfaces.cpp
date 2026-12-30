@@ -508,6 +508,7 @@ void SceneGeometry::build_missing_floor() {
             part.closed.assign(part.cover.size(), {});
             for (Edge& e : pkc::edges(part))
                 if (!outer(e)) part.edges.push_back(std::move(e));
+            part.ways = ways_off(part);
             missing.tops.push_back(std::move(part));
         }
         if (missing.edges.empty()) continue;
@@ -624,6 +625,7 @@ void SceneGeometry::build_properties() {
                     e.sides = along(direction(e.axis, e.sign), e);
                     e.walls = along(direction(e.axis, -e.sign), e);
                 }
+                f.ways = ways_off(f);
             }
 }
 

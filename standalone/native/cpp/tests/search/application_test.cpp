@@ -170,6 +170,9 @@ TEST(BackwardSolveTests, TheOptionPicksTheSearch) {
     EXPECT_TRUE(is(key(key(moves.back(), "to"), "face"), "goal"));
     EXPECT_GT(number(key(key(result, "work"), "solverCalls")), 0);
     EXPECT_GT(number(key(key(result, "work"), "frameEnds")), 0);
+    // The full-strength proof has the answer here, so IPOPT isn't asked.
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(result, "work"), "frameEndIpoptCalls")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(result, "work"), "workerLaunches")));
     // The forward search is the default, says nothing of the other one, and is no faster here.
     const Value forward = key(to_value(solve_case(backward_fixture(), [] {
         SolveCaseOptions options;
@@ -192,8 +195,10 @@ TEST(BackwardSolveTests, TheFirstJumpComesOnAnInputTheCaseAllows) {
 }
 
 TEST(BackwardSolveTests, AStoppedRunReportsWhatItHad) {
-    // Out of solver calls, out of time and cancelled: no route, and never the other search instead.
-    const auto stopped = [](const Object& settings, const std::function<bool()>& cancelled, const char* status, const char* termination) {
+    // Out of solver calls, out of time and cancelled: no route, and never the other search instead. Listing the moves takes no
+    // solver calls, but stops for the other two.
+    const auto stopped = [](const Object& settings, const std::function<bool()>& cancelled, const char* status, const char* termination,
+                            bool listed) {
         SolveCaseOptions options = backward_options();
         options.cancelled = cancelled;
         const Value run = to_value(solve_case(backward_fixture({}, settings), options)), result = key(run, "result");
@@ -201,11 +206,11 @@ TEST(BackwardSolveTests, AStoppedRunReportsWhatItHad) {
         EXPECT_TRUE(is(key(result, "termination"), termination));
         EXPECT_TRUE(is_null(key(result, "best")));
         EXPECT_TRUE(items(key(run, "validation")).empty());
-        EXPECT_GT(number(key(key(result, "backwardSearch"), "moves")), 0);
+        EXPECT_EQ(listed, number(key(key(result, "backwardSearch"), "moves")) > 0);
     };
-    stopped({{"max_solver_calls", integer_value(1)}}, {}, "unknown", "numerical_call_limit");
-    stopped({{"seconds", real(1e-9)}}, {}, "unknown", "deadline");
-    stopped({}, [] { return true; }, "cancelled", "cancelled");
+    stopped({{"max_solver_calls", integer_value(1)}}, {}, "unknown", "numerical_call_limit", true);
+    stopped({{"seconds", real(1e-9)}}, {}, "unknown", "deadline", false);
+    stopped({}, [] { return true; }, "cancelled", "cancelled", false);
 }
 
 TEST(BackwardSolveTests, NothingLeftEndsWithoutARoute) {
@@ -1070,20 +1075,41 @@ TEST(UnplannedContactTests, AnUnplannedGrindIsRepaired) {
                     SceneCheckReason::unplanned_step, {0, 0});
 }
 
-// Runs toward +x and +z past the -x, +z corner of a step on the start top: a run's end position is on the start face
-// past the step's +z edge, but its X phase moves at the previous z, inside the step's z span, and steps onto it.
+// A low block on the start top, its -x side at x 1.7 and its +z edge at z 0.5.
+constexpr const char* kLowBlockScene = R"([{"id": "goal", "boxes": [[5, 0, -2, 8, 1, 4]]},
+                                           {"id": "step", "boxes": [[2, 1, -2, 3, 1.4, 0.2]]}])";
+
+// Runs toward +x whose second tick ends over the block: up on it, a step the program does not plan.
 TEST(UnplannedContactTests, AnUnplannedStepOnARunTickIsRepaired) {
     REQUIRE_WORKER();
-    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[5, 0, -2, 8, 1, 4]]},
-                                            {"id": "step", "boxes": [[2, 1, -2, 3, 1.4, 0.2]]}])",
-                                        "[1.2, 1, 0.3]");
+    const Scene scene = unplanned_scene(kLowBlockScene, "[1.2, 1, 0.3]");
     const std::string start = scene_geometry(scene).block_top("start").name;
     const std::int64_t jump = test::generated(scene, {{false, start}, {false, start}}).profile.duration;
     const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
+    Objective ahead;
+    ahead.custom_yaw = -90.;
+    expect_repaired(scene, program, node_solve(scene, program, ahead), block_face(scene, "step", 0, -1),
+                    SceneCheckReason::unplanned_step, {0, jump - 1});
+}
+
+// Runs toward +x and +z past the block's -x, +z corner: a run's X move meets the side at the previous z, inside the
+// block's z span, and its Z move ends past the edge. The player stays on the start top at full speed, so nothing is hit.
+TEST(UnplannedContactTests, AWalkPastALowCornerIsNotRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(kLowBlockScene, "[1.2, 1, 0.3]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
     Objective diagonal;
     diagonal.custom_yaw = -45.;
-    expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "step", 0, -1),
-                    SceneCheckReason::unplanned_step, {0, jump - 1}, &block_face(scene, "step", 2, 1));
+    const ProgramSolve solved = node_solve(scene, program, diagonal);
+    ASSERT_EQ(NodeStatus::feasible, solved.evaluation.status);
+    ASSERT_TRUE(solved.repair_state && solved.repair_state->accepted_result && solved.repair_state->accepted_result->best);
+    EXPECT_TRUE(solved.repair_state->hit_points.empty());
+    const RouteBest& best = *solved.repair_state->accepted_result->best;
+    // The case is there: a tick starts beside the block, short of its edge, and ends past both.
+    const auto& at = best.candidate.positions;
+    EXPECT_TRUE(at[1][0] < 1.7 && at[1][1] < .5 && at[2][0] > 1.7 && at[2][1] > .5);
+    EXPECT_TRUE(replay_witness(scene, best).passed);
 }
 
 // Runs, then a jump toward +x and +z past the slab's -x, +z corner: the jump tick's end position clears the slab's +z
@@ -1289,10 +1315,8 @@ TEST(MissingFloorTests, OnlyWhereAGroundedTickStartsIsFloorNeeded) {
     EXPECT_EQ(std::optional<std::int64_t>(0), there->check.tick);
 }
 
-// The solver's own ways past the notch's edge: stay back holds the start of every grounded tick and no later state; go
-// past at tick k is in front of the edge at state k and past its end at k + 1, a Z face's corner though this is an X edge.
-TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
-    const OnAnL l = on_an_l();
+// The solver's own ways past an edge of the notch, hit at `at` by tick `tick`.
+std::vector<Variant> ways_past(const OnAnL& l, const std::string& edge, std::int64_t tick, std::array<double, 2> at) {
     const auto geometry = std::shared_ptr<const SceneGeometry>(std::shared_ptr<void>(), &scene_geometry(l.scene));
     const Preparation ready = gate_prepare(l.scene, *geometry, l.program, false);
     Model model = analysis_model(ready, compile_coefficients(coefficient_request(ready.route, ready.plan)));
@@ -1303,15 +1327,22 @@ TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
     inputs.through = l.program.profile.duration;
     inputs.envelopes = reachable_envelopes(model, ready.vertical.y, std::nullopt);
     inputs.envelopes.model = std::move(model);
-    inputs.reference = std::vector<std::array<double, 2>>(static_cast<std::size_t>(inputs.through) + 1, {1.2, 1.5});
+    inputs.reference = std::vector<std::array<double, 2>>(static_cast<std::size_t>(inputs.through) + 1, at);
     inputs.start_face = l.top;
-    const std::string edge = l.top + " floor X-#1";
-    ConstraintVariants owner(std::move(inputs), Obstacles{{0, edge, 1, {1.3, 1., 1.5}}}, nullptr);
+    ConstraintVariants owner(std::move(inputs), Obstacles{{0, l.top + edge, tick, {at[0], 1., at[1]}}}, nullptr);
+    std::vector<Variant> out;
+    while (std::optional<Variant> way = owner.next()) out.push_back(std::move(*way));
+    return out;
+}
+
+// Stay back holds the start of every grounded tick and no later state; go past at tick k is in front of the edge at state
+// k and past its end at k + 1, a Z face's corner though this is an X edge.
+TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
     std::vector<std::int64_t> back;
     std::set<std::int64_t> past;
-    while (const std::optional<Variant> way = owner.next()) {
+    for (const Variant& way : ways_past(on_an_l(), " floor X-#1", 1, {1.3, 1.5})) {
         std::map<ConstraintMode, std::vector<std::int64_t>> states;
-        for (const ConstraintRow& r : way->rows) {
+        for (const ConstraintRow& r : way.rows) {
             states[r.mode].push_back(*r.t1);
             EXPECT_EQ(Comparison::less_equal, r.cmp);
             EXPECT_NEAR(1.3 - kSolverMargin, r.rhs, 1e-6);
@@ -1329,6 +1360,22 @@ TEST(MissingFloorTests, AnEdgeIsRepairedLikeALowWall) {
     EXPECT_FALSE(back.empty());
     EXPECT_TRUE(past.count(1));
     for (std::int64_t tick : past) EXPECT_LE(tick, 3);
+}
+
+// The last run tick, 3, ends past the Z edge's end at x 1.3, so its Z move, which comes after its X move, can't meet the
+// edge. It may still start over the notch, and floor is needed there.
+TEST(MissingFloorTests, StayBackHoldsARunTickThatEndsPastTheEdge) {
+    OnAnL l = on_an_l();
+    ConstraintRow beyond;
+    beyond.mode = ConstraintMode::x, beyond.cmp = Comparison::less_equal, beyond.rhs = 1.2, beyond.t1 = 4;
+    l.program.profile.position_constraints.push_back(beyond);
+    l.program.profile.constraint_owners->push_back(l.program.profile.duration);
+    std::vector<std::int64_t> back;
+    for (const Variant& way : ways_past(l, " floor Z-#1", 2, {1.4, 1.3}))
+        if (std::all_of(way.rows.begin(), way.rows.end(), [](const ConstraintRow& r) { return r.mode == ConstraintMode::z; }))
+            for (const ConstraintRow& r : way.rows) back.push_back(*r.t1);
+    ASSERT_FALSE(back.empty());
+    EXPECT_EQ(3, *std::max_element(back.begin(), back.end()));
 }
 
 // `runs` run ticks on the start top, then a jump past the end of a tall wall onto a goal behind it. The wall faces -z at

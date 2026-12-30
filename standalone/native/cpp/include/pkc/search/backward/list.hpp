@@ -17,6 +17,11 @@
 
 namespace pkc::backward {
 
+// Whether it is at one place and one speed, as the player's own start is.
+bool one_place(const Arrival& arrival);
+// The farthest an arrival's tick moves when it leaves at most `speed`. The player's own start is what it is.
+double most_moved(const Arrival& arrival, double speed);
+
 // Where a list begins and how fast the player is there at most: anywhere a move arrives, or the player's own start.
 struct Begin {
     int place = 0;
@@ -44,7 +49,6 @@ struct Path {
     std::vector<std::array<double, 2>> pushes;
     std::array<double, 2> stood{}, stepped{};  // the tick in front: where it starts and its movement
     double keeps = 0;                          // the share of `stepped` that is the list's first speed
-    double score = 0;                          // how far back it starts, along the aim it was solved for
     std::array<double, 2> leaves{};            // its speed at the last state
     std::array<double, 2> carried() const { return {stepped[0] * keeps, stepped[1] * keeps}; }
 };
@@ -69,9 +73,8 @@ public:
     // Every way a list can begin there.
     const std::vector<Arrival>& arrivals(const Begin& begin) const;
 
-    // The list from one arrival; none when it is impossible. With `aim` it starts as far that way as it can.
-    std::optional<Path> solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more = {},
-                              const std::optional<std::array<double, 2>>& aim = std::nullopt);
+    // Any path of the list from one arrival; none when it is impossible.
+    std::optional<Path> solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more = {});
     // Whether the list is possible from any arrival, whatever it hits.
     bool possible(const std::vector<int>& moves, const Begin& begin) { return end_of(moves, begin).has_value(); }
     std::optional<ListEnd> end_of(const std::vector<int>& moves, const Begin& begin);

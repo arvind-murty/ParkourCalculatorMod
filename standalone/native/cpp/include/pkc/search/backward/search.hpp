@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "pkc/gate.hpp"
-#include "pkc/numerics/solver.hpp"
+#include "pkc/numerics/full_strength_proof.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/backward/limits.hpp"
@@ -23,14 +23,18 @@ namespace pkc::backward {
 struct BackwardOptions {
     bool drop_moves_that_hit_alone = true;
     bool lower_arrivals = true;     // fastest_arrivals, else kFastest everywhere
-    bool learn_impossible = true;   // ImpossibleRuns
+    bool learn_failing = true;      // FailingRuns
+    bool remember_reasons = true;   // Reasons say as much as they can, else only of the very list they were found for
     bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
     bool repair_lists = true;       // an unfinished list that always hits is dropped
-    std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
+    std::int64_t rows = 312;        // EarliestTicks::make
+    bool solve_to_faces = true;     // on the way, to learn how late a player can be there
+    std::int64_t before_faces = 500;  // lists judged before that
 };
 
 struct BackwardServices {
-    std::function<NumericalResult(const Problem&)> full_strength;  // of a whole route; brings its own time limit
+    // Whether a whole route can be done at full strength, by the proof or any solve. A solve brings its own time limit.
+    std::function<FullStrengthProof(const Problem&)> full_strength;
     // Each throws a Timeout when the run is out of time, out of solver calls or cancelled. `before_solve` counts one call: a
     // solve a list's repair asks for, or a whole route's at full strength.
     std::function<void()> check, before_solve;
@@ -52,13 +56,14 @@ struct BackwardRoute {
 struct OpenRoute {
     std::vector<int> moves;
     std::int64_t ticks = 0;
-    bool undecided = false;  // its repair ended undecided; else a clear way was found and none solved at full strength
+    // Its repair ended undecided; else a clear way was found, none solved at full strength, and not every one was ruled out.
+    bool undecided = false;
 };
 
 struct BackwardCounts {
-    std::int64_t taken = 0, impossible = 0, known_impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
-    std::int64_t hits_with_ticks_left_out = 0;                                              // among `hits`
-    std::int64_t routes_that_hit = 0, routes_not_allowed = 0;                               // whole ones
+    std::int64_t taken = 0, impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
+    // Whole routes. Impossible: every way past the walls was, at full strength.
+    std::int64_t routes_that_hit = 0, routes_impossible = 0, routes_not_allowed = 0;
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };
@@ -66,6 +71,15 @@ struct BackwardCounts {
 // What became of the unfinished lists that begin on one place.
 struct PlaceCounts {
     std::int64_t clear = 0, impossible = 0, hits = 0, undecided = 0;
+};
+
+// A face on the way the search solved to, as many lists went through it.
+struct SearchedFace {
+    std::string face;
+    int behind = 0;          // the last anchor its routes had visited before
+    std::int64_t tick = 0;   // nobody stands there earlier
+    bool reached = false;    // a route there works; else it stopped before
+    std::int64_t lists = 0;  // judged for it
 };
 
 struct BackwardResult {
@@ -79,21 +93,22 @@ struct BackwardResult {
     BackwardCounts counts;
     std::vector<PlaceCounts> by_place;
     std::vector<std::int64_t> earliest;  // the earliest tick of each anchor (EarliestTicks::anchors); empty: stopped before
-    double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // `repair` without its full-strength solves
+    std::vector<SearchedFace> faces;     // by name; the counts above are the course's own search's
+    double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // of all searches; `repair` without its full-strength solves
 };
 
 // What the search does, for the tests and the port's comparison; every one may be empty.
 struct BackwardEvents {
-    std::function<void(const EarliestTicks& earliest, const ImpossibleRuns& impossible, std::int64_t rows)> made_rows;
-    // A list judged: how, and what its repair found (none for `whole`, `impossible` and `known impossible`).
+    std::function<void(const EarliestTicks& earliest, const FailingRuns& failing)> set_up;  // for each limit
+    // A list judged: how, and what its repair found (none for `whole` and `impossible`).
     std::function<void(PlaceState begins, std::int64_t total, std::int64_t ticks, const std::vector<int>& moves, const std::string& verdict,
                        const RepairedList* repair)>
         judged;
 };
 
-// Lists of moves that end on the goal are taken by the least total they could still have: their own ticks and the earliest
-// tick their first move can begin. Nothing is left out but the impossible and what always hits, so the first route from the
-// player's own start that works at full strength is the fastest one.
+// Lists of moves that end on the goal are made longer back to the player's own start, for one total of ticks after another.
+// Nothing is left out but what can't make the total, the impossible and what always hits, so the first route that works at full
+// strength is the fastest one.
 BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
                                const BackwardServices& services, const BackwardEvents& events = {});
 

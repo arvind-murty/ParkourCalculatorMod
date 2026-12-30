@@ -234,13 +234,11 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
     return checked;
 }
 
-std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
-                                             const std::string& start_top, const Candidate& candidate) {
-    // The tops stood on, by state: a grounded tick's Y move comes first, so floor is needed where it starts.
+std::map<std::int64_t, const Face*> tops_stood_on(const SceneGeometry& faces, const Profile& profile, const std::string& start_top) {
     std::map<std::int64_t, const Face*> stood;
     const auto on = [&](std::int64_t state, const std::optional<std::string>& name) {
         const Face* top = name ? faces.find_face(*name) : nullptr;
-        if (top && state >= 0 && state < static_cast<std::int64_t>(candidate.positions.size())) stood.emplace(state, top);
+        if (top && state >= 0) stood.emplace(state, top);
     };
     for (const ContactEvent& e : profile.contact_events)
         if (e.axis == Axis::y && e.direction == -1 && e.role == ContactRole::landing) on(e.offset, e.face);
@@ -250,8 +248,15 @@ std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const P
         if (s.after == After::top) on(s.state, s.face);
     }
     if (!profile.grounded.empty() && profile.grounded[0]) on(0, start_top);
+    return stood;
+}
+
+std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
+                                             const std::string& start_top, const Candidate& candidate) {
+    const std::map<std::int64_t, const Face*> stood = tops_stood_on(faces, profile, start_top);
     constexpr double kSlack = 1e-6;  // a solve meets its rows to less than this
     for (const auto& [state, top] : stood) {
+        if (state >= static_cast<std::int64_t>(candidate.positions.size())) break;
         const SceneGeometry::MissingFloor* missing = faces.missing_floor(top->name);
         if (!missing) continue;
         const std::array<double, 2>& at = candidate.positions[static_cast<std::size_t>(state)];
@@ -303,7 +308,8 @@ std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const P
                 const double off = std::max({r[0] - at[0], at[0] - r[2], 0.}) + std::max({r[1] - at[1], at[1] - r[3], 0.});
                 if (off < nearest) nearest = off, part = &f;
             }
-        if (part) return hit(state, *part, at, -1);
+        // No tick starts where the program ends: the one that ends there has the hit.
+        if (part) return hit(std::min(state, profile.duration - 1), *part, at, -1);
     }
     return std::nullopt;
 }
@@ -361,6 +367,13 @@ RepairBranch with_yaw(RepairBranch branch, const Yaw& warm_yaw, std::optional<Un
 std::vector<ConstraintRow> joined_rows(std::vector<ConstraintRow> rows, const std::vector<ConstraintRow>& more) {
     rows.insert(rows.end(), more.begin(), more.end());
     return rows;
+}
+
+// How far `rows` move a path in all, by how far it breaks each.
+double moved_by(const std::vector<ConstraintRow>& rows, const std::vector<std::array<double, 2>>& positions) {
+    double out = 0.;
+    for (const ConstraintRow& row : rows) out += std::max(0., -row_slack(row, positions));
+    return out;
 }
 
 // The rows of a branch that `path`, a hit point above it, doesn't have.
@@ -633,6 +646,7 @@ private:
     };
     Decision next_expansion() const;
     bool expand();
+    bool offer_ways_past();  // queues the node's ways when RepairOptions::ways_past has them, and ends the node
     std::vector<AcceptedVariant> top_clean() const;  // the bar's clean points, best first
     std::vector<CandidateRank> top_ranks() const;    // their ranks
     // A corner to re-open: the hit point rounding it, which of its switches, and the rows each branch below it that asks
@@ -1080,15 +1094,25 @@ const SceneGeometry& RepairLoop::scene() {
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
     // Missing floor is a hit like a wall, whichever comes first. The replay can't begin where the start has none.
+    const Profile& profile = route_.profile.profile;
     const std::optional<MissingFloorHit> no_floor =
-        o_.missing_floor ? missing_floor(scene(), route_.profile.profile, *o_.missing_floor, candidate) : std::nullopt;
+        o_.missing_floor ? missing_floor(scene(), profile, *o_.missing_floor, candidate) : std::nullopt;
     if (no_floor && no_floor->state == 0) return no_floor->check;
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
-    if (no_floor && (checked.feasible || !checked.tick || *checked.tick >= no_floor->state)) return no_floor->check;
+    if (no_floor) {
+        // A step that would end over missing floor meets nothing to step onto, so the replay fails on the step's own tick,
+        // without a face, or a blip's on the lower top.
+        const bool steps_there = std::any_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) {
+            const Stepping s = stepping(c);
+            return s.after == After::top && s.state == no_floor->state;
+        });
+        const std::int64_t fails = no_floor->state - (steps_there ? 1 : 0);
+        if (checked.feasible || !checked.tick || *checked.tick >= fails) return no_floor->check;
+    }
     // A step taking off under a low ceiling: the replay sees the step stopped but blames another face (the take-off top
     // or the step's side) or a rise's swept box, so the take-off check names the ceiling, unless the replay failed
     // earlier. A top or underside: never deferred.
-    if (std::optional<SceneCheck> ceiling = takeoff_ceiling(scene(), route_.profile.profile, candidate, vertical);
+    if (std::optional<SceneCheck> ceiling = takeoff_ceiling(scene(), profile, candidate, vertical);
         ceiling && (checked.feasible || (checked.tick && *ceiling->tick <= *checked.tick)))
         return *ceiling;
     if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick || !source_) return checked;
@@ -1100,7 +1124,7 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
     const Face& face = scene().face(*checked.face);
     if (face.axis == 1) return checked;
     const SwitchWindow window =
-        switch_window(face, variant_profile(route_.profile.profile), scene(), source_->envelopes(),
+        switch_window(face, variant_profile(profile), scene(), source_->envelopes(),
                       candidate.positions, plan.ticks, *checked.tick, source_->inputs().start_face);
     if (window.past_end) {
         checked.feasible = true;
@@ -1312,8 +1336,9 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     // The same face, hit tick and cover rectangle again in one path means the repair did not move the hit: that
     // branch is pruned (false) and logged in repeatedHits, unless the path keeps a corner of the face that can still be
     // held on through the hit's move (extends_corner: a corner before the hit that its path already met). That holds it
-    // past the hit's tick, so the same hit after it is pruned. Without a generator nothing can repair a hit, so it ends
-    // its branch (false).
+    // past the hit's tick, so the same hit after it is pruned. A hit with ways of its own (RepairOptions::ways_past) goes
+    // on: they pass one block of a joined wall, or one rectangle of a gap, and the path may be in another at that tick.
+    // Without a generator nothing can repair a hit, so it ends its branch (false).
     if (!source_) return false;
     const Face& face = scene().face(collision.face.value());
     const std::int64_t rectangle = collision.rectangle.value();
@@ -1323,11 +1348,6 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     const HitPathEntry entry{hit.begin, hit.face, hit.tick, rectangle};
     const std::vector<HitPathEntry> path = b.meta ? b.meta->path : std::vector<HitPathEntry>{};
     const std::string key = branch_key(b.rows);
-    if (std::find(path.begin(), path.end(), entry) != path.end() &&
-        !source_->extends_corner(hit, b.rows, b.meta ? b.meta->turned : std::vector<TurnedSide>{})) {
-        repeated_hits_.push_back({entry, path, key});
-        return false;
-    }
     HitPoint record;
     record.key = key;
     record.origin = b.meta ? b.meta->origin : "";
@@ -1341,6 +1361,11 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
         if (k == key) record.selected = v;
     record.warm_yaw = best.candidate.yaw;
     record.positions = best.candidate.positions;
+    if (std::find(path.begin(), path.end(), entry) != path.end() && !(o_.ways_past && o_.ways_past(record)) &&
+        !source_->extends_corner(hit, b.rows, b.meta ? b.meta->turned : std::vector<TurnedSide>{})) {
+        repeated_hits_.push_back({entry, path, key});
+        return false;
+    }
     record.rank = candidate_rank(best, sense());
     if (settling_) {  // the climb ranks a hit timing by its objective, as a clean one
         settling_->rank = record.rank;
@@ -1358,8 +1383,15 @@ RepairLoop::Decision RepairLoop::next_expansion() const {
     // its descendants only add rows, so a dropped one cannot produce a clean point in the top points. The next to
     // expand is a candidate competing with the best point overall (clean or candidate), from the most recently expanded
     // node first (a DFS), best first.
-    const std::vector<CandidateRank> top = top_ranks();
     Decision out;
+    if (o_.ways_past) {  // nothing is ranked or dropped: the hit whose path moved least, unless a queued branch moved less
+        for (std::size_t i = 0; i < hit_points_.size(); ++i)
+            if (!hit_points_[i].serial && (!out.next || hit_points_[i].score < hit_points_[*out.next].score)) out.next = i;
+        if (out.next && !queue_.empty() && queue_.front().branch.score < hit_points_[*out.next].score) out.next.reset();
+        if (out.next) out.candidates = {*out.next};
+        return out;
+    }
+    const std::vector<CandidateRank> top = top_ranks();
     std::vector<std::pair<CandidateRank, std::size_t>> candidates;
     for (std::size_t i = 0; i < hit_points_.size(); ++i) {
         const HitPoint& p = hit_points_[i];
@@ -1415,6 +1447,29 @@ bool RepairLoop::expand() {
         if (p.serial) serial = std::max(serial, *p.serial);
     hit_points_[*decision.next].serial = serial + 1;
     node_ = Node{*decision.next, nullptr, nullptr};
+    return true;
+}
+
+bool RepairLoop::offer_ways_past() {
+    if (!o_.ways_past) return false;
+    const HitPoint& hit = hit_points_[node_->point];
+    const std::optional<std::vector<std::vector<ConstraintRow>>> ways = o_.ways_past(hit);
+    if (!ways) return false;
+    for (std::size_t i = 0; i < ways->size(); ++i) {
+        const std::vector<ConstraintRow>& rows = (*ways)[i];
+        BranchMeta meta;
+        meta.family = hit.key + "/" + std::to_string(i);
+        meta.path = hit.path;
+        meta.origin = hit.key;
+        if (hit.meta) {  // the path's own ways still hold
+            meta.branch_choices = hit.meta->branch_choices;
+            meta.branch_key = hit.meta->branch_key;
+            meta.turned = hit.meta->turned;
+        }
+        offer(RepairBranch{hit.score + moved_by(rows, hit.positions), joined_rows(hit.rows, rows), Yaw{hit.warm_yaw}, std::move(meta), {}, {}},
+              &hit.selected);
+    }
+    node_.reset();
     return true;
 }
 
@@ -1706,8 +1761,8 @@ SolveResult RepairLoop::run() {
         // Nothing left to pull: every family is settled, so a decision point expands the next hit point or ends. Ending
         // walks the kept candidates; a confirmation that clipped a face added a hit point, so the repair goes on.
         // Before that, a corner a later hit needs earlier is re-opened; a confirmation that left it without a clean point
-        // can ask for one too.
-        if (queue_.empty() && source_exhausted_ && !node_ && !expand()) {
+        // can ask for one too. With ways_past a hit can come before queued branches.
+        if (source_exhausted_ && !node_ && (queue_.empty() || o_.ways_past) && !expand() && queue_.empty()) {
             try {
                 if (reopen()) continue;
             } catch (const Timeout& error) {
@@ -1743,7 +1798,8 @@ SolveResult RepairLoop::run() {
             termination = Termination::deadline;
             break;
         }
-        if (node_ && queue_.empty()) {
+        if (node_ && offer_ways_past()) continue;
+        if (node_ && (queue_.empty() || o_.ways_past)) {
             std::optional<Variant> variant;
             try {
                 variant = instance().next();
@@ -1781,7 +1837,8 @@ SolveResult RepairLoop::run() {
                                   source_key,
                                   joined(record.meta ? record.meta->turned : std::vector<TurnedSide>{}, v.turned),
                                   v.hit_rows};
-            const double score = record.score + static_cast<double>(v.score) * 1e-9;
+            const double score = record.score + (o_.ways_past ? moved_by(v.rows, record.positions) : 0.) +
+                                 static_cast<double>(v.score) * 1e-9;
             const std::vector<Passage> selected = joined(record.selected, v.selected_passages);
             arrive(RepairBranch{score, v.rows, Yaw{record.warm_yaw}, meta, {}, {}}, selected,
                    std::optional<std::string>{source_key});

@@ -54,7 +54,7 @@ def wall_rows(constraints):
 
 def outcome_lines(result, replays):
     search, best = result['backwardSearch'], result.get('best')
-    seconds, lists, open_routes = search['seconds'], search['lists'], search['openRoutes']
+    seconds, open_routes = search['seconds'], search['openRoutes']
     ticks, total = best['plan']['ticks'] if best else None, search['totalTicks']
     passed = f'{sum(v["passed"] for v in replays)}/{len(replays)} passed' if replays else 'not run'
     ended = ENDINGS.get(result['termination'], f'`{result["termination"]}`')+(f' ({result["message"]})' if result.get('message') else '')
@@ -68,8 +68,6 @@ def outcome_lines(result, replays):
     doubts = []
     if open_routes:
         doubts.append(f'{plural(len(open_routes), "whole route")} of at most as many ticks {"is" if len(open_routes) == 1 else "are"} not settled')
-    if lists['hitsWithTicksLeftOut']:
-        doubts.append(f'{plural(lists["hitsWithTicksLeftOut"], "row")} of moves always hit in the ticks tried, but not every tick was')
     if best:
         lines += ['Routes are tried by their fewest possible ticks, so no faster one worked. '
                   +('It is no proof that none exists: '+'; '.join(doubts)+'.' if doubts else 'It is still no proof that none exists.'), '']
@@ -110,7 +108,7 @@ def render(report):
     lines += table(['Measure', 'Value'], [
         ['Moves', f'{search["moves"]} between {search["places"]} places, {search["movesThatHitAlone"]} of them always hit even alone'],
         ['Rows of moves tried', lists['tried']],
-        ['Whole routes tried', f'{sum(whole.values())}: {whole["work"]} worked, {whole["open"]} not settled, {whole["hit"]} always hit'
+        ['Whole routes tried', f'{sum(whole.values())}: {whole["work"]} worked, {whole["open"]} not settled, {whole["impossible"]} impossible at full strength, {whole["hit"]} always hit'
                                +(f', {whole["notAllowed"]} with a first jump the case does not allow' if whole['notAllowed'] else '')],
         ['Solves / scene checks', f'{search["solves"]} / {search["sceneChecks"]}']])
     columns = ('clear', 'impossible', 'hits', 'undecided')

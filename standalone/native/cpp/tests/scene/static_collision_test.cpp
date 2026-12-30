@@ -9,8 +9,10 @@
 
 #include <gtest/gtest.h>
 
+#include "codec.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
+#include "pkc/constraints/variants.hpp"
 #include "pkc/vertical.hpp"
 #include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
@@ -84,6 +86,74 @@ TEST(SharedContactTests, ReplayRejectsGroundedTicksOffTheFace) {
     const Value l_shape = box_scene(json("[[0, 0, 0, 2, 1, 1], [0, 0, 1, 1, 1, 2]]"));
     EXPECT_TRUE(run(l_shape, .2, 1.5, .3, 0));    // along the arm at z 1.5, ends at x 1.1
     EXPECT_FALSE(run(l_shape, .5, 1.6, .5, .1));  // into the missing corner (x 1.5, z 1.8) at tick 2
+}
+
+// The corner of a slab half a block high, at x -0.3 and z 2.3 in player space. A walk past it stays on the floor at full
+// speed whichever side it meets first (owner, 2026-12-29); a jump's or a landing's X side is a corner case of its own.
+TEST(SharedContactTests, AWalkPastALowCornerIsNoStep) {
+    const double fall = -0.0784000015258789;
+    // One tick from (x, from, z) by d along both axes, wanted to end at height `to`; on the ground, it plans the floor.
+    auto tick = [&](const char* solids, double x, double z, double d, double from, double dy, double to, bool lands, bool leaves) {
+        const Value floor = object({{"state", i(1)}, {"axis", i(1)}, {"plane", r(1)}, {"direction", i(-1)}, {"face", text("s0")}});
+        return feasible(scene_check(box_scene(json(solids)), array({point(r(x), r(from), r(z)), point(r(x + d), r(to), r(z + d))}),
+                                    array({point(r(d), r(dy), r(d))}), array({boolean(leaves), boolean(lands)}), 5,
+                                    lands ? array({floor}) : array({})));
+    };
+    const char* slab = "[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2]]";
+    EXPECT_TRUE(tick(slab, -.4, 2.2, .2, 1, fall, 1, true, true));    // the X side first
+    EXPECT_TRUE(tick(slab, -.2, 2.4, -.2, 1, fall, 1, true, true));   // the Z side, which the X move clears
+    EXPECT_FALSE(tick(slab, -.4, 2., .2, 1, fall, 1, true, true));    // ends over the slab: up on it, not on the floor
+    EXPECT_FALSE(tick(slab, -.4, 2.2, .2, 1, .42, 1.42, false, true));   // a jump: its rise is cancelled
+    EXPECT_TRUE(tick(slab, -.2, 2.4, -.2, 1, .42, 1.42, false, true));   // past the Z side: an ordinary jump
+    EXPECT_FALSE(tick(slab, -.4, 2.2, .2, 1.1, -.3, 1, true, false));    // a landing: it keeps the height, a corner blip
+    // Too tall to step onto, or no room to rise: the X side stops the player.
+    EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 2, 2]]", -.4, 2.2, .2, 1, fall, 1, true, true));
+    EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2], [-2, 2.9, 0, 2, 3.5, 4]]", -.4, 2.2, .2, 1, fall, 1, true, true));
+}
+
+// What the repair takes for a walk past a corner is what the replay lets past its X side.
+TEST(SharedContactTests, WalksPastSaysWhatTheReplayDoes) {
+    const std::array<double, 2> from{-.4, 2.2}, to{-.2, 2.4};
+    ContactEvent floor;
+    floor.axis = Axis::y, floor.direction = -1, floor.offset = 0, floor.plane = 1., floor.role = ContactRole::landing;
+    const VariantProfile run{{true, true}, {floor}, {}, {}};
+    const auto geometry_of = [](const Value& solids) {
+        std::vector<Box> boxes;
+        std::vector<std::string> ids;
+        for (const Value& v : items(solids)) {
+            boxes.push_back(codec::from_value<Box>(v, "box"));
+            ids.push_back("s" + std::to_string(ids.size()));
+        }
+        return SceneGeometry(boxes, ids);
+    };
+    const auto lets_past = [&](const Value& solids) {
+        const Value on = object({{"state", i(1)}, {"axis", i(1)}, {"plane", r(1)}, {"direction", i(-1)}, {"face", text("s0")}});
+        return feasible(scene_check(box_scene(solids), array({point(r(from[0]), r(1), r(from[1])), point(r(to[0]), r(1), r(to[1]))}),
+                                    json("[[0.2, -0.0784000015258789, 0.2]]"), json("[true, true]"), 5, array({on})));
+    };
+    struct Case {
+        const char* what;
+        double top;
+        const char* ceiling;  // what is over the block, or nothing
+        bool past;
+    };
+    for (const Case& c : std::vector<Case>{{"half a block high", 1.5, "", true},
+                                           {"too high to step onto", 1.7, "", false},
+                                           {"a ceiling over the start only", 1.5, ", [-2, 2.9, 0, -0.65, 3.5, 4]", false},
+                                           {"a ceiling over the block only", 1.5, ", [0, 2.9, 0, 2, 3.5, 2]", false},
+                                           {"a ceiling with room for the step", 1.5, ", [-2, 3.31, 0, 2, 4, 4]", true},
+                                           {"a low ceiling elsewhere", 1.5, ", [-4, 2.9, -4, -2, 3.5, -2]", true}}) {
+        SCOPED_TRACE(c.what);
+        const Value solids = json("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, " + std::to_string(c.top) + ", 2]" + c.ceiling + "]");
+        const SceneGeometry geometry = geometry_of(solids);
+        EXPECT_EQ(c.past, lets_past(solids));
+        EXPECT_EQ(c.past, walks_past(geometry, run, 0, 1., c.top, from, to));
+    }
+    // Only a run tick: a jump or a landing at the same corner is a case of its own (above), and so is a planned step.
+    const SceneGeometry open = geometry_of(json("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2]]"));
+    EXPECT_FALSE(walks_past(open, {{true, false}, {}, {}, {}}, 0, 1., 1.5, from, to));
+    EXPECT_FALSE(walks_past(open, {{false, true}, {floor}, {}, {}}, 0, 1.1, 1.5, from, to));
+    EXPECT_FALSE(walks_past(open, {{true, true}, {floor}, {CaseEvent{}}, {}}, 0, 1., 1.5, from, to));
 }
 
 TEST(SharedContactTests, RawWallClipAndOutwardFollowingMovement) {

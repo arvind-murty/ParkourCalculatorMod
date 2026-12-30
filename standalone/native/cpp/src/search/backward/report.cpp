@@ -23,7 +23,7 @@ Value route_moves(const PlaceMoves& all, const BackwardRoute& route) {
     for (const int id : route.moves) {
         const PlaceMove& m = all.move(id);
         Array visits;
-        for (const PlaceVisit& v : m.visits) visits.push_back(object({{"tick", integer_value(begin + v.tick)}, {"face", text(v.face)}}));
+        for (const FaceVisit& v : m.visits) visits.push_back(object({{"tick", integer_value(begin + v.tick)}, {"face", text(v.face)}}));
         out.push_back(object({{"ticks", array({integer_value(begin), integer_value(begin + m.ticks)})},
                               {"name", text(m.name)},
                               {"run", boolean(m.run)},
@@ -79,12 +79,12 @@ Value to_value(const BackwardResult& result) {
                    {"places", n(static_cast<std::int64_t>(all.places.size()))},
                    {"movesThatHitAlone", n(c.moves_that_hit_alone)},
                    {"lists", object({{"tried", n(c.taken)},
-                                     {"impossible", n(c.impossible + c.known_impossible)},
+                                     {"impossible", n(c.impossible)},
                                      {"hits", n(c.hits)},
-                                     {"hitsWithTicksLeftOut", n(c.hits_with_ticks_left_out)},
                                      {"undecided", n(c.undecided)}})},
                    {"wholeRoutes", object({{"work", n(result.route.has_value())},
                                            {"open", n(static_cast<std::int64_t>(result.open.size()))},
+                                           {"impossible", n(c.routes_impossible)},
                                            {"hit", n(c.routes_that_hit)},
                                            {"notAllowed", n(c.routes_not_allowed)}})},
                    {"byFace", by_face(result)},

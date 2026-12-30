@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 #include "../value_ops.hpp"
 
@@ -64,14 +63,15 @@ std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vecto
     return tick_rows(rows, s.landing->input);
 }
 
+void narrow(Region& region, const ConstraintRow& row) {
+    const std::size_t axis = row.mode == ConstraintMode::x ? 0 : 1;
+    if (row.cmp == Comparison::greater_equal) region[axis] = std::max(region[axis], row.rhs);
+    else region[axis + 2] = std::min(region[axis + 2], row.rhs);
+}
+
 Region rows_region(const std::vector<ConstraintRow>& rows) {
-    constexpr double inf = std::numeric_limits<double>::infinity();
-    Region out{-inf, -inf, inf, inf};
-    for (const ConstraintRow& r : rows) {
-        const std::size_t axis = r.mode == ConstraintMode::x ? 0 : 1;
-        if (r.cmp == Comparison::greater_equal) out[axis] = std::max(out[axis], r.rhs);
-        else out[axis + 2] = std::min(out[axis + 2], r.rhs);
-    }
+    Region out = kUnbounded;
+    for (const ConstraintRow& r : rows) narrow(out, r);
     return out;
 }
 

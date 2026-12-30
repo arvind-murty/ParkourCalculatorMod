@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -54,7 +55,10 @@ std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<
 // `blip_up:outside` side, a corner case's X edge `case:outside` and tangent `case:finite` rows); none for a case with
 // no landing.
 std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
-// The region [x0, z0, x1, z1] that horizontal rows bound, infinite on a side none bounds.
+// The region [x0, z0, x1, z1] that horizontal rows bound, infinite on a side none bounds: kUnbounded narrowed by each row.
+inline constexpr Region kUnbounded{-std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
+                                   std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+void narrow(Region& region, const ConstraintRow& row);
 Region rows_region(const std::vector<ConstraintRow>& rows);
 // The same region with each side no row bounds taken from `reach` (its x and z), so it is finite.
 Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach);

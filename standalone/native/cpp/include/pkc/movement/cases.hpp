@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,7 +38,7 @@ struct TopChoice {
 };
 // The rows holding the player within `rectangle` of a top or underside at `state`, named `name`.
 std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t state, const std::string& name);
-// The entries into `rectangle` (one of `face`'s regions) from off the face: per way off it (ways_off) sharing with the
+// The entries into `rectangle` (one of `face`'s regions) from off the face: per way off it (Face::ways) sharing with the
 // rectangle an edge whose side is exposed at feet height `y`, the way's rows at `state` named `name`, the shared edge's
 // row first (the side entered, which side_variants reads). The edge and the rectangle are chosen together (user): a
 // way and a rectangle sharing no edge are no entry. A rectangle shares at most one edge line with a way (it is convex).
@@ -48,6 +49,16 @@ struct EdgeEntry {
 };
 std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
                                const std::string& name);
+// The feet heights at which a face's `entries` and convex_corners can change: where a side beside it begins or ends.
+class SideHeights {
+public:
+    explicit SideHeights(const Face& face);
+    double same_as(double y) const;  // the lowest height with the same entries and corners as `y`
+
+private:
+    const Face& face_;
+    std::set<double> heights_;
+};
 // Whether the landing rules judge a region over `face`, the face a move's landing or position after lies over: never
 // the launch face (hops back onto it are the hop hold's, O11) nor the decision's target face (any reachable part of it
 // reaches the anchor).
@@ -86,6 +97,12 @@ std::optional<ReachedOption> after_rectangle(const GenerationContext& context, c
 // Whether `rows` can all hold: at every state, the horizontal rows held there alone bound a region, not an inverted
 // box. Geometry only; travel between states is the reach's.
 bool rows_bound_regions(const std::vector<ConstraintRow>& rows);
+// The region the horizontal rows held at each state alone bound there, open sides infinite; whether two parts of a move
+// can hold together: rows_bound_regions of both parts' rows, from the regions of each; and where both hold the player
+// then.
+HeldRegions held_regions(const std::vector<ConstraintRow>& rows);
+bool hold_together(const HeldRegions& a, const HeldRegions& b);
+HeldRegions held_by_both(HeldRegions a, const HeldRegions& b);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
 // horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows that fail
 // rows_bound_regions never do. A face rectangle's check is this on its region's rows. True without a gate.

@@ -90,7 +90,9 @@ Z face, Y for a top or underside). The options (`build_options`):
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
-  first. H at k is where tick k-1's A move ended: made with the face at the player's height, it
+  first. So is E's z for an X face when tick k is a run tick that
+  [walks past a low corner](STEPPING_CASES.md#walking-past-a-low-corner) (`held_states`).
+  H at k is where tick k-1's A move ended: made with the face at the player's height, it
   stayed in front, or it went through the opening and that is an earlier corner. Made above or below the
   face it could cross the plane anywhere and has no corner of its own, so tick k's corner then holds E's
   bounds alone (user, 2026-12-28), and has no hit rows. A Z face's player still short of the
@@ -242,20 +244,24 @@ encounter per hit face.
 
 A top that is no plain rectangle leaves parts of the box around it without floor. A program held to one of the top's
 rectangles never meets them, and every program the search generates is. One held to the whole box can ask its repair to
-treat them as hits (`RepairOptions::missing_floor`; only the backward-search research does). Only the detection is
-special, the repair is a wall's:
+treat them as hits (`RepairOptions::missing_floor`; only the [backward search](BACKWARD_SEARCH.md#repairing-a-list) does, and
+brings its own ways past it). Only the detection is special, the repair is a wall's:
 
 - Floor is needed where a grounded tick starts, since its Y move comes first. `missing_floor` (`search/repair`) finds the
-  first landing, run tick or step that starts over a missing part. It counts when it comes before the replay's own hit.
+  first landing, run tick or step that stands over a missing part. It counts when it comes before the replay's own hit.
+  A step that would end there meets nothing to step onto, so the replay fails a tick earlier, on the step's own tick and
+  without a face, or for a blip on the lower top; that failure counts as the missing floor. Only where the step ends counts,
+  whichever way its edge faces. A step that ends the program is held to its floor too: the hit is on the program's last tick.
 - Each edge of the top beside a missing part is a wall just above and below the top's height
   (`SceneGeometry::missing_floor`), so only feet on the top meet it: a jump passes over it. An end with no floor beyond
   is closed. The hit is on the edge crossed by the tick before.
 - Nobody runs into such an edge, so both axes use a Z face's corner (`held_states`): stay back holds the start of every
   grounded tick, never the state the player jumps from, and going past at tick k is in front of the edge at state k and past
-  its end at k + 1. The switch window is the ticks on the ground around the hit.
+  its end at k + 1. The switch window is the ticks on the ground around the hit, and each meets the edge where it starts,
+  even when it ends past the edge's end.
 - A player who lands on a missing part, or starts there, hits that part's own top: one way off per side.
 
-`VariantInputs::open_start` is for the same research: a program that may start anywhere its reach holds gets one more
+`VariantInputs::open_start` is for the backward search too: a program that may start anywhere its reach holds gets one more
 option per wall hit, already behind the wall from the stretch's first tick through the hit.
 
 ## Exact phase rows and conditional traversal
@@ -366,6 +372,10 @@ and once the corner is held that far, it is pruned
 (face, tick, rectangle, path, branch) and the `repeatedHits` metric, a sentinel for
 investigation. Going on round a block's second corner is a hit on its next face. The
 switch climb ranks a hit point by its own objective, as a clean one.
+
+The backward search gives the loop its own ways past a hit (`RepairOptions::ways_past`,
+[repairing a list](BACKWARD_SEARCH.md#repairing-a-list)). Nothing is ranked or dropped there, and the same key again is a new hit
+point while it has such ways: they pass one block of a joined face, and the path can meet another. No other solve sets it.
 
 ### Deferred clips
 

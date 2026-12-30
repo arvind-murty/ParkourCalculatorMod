@@ -1,0 +1,174 @@
+#include "pkc/numerics/full_strength_proof.hpp"
+
+#include <cmath>
+#include <stdexcept>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "pkc/numerics/disk.hpp"
+#include "pkc/numerics/tick_solver.hpp"
+#include "support/random.hpp"
+
+namespace pkc {
+namespace {
+
+using Verdict = FullStrengthVerdict;
+
+// From rest at the origin, each tick's full push as given.
+Problem free_problem(const std::vector<double>& magnitude) {
+    Problem p;
+    p.ticks = static_cast<std::int64_t>(magnitude.size());
+    p.magnitude = magnitude;
+    p.friction.assign(magnitude.size(), .91);
+    p.base.assign(magnitude.size(), 0.);
+    p.yaw.assign(magnitude.size(), 0.);
+    p.objective.axis = Axis::x;
+    p.objective.sense = ObjectiveSense::maximize;
+    p.objective.tick = p.ticks;
+    return p;
+}
+
+void limit(Problem& p, ConstraintMode mode, std::int64_t state, Comparison cmp, double rhs) {
+    ConstraintRow row;
+    row.mode = mode;
+    row.t1 = state;
+    row.cmp = cmp;
+    row.rhs = rhs;
+    p.walls.push_back(row);
+}
+
+// A full first push of 1 that goes .5 along Z goes .866 along X, either way. X has to end up between `low` and `high`.
+Problem half_sideways(double low, double high, std::vector<double> magnitude = {1., 1.}) {
+    Problem p = free_problem(magnitude);
+    limit(p, ConstraintMode::z, 1, Comparison::equal, .5);
+    limit(p, ConstraintMode::x, 1, Comparison::greater_equal, low);
+    limit(p, ConstraintMode::x, 1, Comparison::less_equal, high);
+    return p;
+}
+
+FullStrengthProof prove(const Problem& p, std::int64_t most_parts = kFullStrengthParts) {
+    return prove_full_strength(p, [] {}, most_parts);
+}
+
+bool relaxed_feasible(const Problem& p) {
+    return solve_ticks(tick_problem(disk_spec(p, {}, nullptr, true).value())).verdict == TickVerdict::feasible;
+}
+
+TEST(FullStrengthProofTests, WhatOnlyShorterPushesMeetIsImpossible) {
+    const Problem p = half_sideways(.7, .8);
+    EXPECT_TRUE(relaxed_feasible(p));
+    const FullStrengthProof proof = prove(p);
+    EXPECT_EQ(Verdict::impossible, proof.verdict);
+    EXPECT_FALSE(proof.path);
+}
+
+TEST(FullStrengthProofTests, APossibleProblemComesWithAValidatedPath) {
+    const Problem p = half_sideways(.7, .87);
+    const FullStrengthProof proof = prove(p);
+    ASSERT_EQ(Verdict::possible, proof.verdict);
+    ASSERT_TRUE(proof.path);
+    EXPECT_TRUE(validate(p, proof.path->yaw).feasible);
+    EXPECT_NEAR(std::sqrt(.75), proof.path->positions[1][0], 1e-6);
+}
+
+TEST(FullStrengthProofTests, PathsFlownAtFullStrengthAreNeverImpossible) {
+    test::Random random(20261230);
+    int found = 0;
+    const int flights = 300;
+    for (int n = 0; n < flights; ++n) {
+        std::vector<double> magnitude;
+        const std::int64_t ticks = random.randint(2, 30);
+        for (std::int64_t t = 0; t < ticks; ++t) magnitude.push_back(random.uniform(.02, .3));
+        Problem p = free_problem(magnitude);
+        std::vector<double> yaw;
+        double facing = random.uniform(-180., 180.);
+        for (std::int64_t t = 0; t < ticks; ++t) yaw.push_back(facing += random.uniform(-60., 60.));
+        const Candidate flown = validate(p, yaw);
+        // Limits on some states, each up to a thousandth of a block off the path.
+        for (std::int64_t state = 1; state <= ticks; ++state) {
+            const std::array<double, 2> at = {flown.positions[state][0], flown.positions[state][1]};
+            for (std::size_t axis = 0; axis < 2; ++axis) {
+                const ConstraintMode mode = axis ? ConstraintMode::z : ConstraintMode::x;
+                if (random.random() < .3) limit(p, mode, state, Comparison::less_equal, at[axis] + random.uniform(0., 1e-3));
+                if (random.random() < .3) limit(p, mode, state, Comparison::greater_equal, at[axis] - random.uniform(0., 1e-3));
+            }
+        }
+        const FullStrengthProof proof = prove(p);
+        EXPECT_NE(Verdict::impossible, proof.verdict) << "flight " << n;
+        if (proof.verdict != Verdict::possible) continue;
+        ++found;
+        EXPECT_TRUE(validate(p, proof.path->yaw).feasible) << "flight " << n;
+    }
+    EXPECT_GT(found, flights * 9 / 10);
+}
+
+TEST(FullStrengthProofTests, TicksThatOnlyHappenToBeShortAreNotSplit) {
+    // Forty ticks to a line that takes far less than all of them: any pushes will do, and full ones do too.
+    Problem p = free_problem(std::vector<double>(40, .1));
+    limit(p, ConstraintMode::x, 40, Comparison::greater_equal, 5.);
+    int parts = 0;
+    EXPECT_EQ(Verdict::possible, prove_full_strength(p, [&] { ++parts; }).verdict);
+    EXPECT_EQ(1, parts);
+}
+
+TEST(FullStrengthProofTests, RunningOutOfPartsSaysNothing) {
+    EXPECT_EQ(Verdict::undecided, prove(half_sideways(.7, .8), 1).verdict);
+    EXPECT_EQ(Verdict::undecided, prove(half_sideways(.7, .87), 0).verdict);
+}
+
+TEST(FullStrengthProofTests, AnUndecidedSolveIsNoProof) {
+    // Straight on with every push, to lines from where that gets to a hair farther: somewhere between, rounding leaves the
+    // relaxed solve undecided.
+    int undecided = 0;
+    for (std::int64_t ticks = 5; ticks < 9; ++ticks) {
+        const Problem open = free_problem(std::vector<double>(static_cast<std::size_t>(ticks), 1.));
+        const double farthest = validate(open, open.yaw).positions[ticks][0];
+        for (int k = 0; k < 400; ++k) {
+            Problem p = open;
+            limit(p, ConstraintMode::x, ticks, Comparison::greater_equal, farthest + k * 1e-10);
+            DiskSpec content = disk_spec(p, {}, nullptr, true).value();
+            content.objective.reset();
+            if (solve_ticks(tick_problem(content)).verdict != TickVerdict::undecided) continue;
+            ++undecided;
+            EXPECT_EQ(Verdict::undecided, prove(p).verdict) << ticks << " ticks, " << k;
+        }
+    }
+    EXPECT_GT(undecided, 0);
+}
+
+TEST(FullStrengthProofTests, TheObjectiveDoesNotMatter) {
+    for (const double high : {.8, .87}) {
+        Problem p = half_sideways(.7, high);
+        const Verdict verdict = prove(p).verdict;
+        p.objective.sense = ObjectiveSense::minimize;
+        EXPECT_EQ(verdict, prove(p).verdict);
+        p.objective.tick = 1;  // one the relaxed solve refuses
+        EXPECT_EQ(verdict, prove(p).verdict);
+        p.objective_mode = ObjectiveMode::constant_zero;
+        EXPECT_EQ(verdict, prove(p).verdict);
+    }
+}
+
+TEST(FullStrengthProofTests, ATickWithoutAPushIsNeverShort) {
+    EXPECT_EQ(Verdict::possible, prove(half_sideways(.7, .87, {1., 0., 1.})).verdict);
+    EXPECT_EQ(Verdict::impossible, prove(half_sideways(.7, .8, {1., 0., 1.})).verdict);
+}
+
+TEST(FullStrengthProofTests, TheCheckComesBeforeEveryPartAndMayStop) {
+    int asked = 0;
+    const auto stop = [&] {
+        if (++asked == 3) throw std::runtime_error("stopped");
+    };
+    EXPECT_THROW(prove_full_strength(half_sideways(.7, .8), stop), std::runtime_error);
+    EXPECT_EQ(3, asked);
+}
+
+TEST(FullStrengthProofTests, AProblemTheRelaxedSolveDoesNotSupportIsUndecided) {
+    Problem p = half_sideways(.7, .8);
+    p.threshold = .005;
+    EXPECT_EQ(Verdict::undecided, prove(p).verdict);
+}
+
+}  // namespace
+}  // namespace pkc

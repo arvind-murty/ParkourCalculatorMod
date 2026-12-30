@@ -1,0 +1,103 @@
+// The backward search on whole courses, as pkc_backward_courses checks many of them: these are the quick ones that have found
+// something, and the real ones with an answer from elsewhere (docs/TESTING.md#many-courses).
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "pkc/canonical.hpp"
+#include "support/backward_checks.hpp"
+#include "support/numerics.hpp"
+#include "support/random_courses.hpp"
+
+namespace pkc {
+namespace {
+
+using namespace test;
+
+constexpr int kSolves = 100000;
+
+std::string in_lines(const std::vector<std::string>& wrong) {
+    std::string out;
+    for (const std::string& line : wrong) out += "\n" + line;
+    return out;
+}
+
+Value linkcraft(const std::string& name) {
+    std::ifstream in(PKC_TEST_FIXTURES "/../../cases/linkcraft2/" + name + ".json", std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    return loads(text.str());
+}
+
+TEST(BackwardCoursesTests, ASeedKeepsItsCourse) {
+    // Notes and tests name courses by their seeds.
+    const RandomCourse course = random_course(100025);
+    const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{
+        {"start", {-1.5, 0, -1, 1, 1, 1}}, {"p0", {3.5, 0, -.5, 4, 1, .5}},          {"low0", {3, 0, -.5, 3.5, .5, .5}},
+        {"p1", {6, 0, -.5, 7.5, 1, .5}},   {"wall1", {4.75, 0, -2, 5, 4, .5}},       {"p2", {10.5, -.5, .25, 12, .5, 1.75}},
+        {"wall2", {9.25, -.5, .5, 9.5, 3.5, 1.5}}, {"low2", {9.5, -.5, .25, 10.5, 0, 1.75}}, {"high2", {12, -.5, .25, 13, 1.5, 1.75}},
+        {"goal", {15, 0, 2, 17, 1, 3}}};
+    EXPECT_EQ(blocks, course.blocks);
+    EXPECT_EQ((std::vector<std::string>{"start", "goal"}), course.anchors);
+}
+
+TEST(BackwardCoursesTests, TheSearchAgreesWithItselfWithoutItsShortcuts) {
+    std::int64_t faces = 0, open = 0;
+    for (const int seed : {95, 175, 215, 100025, 100390}) {  // the last four were wrong once
+        const RandomCourse course = random_course(seed);
+        const Compared compared = compare_with_plain(course, course.strength, kSolves);
+        EXPECT_TRUE(compared.finished) << seed;
+        EXPECT_TRUE(compared.wrong.empty()) << seed << in_lines(compared.wrong);
+        faces += compared.faces, open += compared.open;
+    }
+    // Faces on the way were solved to, and whole routes failed at full strength.
+    EXPECT_GT(faces, 0);
+    EXPECT_GT(open, 0);
+}
+
+TEST(BackwardCoursesTests, NoPlayOfRandomKeysIsFasterThanTheSearch) {
+    int as_fast = 0;
+    for (const int seed : {0, 6, 9, 12, 15, 100002, 100017}) {
+        const Played compared = compare_with_plays(random_course(seed), 5000, kSolves);
+        EXPECT_TRUE(compared.finished) << seed;
+        EXPECT_TRUE(compared.wrong.empty()) << seed << in_lines(compared.wrong);
+        as_fast += compared.played && compared.played == compared.ticks;
+    }
+    EXPECT_GT(as_fast, 0);  // else the player is too slow to show anything
+}
+
+TEST(BackwardCoursesTests, TheRepairLosesNoClearPathFromElsewhere) {
+    int hit = 0, passed = 0;
+    for (const Posts kind : kPosts)
+        for (int seed = 0; seed < 40; ++seed)
+            if (const std::optional<RandomCourse> course = random_posts(kind, seed)) {
+                const Attacked attacked = attack_jumps(*course, 20);
+                EXPECT_TRUE(attacked.wrong.empty()) << seed << in_lines(attacked.wrong);
+                hit += attacked.hit, passed += attacked.passed;
+            }
+    EXPECT_GT(hit, 0);
+    EXPECT_GT(passed, 0);
+}
+
+TEST(BackwardCoursesTests, ItIsAsFastAsOtherSolversOnRealStretches) {
+#ifndef PKC_NUMERICS_WORKER
+    GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
+#endif
+    // Routes the parkour mod's own route search found on the whole map, from the same start (2026-12-29).
+    for (const auto& [name, ticks] : std::vector<std::pair<std::string, int>>{{"209-to-280", 71}, {"706-to-792", 86}, {"449-to-534", 82}}) {
+        const Solved solved = solve_backward(linkcraft(name), kSolves, worker());
+        ASSERT_TRUE(solved.ticks) << name;
+        EXPECT_LE(*solved.ticks, ticks) << name;
+        EXPECT_TRUE(solved.replays) << name;
+    }
+}
+
+}  // namespace
+}  // namespace pkc

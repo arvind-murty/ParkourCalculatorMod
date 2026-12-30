@@ -244,7 +244,8 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
         phases.push_back({StateBox{a[0], a[1], sweep(2)}, StateBox{sweep(0), a[1], b[2]}, StateBox{b[0], sweep(1), b[2]}});
     }
     // A stepping tick performs as its case says, like a landing: the Y phase moves to the height where the move stops (a
-    // blip's lower face, a grind's underside, a corner jump cancel's attempted jump) and the X and Z phases run there.
+    // blip's lower face, a grind's underside, a corner jump cancel's attempted jump, the drop off the edge in a step
+    // without a rise) and the X and Z phases run there.
     // The stepping code then sets the end height, which the next state holds.
     if (model.vertical && y) {
         const VerticalSetup& setup = *model.vertical;
@@ -253,7 +254,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
             if (!contact.movement_case || tick < 0 || tick >= static_cast<std::int64_t>(phases.size())) continue;
             const MovementCase kind = *contact.movement_case;
             const double start = states[tick][2][0];
-            double stop = states[tick + 1][2][0];  // a normal step or slab boost stops on the top it ends on
+            double stop = states[tick + 1][2][0];  // a step up or slab boost stops on the top it ends on
             if (kind == MovementCase::blip || kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
                 kind == MovementCase::corner_blip_up) {
                 stop = contact.lower_height.value_or(start);  // as the vertical check reads it
@@ -264,6 +265,8 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                 const std::optional<double>& jump = setup.jump_velocity.at(static_cast<std::size_t>(tick));
                 if (!jump) fail("A corner jump cancel contact is not on a jump tick");
                 stop = start + *jump;
+            } else if (kind == MovementCase::step_over || (kind == MovementCase::normal_step && start == stop)) {
+                stop = start - kRestFall;  // over neither top, so below the one it steps onto
             }
             phases[tick][0][2] = {std::min(start, stop), std::max(start, stop)};
             phases[tick][1][2] = phases[tick][2][2] = {stop, stop};

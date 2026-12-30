@@ -1,25 +1,33 @@
-// The backward search's loop: lists by their least total, and whole routes at full strength.
+// The backward search's loop: one total after another, each followed from the goal back, and whole routes at full strength.
 #include "pkc/search/backward/search.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
-#include <queue>
-#include <tuple>
+#include <memory>
 #include <utility>
 
 #include "pkc/coefficients.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/search/backward/place_map.hpp"
 
 namespace pkc::backward {
 namespace {
 
-// The rows of EarliestTicks are made again, this many times more, once the lists judged since the last time cost as much as
-// that would: a list costs about as much as this many rows.
-constexpr std::int64_t kMoreRows = 4, kRowsPerList = 100;
+constexpr int kFullStrengthTries = 400;  // each clear way costs a whole route a full-strength solve
+// The limit on a route's ticks goes up by so many at a time. Each has a setup of its own, and one too high lists moves no route
+// needs.
+constexpr std::int64_t kLimitStep = 4;
+// The search solves to a face on the way when at least this part of its lists that reach back as far goes through it, and when
+// those are more than a small part of all. All such faces together may take this many times the course's own lists. It looks for
+// faces again once those are more by a tenth.
+constexpr double kMostLists = .5, kLeastBack = .02;
+constexpr std::int64_t kFaceLists = 3;
+constexpr std::pair<std::int64_t, std::int64_t> kAskAgain{11, 10};
 
-enum class Finish { works, not_proven, hits, undecided, not_allowed };
+enum class Finish { works, not_proven, hits, undecided, not_allowed, impossible };
 
 // Adds a scope's seconds.
 struct Timer {
@@ -30,123 +38,363 @@ struct Timer {
 
 class Search {
 public:
-    Search(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options, const BackwardServices& services,
-           const BackwardEvents& events)
-        : scene_(scene), options_(options), services_(services), events_(events), all_(place_moves(scene, anchors)), solver_(scene_, all_) {
-        out_.by_place.resize(all_.places.size());
-    }
+    Search(const Scene& scene, const BackwardOptions& options, const BackwardServices& services, const BackwardEvents& events, MoveLister& lister)
+        : scene_(scene), options_(options), services_(services), events_(events), lister_(lister), all_(lister.all()), solver_(scene_, all_),
+          failing_(all_, solver_, options_.learn_failing),
+          earliest_(all_, solver_, failing_, services_.check, [this](int move) { return hits_alone(move); }),
+          reasons_(all_, earliest_, options_.time_first_moves) {}
 
     BackwardResult run() {
         try {
-            set_up();
-            search();
-            out_.ending.termination = out_.route ? Termination::first_feasible : Termination::search_exhausted;
+            out_.ending.termination = finds_a_route() ? Termination::first_feasible : Termination::search_exhausted;
         } catch (const Timeout& stopped) {
             out_.ending = {stopped.termination, stopped.message};
         }
-        if (earliest_) out_.earliest = earliest_->anchors();
+        out_.earliest = earliest_.anchors();
         out_.counts.solves = solver_.solves();
-        out_.moves = std::move(all_);
+        out_.by_place.resize(all_.places.size());
+        for (const auto& [state, to] : faces_) out_.faces.push_back(to.face);
+        out_.moves = lister_.take();
         return std::move(out_);
     }
 
 private:
-    struct Waiting {  // a list to judge and to put moves in front of
-        std::int64_t total, ticks, serial;
-        MoveListPtr list;
-        PlaceState state;  // where it begins
-        bool returned;     // back for the longer lists of a greater total
-        // Least total first, then the longest: nearest the start.
-        bool operator<(const Waiting& o) const { return std::make_tuple(total, -ticks, serial) > std::make_tuple(o.total, -o.ticks, o.serial); }
-    };
-
-    void set_up() {
-        const Timer timer{out_.setup_seconds};
-        std::set<int> hits;
-        if (options_.drop_moves_that_hit_alone) hits = moves_that_hit_alone(scene_, all_, solver_, services_.before_solve);
-        out_.counts.moves_that_hit_alone = static_cast<std::int64_t>(hits.size());
-        std::vector<double> fastest(all_.places.size(), kFastest);
-        if (options_.lower_arrivals) fastest = fastest_arrivals(all_, hits, services_.check);
-        impossible_.emplace(all_, solver_, std::move(fastest), std::move(hits), options_.learn_impossible);
-        earliest_.emplace(all_, solver_, *impossible_, services_.check);
-        make_rows(options_.first_rows);
-    }
-
-    void search() {
-        const PlaceState goal{all_.goal, static_cast<int>(all_.anchors.size()) - 1};
-        start_over(goal);
-        while (!queue_.empty() && !out_.route) {
-            services_.check();
-            if (wants_more_rows()) {
-                make_rows(kMoreRows * rows_);
-                start_over(goal);
+    // Goes on with a greater limit until a route works or no limit brings anything new.
+    bool finds_a_route() {
+        for (limit_ = all_.place(all_.start).to_go; limit_ < kNever; limit_ += kLimitStep) {
+            list_moves();
+            bool later = earliest_.ever(all_.goal);  // whether a greater limit may bring more
+            if (earliest_.at(all_.goal) < kNever) {
+                set_up();
+                later = solve_to(goal());
+                if (out_.route) return true;
             }
-            const Waiting next = queue_.top();
-            queue_.pop();
-            out_.total = next.total;
-            const std::vector<int> moves = moves_of(next.list);
-            const auto [stays, fresh] = judged_.try_emplace({next.state, moves}, moves.empty());
-            if (fresh && !moves.empty()) stays->second = judge(next, moves);
-            if (stays->second && !out_.route) grow(next);
+            out_.total = std::max(out_.total, limit_ + 1);
+            if (!later && all_listed()) return false;
         }
-    }
-
-    void make_rows(std::int64_t rows) {
-        rows_ = rows;
-        judged_before_ = out_.counts.taken;
-        earliest_->make(rows);
-        if (events_.made_rows) events_.made_rows(*earliest_, *impossible_, rows);
-    }
-    // It counts work, not time, so runs repeat exactly. The player's start has five times as many rows as an anchor.
-    bool wants_more_rows() const {
-        const std::int64_t rows = kMoreRows * rows_, sources = static_cast<std::int64_t>(all_.anchors.size()) + 3;
-        return rows <= options_.most_rows && (out_.counts.taken - judged_before_) * kRowsPerList >= rows * sources;
-    }
-    // From the goal again: the earliest ticks are later now. What became of each list holds, as it never depends on them.
-    void start_over(PlaceState goal) {
-        queue_ = {};
-        queue_.push({earliest_->at(goal), 0, serial_++, std::make_shared<const MoveList>(), goal, false});
-    }
-
-    // Whether the list stays, for longer ones. Sets the answer when it is a whole route that works.
-    bool judge(const Waiting& list, const std::vector<int>& moves) {
-        ++out_.counts.taken;
-        PlaceCounts& here = out_.by_place[static_cast<std::size_t>(list.state.place)];
-        const auto say = [&](const std::string& verdict, const RepairedList* repair = nullptr) {
-            if (events_.judged) events_.judged(list.state, list.total, list.ticks, moves, verdict, repair);
-        };
-        if (list.state == PlaceState{all_.start, 0} && solver_.possible(moves, players_begin(all_))) {
-            const Finish end = finish(moves, list.ticks);
-            say("whole " + std::to_string(static_cast<int>(end)));
-            if (end == Finish::works) return true;
-        }
-        if (impossible_->begins_impossible(moves.front(), list.list->rest.get())) {  // learned since it was queued
-            ++out_.counts.known_impossible, ++here.impossible;
-            say("known");
-            return false;
-        }
-        const Begin begin{list.state.place, impossible_->fastest(list.state.place)};
-        if (!solver_.possible(moves, begin)) {
-            ++out_.counts.impossible, ++here.impossible;
-            say("impossible");
-            impossible_->learn_beginning(moves);
-            return false;
-        }
-        if (!options_.repair_lists) return true;
-        ListRepair wanted;
-        wanted.moves = moves;
-        wanted.begin = begin;
-        wanted.aim = way_back(scene_, all_, list.state);
-        const RepairedList repaired = repair(wanted);
-        say(repaired.verdict == Verdict::clear ? "clear" : repaired.verdict == Verdict::hits ? "hits" : "undecided", &repaired);
-        if (repaired.verdict == Verdict::clear) ++here.clear;
-        if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
-        if (repaired.verdict != Verdict::hits) return true;
-        ++out_.counts.hits, ++here.hits;
-        out_.counts.hits_with_ticks_left_out += repaired.ticks_left_out;
         return false;
     }
 
+    // Lists every move a route within the limit may have (EarliestTicks says why).
+    void list_moves() {
+        const Timer timer{out_.setup_seconds};
+        // More moves may bring faster arrivals, so none is held to less than kFastest here, nor are the runs that failed.
+        kept_.insert(failing_.runs().begin(), failing_.runs().end());
+        failing_.start_over({}, hits_);
+        earliest_.arrives_anew(every_place());
+        earliest_.limit(limit_);
+        while (true) {
+            earliest_.make(options_.rows);
+            std::vector<std::pair<std::int64_t, int>> wanted;
+            for (int place = 0; place < static_cast<int>(all_.places.size()); ++place)
+                if (const std::int64_t tick = earliest_.at(place); tick < kNever && !lister_.listed(place)) wanted.push_back({tick, place});
+            if (wanted.empty()) return;
+            std::sort(wanted.begin(), wanted.end());
+            std::set<int> gained;
+            for (const auto& [tick, place] : wanted) {
+                gained.merge(lister_.list(place));
+                earliest_.listed(place);
+            }
+            // What was ruled out from every way to arrive there holds no longer, and may lead on to more places.
+            failing_.forget(gained);
+            earliest_.arrives_anew(gained);
+            for (const int place : gained)
+                for (const int id : all_.out_of[static_cast<std::size_t>(place)])
+                    if (hits_.erase(id)) tried_alone_[static_cast<std::size_t>(id)] = false;
+            gained_.merge(gained);
+        }
+    }
+    // Whether a greater limit could list no other place.
+    bool all_listed() const {
+        for (int place = 0; place < static_cast<int>(all_.places.size()); ++place)
+            if (!lister_.listed(place) && all_.place(place).to_go < kNever && earliest_.ever(place)) return false;
+        return true;
+    }
+    std::set<int> every_place() const {
+        std::set<int> out;
+        for (int place = 0; place < static_cast<int>(all_.places.size()); ++place) out.insert(out.end(), place);
+        return out;
+    }
+
+    // Whether the move is known to hit alone, tried now unless it was before.
+    bool hits_alone(int move) {
+        if (!options_.drop_moves_that_hit_alone) return false;
+        if (tried_alone_.size() < all_.moves.size()) tried_alone_.resize(all_.moves.size());
+        if (!tried_alone_[static_cast<std::size_t>(move)]) {
+            tried_alone_[static_cast<std::size_t>(move)] = true;
+            hits_.merge(moves_that_hit_alone(scene_, all_, {move}, solver_, services_.before_solve, tried_));
+        }
+        return hits_.count(move) > 0;
+    }
+
+    // Judges the moves by themselves, with those listed for this limit: also those the rows haven't come to yet. What was ruled
+    // out from the fastest arrival on a place holds until the place gains a way to arrive or a faster one; what stays, stays.
+    void set_up() {
+        const Timer timer{out_.setup_seconds};
+        out_.by_place.resize(all_.places.size());
+        const std::vector<bool> within = earliest_.moves_within();
+        for (std::size_t id = 0; id < within.size(); ++id)
+            if (within[id]) hits_alone(static_cast<int>(id));
+        out_.counts.moves_that_hit_alone = static_cast<std::int64_t>(hits_.size());
+        std::set<int> without = hits_;
+        for (std::size_t id = 0; id < within.size(); ++id)
+            if (!within[id]) without.insert(static_cast<int>(id));
+        std::vector<double> fastest(all_.places.size(), kFastest);
+        if (options_.lower_arrivals) fastest = fastest_arrivals(all_, without, services_.check);
+        for (std::size_t place = 0; place < fastest_.size(); ++place)
+            if (fastest[place] > fastest_[place]) gained_.insert(static_cast<int>(place));
+        for (auto it = judged_.begin(); it != judged_.end();)
+            it = it->second && gained_.count(all_.move(it->first.front()).from) ? judged_.erase(it) : std::next(it);
+        fastest_ = fastest;
+        // What failed from kFastest while the moves were listed fails from these arrivals too.
+        std::set<std::vector<int>> runs = failing_.runs();
+        for (const std::vector<int>& run : kept_)
+            if (!gained_.count(all_.move(run.front()).from)) runs.insert(run);
+        failing_.start_over(std::move(fastest), hits_);
+        for (const std::vector<int>& run : runs) failing_.add(run);
+        kept_.clear();
+        earliest_.arrives_anew(every_place());
+        earliest_.make(options_.rows);
+        reasons_.limit_rose(set_up_at_, !gained_.empty());
+        gained_.clear();
+        set_up_at_ = limit_;
+        if (events_.set_up) events_.set_up(earliest_, failing_);
+    }
+
+    PlaceState goal() const { return {all_.goal, static_cast<int>(all_.anchors.size()) - 1}; }
+
+    // Follows the lists that end in `end`, one total after another within the limit, until one is a route that works. Whether a
+    // greater limit may bring more.
+    bool solve_to(PlaceState end) {
+        const auto none = std::make_shared<const MoveList>();
+        Reasons::Known known = reasons_.of(end, -1, none.get(), kNever - 1);
+        while (known.tick <= limit_ - all_.place(end.place).to_go) {
+            if (!aside_ && options_.solve_to_faces) solve_to_faces();
+            total_ = known.tick;
+            out_.total = std::max(out_.total, total_);
+            const std::optional<Reasons::Known> why = follow(end, none);
+            if (!why) return false;
+            known = *why;
+        }
+        return known.tick < kNever || known.later;
+    }
+
+    // Solves to the faces on the way that most of the course's lists go through, as far as they reach back to them, in the order a
+    // route comes to them. What it learns are reasons like any other: nobody stands there sooner, whatever comes behind.
+    void solve_to_faces() {
+        const std::int64_t own = out_.counts.taken;
+        if (own < options_.before_faces || own * kAskAgain.second < asked_at_ * kAskAgain.first) return;
+        asked_at_ = own;
+        const auto none = std::make_shared<const MoveList>();
+        const auto known = [&](PlaceState state) { return reasons_.of(state, -1, none.get(), kNever - 1).tick; };
+        std::int64_t all = 0;
+        for (const auto& [state, lists] : begins_) all += lists;
+        std::vector<std::pair<std::int64_t, PlaceState>> faces;
+        for (const auto& [state, lists] : through_) {
+            const auto before = faces_.find(state);
+            const std::int64_t tick = known(state);
+            if ((before != faces_.end() && before->second.done) || tick >= kNever) continue;
+            std::int64_t back = 0;  // the lists that reach back at least that far
+            for (const auto& [begins, begun] : begins_)
+                if (earliest_.at(begins) <= earliest_.at(state)) back += begun;
+            if (static_cast<double>(back) > kLeastBack * static_cast<double>(all) && static_cast<double>(lists) >= kMostLists * static_cast<double>(back)) faces.push_back({tick, state});
+        }
+        std::sort(faces.begin(), faces.end());
+        for (const auto& [tick, state] : faces) {
+            most_ = kFaceLists * own - face_lists_;
+            if (most_ <= 0) break;
+            const Place& place = all_.place(state.place);
+            OnTheWay to{faces_.try_emplace(state).first->second};
+            {
+                const Aside aside(*this);
+                solve_to(state);
+                to.face.reached = out_.route.has_value();
+                to.done = to.face.reached || (!out_.open.empty() && out_.open.back().undecided);
+                to.face.lists += out_.counts.taken, face_lists_ += out_.counts.taken;
+            }
+            to.face.face = place.launch.face, to.face.behind = place.anchor >= 0 ? place.anchor - 1 : state.reached;
+            to.face.tick = to.face.reached ? total_ : std::min(known(state), limit_ + 1 - place.to_go);
+            faces_[state] = to;
+        }
+        most_ = kNever;
+    }
+    struct OnTheWay {
+        SearchedFace face;
+        bool done = false;  // a route works, or one may that nobody can tell of: its tick stays
+    };
+    // What is found on the way to a face is no part of the course's result, but for its seconds.
+    struct Aside {
+        Search& search;
+        BackwardResult course;
+        explicit Aside(Search& of) : search(of), course(std::exchange(of.out_, {})) {
+            search.aside_ = true;
+            search.out_.by_place.resize(course.by_place.size());
+        }
+        Aside(const Aside&) = delete;
+        ~Aside() {
+            const BackwardResult& found = search.out_;
+            course.setup_seconds += found.setup_seconds, course.repair_seconds += found.repair_seconds, course.full_strength_seconds += found.full_strength_seconds;
+            search.out_ = std::move(course);
+            search.aside_ = false;
+        }
+    };
+    // Counts a list of the course for where it begins and for each face it goes through, the one it begins on too.
+    void goes_through(PlaceState begins) {
+        ++begins_[begins];
+        std::set<PlaceState> at(trail_.begin(), trail_.end());
+        at.insert(begins);
+        for (const PlaceState& state : at)
+            if (!all_.place(state.place).pretend() && !(state == goal()) && !(state == PlaceState{all_.start, 0})) ++through_[state];
+    }
+
+    // Follows every list one move longer that can still make the total, depth first, back to the player's start. The list itself
+    // stays. Why none of them did, which holds for every list there that begins with the same moves; nothing once a route works,
+    // or when a search to a face stops.
+    std::optional<Reasons::Known> follow(PlaceState state, const MoveListPtr& list) {
+        services_.check();
+        if (aside_ && out_.counts.taken >= most_) return std::nullopt;
+        struct OnTrail {
+            std::vector<PlaceState>& trail;
+            OnTrail(std::vector<PlaceState>& of, PlaceState state) : trail(of) { trail.push_back(state); }
+            OnTrail(const OnTrail&) = delete;
+            ~OnTrail() { trail.pop_back(); }
+        } const on_trail(trail_, state);
+        Reasons::Known why{kNever, 0, false};
+        const auto count = [&](std::int64_t tick, std::size_t moves, bool later) {
+            why.tick = std::min(why.tick, tick), why.moves = std::max(why.moves, moves), why.later = why.later || later;
+        };
+        if (list->move >= 0 && state == PlaceState{all_.start, 0}) {
+            const std::size_t fail = as_a_route(moves_of(list), list->ticks);
+            if (!fail) return std::nullopt;
+            count(kNever, fail, false);
+        }
+        // What is known of a list one move longer, as far as it says something about this one.
+        const auto known_of = [&](PlaceState before, int move) {
+            const std::int64_t ticks = all_.move(move).ticks;
+            Reasons::Known known = reasons_.of(before, move, list.get(), total_ - list->ticks - ticks);
+            known.tick = std::min(kNever, known.tick + ticks), known.moves -= known.moves > 0;
+            return known;
+        };
+        struct Longer {
+            std::int64_t tick;  // the earliest its move ends
+            int move;
+            PlaceState state;
+        };
+        const std::int64_t begins = total_ - list->ticks;  // the list, in a route of this total
+        std::vector<Longer> open;
+        for (const int id : all_.into[static_cast<std::size_t>(state.place)]) {
+            const std::size_t fail = failing_.begins_failing(id, list.get());
+            if (fail) {
+                count(kNever, fail - 1, false);
+                continue;
+            }
+            for (const PlaceState& before : states_before(all_, all_.move(id), state)) {
+                const Reasons::Known known = known_of(before, id);
+                if (known.tick > begins) count(known.tick, known.moves, known.later);
+                else open.push_back({known.tick, id, before});
+            }
+        }
+        std::stable_sort(open.begin(), open.end(), [](const Longer& a, const Longer& b) { return a.tick < b.tick; });
+        for (const Longer& next : open) {
+            // More may be known by now.
+            if (const std::size_t fail = failing_.begins_failing(next.move, list.get())) {
+                count(kNever, fail - 1, false);
+                continue;
+            }
+            if (const Reasons::Known known = known_of(next.state, next.move); known.tick > begins) {
+                count(known.tick, known.moves, known.later);
+                continue;
+            }
+            const std::int64_t own = all_.move(next.move).ticks;
+            const MoveListPtr longer_list = longer(next.move, list, list->ticks + own);
+            if (const std::size_t fail = judged(next.state, longer_list)) {
+                count(kNever, fail - 1, false);
+                continue;
+            }
+            const std::optional<Reasons::Known> behind = follow(next.state, longer_list);
+            if (!behind) return std::nullopt;
+            count(std::min(kNever, behind->tick + own), behind->moves - (behind->moves > 0), behind->later);
+        }
+        if (!options_.remember_reasons) why.moves = length(list);
+        reasons_.add(state, list.get(), why);
+        return why;
+    }
+    static std::size_t length(const MoveListPtr& list) {
+        std::size_t out = 0;
+        for (const MoveList* at = list.get(); at->move >= 0; at = at->rest.get()) ++out;
+        return out;
+    }
+
+    // How many of the list's first moves fail already, from every way to arrive where it begins; 0: it stays, for longer ones.
+    std::size_t judged(PlaceState state, const MoveListPtr& list) {
+        const auto [fail, fresh] = judged_.try_emplace(moves_of(list), 0);
+        if (fresh) {
+            fail->second = judge(state, fail->first, list->ticks);
+            if (!aside_) goes_through(state);
+        }
+        return fail->second;
+    }
+    std::size_t judge(PlaceState state, const std::vector<int>& moves, std::int64_t ticks) {
+        ++out_.counts.taken;
+        PlaceCounts& here = out_.by_place[static_cast<std::size_t>(state.place)];
+        const auto say = [&](const std::string& verdict, const RepairedList* repair = nullptr) {
+            if (events_.judged && !aside_) events_.judged(state, total_, ticks, moves, verdict, repair);
+        };
+        const Begin begin{state.place, failing_.fastest(state.place)};
+        if (!solver_.possible(moves, begin)) {
+            ++out_.counts.impossible, ++here.impossible;
+            say("impossible");
+            return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return !solver_.possible(run, begin); });
+        }
+        if (!options_.repair_lists) return 0;
+        const RepairedList repaired = repair_unfinished(moves, begin);
+        say(repaired.verdict == Verdict::clear ? "clear" : repaired.verdict == Verdict::hits ? "hits" : "undecided", &repaired);
+        if (repaired.verdict == Verdict::clear) ++here.clear;
+        if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
+        if (repaired.verdict != Verdict::hits) return 0;
+        ++out_.counts.hits, ++here.hits;
+        return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; });
+    }
+
+    // From the player's own start, as a whole route: how many of its first moves fail; 0: it works and is the answer, or, on the
+    // way to a face, it may work. That says nothing of lists that begin elsewhere on the start face, so no other hears of it.
+    std::size_t as_a_route(const std::vector<int>& moves, std::int64_t ticks) {
+        const auto [fail, fresh] = routes_.try_emplace(moves, moves.size());
+        if (!fresh) return fail->second;
+        const Begin begin = players_begin(all_);
+        const auto impossible = [&](const std::vector<int>& run) { return !solver_.possible(run, begin); };
+        if (impossible(moves)) return fail->second = shortest_beginning(moves, impossible);
+        std::vector<ConstraintRow> through;
+        if (options_.repair_lists) {
+            // First as an unfinished list, which settles most of them: past the sides of walls, and any path will do.
+            RepairedList repaired = repair_unfinished(moves, begin);
+            if (repaired.verdict == Verdict::hits) {
+                ++out_.counts.routes_that_hit;
+                return fail->second = shortest_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; });
+            }
+            through = std::move(repaired.way);
+        }
+        const Finish end = finish(moves, ticks, through);
+        if (events_.judged && !aside_) events_.judged({all_.start, 0}, total_, ticks, moves, "whole " + std::to_string(static_cast<int>(end)), nullptr);
+        if (end == Finish::works) fail->second = 0;
+        if (end == Finish::undecided && aside_) {  // it may work, so nothing is learned from it
+            routes_.erase(fail);
+            return 0;
+        }
+        return fail->second;
+    }
+
+    // It begins with the way its list without the first move got past the walls.
+    RepairedList repair_unfinished(const std::vector<int>& moves, const Begin& begin) {
+        ListRepair wanted;
+        wanted.moves = moves;
+        wanted.begin = begin;
+        wanted.unfinished = true;
+        if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
+        RepairedList repaired = repair(wanted);
+        if (!repaired.way.empty()) ways_[moves] = repaired.way;
+        return repaired;
+    }
     RepairedList repair(const ListRepair& wanted) {
         const Timer timer{out_.repair_seconds};
         RepairedList out = repair_list(scene_, all_, solver_, wanted, services_.before_solve);
@@ -155,38 +403,25 @@ private:
         return out;
     }
 
-    // Queues every list one move longer of this total. The list itself waits on for the next total one of them has, so the
-    // queue never holds more than one entry for each list that stays.
-    void grow(const Waiting& list) {
-        std::int64_t next = kNever;
-        for (const int id : all_.into[static_cast<std::size_t>(list.state.place)])
-            for (const PlaceState& state : states_before(all_, all_.move(id), list.state)) {
-                if (impossible_->begins_impossible(id, list.list.get())) continue;
-                const std::int64_t ticks = list.ticks + all_.move(id).ticks;
-                const std::int64_t total = ticks + (options_.time_first_moves ? earliest_->begins(state, id) : earliest_->at(state));
-                if (total >= kNever) continue;
-                if (total > list.total) next = std::min(next, total);
-                if (total > list.total || (list.returned && total < list.total)) continue;
-                queue_.push({list.total, ticks, serial_++, longer(id, list.list, ticks), state, false});
-            }
-        if (next < kNever) queue_.push({next, list.ticks, serial_++, list.list, list.state, true});
-    }
-
     // A whole route from the player's own start: every clear way around its walls is tried at full strength before it is
-    // given up. That solve is local, so a "no" means not proven, never impossible.
-    Finish finish(const std::vector<int>& moves, std::int64_t ticks) {
-        if (services_.allowed && !services_.allowed(program_of(moves))) {
+    // given up. It is only settled when each was proven impossible, else it stays open. `through`: the way it got past the walls as
+    // an unfinished list, tried first: finding it again would cost its solves once more.
+    Finish finish(const std::vector<int>& moves, std::int64_t ticks, const std::vector<ConstraintRow>& through) {
+        if (!aside_ && services_.allowed && !services_.allowed(program_of(moves))) {  // it may be though its beginning alone isn't
             ++out_.counts.routes_not_allowed;
             return Finish::not_allowed;
         }
         std::optional<BackwardRoute> solved;  // the last one
         int ways = 0;
+        bool ruled_out = true;  // every way that failed
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = players_begin(all_);
+        wanted.tries = kFullStrengthTries;
+        wanted.way = through;
         wanted.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>& rows) -> std::optional<Path> {
             ++ways;
-            std::optional<BackwardRoute> route = at_full_strength(moves, rows);
+            std::optional<BackwardRoute> route = at_full_strength(moves, rows, ruled_out);
             if (!route) return std::nullopt;
             solved = std::move(route);
             Path out = relaxed;
@@ -203,9 +438,9 @@ private:
             out_.route = std::move(solved);
             return Finish::works;
         }
-        if (!ways && repaired.verdict == Verdict::hits) {
-            ++out_.counts.routes_that_hit;
-            return Finish::hits;
+        if (repaired.verdict == Verdict::hits && ruled_out) {
+            ++(ways ? out_.counts.routes_impossible : out_.counts.routes_that_hit);
+            return ways ? Finish::impossible : Finish::hits;
         }
         out_.open.push_back({moves, ticks, !ways});
         return ways ? Finish::not_proven : Finish::undecided;
@@ -218,8 +453,9 @@ private:
         return out;
     }
 
-    // The solver's own problem for a whole route with its repair's rows, every tick's push as strong as the game's.
-    std::optional<BackwardRoute> at_full_strength(const std::vector<int>& moves, const std::vector<ConstraintRow>& rows) {
+    // The solver's own problem for a whole route with its repair's rows, every tick's push as strong as the game's. `ruled_out`
+    // ends when it fails without a proof.
+    std::optional<BackwardRoute> at_full_strength(const std::vector<int>& moves, const std::vector<ConstraintRow>& rows, bool& ruled_out) {
         BackwardRoute out;
         out.moves = moves;
         out.program = program_of(moves);
@@ -229,14 +465,15 @@ private:
         out.problem = numerical_problem(out.route, out.plan, compile_coefficients(coefficient_request(out.route, out.plan)), nullptr);
         services_.before_solve();
         const double began = seconds_now();
-        const NumericalResult result = services_.full_strength(out.problem);
+        FullStrengthProof known = services_.full_strength(out.problem);
         const double took = seconds_now() - began;
         out_.full_strength_seconds += took, out_.repair_seconds -= took;
-        if (!result.feasible || !result.candidate) {
+        if (!known.path) {
             services_.check();  // a cancelled solve is no "not proven"
+            if (known.verdict != FullStrengthVerdict::impossible) ruled_out = false;
             return std::nullopt;
         }
-        out.candidate = *result.candidate;
+        out.candidate = std::move(*known.path);
         return out;
     }
 
@@ -245,22 +482,53 @@ private:
     const BackwardServices& services_;
     const BackwardEvents& events_;
     BackwardResult out_;
-    PlaceMoves all_;
+    MoveLister& lister_;
+    const PlaceMoves& all_;
     ListSolver solver_;
-    std::optional<ImpossibleRuns> impossible_;
-    std::optional<EarliestTicks> earliest_;
+    FailingRuns failing_;
+    EarliestTicks earliest_;
+    Reasons reasons_;
 
-    std::int64_t rows_ = 0, judged_before_ = 0;  // the rows at hand, and the lists judged when they were made
-    std::priority_queue<Waiting> queue_;
-    std::int64_t serial_ = 0;
-    std::map<std::pair<PlaceState, std::vector<int>>, bool> judged_;  // whether each list judged stays
+    std::int64_t limit_ = 0;      // on a whole route's ticks
+    std::int64_t set_up_at_ = 0;  // the last limit with a setup
+    std::int64_t total_ = 0;      // of the routes looked for now
+    // The lists of the course judged so far: by where they begin, and by the faces they go through.
+    std::map<PlaceState, std::int64_t> begins_, through_;
+    std::vector<PlaceState> trail_;                        // the states of the list followed now, from its end on
+    std::map<PlaceState, OnTheWay> faces_;                 // the faces solved to
+    std::int64_t asked_at_ = 0, face_lists_ = 0;           // the course's own lists the last time; all that those took
+    bool aside_ = false;                                   // on the way to a face now
+    std::int64_t most_ = kNever;                           // lists that may take
+    TriedAlone tried_;
+    std::set<int> hits_;             // the moves that hit alone
+    std::vector<bool> tried_alone_;  // by move
+    std::set<std::vector<int>> kept_;  // the runs that failed before the moves for this limit were listed
+    std::set<int> gained_;           // places with a new way to arrive since their lists were judged
+    std::vector<double> fastest_;    // the arrivals they were judged with
+
+    std::map<std::vector<int>, std::size_t> judged_, routes_;      // by list: judge's answer; as_a_route's
+    std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)
 };
 
 }  // namespace
 
 BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
                                const BackwardServices& services, const BackwardEvents& events) {
-    return Search(scene, anchors, options, services, events).run();
+    const double started = seconds_now();
+    std::optional<PlaceMap> map;
+    try {
+        map.emplace(scene, anchors.front(), anchors.back(), services.check);
+    } catch (const Timeout& stopped) {
+        BackwardResult out;
+        out.ending = {stopped.termination, stopped.message};
+        out.setup_seconds = seconds_now() - started;
+        return out;
+    }
+    const double mapped = seconds_now() - started;
+    MoveLister lister(scene, anchors, *map, services.check);
+    BackwardResult out = Search(scene, options, services, events, lister).run();
+    out.setup_seconds += mapped;
+    return out;
 }
 
 }  // namespace pkc::backward
