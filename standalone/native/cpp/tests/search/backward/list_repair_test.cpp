@@ -333,6 +333,29 @@ TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
     EXPECT_GT(pairs, 0);
 }
 
+TEST(BackwardRepairTests, ATickThatStepsMayStartPastASideItIsOutsideOf) {
+    // A grind off the start face lands on the part of `low` behind the wall. On its first tick the path starts in front of the wall's
+    // X- side, or past its Z+ one: a way past the hit starts that tick on the other side of either. No verdict shows when these are
+    // missing.
+    Course c(course({{"start", {-1.5, 0, -1, 1, 1, 1}}, {"wall", {1.75, 0, -1, 2, 4, .5}}, {"ceiling", {2, 3, -2, 3, 4, 2}}, {"low", {1.5, 0, -.25, 3, .5, .25}},
+                     {"goal", {5, 0, -.25, 7, 1, .25}}}));
+    bool past_x = false, before_z = false;
+    for (const int grind : c.all.out_of[static_cast<std::size_t>(c.all.start)]) {
+        if (c.all.move(grind).name != "grind") continue;
+        ListRepair list{{grind}, {c.all.start, kFastest}};
+        list.observe_ways = [&](const Arrival&, const std::vector<Limit>&, const std::vector<std::vector<Limit>>& ways) {
+            for (const std::vector<Limit>& way : ways) {
+                if (way.size() != 1 || way.front().state != 0) continue;
+                past_x |= way.front().axis == 0 && std::fabs(way.front().low - 1.45) < 1e-3;
+                before_z |= way.front().axis == 1 && std::fabs(way.front().high - .8) < 1e-3;
+            }
+        };
+        c.repair(list);
+    }
+    EXPECT_TRUE(past_x);
+    EXPECT_TRUE(before_z);
+}
+
 TEST(BackwardRepairTests, NothingAlwaysHitsThatIsClearFromAnotherPath) {
     // The repair begun from random other paths, on courses made to be tight: whatever it gets past the scene, it does from
     // the first path too.
