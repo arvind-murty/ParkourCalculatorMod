@@ -116,7 +116,8 @@ def run_program(program, arguments, seconds, output, **environment):
             process.wait()
     lines = output.read_text(errors='replace').splitlines()
     lines = [line for line in lines if not re.match(r'\[( RUN     |       OK|[-=]{9}).\]|$', line)]  # GoogleTest's of what passes
-    verdict = f'stopped after {seconds} s, unfinished' if code is None else f'exit {code}'
+    unfinished = f'stopped after {seconds} s, unfinished, which proves nothing: take fewer or smaller courses'
+    verdict = unfinished if code is None else f'exit {code}'
     print(f'\n== {program.parent.name}: {verdict}, {time.monotonic() - began:.1f} s, {len(lines)} lines in {output}')
     if len(lines) > SHOWN:
         print(f'(the last {SHOWN})')
@@ -197,7 +198,7 @@ def main(given):
     p.add_argument('name')
     p.add_argument('--test', action='append', default=[], metavar='tests/FILE_test.cpp', help='run these existing tests as well')
     p.add_argument('--reach', metavar='src/FILE.cpp:FIRST-LAST', help='show how often these lines and each side of their conditions ran')
-    p.add_argument('--seconds', type=float, default=120, help='stop a program after this long (default 120)')
+    p.add_argument('--seconds', type=float, default=30, help='stop each of the two programs after this long (default 30)')
     p.epilog = "What follows -- are the program's own arguments, such as --gtest_filter=NAME."
     p.set_defaults(run=run)
     split = given.index('--') if '--' in given else len(given)

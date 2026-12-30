@@ -31,7 +31,7 @@ touching the tree:
 
 ```sh
 python -m tools.probe start NAME [--change src/FILE.cpp]...
-python -m tools.probe run NAME [--test tests/FILE_test.cpp]... [--reach src/FILE.cpp:FIRST-LAST] [--seconds 120] [-- ARGUMENT...]
+python -m tools.probe run NAME [--test tests/FILE_test.cpp]... [--reach src/FILE.cpp:FIRST-LAST] [--seconds 30] [-- ARGUMENT...]
 ```
 
 `start` makes `build/probes/NAME`, with a copy to edit of each source named; write `probe.cpp` there, a GoogleTest file or one

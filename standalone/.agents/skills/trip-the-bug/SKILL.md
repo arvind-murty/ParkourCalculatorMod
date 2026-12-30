@@ -41,9 +41,12 @@ python -m tools.probe run NAME --reach src/FILE.cpp:FIRST-LAST
 ```
 
 Write `build/probes/NAME/probe.cpp`, a GoogleTest file that prints one line per course and move. Put the other version of the
-rule in the copy: the earlier one (`git show REVISION:PATH`) when checking a change, else a broken one. `run` takes seconds. It
-prints the output of the solver as it is, of the one with the copy (`changed`), and how often each line of the range, and each
-side of its conditions, ran.
+rule in the copy: the earlier one (`git show REVISION:PATH`) when checking a change, else a broken one. `run` prints the output of
+the solver as it is, of the one with the copy (`changed`), and how often each line of the range, and each side of its conditions,
+ran.
+
+A run takes a minute at most, both versions together, and only one runs at a time, also when it isn't through `probe`. If it needs
+longer, cut courses or narrow the grid; don't raise the limit. A few courses built for the rule answer in seconds.
 
 ## 4. Show that the course reaches the rule
 
@@ -79,5 +82,5 @@ Give the sentence, the faces with their coordinates, what the solver answers and
 was shown wrong, shown right, or not shown. When the task is to change code, add the course to the test file of the rule's
 source, with a guard that it reached the rule (`EXPECT_GT(reached, 0)`); else offer it. Delete the probe's folder.
 
-Only now run the [test sets](../../../docs/TESTING.md#many-courses), for what nobody thought of. They are never evidence for one
-rule.
+Only now run `pkc_backward_courses quick` ([test sets](../../../docs/TESTING.md#many-courses)), once, for what nobody thought of. It
+is never evidence for one rule. `full` is only for code about to be merged or pushed, never for answering a question.

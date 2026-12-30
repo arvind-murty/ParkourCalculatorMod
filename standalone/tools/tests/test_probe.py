@@ -77,7 +77,7 @@ class ProbeTests(unittest.TestCase):
         script = f'import subprocess, time; subprocess.Popen(["sh", "-c", "sleep 2; touch {left}"]); print("on", flush=True); time.sleep(60)'
         with redirect_stdout(io.StringIO()) as out:
             self.assertIsNone(probe.run_program(Path(sys.executable), ['-c', script], 1, output))
-        self.assertIn('stopped after 1 s, unfinished', out.getvalue())
+        self.assertIn('stopped after 1 s, unfinished, which proves nothing', out.getvalue())
         self.assertEqual('on\n', output.read_text())
         probe.time.sleep(1.5)
         self.assertFalse(left.exists())
