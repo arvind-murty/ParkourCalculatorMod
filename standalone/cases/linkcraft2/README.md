@@ -24,7 +24,7 @@ may still not have the fewest. The mod's own route search ran on the whole map, 
 
 The competition route touches the ladder at (734, 14, -1096) from tick 136 of the course on.
 
-The backward search finds `b15` at tick 128 in `to-first-ladder.json`, in about a minute, without anchors
+The backward search finds `b15` at tick 128 in `to-first-ladder.json`, without anchors
 (`--search backward`, [faces on the way](../../docs/design/BACKWARD_SEARCH.md#faces-on-the-way)). The replay passes.
 
 **Not modelled:** a ladder is a thin solid box, ice and slime are ordinary floor, water and cobwebs are empty air. A route
@@ -37,5 +37,6 @@ B2/B3/B4/B5/B7/B20, its B22, and the block at (733, 11, -1093).
 
 Made-up long courses: the stretches in a file's name one after the other, each turned and moved so that it starts on the goal
 of the one before (`b22` is the course up to B22, `ladder` the one up to the first ladder). They show how a solve grows with
-its length. Their anchors are the stretches' own and each goal in between, and a route may be faster without them:
+its length. Their anchors are the stretches' own and the goals in between, but for those that the fastest route found without
+anchors goes past: where two stretches meet there can be a faster way than either has alone. To solve without them:
 `pkc_backward_courses ticks --no-anchors` ([testing](../../docs/TESTING.md#many-courses)). No ticks are known from elsewhere.
