@@ -69,6 +69,10 @@ both are worse, there is an older bug, to be reported on its own.
 A course proves something only when the right version passes and the wrong one fails. Go on to the next suspect when it does, or
 when both sides of every switch are shown right.
 
+**Before you name the cause or fix it,** take the right path and follow it tick by tick: first through the game-tick simulation,
+then through each check of the solver. The first check that refuses it is the cause. A change elsewhere that makes the course pass
+is a workaround.
+
 ## 7. Report
 
 Give the sentence, the faces with their coordinates, what the solver answers and what is right, and for each suspect whether it
