@@ -107,6 +107,15 @@ These are the landing analogues of corner jump cancel: a blip and a blip-up at a
 
 Both retain yG=yL and become grounded, because G is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. G is a pretend face as a blip-up's is, on the lower face (one tick past the landing on it, whose step neighbours hold the higher top). The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
 
+### Walking past a low corner
+
+No case: a run tick past a convex corner of a block at most 0.6 above the feet, with room above it to step up, stays on
+the lower floor at full speed. That holds whichever side it meets first. Z-facing, the X move clears the edge before
+the Z move. X-facing, the X move meets the side, the step rises, moves X then Z, and comes back down onto the floor it
+rose from. So for a walk both sides are Z-facing blockages: only where the tick ends counts. For a jump the X-facing
+one is a corner jump cancel and the Z-facing one an ordinary jump. The collision replay takes such a tick for one on
+the floor like any other (`forget_walked_past`, `scene/static_collision`).
+
 ## Supported family
 
 The catalogue contains normal stepping, the step over a slightly lower top, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.

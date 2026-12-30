@@ -1072,20 +1072,41 @@ TEST(UnplannedContactTests, AnUnplannedGrindIsRepaired) {
                     SceneCheckReason::unplanned_step, {0, 0});
 }
 
-// Runs toward +x and +z past the -x, +z corner of a step on the start top: a run's end position is on the start face
-// past the step's +z edge, but its X phase moves at the previous z, inside the step's z span, and steps onto it.
+// A low block on the start top, its -x side at x 1.7 and its +z edge at z 0.5.
+constexpr const char* kLowBlockScene = R"([{"id": "goal", "boxes": [[5, 0, -2, 8, 1, 4]]},
+                                           {"id": "step", "boxes": [[2, 1, -2, 3, 1.4, 0.2]]}])";
+
+// Runs toward +x whose second tick ends over the block: up on it, a step the program does not plan.
 TEST(UnplannedContactTests, AnUnplannedStepOnARunTickIsRepaired) {
     REQUIRE_WORKER();
-    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[5, 0, -2, 8, 1, 4]]},
-                                            {"id": "step", "boxes": [[2, 1, -2, 3, 1.4, 0.2]]}])",
-                                        "[1.2, 1, 0.3]");
+    const Scene scene = unplanned_scene(kLowBlockScene, "[1.2, 1, 0.3]");
     const std::string start = scene_geometry(scene).block_top("start").name;
     const std::int64_t jump = test::generated(scene, {{false, start}, {false, start}}).profile.duration;
     const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
+    Objective ahead;
+    ahead.custom_yaw = -90.;
+    expect_repaired(scene, program, node_solve(scene, program, ahead), block_face(scene, "step", 0, -1),
+                    SceneCheckReason::unplanned_step, {0, jump - 1});
+}
+
+// Runs toward +x and +z past the block's -x, +z corner: a run's X move meets the side at the previous z, inside the
+// block's z span, and its Z move ends past the edge. The player stays on the start top at full speed, so nothing is hit.
+TEST(UnplannedContactTests, AWalkPastALowCornerIsNotRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(kLowBlockScene, "[1.2, 1, 0.3]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
     Objective diagonal;
     diagonal.custom_yaw = -45.;
-    expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "step", 0, -1),
-                    SceneCheckReason::unplanned_step, {0, jump - 1}, &block_face(scene, "step", 2, 1));
+    const ProgramSolve solved = node_solve(scene, program, diagonal);
+    ASSERT_EQ(NodeStatus::feasible, solved.evaluation.status);
+    ASSERT_TRUE(solved.repair_state && solved.repair_state->accepted_result && solved.repair_state->accepted_result->best);
+    EXPECT_TRUE(solved.repair_state->hit_points.empty());
+    const RouteBest& best = *solved.repair_state->accepted_result->best;
+    // The case is there: a tick starts beside the block, short of its edge, and ends past both.
+    const auto& at = best.candidate.positions;
+    EXPECT_TRUE(at[1][0] < 1.7 && at[1][1] < .5 && at[2][0] > 1.7 && at[2][1] > .5);
+    EXPECT_TRUE(replay_witness(scene, best).passed);
 }
 
 // Runs, then a jump toward +x and +z past the slab's -x, +z corner: the jump tick's end position clears the slab's +z

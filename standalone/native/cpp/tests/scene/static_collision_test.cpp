@@ -86,6 +86,29 @@ TEST(SharedContactTests, ReplayRejectsGroundedTicksOffTheFace) {
     EXPECT_FALSE(run(l_shape, .5, 1.6, .5, .1));  // into the missing corner (x 1.5, z 1.8) at tick 2
 }
 
+// The corner of a slab half a block high, at x -0.3 and z 2.3 in player space. A walk past it stays on the floor at full
+// speed whichever side it meets first (owner, 2026-12-29); a jump's or a landing's X side is a corner case of its own.
+TEST(SharedContactTests, AWalkPastALowCornerIsNoStep) {
+    const double fall = -0.0784000015258789;
+    // One tick from (x, from, z) by d along both axes, wanted to end at height `to`; on the ground, it plans the floor.
+    auto tick = [&](const char* solids, double x, double z, double d, double from, double dy, double to, bool lands, bool leaves) {
+        const Value floor = object({{"state", i(1)}, {"axis", i(1)}, {"plane", r(1)}, {"direction", i(-1)}, {"face", text("s0")}});
+        return feasible(scene_check(box_scene(json(solids)), array({point(r(x), r(from), r(z)), point(r(x + d), r(to), r(z + d))}),
+                                    array({point(r(d), r(dy), r(d))}), array({boolean(leaves), boolean(lands)}), 5,
+                                    lands ? array({floor}) : array({})));
+    };
+    const char* slab = "[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2]]";
+    EXPECT_TRUE(tick(slab, -.4, 2.2, .2, 1, fall, 1, true, true));    // the X side first
+    EXPECT_TRUE(tick(slab, -.2, 2.4, -.2, 1, fall, 1, true, true));   // the Z side, which the X move clears
+    EXPECT_FALSE(tick(slab, -.4, 2., .2, 1, fall, 1, true, true));    // ends over the slab: up on it, not on the floor
+    EXPECT_FALSE(tick(slab, -.4, 2.2, .2, 1, .42, 1.42, false, true));   // a jump: its rise is cancelled
+    EXPECT_TRUE(tick(slab, -.2, 2.4, -.2, 1, .42, 1.42, false, true));   // past the Z side: an ordinary jump
+    EXPECT_FALSE(tick(slab, -.4, 2.2, .2, 1.1, -.3, 1, true, false));    // a landing: it keeps the height, a corner blip
+    // Too tall to step onto, or no room to rise: the X side stops the player.
+    EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 2, 2]]", -.4, 2.2, .2, 1, fall, 1, true, true));
+    EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2], [-2, 2.9, 0, 2, 3.5, 4]]", -.4, 2.2, .2, 1, fall, 1, true, true));
+}
+
 TEST(SharedContactTests, RawWallClipAndOutwardFollowingMovement) {
     const Value box = json("[1, 0, -1, 2, 5, 1]");
     const Value scene = box_scene(array({box}));

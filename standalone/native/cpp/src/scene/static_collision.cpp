@@ -340,12 +340,26 @@ bool triggered_by(const Face& face, const std::vector<Clip>& triggers) {
     return false;
 }
 
+bool plans_step(const std::vector<const SceneContact*>& events) {
+    return std::any_of(events.begin(), events.end(), [](const SceneContact* e) { return e->step.value_or(false) || e->movement_case; });
+}
+
+// A walk past a low corner whose X move meets the side before its Z move clears it: the step rises from the floor under
+// the tick's start and comes down to that height again, at full speed. That is a tick on that floor like any other.
+void forget_walked_past(Motion& hit) {
+    if (!hit.stepped || hit.blocked_x || hit.blocked_z) return;
+    const auto floor = std::find_if(hit.step_triggers.begin(), hit.step_triggers.end(), [&](const Clip& c) {
+        return c.axis == 1 && c.requested < 0 && std::abs(hit.position[1] - c.at[1]) <= kReplayTolerance;
+    });
+    if (floor == hit.step_triggers.end()) return;
+    hit.stepped = false;
+    hit.clips = {*floor};
+    hit.step_triggers.clear();
+}
+
 bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneContact*>& events, double move_y,
                       const Motion& hit) {
-    if (hit.stepped && std::none_of(events.begin(), events.end(), [](const SceneContact* e) {
-            return e->step.value_or(false) || e->movement_case;
-        }))
-        return true;
+    if (hit.stepped && !plans_step(events)) return true;
     if (!hit.stepped && hit.vertical && move_y > 0 &&
         std::none_of(events.begin(), events.end(), [](const SceneContact* e) { return e->axis == 1; }))
         return true;
@@ -477,6 +491,10 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
             out.message = error.what();
             return out;
         }
+        static const std::vector<const SceneContact*> kEmpty;
+        const auto found = contacts.find(tick + 1);
+        const std::vector<const SceneContact*>& events = found == contacts.end() ? kEmpty : found->second;
+        if (!plans_step(events)) forget_walked_past(hit);
         const Vector& expected = finite(request.positions[t + 1]);
         const Vector& position = hit.position;
         double error = std::max({std::abs(position[0] - expected[0]), std::abs(position[1] - expected[1]),
@@ -490,9 +508,7 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
                                        std::abs((hit.velocity[1] - kGravity) * kYDrag - target[1]),
                                        std::abs(hit.velocity[2] * f - target[2])});
         }
-        static const std::vector<const SceneContact*> kEmpty;
-        auto found = contacts.find(tick + 1);
-        bool mismatch = contact_mismatch(scene, found == contacts.end() ? kEmpty : found->second, move[1], hit);
+        bool mismatch = contact_mismatch(scene, events, move[1], hit);
         bool ground_differs = hit.on_ground != expected_ground[t + 1];
         if (mismatch || occupancy || velocity_error > kReplayTolerance || error > kReplayTolerance || ground_differs) {
             const std::vector<Clip>& diagnostics = hit.stepped ? hit.step_triggers : hit.clips;
