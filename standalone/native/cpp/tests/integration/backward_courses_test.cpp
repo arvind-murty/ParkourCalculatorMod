@@ -73,16 +73,17 @@ TEST(BackwardCoursesTests, NoPlayOfRandomKeysIsFasterThanTheSearch) {
     EXPECT_GT(as_fast, 0);  // else the player is too slow to show anything
 }
 
-TEST(BackwardCoursesTests, WhatTheRepairDropsHasNoClearPathFromElsewhere) {
-    int hit = 0;
+TEST(BackwardCoursesTests, TheRepairLosesNoClearPathFromElsewhere) {
+    int hit = 0, passed = 0;
     for (const Posts kind : kPosts)
         for (int seed = 0; seed < 40; ++seed)
             if (const std::optional<RandomCourse> course = random_posts(kind, seed)) {
                 const Attacked attacked = attack_jumps(*course, 20);
                 EXPECT_TRUE(attacked.wrong.empty()) << seed << in_lines(attacked.wrong);
-                hit += attacked.hit;
+                hit += attacked.hit, passed += attacked.passed;
             }
     EXPECT_GT(hit, 0);
+    EXPECT_GT(passed, 0);
 }
 
 TEST(BackwardCoursesTests, ItIsAsFastAsOtherSolversOnRealStretches) {

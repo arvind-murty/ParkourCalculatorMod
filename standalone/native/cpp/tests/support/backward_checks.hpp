@@ -58,14 +58,15 @@ Played compare_with_plays(const RandomCourse& course, int tries, int solves);
 
 // Whether `path` passes its scene with nothing left to the move in front.
 bool strictly_clear(const Scene& scene, backward::ListSolver& solver, const backward::ListRepair& list, const backward::Path& path);
-// Looks for a clear path of a list that is said to always hit: `times` other paths, each made to miss the first one's places by up
-// to three limits, repaired on from there. None found proves nothing.
+// Looks for a clear path of a list: `times` other paths, each made to miss the first one's places by up to three limits, repaired on
+// from there. None found proves nothing.
 std::optional<backward::Path> path_past_the_hits(const Scene& scene, const backward::PlaceMoves& all, backward::ListSolver& solver, backward::ListRepair list,
                                                  std::mt19937& random, int times);
 
 struct Attacked {
     int tried = 0, hit = 0;          // lists, and those the repair says always hit
-    std::vector<std::string> wrong;  // the lists among them with a clear path
+    int passed = 0;                  // hits the clear paths found were followed past
+    std::vector<std::string> wrong;  // the lists with a clear path that always hit, or where no way past a hit fits it
 };
 // Every jump from `start` to `goal`, behind some run ticks.
 Attacked attack_jumps(const RandomCourse& course, int times);

@@ -67,12 +67,49 @@ std::string repaired_from(const PlaceMoves& all, const ListRepair& list) {
     return in_words(all, list.moves) + ", from " + all.place(list.begin.place).name();
 }
 
+// Whether `path` begins the way `arrival` lets it.
+bool begins_by(const Arrival& arrival, const Path& path) {
+    const auto within = [](const Rect& r, const std::array<double, 2>& at) {
+        return r[0] - 1e-6 <= at[0] && at[0] <= r[2] + 1e-6 && r[1] - 1e-6 <= at[1] && at[1] <= r[3] + 1e-6;
+    };
+    return path.keeps == arrival.keeps && within(arrival.begin, path.positions.front()) && (!arrival.front || within(arrival.stood, path.stood));
+}
+
+struct Followed {
+    int passed = 0, lost = 0;  // hits where one of the ways past fits the path, and where none does
+};
+// Repairs the list from scratch beside `path`, which is clear. As long as the repair held itself to nothing the path doesn't do, one
+// of the ways past each hit has to fit the path too, or the repair leaves it out.
+Followed follow(const Scene& scene, const PlaceMoves& all, ListSolver& solver, ListRepair list, const Path& path) {
+    constexpr double kBesideAWall = 1.5e-4;  // a way stays 0.0001 off a side, and the path may be nearer
+    Followed out;
+    const auto fits = [&](const std::vector<Limit>& limits, double slack) {
+        return std::all_of(limits.begin(), limits.end(), [&](const Limit& l) {
+            const double at = (l.state < 0 ? path.stood : path.positions.at(static_cast<std::size_t>(l.state)))[static_cast<std::size_t>(l.axis)];
+            return l.low - slack <= at && at <= l.high + slack;
+        });
+    };
+    list.unfinished = false;
+    list.observe_ways = [&](const Arrival& arrival, const std::vector<Limit>& held, const std::vector<std::vector<Limit>>& ways) {
+        if (!begins_by(arrival, path) || !fits(held, 0.)) return;
+        const bool past = std::any_of(ways.begin(), ways.end(), [&](const auto& way) { return fits(way, kBesideAWall); });
+        ++(past ? out.passed : out.lost);
+    };
+    repair_list(scene, all, solver, list, [] {});
+    return out;
+}
+
 void attack(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list, std::mt19937& random, int times, Attacked& out) {
     if (!solver.possible(list.moves, list.begin)) return;
     ++out.tried;
-    if (repair_list(scene, all, solver, list, [] {}).verdict != Verdict::hits) return;
-    ++out.hit;
-    if (path_past_the_hits(scene, all, solver, list, random, times)) out.wrong.push_back(repaired_from(all, list));
+    const bool hits = repair_list(scene, all, solver, list, [] {}).verdict == Verdict::hits;
+    out.hit += hits;
+    const std::optional<Path> path = path_past_the_hits(scene, all, solver, list, random, times);
+    if (!path) return;
+    const Followed followed = follow(scene, all, solver, list, *path);
+    out.passed += followed.passed;
+    if (hits) out.wrong.push_back("always hits, but it has a clear path: " + repaired_from(all, list));
+    if (followed.lost) out.wrong.push_back("no way past a hit fits a clear path: " + repaired_from(all, list));
 }
 
 }  // namespace
@@ -177,9 +214,7 @@ bool strictly_clear(const Scene& scene, ListSolver& solver, const ListRepair& li
     SolveHooks hooks;
     hooks.check_scene = [](const SceneGeometry& g, const CollisionScene& s, const SceneCheckRequest& r, double seconds) { return check_scene(g, s, r, seconds); };
     for (const Arrival& arrival : solver.arrivals(list.begin)) {
-        const Rect& r = arrival.front ? arrival.stood : arrival.begin;
-        const std::array<double, 2>& at = arrival.front ? path.stood : path.positions.front();
-        if (at[0] < r[0] - 1e-6 || at[0] > r[2] + 1e-6 || at[1] < r[1] - 1e-6 || at[1] > r[3] + 1e-6) continue;
+        if (!begins_by(arrival, path)) continue;
         std::optional<ListProgram> program = solver.program(list.moves, arrival, path);
         if (!program) continue;
         const Candidate candidate = candidate_of(*program, arrival, path);

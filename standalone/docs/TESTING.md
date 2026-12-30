@@ -59,7 +59,7 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 | --- | --- | --- |
 | `played` | The search with a player who presses random keys, through the solver's own simulation (`support/random_player.hpp`). A play faster than the search's route is a route the search lost | Courses too long for random keys |
 | `plain` | The search with itself without solving to faces on the way, and remembering of each failure only the very list that failed | What both leave out: a move never listed, a path the repair drops |
-| `repair` | What the repair says always hits with clear paths found from random other ones | Anything outside the repair, and corners as rare as those `search/backward/list_repair_test.cpp` builds |
+| `repair` | The repair with clear paths found from random other ones: a list that has one can't always hit, and past every hit one of the ways offered has to fit it (`ListRepair::observe_ways`), even when another way gives an answer | Anything outside the repair, and corners as rare as those `search/backward/list_repair_test.cpp` builds |
 | `ticks` | Nothing: the ticks as `pkc_solve` finds them, real full strength and final replay included. For comparing two versions line by line, and with the [ticks known from elsewhere](../cases/linkcraft2/README.md) | |
 
 - **Limits count solves, never seconds,** so a busy machine changes how long a run takes and not what it says. A course that

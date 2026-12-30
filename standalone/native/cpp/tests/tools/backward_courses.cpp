@@ -27,7 +27,7 @@ constexpr const char* kUsage =
     "usage: pkc_backward_courses ticks  COURSE... [--solves N] [--no-anchors]   the ticks found, as pkc_solve finds them\n"
     "       pkc_backward_courses plain  SEEDS...  [--solves N] [--strength S]   the search against itself without its shortcuts\n"
     "       pkc_backward_courses played SEEDS...  [--solves N] [--times N]      the search against N plays of random keys\n"
-    "       pkc_backward_courses repair COURSE... [--times N] [--step N]        what the repair says always hits, from N other paths\n"
+    "       pkc_backward_courses repair COURSE... [--times N] [--step N]        the repair against clear paths made from N other ones\n"
     "       pkc_backward_courses quick | full                                  a set of all four, the same for everybody\n"
     "COURSE: a case file, or SEEDS: FIRST-LAST or one seed. For repair, seeds below 100000 are jumps past posts\n";
 
@@ -39,9 +39,13 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
         args.insert(args.end(), stretches.begin(), stretches.end());
         return args;
     };
-    // Single seeds: 175, 215 and 100390 were wrong once, on the others whole routes fail.
+    // Single seeds: 175, 215 and 100390 were wrong once, on the others whole routes fail. Of the stretches, 706 is the one whose low
+    // blocks and ceilings show a repair without its ways past those.
     if (!full)
-        return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"}, {"played", "0-9", "100000-100009"}, {"repair", "0-99", "100000-100019"}, with({"ticks", real11})};
+        return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"},
+                {"played", "0-9", "100000-100009"},
+                {"repair", "0-99", "100000-100019", linkcraft + "706-to-792.json"},
+                with({"ticks", real11})};
     return {{"plain", "110", "175", "215", "100135", "100295", "100305", "100390", "0-99", "100000-100099"},
             {"played", "0-99", "100000-100099"},
             with({"repair", "0-999", "100000-100199"}),
@@ -153,11 +157,12 @@ void played(const Asked& asked, Report& report) {
 
 void repair(const Asked& asked, Report& report) {
     const int times = asked.times.value_or(20);
-    long tried = 0, hit = 0;
+    long tried = 0, hit = 0, passed = 0;
     const auto one = [&](const std::string& name, const Attacked& attacked) {
-        tried += attacked.tried, hit += attacked.hit, report.wrong += !attacked.wrong.empty();
-        std::string what = std::to_string(attacked.tried) + " tried, " + std::to_string(attacked.hit) + " always hit";
-        for (const std::string& wrong : attacked.wrong) what += "\n    WRONG, it has a clear path: " + wrong;
+        tried += attacked.tried, hit += attacked.hit, passed += attacked.passed, report.wrong += !attacked.wrong.empty();
+        std::string what = std::to_string(attacked.tried) + " tried, " + std::to_string(attacked.hit) + " always hit, clear paths followed past " +
+                           std::to_string(attacked.passed) + " hits";
+        for (const std::string& wrong : attacked.wrong) what += "\n    WRONG, " + wrong;
         report.line(name, what);
     };
     const char* const kinds[] = {"tall", "joined", "floor", "low"};
@@ -178,7 +183,7 @@ void repair(const Asked& asked, Report& report) {
         const std::vector<std::string> anchors = build_guides(task.scene, task.goal, anchor_settings(at(fields(fixture), "anchorSearch"), task.scene)).anchors;
         one(file.substr(file.rfind('/') + 1), attack_moves(task.scene, anchors, static_cast<std::size_t>(asked.step), times));
     }
-    std::printf("%ld tried, %ld always hit\n", tried, hit);
+    std::printf("%ld tried, %ld always hit, clear paths followed past %ld hits\n", tried, hit, passed);
 }
 
 }  // namespace

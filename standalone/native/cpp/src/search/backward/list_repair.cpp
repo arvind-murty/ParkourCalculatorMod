@@ -130,7 +130,16 @@ public:
         RepairOptions options;
         options.seconds = options.candidate_seconds = INFINITY;  // the tries and `check` end it
         options.rank_equal_cost = true;
-        options.ways_past = [this](const HitPoint& hit) { return sides(hit); };
+        options.ways_past = [this](const HitPoint& hit) {
+            std::optional<Ways> ways = sides(hit);
+            if (ways && list_.observe_ways) {
+                std::vector<std::vector<Limit>> offered;
+                for (const std::vector<ConstraintRow>& way : *ways) offered.push_back(as_limits(way, arrival_.lead()));
+                const std::vector<ConstraintRow> held(hit.rows.begin() + static_cast<std::ptrdiff_t>(own_rows_), hit.rows.end());
+                list_.observe_ways(arrival_, as_limits(held, arrival_.lead()), offered);
+            }
+            return ways;
+        };
         // No hit is left to a move behind (defer_last_movement): it changes nothing about the ticks of these.
         options.missing_floor = arrival_.over;
         options.geometry = collision_;

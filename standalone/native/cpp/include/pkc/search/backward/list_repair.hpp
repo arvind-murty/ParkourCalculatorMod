@@ -43,6 +43,9 @@ struct ListRepair {
     // no clear path within `way_tries` solves per arrival: the new move may need another way round.
     std::vector<ConstraintRow> way;
     int way_tries = 3;
+    // For tests: told at each hit what the path was held to so far and the ways past it, by the list's states (-1: where the
+    // tick in front starts).
+    std::function<void(const Arrival& arrival, const std::vector<Limit>& held, const std::vector<std::vector<Limit>>& ways)> observe_ways;
 };
 
 // Repairs the list from each arrival until one gives a clear path. Every hit is repaired alike, missing floor too: the ways
