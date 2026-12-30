@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <queue>
 #include <tuple>
 #include <utility>
@@ -33,6 +34,10 @@ constexpr std::int64_t kCutLater = 10, kCutAhead = 3, kCutBack = 3;
 constexpr std::size_t kAskAtOnce = 50;   // lists whose beginnings are looked for together
 constexpr std::int64_t kLeastPart = 5;  // they get this part of the free solves also when the beginnings cost too much already
 
+// A search solves to a face when at least this part of its lists that reach back farther goes through it, and when those are
+// more than a small part of all, both by their solves.
+constexpr double kMostLists = .5, kLeastBack = .02;
+
 enum class Finish { works, not_proven, hits, undecided, not_allowed };
 
 // Adds a scope's seconds.
@@ -42,27 +47,38 @@ struct Timer {
     ~Timer() { seconds += seconds_now() - started; }
 };
 
+// A face by name and the last anchor a route has to visit before it.
+using FaceAfter = std::pair<std::string, int>;
+
+class Search;
+struct FaceSearch;
+
+// What the searches of a run share: the course's own and those to faces on the way.
+struct SearchRun {
+    const Scene& scene;
+    const std::vector<std::string>& anchors;
+    const BackwardOptions& options;
+    BackwardServices on_the_way;  // of the searches to faces
+    KnownTicks known{};
+    std::map<FaceAfter, std::unique_ptr<FaceSearch>> faces{};
+    const Search* course = nullptr;  // the course's own
+    std::int64_t face_solves() const;  // of all searches to faces
+};
+
+// The search to one goal. It can stop and go on, so that it gets no more work than the search that asked for it.
 class Search {
 public:
-    Search(const Scene& scene, MoveLister& lister, const BackwardOptions& options, const BackwardServices& services, const BackwardEvents& events)
-        : scene_(scene), options_(options), services_(services), events_(events), lister_(lister), all_(lister.all()), solver_(scene_, all_),
+    // `from`: a limit to begin with. Too high it only costs work: the least total still comes first.
+    Search(SearchRun& run, const Scene& scene, const PlaceMap& map, MoveLister& lister, const BackwardServices& services, const BackwardEvents& events,
+           std::int64_t from = 0)
+        : run_(run), scene_(scene), options_(run.options), services_(services), events_(events), lister_(lister), all_(lister.all()), solver_(scene_, all_),
           impossible_(all_, solver_, options_.learn_impossible),
-          earliest_(all_, solver_, impossible_, services_.check, [this](int move) { return hits_alone(move); }) {}
+          earliest_(all_, solver_, impossible_, services_.check, [this](int move) { return hits_alone(move); }, &run.known),
+          limit_(std::max(from, first_limit(map))) {}
 
     BackwardResult run() {
         try {
-            for (limit_ = all_.place(all_.start).to_go; limit_ < kNever; limit_ += kLimitStep) {
-                list_moves();
-                later_ = earliest_.ever(all_.goal);
-                if (earliest_.at(all_.goal) < kNever) {
-                    set_up();
-                    later_ = false;
-                    search();
-                }
-                if (out_.route) break;
-                out_.total = std::max(out_.total, limit_ + 1);
-                if (!later_ && all_listed()) break;  // a greater limit brings nothing new
-            }
+            go_on([] { return false; });
             out_.ending.termination = out_.route ? Termination::first_feasible : Termination::search_exhausted;
         } catch (const Timeout& stopped) {
             out_.ending = {stopped.termination, stopped.message};
@@ -74,7 +90,60 @@ public:
         return std::move(out_);
     }
 
+    // Goes on from where it stopped until `stop` says so, asked before each list and each total, or until it is done.
+    void go_on(const std::function<bool()>& stop) {
+        const Busy busy{busy_};
+        while (!done_ && limit_ < kNever) {
+            if (!within_) {
+                list_moves();
+                later_ = earliest_.ever(all_.goal);
+                within_ = earliest_.at(all_.goal) < kNever;
+                if (within_) {
+                    set_up();
+                    later_ = false;
+                    begin();
+                }
+            }
+            if (within_ && !search(stop)) return;
+            within_ = false;
+            if (!out_.route) out_.total = std::max(out_.total, limit_ + 1);
+            done_ = out_.route || (!later_ && all_listed());  // a greater limit brings nothing new
+            limit_ += kLimitStep;
+            if (stop()) return;
+        }
+        done_ = true;
+    }
+    bool done() const { return done_; }  // a route works, or there is none
+    bool busy() const { return busy_; }  // it asked for the search that runs now
+    std::int64_t solves() const { return solver_.solves(); }
+    // No route has fewer ticks: that of the one that works, else every list and pair of fewer was tried. But a whole route whose
+    // repair ended undecided may work.
+    std::int64_t fewest() const {
+        std::int64_t out = out_.route ? out_.route->ticks : out_.total;
+        for (const OpenRoute& route : out_.open)
+            if (route.undecided) out = std::min(out, route.ticks);
+        return out;
+    }
+    const BackwardResult& so_far() const { return out_; }
+
 private:
+    struct Busy {
+        bool& on;
+        explicit Busy(bool& flag) : on(flag) { on = true; }
+        ~Busy() { on = false; }
+    };
+
+    // No route has fewer ticks: the way there from the start, or from an anchor (or the goal) nobody reaches before some tick.
+    std::int64_t first_limit(const PlaceMap& map) const {
+        std::int64_t out = all_.place(all_.start).to_go;
+        for (std::size_t a = 1; a < all_.anchors.size() && out < kNever; ++a) {
+            const Launch there = scene_geometry(scene_).launch_on(all_.anchors[a]);
+            const std::int64_t tick = run_.known.on_anchor(all_.anchors[a], static_cast<int>(a) - 1);
+            if (tick && map.has(there) && map.to_go(there) < kNever) out = std::max(out, tick + map.to_go(there));
+        }
+        return out;
+    }
+
     struct Waiting {  // a list to judge and to put moves in front of
         std::int64_t total, ticks, serial;
         MoveListPtr list;
@@ -161,17 +230,23 @@ private:
         make_rows(options_.first_rows);
     }
 
-    // Judges every list of at most `limit_` ticks in all, until a route works.
-    void search() {
+    void begin() {
         start_over();
         if (options_.meet_beginnings && !beginnings_) {
             beginnings_.emplace(all_, solver_, hits_, earliest_, services_.check);
             cut_ = 1;
         }
+    }
+
+    // Judges every list of at most `limit_` ticks in all, until a route works. False: `stop` came first.
+    bool search(const std::function<bool()>& stop) {
         while ((!queue_.empty() || !asking_.empty()) && !out_.route) {
             services_.check();
-            if (beginnings_) meet();
+            if (stop()) return false;
+            if (beginnings_ && !meet(stop)) return false;
             if (out_.route || queue_.empty()) continue;
+            // Later ticks came up instead of the next total: none of its lists is taken before it has begun.
+            if (beginnings_ && queue_.top().total > newest_total_ && queue_.top().total <= limit_) continue;
             if (wants_more_rows()) {
                 make_rows(kMoreRows * rows_);
                 start_over();
@@ -194,29 +269,64 @@ private:
             if (fresh && !moves.empty()) {
                 const std::int64_t before = solver_.solves();
                 stays->second = judge(next, moves);
-                list_solves_ += solver_.solves() - before;
+                const std::int64_t solves = solver_.solves() - before;
+                list_solves_ += solves;
+                if (options_.solve_to_faces) goes_through(next.state, moves, solves);
             }
             if (fresh && stays->second) staying_.push_back({next.state, next.ticks});
             if (stays->second && !out_.route) grow(next);
         }
         // No route within the limit is left to try, so with a greater one the lists of these totals are only made again.
         newest_total_ = finished_total_ = limit_;
+        return true;
     }
 
     // Every route of a total has one move that begins before the total's cut and ends at it or later. The lists of that total
     // stop there and ask for the beginnings that end with such a move where and when they begin; each pair is a whole route
     // of exactly that total. The cut is chosen anew at the start of a total, once every route of the one before was tried.
-    void meet() {
+    // Before that the search may solve to faces, or `stop` (false).
+    bool meet(const std::function<bool()>& stop) {
         const bool total_done = queue_.empty() || queue_.top().total > newest_total_;
         if (!asking_.empty() && (total_done || asking_.size() >= kAskAtOnce)) pair_up();
-        if (out_.route || queue_.empty() || queue_.top().total <= newest_total_ || queue_.top().total > limit_) return;
+        if (out_.route || queue_.empty() || queue_.top().total <= newest_total_ || queue_.top().total > limit_) return true;
+        const std::int64_t coming = queue_.top().total;
+        out_.total = std::max(out_.total, coming);
+        if (stop()) return false;
         finished_total_ = newest_total_;
-        newest_total_ = queue_.top().total;
+        if (options_.solve_to_faces && asked_faces_at_ < coming) asked_faces_at_ = coming, solve_to_faces();
+        if (known_then_ != run_.known.raised()) {  // by this search's faces, or another's since
+            known_then_ = run_.known.raised();
+            if (earliest_.take_known()) {
+                start_over();
+                return true;
+            }
+        }
+        newest_total_ = coming;
         choose_cut();
         // A list waits for the next total one of its longer lists has, or that it asks at. When the cut went on by more ticks
         // than the total, longer lists made before can begin before the cut now, so lists have to ask that aren't due yet.
         if (cut_ - cut_before_ > newest_total_ - finished_total_) start_over();
+        return true;
     }
+
+    // Counts what a list judged cost for each face it goes through, the one it begins on too, and for where it begins.
+    void goes_through(PlaceState at, const std::vector<int>& moves, std::int64_t solves) {
+        begins_cost_[at] += solves;
+        std::set<FaceAfter> seen;
+        for (const int id : moves) {
+            const Place& place = all_.place(at.place);
+            const FaceAfter face{place.launch.face, place.anchor >= 0 ? place.anchor - 1 : at.reached};
+            if (!place.pretend() && at.place != all_.start && at.place != all_.goal && seen.insert(face).second) {
+                Through& through = through_[face];
+                through.place = at.place, through.solves += solves;
+            }
+            at = {all_.move(id).to, anchor_after(all_, all_.move(id), at.reached).value()};
+        }
+    }
+
+    // Solves to the faces most lists go through that reach back farther than they are, in the order a route comes to them. All
+    // of them together get as many solves as this search has taken by itself; one that runs out goes on before a later total.
+    void solve_to_faces();
 
     // Solves the beginnings may still take before the cut counts as too late.
     std::int64_t solves_left() const { return list_solves_ / 2 + options_.free_solves - beginning_solves_; }
@@ -479,6 +589,7 @@ private:
         return out;
     }
 
+    SearchRun& run_;
     const Scene& scene_;
     const BackwardOptions& options_;
     const BackwardServices& services_;
@@ -491,6 +602,8 @@ private:
     EarliestTicks earliest_;
 
     std::int64_t limit_ = 0;  // on a whole route's ticks
+    bool within_ = false;     // whether its lists are being judged
+    bool done_ = false, busy_ = false;
     bool later_ = false;      // whether some list could go on within a greater one
     std::set<int> hits_;      // the moves that hit alone
     std::vector<bool> tried_alone_;  // by move
@@ -519,7 +632,82 @@ private:
     std::map<std::pair<PlaceState, std::vector<int>>, std::int64_t> asked_;  // by list: the last total it asked for
     std::vector<std::pair<PlaceState, std::int64_t>> staying_;               // the lists that stay: where they begin, their ticks
     std::int64_t list_solves_ = 0, beginning_solves_ = 0;                    // spent on judging lists; on beginnings and pairs
+
+    struct Through {
+        int place = 0;
+        std::int64_t solves = 0;  // of the lists that go through it
+    };
+    std::map<FaceAfter, Through> through_;
+    std::map<PlaceState, std::int64_t> begins_cost_;  // solves of the lists by where they begin
+    std::int64_t asked_faces_at_ = -1;                // the last total before which this search solved to faces
+    std::int64_t face_solves_ = 0;                    // what they have taken
+    std::int64_t known_then_ = 0;                     // KnownTicks::raised when the earliest ticks were last brought up to date
 };
+
+// The search to a face on the way: the same course up to there, with only the anchors before it.
+struct FaceSearch {
+    Scene scene;
+    std::vector<std::string> anchors;
+    PlaceMap map;
+    MoveLister lister;
+    BackwardEvents events;
+    Search search;
+
+    FaceSearch(SearchRun& run, const FaceAfter& face, std::int64_t from)
+        : scene(to_face(run.scene, face.first)), anchors(up_to(run.anchors, face)), map(scene, anchors.front(), anchors.back(), run.on_the_way.check),
+          lister(scene, anchors, map, run.on_the_way.check), search(run, scene, map, lister, run.on_the_way, events, from) {}
+
+private:
+    static Scene to_face(Scene scene, const std::string& goal) {
+        scene.goal_face = goal;
+        return scene;
+    }
+    static std::vector<std::string> up_to(const std::vector<std::string>& all, const FaceAfter& face) {
+        std::vector<std::string> out(all.begin(), all.begin() + face.second + 1);
+        out.push_back(face.first);
+        return out;
+    }
+};
+
+std::int64_t SearchRun::face_solves() const {
+    std::int64_t out = 0;
+    for (const auto& [face, to] : faces) out += to->search.solves();
+    return out;
+}
+
+void Search::solve_to_faces() {
+    if (solves() < options_.before_faces) return;
+    double all = 0;
+    for (const auto& [state, cost] : begins_cost_) all += static_cast<double>(cost);
+    std::vector<std::pair<std::int64_t, FaceAfter>> faces;
+    for (const auto& [face, through] : through_) {
+        // The least of a route's that visited the anchor by then.
+        std::int64_t tick = kNever;
+        for (int reached = face.second; reached < static_cast<int>(all_.anchors.size()); ++reached)
+            tick = std::min(tick, earliest_.at(PlaceState{through.place, reached}));
+        if (tick >= kNever) continue;
+        double back = 0;  // of the lists that reach back at least that far
+        for (const auto& [state, cost] : begins_cost_)
+            if (earliest_.at(state) <= tick) back += static_cast<double>(cost);
+        if (back > kLeastBack * all && static_cast<double>(through.solves) >= kMostLists * back) faces.push_back({tick, face});
+    }
+    std::sort(faces.begin(), faces.end());
+    for (const auto& [tick, face] : faces) {
+        const std::int64_t left = solves() - face_solves_;
+        if (left <= 0) break;
+        const auto known = run_.faces.find(face);
+        if (known != run_.faces.end() && (known->second->search.busy() || known->second->search.done())) continue;
+        Search& to = (known != run_.faces.end() ? known : run_.faces.emplace(face, std::make_unique<FaceSearch>(run_, face, tick)).first)->second->search;
+        // No route of the course goes over its goal before the end, so what its own search leaves out for that never counts. A
+        // search to a face leaves out routes over that face, which the course's may take.
+        if (run_.course == this) run_.known.raise(face.first, face.second, tick);
+        const std::int64_t before = run_.face_solves();
+        const auto taken = [&] { return run_.face_solves() - before; };
+        to.go_on([&] { return taken() >= left; });
+        face_solves_ += taken();
+        run_.known.raise(face.first, face.second, to.fewest());
+    }
+}
 
 }  // namespace
 
@@ -537,8 +725,17 @@ BackwardResult search_backward(const Scene& scene, const std::vector<std::string
     }
     const double mapped = seconds_now() - started;
     MoveLister lister(scene, anchors, *map, services.check);
-    BackwardResult out = Search(scene, lister, options, services, events).run();
+    SearchRun run{scene, anchors, options, services};
+    run.on_the_way.allowed = nullptr;  // a route may be allowed though its beginning alone isn't
+    Search course(run, scene, *map, lister, services, events);
+    run.course = &course;
+    BackwardResult out = course.run();
     out.setup_seconds += mapped;
+    for (const auto& [face, to] : run.faces) {
+        const BackwardResult& there = to->search.so_far();
+        out.faces.push_back({face.first, face.second, to->search.fewest(), there.route.has_value(), to->search.solves()});
+        out.setup_seconds += there.setup_seconds, out.repair_seconds += there.repair_seconds, out.full_strength_seconds += there.full_strength_seconds;
+    }
     return out;
 }
 

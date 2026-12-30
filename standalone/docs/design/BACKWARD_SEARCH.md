@@ -165,6 +165,37 @@ get there (`backward/beginnings`).
   beginnings are kept: one that ends on a place without its moves, or with a move that hits alone, waits, as the place may get
   its moves and the move may be judged again.
 
+### Faces on the way
+
+Each further tick a route needs costs 1.7 to 2 times the lists of the one before. The earliest ticks come from rows without the
+scene, so behind a stretch with many walls they can be ten ticks too early, and all those ticks are paid for. So the search
+finds out by itself when a player can really be on the faces its routes go through (`solve_to_faces`):
+
+- **Which faces:** before a new total, once it has taken 100,000 solves without a route (`BackwardOptions::before_faces`).
+  Of the lists that reach back at least as far as a face, at least half go through it (`kMostLists`), and they are over 2%
+  of all; both are counted by the lists' solves.
+- **How:** a search of its own from the player's start, with that face as the goal and only the anchors before it. It follows
+  the same rules and may ask for faces itself. The faces are taken in the order a route comes to them, so one's ticks help the
+  next.
+- **How much work:** all of them together get as many solves as the search that asks has taken by itself. One that runs out
+  stops and goes on before a later total (`Search::go_on`).
+- **What it tells** (`KnownTicks`): nobody lands on the face before the tick of the first route that works, or, stopped, before
+  the total it was at. A whole route whose repair ended undecided may work, so the tick never passes one. This holds in every
+  search of the run, for each route that visited at least the anchors it asked for. The earliest ticks take it in
+  (`EarliestTicks::take_known`), and a search begins with the limit it gives.
+- **Where it doesn't hold:** for an anchor only touched on the way, as by a blip. And a search to a face behind an anchor leaves
+  out routes that touched the face before that anchor too. Those may land there again sooner than it says, so what holds for
+  every route is the lesser of its tick and the earliest they could be back by their moves' own ticks (`lands_again`). Going
+  back takes long, so this seldom gives anything away.
+- **The earliest tick the asking search has** for the face is the limit the new one begins with. From the course's own search it
+  is told to all as well. From a search to a face it isn't, as that one leaves out routes over that face.
+
+All searches of a run share its time and its solver calls. Each lists its own moves. The result's counts are the course's own
+search's, its seconds are of all.
+
+This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
+many ways round each other have no such face.
+
 ## What can lose a route
 
 Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
@@ -182,7 +213,11 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
-- **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`).
+- **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`). Missed on
+  the way to [a face](#faces-on-the-way), it makes that face's tick too late, for every route through it.
+- **A blip over [a face on the way](#faces-on-the-way) first:** the search to it leaves out routes that blip over the face
+  before they land on it, and its tick is taken to hold for them too. A blip loses the fall's speed, so the same flight
+  without it lands sooner.
 - **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
   through one can be missed, or its moves never listed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 

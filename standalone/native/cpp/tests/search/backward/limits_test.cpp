@@ -188,6 +188,62 @@ TEST(BackwardLimitsTests, ABigStartFaceHidesNothingBehindIt) {
     EXPECT_EQ(at_goal, earliest.at(goal));
 }
 
+TEST(BackwardLimitsTests, AKnownTickHoldsFromTheAnchorsItWasFoundWith) {
+    // `high` after `low` was visited, and whether it was or not.
+    KnownTicks known;
+    Limits c(stairs(), {"start", "low", "goal"});
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+    earliest.make(200);
+    const int high = face_place(c.all, "high");
+    const std::int64_t goal = earliest.at({c.all.goal, 2}), before = earliest.at({high, 0}), after = earliest.at({high, 1});
+    known.raise("high", 1, after + 1);
+    EXPECT_TRUE(earliest.take_known());
+    EXPECT_EQ(before, earliest.at({high, 0}));
+    EXPECT_EQ(after + 1, earliest.at({high, 1}));
+    EXPECT_GE(earliest.at({c.all.goal, 2}), goal);
+    // That search leaves out who was on `high` before `low`: they may be back sooner than what it says.
+    known.raise("high", 1, 1000);
+    EXPECT_TRUE(earliest.take_known());
+    const std::int64_t back = earliest.at({high, 1});
+    EXPECT_GT(back, after + 1);
+    EXPECT_LT(back, 1000);
+    std::set<int> every;
+    for (int place = 0; place < static_cast<int>(c.all.places.size()); ++place) every.insert(place);
+    earliest.arrives_anew(every);  // also when the rows from `low` are gone and made again
+    earliest.make(200);
+    EXPECT_EQ(back, earliest.at({high, 1}));
+    // Without an anchor it holds for whoever hasn't been there.
+    known.raise("high", 0, back + 1);
+    EXPECT_TRUE(earliest.take_known());
+    EXPECT_EQ(back + 1, earliest.at({high, 0}));
+    EXPECT_GE(earliest.at({high, 1}), back + 1);
+    // An earlier tick says nothing new.
+    known.raise("high", 0, back);
+    EXPECT_EQ(3, known.raised());
+    EXPECT_FALSE(earliest.take_known());
+    // It gives what rows made with it from the start do.
+    EarliestTicks fresh(c.all, c.solver, c.impossible, nothing, {}, &known);
+    fresh.make(200);
+    for (int place = 0; place < static_cast<int>(c.all.places.size()); ++place)
+        for (int reached = 0; reached < 3; ++reached) EXPECT_GE(fresh.at({place, reached}), earliest.at({place, reached})) << c.all.place(place).name();
+}
+
+TEST(BackwardLimitsTests, AKnownTickOfAnAnchorDoesNotHoldInPassing) {
+    // `low` is an anchor, and a blip up onto `high` touches it on the way. The known tick is of standing on it.
+    Limits c(stairs(), {"start", "low", "goal"});
+    ASSERT_FALSE(c.all.passing[1].empty());
+    KnownTicks known;
+    EarliestTicks earliest(c.all, c.solver, c.impossible, nothing, {}, &known);
+    earliest.make(200);
+    const std::int64_t visited = earliest.anchors()[1];
+    known.raise("low", 0, 60);
+    EXPECT_TRUE(earliest.take_known());
+    EXPECT_EQ(60, earliest.at({face_place(c.all, "low"), 1}));
+    EXPECT_LT(earliest.anchors()[1], 60);
+    EXPECT_GE(earliest.anchors()[1], visited);
+    EXPECT_LT(earliest.at({c.all.goal, 2}), 60);
+}
+
 TEST(BackwardLimitsTests, AnImpossibleRunIsLearnedFromTheWholeRowOnly) {
     // The last move alone may only say yes, so whatever is remembered is impossible as a row of its own, from the fastest
     // arrival there, and nothing shorter in it is.

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -82,6 +83,22 @@ private:
     bool learns_;
 };
 
+// The tick before which nobody lands on a face, by a search of its own to there that asked for the anchors up to one and no
+// others. It holds for every route of the course that visited those by then, unless it touched the face before that anchor:
+// that search leaves such routes out. It leaves out those that blip over the face first too, but nobody lands sooner that way.
+class KnownTicks {
+public:
+    const std::map<int, std::int64_t>& of(const std::string& face) const;  // by the last anchor asked for
+    // Of a face that is the anchor after `before`: the anchors' order keeps routes off it until then, so all of them hold.
+    std::int64_t on_anchor(const std::string& face, int before) const;
+    void raise(const std::string& face, int asked, std::int64_t tick);
+    std::int64_t raised() const { return raised_; }  // how often some tick got later
+
+private:
+    std::map<std::string, std::map<int, std::int64_t>> ticks_;
+    std::int64_t raised_ = 0;
+};
+
 // The earliest tick a route can reach each place and begin each move. Rows of moves are made from the player's own start and
 // from each anchor on, from the fastest start anywhere on it, without the scene, so no route is earlier. They are aimed at one
 // face after another: the row that could get there soonest is made longer first. Only so many are made; whatever they haven't
@@ -97,9 +114,9 @@ class EarliestTicks {
 public:
     // The moves in `all` so far are known. `impossible` may change between two calls of `make`. `hits_alone` is asked about a
     // move each time a possible row would go through it. One that hits is ruled out in `impossible`, and the row isn't kept: it
-    // would make ticks too early. Without it no move is asked about.
+    // would make ticks too early. Without it no move is asked about. `known` may get later ticks at any time (take_known).
     EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check,
-                  std::function<bool(int move)> hits_alone = {});
+                  std::function<bool(int move)> hits_alone = {}, const KnownTicks* known = nullptr);
 
     void limit(std::int64_t ticks);  // kNever - 1 at first: every route
     // The moves off `place` are listed now.
@@ -111,6 +128,8 @@ public:
     // each place whose moves aren't listed. Impossible runs found on the way leave out later rows.
     void make(std::int64_t rows);
     std::int64_t solved() const { return solved_; }  // rows, all together
+    // Brings the ticks up to date with those known by now, without any row. Whether one is later than before.
+    bool take_known();
 
     std::int64_t at(PlaceState state) const;
     std::int64_t at(int place) const;                       // whatever was reached by then
@@ -153,6 +172,12 @@ private:
     bool within(int anchor, int step, std::int64_t tick) const;
     void look_beyond(Source& source, int anchor) const;
     void combine(int sources);
+    void combine_all();
+    bool knows() const { return known_ && known_->raised(); }
+    void set_known(bool rows_made);  // known_here_; `rows_made`: every anchor has its rows
+    // The earliest a route that touched the state's face before the anchor `asked` can land there after it, by the moves' own
+    // ticks and what is known of each state so far.
+    std::int64_t lands_again(int state, int asked) const;
     int number_of(PlaceState state) const;  // -1: no route gets there
 
     const PlaceMoves& all_;
@@ -160,6 +185,7 @@ private:
     ImpossibleRuns& impossible_;
     std::function<void()> check_;
     std::function<bool(int)> hits_alone_;
+    const KnownTicks* known_;
     std::vector<PlaceState> states_;  // each one the moves lead to
     std::map<PlaceState, int> numbers_;
     std::vector<std::vector<int>> states_on_;       // by place
@@ -169,6 +195,7 @@ private:
     std::vector<Source> sources_;                   // by anchor
     std::vector<std::int64_t> earliest_, begins_;   // by state, by step: from all anchors together
     std::vector<std::int64_t> anchors_;
+    std::vector<std::int64_t> known_here_;          // by state: what `known_` says of every route that lands there; 0: nothing
     std::int64_t limit_ = kNever - 1, solved_ = 0;
 };
 

@@ -29,6 +29,8 @@ struct BackwardOptions {
     bool meet_beginnings = true;    // Beginnings, else every list is made longer back to the player's start
     std::int64_t first_rows = 312, most_rows = 20000;  // EarliestTicks::make
     std::int64_t free_solves = 5000;                   // that beginnings may take whatever the lists cost
+    bool solve_to_faces = true;           // KnownTicks by searches of their own; only with meet_beginnings
+    std::int64_t before_faces = 100000;   // solves a search takes before it asks for any
 };
 
 struct BackwardServices {
@@ -70,6 +72,15 @@ struct PlaceCounts {
     std::int64_t clear = 0, impossible = 0, hits = 0, undecided = 0;
 };
 
+// A face the run searched its way to, as many lists went through it.
+struct SearchedFace {
+    std::string face;
+    int behind = 0;           // the last anchor its routes had to visit before
+    std::int64_t tick = 0;    // nobody lands there earlier
+    bool reached = false;     // the search found a route there; else it stopped before
+    std::int64_t solves = 0;  // it took
+};
+
 struct BackwardResult {
     PlaceMoves moves;
     std::optional<BackwardRoute> route;  // the first that works, so the fewest ticks these moves allow
@@ -81,7 +92,8 @@ struct BackwardResult {
     BackwardCounts counts;
     std::vector<PlaceCounts> by_place;
     std::vector<std::int64_t> earliest;  // the earliest tick of each anchor (EarliestTicks::anchors); empty: stopped before
-    double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // `repair` without its full-strength solves
+    std::vector<SearchedFace> faces;     // by name; the counts above are the course's own search's
+    double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // of all searches; `repair` without its full-strength solves
 };
 
 // What the search does, for the tests and the port's comparison; every one may be empty.
