@@ -28,6 +28,8 @@ struct BackwardOptions {
     bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
     bool repair_lists = true;       // an unfinished list that always hits is dropped
     std::int64_t rows = 312;        // EarliestTicks::make
+    bool solve_to_faces = true;     // on the way, to learn how late a player can be there
+    std::int64_t before_faces = 500;  // lists judged before that
     bool spare_like_failed = true;  // a whole route isn't solved at full strength when one like it failed
 };
 
@@ -71,13 +73,13 @@ struct PlaceCounts {
     std::int64_t clear = 0, impossible = 0, hits = 0, undecided = 0;
 };
 
-// A face the run searched its way to, as many lists went through it.
+// A face on the way the search solved to, as many lists went through it.
 struct SearchedFace {
     std::string face;
-    int behind = 0;           // the last anchor its routes had to visit before
-    std::int64_t tick = 0;    // nobody lands there earlier
-    bool reached = false;     // the search found a route there; else it stopped before
-    std::int64_t solves = 0;  // it took
+    int behind = 0;          // the last anchor its routes had visited before
+    std::int64_t tick = 0;   // nobody stands there earlier
+    bool reached = false;    // a route there works; else it stopped before
+    std::int64_t lists = 0;  // judged for it
 };
 
 struct BackwardResult {

@@ -11,10 +11,9 @@ fallback").
 hundreds of thousands of moves, nearly all where no route within reason goes. [Within a limit](#within-a-limit) says which
 places get theirs.
 
-- **A run makes each move once** (`CourseMoves`, `MadeMove`), also when it [solves to faces on the way](#faces-on-the-way):
-  what a move is depends on its launch alone, not on the goal or the anchors, and so do the targets the map is made of. A
-  search only adds its own numbers and which anchors the move visits (`PlaceMove`). A move that ends on a pretend face over
-  its goal ends on the goal there, and on the pretend face for every other search.
+- **What a move is depends on its launch alone** (`CourseMoves`, `MadeMove`), not on the goal or the anchors, and so do the
+  targets the map is made of. The search adds its own numbers and which anchors the move visits (`PlaceMove`). A move that ends
+  on a pretend face over the goal ends on the goal.
 - **The map** (`backward/place_map`) comes first: every place there is, and the fewest ticks from it to the goal, without a
   move. `TransferTargets` (`movement/transfer_targets`) gives the targets of a place's transfer table with their fewest
   ticks, asking only whether the rectangles a move would stand in are in reach of one another. No move the table gives is
@@ -132,11 +131,10 @@ What rules a list out without a repair, or puts it later in the queue (`backward
 route can use, as far as "always hits" can be trusted ([below](#what-can-lose-a-route)):
 
 - **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried. The answer is kept for
-  each way to arrive and holds in every search of a run (`TriedAlone`), so only a new way asks for more solves. One way that
+  each way to arrive (`TriedAlone`), so only a new way asks for more solves. One way that
   is clear or undecided keeps the move. The 5,000 solves are for all of a move's ways together, in the whole run. Off faces
   of up to 50 edges the most one took is 527; off a very large one it can take far more and stay undecided (S44 of the
-  [deferred work](../DEFERRED_WORK.md)). A move onto the goal of a search to a face is asked by itself, as a touch counts
-  there.
+  [deferred work](../DEFERRED_WORK.md)).
 - **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows,
   and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
   air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
@@ -193,7 +191,7 @@ total, judges the longer list, and goes on from it before it takes the next one.
 - The full-strength solve is local, so its "no" means not proven, never impossible: the search goes on, and the result names
   such routes (`BackwardResult::open`).
 - **A failed route speaks for others like it** (`splits_of`, `gets_as_far`): those with the same moves behind a landing on an
-  anchor, or on [a face with a search of its own](#faces-on-the-way), whose opening up to there takes as many ticks and gets no
+  anchor, or on [a face solved to](#faces-on-the-way), whose opening up to there takes as many ticks and gets no
   farther. That is the most and least x, z, speed in x and speed in z it can end with, within 0.001. The one that failed is taken
   as far as it gets on the way round the walls its own repair found, the other as far as it would get without walls: another way
   round them may get farther than the one found, and measured too short it would be left out for one that got less far. They
@@ -203,41 +201,22 @@ total, judges the longer list, and goes on from it before it takes the next one.
 
 Each further tick a route needs costs 1.7 to 2 times the lists of the one before. The earliest ticks come from rows without the
 scene, so behind a stretch with many walls they can be ten ticks too early, and all those ticks are paid for. So the search
-finds out by itself when a player can really be on the faces its routes go through (`solve_to_faces`):
+solves to the faces its routes go through, to learn when a player can really be there (`Search::solve_to_faces`):
 
-- **Which faces:** before a new total, once it has taken 100,000 solves without a route (`BackwardOptions::before_faces`).
-  Of the lists that reach back at least as far as a face, at least half go through it (`kMostLists`), and they are over 2%
-  of all; both are counted by the lists' solves.
-- **How:** a search of its own from the player's start, with that face as the goal and only the anchors before it. It follows
-  the same rules and may ask for faces itself. The faces are taken in the order a route comes to them, so one's ticks help the
-  next.
-- **How much work:** all of them together get as many solves as the search that asks has taken by itself. One that runs out
-  stops and goes on before a later total (`Search::go_on`).
-- **A blip counts as being there** (owner, 2026-12-29: a blip is normal movement). Whoever blips over a face, or steps up from
-  it as they land, comes down on it at that tick, the same tick a plain landing takes. So the last landing of such a search may
-  do either (`ListRepair::touch_ends`). The course's own goal has to be stood on.
-- **What it tells** (`KnownTicks`): nobody comes down on the face before the tick of the first route that works, or, stopped,
-  before the total it was at. A whole route whose repair ended undecided may work, so the tick never passes one. This holds in
-  every search of the run, for each route that visited at least the anchors it asked for. The earliest ticks take it in
-  (`EarliestTicks::take_known`), and a search begins with the limit it gives.
-- **It holds for a move that blips over the face or steps up from it too**, an anchor's as well, so the move can't end sooner.
-  That needs a plain landing on the face in its place: from the same place, in as many ticks, with the same pushes and with
-  limits that allow each of its paths (`plain_landing`). Nearly every such move has one.
-- **Where it doesn't hold:** a search to a face leaves out some routes that were over it before: those that touched it before
-  the last anchor it asked for, those that came down on it by a move with no plain landing, and those that blipped over it
-  but came down on a lower face. Such a route may land there again sooner than the tick says. So what holds for every route is
-  the lesser of the tick and the earliest it could be back by its moves' own ticks (`lands_again`). It doesn't hold either for
-  an anchor touched before a move's last tick, as in a slab boost.
-- **The earliest tick the asking search has** for the face is the limit the new one begins with. From the course's own search it
-  is told to all as well. From a search to a face it isn't, as that one leaves out routes over that face.
+- **Which faces:** before a new total, once it has judged 500 lists (`BackwardOptions::before_faces`), and again when those are a
+  tenth more. Of the lists that reach back at least as far as a face, at least half go through it (`kMostLists`), and they are
+  over 2% of all.
+- **How:** it follows the lists that end there just as those that end on the goal, one total after another. Places, moves,
+  earliest ticks, verdicts and reasons are the same ones. The faces are taken in the order a route comes to them, so one's
+  reasons help the next.
+- **What it tells is a reason like any other** ([above](#the-search)), one that needs none of a list's moves: nobody stands
+  there before this tick, whatever comes behind. It speaks of standing on that face with those anchors behind, not of touching
+  it, so it holds for every route that does. A face that was a bad choice costs time, never a route.
+- **How much work:** all such faces together may take three times the lists the course's own have taken (`kFaceLists`). One that
+  runs out leaves the reasons it has and goes on before a later total.
+- **A whole route there whose repair ends undecided** may work, so the search to that face ends with it and the tick stays.
 
-**A known route comes first** (`try_known`): once a route to a face is known, a list that begins there at just that tick is tried
-behind it before any other beginning. The two may be the whole route already, and then the last total is over much sooner. It is
-one of that total's pairs, so nothing is left out and it isn't tried again.
-
-All searches of a run share its time, its solver calls, [its moves](#places-and-moves) and what those gave
-[when tried alone](#limits). Each has its own places and works out its earliest ticks itself. The result's counts are the
-course's own search's, its seconds are of all.
+The result's counts are of the course's own lists, its seconds and solves of all.
 
 This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
 many ways round each other have no such face.
@@ -263,8 +242,10 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
 - **The full-strength solve of a whole route is local**: it can miss one that is possible (`BackwardResult::open`). Missed on
   the way to [a face](#faces-on-the-way), it makes that face's tick too late, for every route through it.
 - **A whole route left out for [one like it](#the-search) that failed** at full strength. Its opening gets no farther in any of
-  eight directions, but could still end in a way the other's can't. Of the known routes this was measured on none is lost;
-  looser comparisons lose some.
+  eight directions, but could still end in a way the other's can't. And openings are measured with pushes of any size, while the
+  other may have failed because it has to push fully before the cut. One such pair is known, on Real11 at 97 ticks behind the anchor
+  `b20`: the rule would leave out a route that works. The search finds another one of 97 first, so nothing is lost there.
+  Missed on the way to [a face](#faces-on-the-way), such a route makes that face's tick too late.
 - **A bug:** an anchor's rows for the earliest ticks start on its face only, not on a pretend face over it, so a route
   through one can be missed, or its moves never listed ([S41](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 
@@ -281,7 +262,7 @@ pretend faces in a row (owner, 2026-12-26), and going back to an anchor already 
 replay (`replay_witness`) checks as a forward one.
 
 - **Solver calls** (`max_solver_calls`): a solve a list's repair asks for, or a whole route's at full strength. The small
-  solves of the limits, of beginnings and of a pair before its repair aren't calls.
+  solves of the limits and of a list before its repair aren't calls.
 - **A stopped run** (time, calls, cancelled) ends without a route and reports what it had: every list of fewer ticks than
   `totalTicks` was judged. Time and cancelling stop it while it makes the map too; then it has no moves.
 - **`initialJumpInputs`:** a whole route whose first jump comes on another input is passed over (`within_caps`).

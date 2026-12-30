@@ -161,8 +161,8 @@ function of the saved search state, so regenerating it never changes a run.
 A [backward solve](design/BACKWARD_SEARCH.md) (`--search backward`) has no tree of partial routes. Its report holds the answer
 where a forward one does (`best`, `task`, `faces`, `work`, `termination`), a null `searchState`, and `backwardSearch`: the
 answer's moves (`route`), each anchor's earliest tick, the whole routes left open, the counts of what was tried, also by face,
-and the seconds. The seconds and `work` include the searches to [faces on the way](design/BACKWARD_SEARCH.md#faces-on-the-way),
-the counts don't. `termination` is `first_feasible` with a route, `search_exhausted` with nothing left, or what stopped it.
+and the seconds. The seconds, `solves` and `work` include what went into [faces on the way](design/BACKWARD_SEARCH.md#faces-on-the-way),
+the other counts don't. `termination` is `first_feasible` with a route, `search_exhausted` with nothing left, or what stopped it.
 
 `tools.profiling.run` and `tools.profiling.trace` write for it (`tools/profiling/backward.py`):
 
