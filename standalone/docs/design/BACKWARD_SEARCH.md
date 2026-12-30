@@ -102,6 +102,8 @@ route can use:
 - **Fastest arrivals** on each place: no more than the fastest move onto it, started no faster than the place before allows,
   and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
   air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
+  A move is tried from many ways to arrive at once, in the box around them, and the box is halved only while it still promises
+  more than any single way gives.
 - **Impossible runs of moves**, the shortest found, of at most eight moves.
 - **Earliest ticks** for each place and each move (`EarliestTicks`): rows of moves from the player's own start and from each
   anchor on, without the scene. They are aimed at one face after another, the nearest first: the row with the least ticks so

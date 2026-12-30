@@ -17,6 +17,8 @@
 
 namespace pkc::backward {
 
+// Whether it is at one place and one speed, as the player's own start is.
+bool one_place(const Arrival& arrival);
 // The farthest an arrival's tick moves when it leaves at most `speed`. The player's own start is what it is.
 double most_moved(const Arrival& arrival, double speed);
 

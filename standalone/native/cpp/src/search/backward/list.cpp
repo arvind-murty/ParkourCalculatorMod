@@ -18,8 +18,6 @@ constexpr double kFirstReach = 60.;
 // Room for the player's own speed against rounding.
 constexpr double kSpeedRoom = 1e-9;
 
-bool one_place(const Rect& r) { return r[0] == r[2] && r[1] == r[3]; }
-
 // Moves on by a tick's push.
 void step(std::array<double, 2>& at, std::array<double, 2>& speed, const std::array<double, 2>& push, double friction) {
     for (std::size_t a = 0; a < 2; ++a) {
@@ -47,9 +45,14 @@ Path path_of(const ListProblem& problem, const TickAnswer& answer) {
 
 }  // namespace
 
+bool one_place(const Arrival& arrival) {
+    const auto point = [](const Rect& r) { return r[0] == r[2] && r[1] == r[3]; };
+    return point(arrival.stood) && point(arrival.begin);
+}
+
 double most_moved(const Arrival& arrival, double speed) {
     const double moved = speed / arrival.keeps;
-    if (one_place(arrival.stood) && one_place(arrival.begin)) return moved;
+    if (one_place(arrival)) return moved;
     return std::min(moved, arrival.keeps > .9 ? kMostInAir : kMostOnGround);  // an air tick keeps 0.91, one on the ground 0.546
 }
 
@@ -95,7 +98,7 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
 TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
     const TickProblem& p = problem.ticks;
     const Rect &stood = arrival.stood, &begin = arrival.begin;
-    if (!one_place(stood) || !one_place(begin)) return solve_ticks(p);
+    if (!one_place(arrival)) return solve_ticks(p);
     TickAnswer none;
     none.verdict = TickVerdict::infeasible;
     const std::array<double, 2> to{stood[0] - problem.origin[0], stood[1] - problem.origin[1]}, moved{begin[0] - stood[0], begin[1] - stood[1]};

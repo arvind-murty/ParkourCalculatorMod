@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <queue>
 #include <tuple>
 
@@ -20,36 +22,86 @@ constexpr int kDirections = 16, kRounds = 12;
 constexpr double kSpeedSettled = 1e-3;
 constexpr std::size_t kLongestRun = 8;  // of the impossible runs remembered
 
-// The most speed the last tick of a move leaves in one direction.
+// The ways to arrive on a place in groups, each split in two halves down to the single ways. A solve only knows an arrival by
+// where its tick starts, where it ends and what it keeps. So no way of a group leads to more than the boxes around all their
+// starts and ends do.
+struct Groups {
+    struct Group {
+        Arrival around;  // for a single way the arrival's own boxes
+        std::optional<std::array<int, 2>> halves;
+    };
+    std::vector<Group> groups;
+    std::vector<int> whole;  // those that are no half of another
+
+    explicit Groups(const std::vector<Arrival>& arrivals) {
+        std::map<double, std::vector<Arrival>> alike;  // by what the tick keeps
+        for (const Arrival& a : arrivals) {
+            Arrival boxes;
+            boxes.stood = a.stood, boxes.begin = a.begin, boxes.keeps = a.keeps;
+            if (one_place(a))
+                whole.push_back(add({boxes, {}}));  // its solve isn't the one of a box
+            else
+                alike[a.keeps].push_back(boxes);
+        }
+        for (auto& [keeps, ways] : alike) whole.push_back(group(ways.begin(), ways.end()));
+    }
+
+private:
+    using Ways = std::vector<Arrival>::iterator;
+
+    int add(Group g) {
+        groups.push_back(std::move(g));
+        return static_cast<int>(groups.size()) - 1;
+    }
+
+    int group(Ways first, Ways last) {
+        Group out{*first, {}};
+        if (last - first == 1) return add(out);
+        const auto widen = [](Rect& box, const Rect& by) {
+            for (std::size_t a = 0; a < 2; ++a) box[a] = std::min(box[a], by[a]), box[a + 2] = std::max(box[a + 2], by[a + 2]);
+        };
+        for (Ways w = first; w != last; ++w) widen(out.around.stood, w->stood), widen(out.around.begin, w->begin);
+        const Rect& box = out.around.begin;
+        const std::size_t axis = box[2] - box[0] >= box[3] - box[1] ? 0 : 1;  // halved along its longer side
+        std::stable_sort(first, last, [&](const Arrival& a, const Arrival& b) { return a.begin[axis] + a.begin[axis + 2] < b.begin[axis] + b.begin[axis + 2]; });
+        const Ways middle = first + (last - first) / 2;
+        const int left = group(first, middle), right = group(middle, last);
+        out.halves = {left, right};
+        return add(out);
+    }
+};
+
+// The most speed the last tick of a move leaves in one direction, from any of a group of ways to arrive.
 struct Try {
     int move;
-    std::size_t arrival;  // which one of its place
+    int group;  // of its place
     double angle;
-    double promise;     // no more than this
+    double promise;     // no more than this; -1: impossible
     double from = -1.;  // the start speed `promise` was solved for; -1: not solved yet
 };
 
-// Every try of the moves onto each place, promising what every push straight ahead would give.
-std::vector<std::vector<Try>> tries_onto(const PlaceMoves& all, const std::set<int>& without) {
+// The tries of the moves onto each place, of whole groups, promising what every push straight ahead would give. `groups`: by
+// place, of those a move leaves.
+std::vector<std::vector<Try>> tries_onto(const PlaceMoves& all, const std::set<int>& without, std::vector<std::optional<Groups>>& groups) {
     std::vector<std::vector<Try>> out(all.places.size());
     for (std::size_t i = 0; i < all.moves.size(); ++i) {
         const int id = static_cast<int>(i);
         if (without.count(id)) continue;
-        const std::vector<Arrival>& arrivals = all.place(all.moves[i].from).arrivals;
-        for (std::size_t s = 0; s < arrivals.size(); ++s) {
-            const TickProblem p = list_problem(all, {id}, arrivals[s], kFastest).ticks;
+        std::optional<Groups>& of = groups[static_cast<std::size_t>(all.moves[i].from)];
+        if (!of) of.emplace(all.place(all.moves[i].from).arrivals);
+        for (const int group : of->whole) {
+            const TickProblem p = list_problem(all, {id}, of->groups[static_cast<std::size_t>(group)].around, kFastest).ticks;
             double most = 0., carry = 1.;
             for (std::size_t t = p.radius.size(); t-- > 0;) carry *= p.friction[t], most += carry * p.radius[t];
             for (int d = 0; d < kDirections; ++d)
-                out[static_cast<std::size_t>(all.moves[i].to)].push_back({id, s, d * kPi / (kDirections / 2), most});
+                out[static_cast<std::size_t>(all.moves[i].to)].push_back({id, group, d * kPi / (kDirections / 2), most});
         }
     }
     return out;
 }
 
-// Solves a try from the start speed `speed`.
-void solve_try(const PlaceMoves& all, Try& t, double speed) {
-    const Arrival& arrival = all.place(all.move(t.move).from).arrivals[t.arrival];
+// Solves a try from the start speed `speed`. Undecided it promises what it did before.
+void solve_try(const PlaceMoves& all, const Arrival& arrival, Try& t, double speed) {
     ListProblem problem = list_problem(all, {t.move}, arrival, speed);
     TickProblem& p = problem.ticks;
     p.pull.assign(p.radius.size(), {0., 0.});
@@ -60,9 +112,8 @@ void solve_try(const PlaceMoves& all, Try& t, double speed) {
     }
     const TickAnswer answer = solve_list(problem, arrival);
     t.from = speed;
-    t.promise = -1.;
-    if (answer.verdict != TickVerdict::feasible) return;
-    t.promise = 0.;
+    if (answer.verdict == TickVerdict::undecided) return;
+    t.promise = answer.verdict == TickVerdict::feasible ? 0. : -1.;
     for (std::size_t k = 0; k < answer.pushes.size(); ++k) t.promise += p.pull[k][0] * answer.pushes[k][0] + p.pull[k][1] * answer.pushes[k][1];
 }
 
@@ -92,30 +143,41 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
 
 std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check) {
     std::vector<double> out(all.places.size(), kFastest);
-    std::vector<std::vector<Try>> onto = tries_onto(all, without);
+    std::vector<std::optional<Groups>> groups(all.places.size());
+    std::vector<std::vector<Try>> onto = tries_onto(all, without, groups);
     const auto promises_less = [](const Try& a, const Try& b) { return a.promise < b.promise; };
     for (std::vector<Try>& tries : onto) std::make_heap(tries.begin(), tries.end(), promises_less);
     for (int round = 0; round < kRounds; ++round) {
         std::vector<double> next(out.size(), 0.);
         next[static_cast<std::size_t>(all.start)] = all.player_speed;
         // The start speeds only fall from round to round, so what a try gave before is the most it can give now: the ones
-        // that promise most go first, and once none promises more than the best one gives, the rest are left. Few of a
-        // face's tries are taken in a round, so they are kept in a heap: those taken lie behind it until the round ends.
+        // that promise most go first, and once none promises more than the best one gives, the rest are left. A group that
+        // still promises most once solved makes way for its halves; only a single way's answer counts.
         for (std::size_t to = 0; to < onto.size(); ++to) {
             double& most = next[to];
-            std::vector<Try>& tries = onto[to];
-            auto taken = tries.end();
-            while (taken != tries.begin() && tries.front().promise > most) {
-                std::pop_heap(tries.begin(), taken, promises_less);
-                Try& t = *--taken;
-                const double speed = out[static_cast<std::size_t>(all.move(t.move).from)];
-                if (t.from != speed) {
+            std::vector<Try>&tries = onto[to], counted;
+            const auto put = [&](const Try& t) {
+                tries.push_back(t);
+                std::push_heap(tries.begin(), tries.end(), promises_less);
+            };
+            while (!tries.empty() && tries.front().promise > most) {
+                std::pop_heap(tries.begin(), tries.end(), promises_less);
+                Try t = tries.back();
+                tries.pop_back();
+                const auto from = static_cast<std::size_t>(all.move(t.move).from);
+                const Groups::Group& group = groups[from]->groups[static_cast<std::size_t>(t.group)];
+                if (t.from != out[from]) {
                     check();
-                    solve_try(all, t, speed);
+                    solve_try(all, group.around, t, out[from]);
+                    put(t);
+                } else if (group.halves) {
+                    for (const int half : *group.halves) put({t.move, half, t.angle, t.promise});
+                } else {
+                    most = std::max(most, t.promise);
+                    counted.push_back(t);
                 }
-                most = std::max(most, t.promise);
             }
-            while (taken != tries.end()) std::push_heap(tries.begin(), ++taken, promises_less);
+            for (const Try& t : counted) put(t);
         }
         double change = 0.;
         for (std::size_t to = 0; to < onto.size(); ++to) {

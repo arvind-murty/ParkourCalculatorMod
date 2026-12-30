@@ -74,6 +74,68 @@ TEST(BackwardLimitsTests, NothingArrivesFasterThanTheLimit) {
     EXPECT_LT(c.impossible.fastest(face_place(c.all, "low")), kFastest);
 }
 
+// As fastest_arrivals, but every way to arrive is tried by itself. `most_alike`: the most ways to arrive on a place whose tick
+// keeps the same.
+std::vector<double> fastest_one_by_one(const PlaceMoves& all, std::size_t& most_alike) {
+    constexpr int kDirections = 16;
+    const double kPi = std::acos(-1.);
+    std::vector<double> out(all.places.size(), kFastest);
+    for (const Place& p : all.places)
+        for (const Arrival& a : p.arrivals)
+            most_alike = std::max(most_alike, static_cast<std::size_t>(std::count_if(p.arrivals.begin(), p.arrivals.end(), [&](const Arrival& b) { return a.keeps == b.keeps; })));
+    for (int round = 0; round < 12; ++round) {
+        std::vector<double> next(out.size(), -1.);
+        next[static_cast<std::size_t>(all.start)] = all.player_speed;
+        for (std::size_t i = 0; i < all.moves.size(); ++i) {
+            const auto from = static_cast<std::size_t>(all.moves[i].from), to = static_cast<std::size_t>(all.moves[i].to);
+            next[to] = std::max(next[to], 0.);
+            for (const Arrival& arrival : all.places[from].arrivals)
+                for (int d = 0; d < kDirections; ++d) {
+                    ListProblem problem = list_problem(all, {static_cast<int>(i)}, arrival, out[from]);
+                    TickProblem& p = problem.ticks;
+                    p.pull.resize(p.radius.size());
+                    double carry = 1.;
+                    for (std::size_t t = p.radius.size(); t-- > 0;) {
+                        carry *= p.friction[t];
+                        p.pull[t] = {std::cos(2 * kPi * d / kDirections) * carry, std::sin(2 * kPi * d / kDirections) * carry};
+                    }
+                    const TickAnswer answer = solve_list(problem, arrival);
+                    EXPECT_NE(TickVerdict::undecided, answer.verdict);
+                    double gives = 0.;
+                    for (std::size_t t = 0; t < answer.pushes.size(); ++t) gives += p.pull[t][0] * answer.pushes[t][0] + p.pull[t][1] * answer.pushes[t][1];
+                    if (answer.verdict == TickVerdict::feasible) next[to] = std::max(next[to], gives);
+                }
+        }
+        double change = 0.;
+        for (std::size_t p = 0; p < out.size(); ++p) {
+            if (next[p] < 0.) continue;
+            const double most = std::min(out[p], next[p] / std::cos(kPi / kDirections) + 1e-6);
+            change = std::max(change, out[p] - most);
+            out[p] = most;
+        }
+        if (change < 1e-3) break;
+    }
+    return out;
+}
+
+TEST(BackwardLimitsTests, GroupedWaysToArriveGiveWhatEachGivesByItself) {
+    // Two faces with half a block between them, split up by posts: many ways step up from one to the other.
+    const Scene posts = course({{"start", {-2, 0, -3, 1, 1, 3}},
+                                {"high", {1, 0, -3, 2, 1.5, 3}},
+                                {"post1", {.5, 1, -1.5, 1.5, 4, -1.25}},
+                                {"post2", {.5, 1, 1.25, 1.5, 4, 1.5}},
+                                {"goal", {4, 0, -1, 5, 1, 1}}});
+    for (const Scene& scene : {stairs(), posts}) {
+        const PlaceMoves all = test::every_move(scene, {"start", "goal"});
+        std::size_t alike = 0;
+        const std::vector<double> each = fastest_one_by_one(all, alike), grouped = fastest_arrivals(all, {}, nothing);
+        EXPECT_GT(alike, 3u);
+        ASSERT_EQ(each.size(), grouped.size());
+        for (std::size_t p = 0; p < each.size(); ++p) EXPECT_NEAR(each[p], grouped[p], 1e-5) << all.places[p].name();
+        EXPECT_LT(*std::min_element(grouped.begin(), grouped.end()), kFastest - .1);  // not all at the cap
+    }
+}
+
 TEST(BackwardLimitsTests, NoEarliestTickIsLaterThanASolvedRoutes) {
     // With few rows and with many; the more rows, the later the ticks.
     for (const std::vector<std::string>& anchors : {std::vector<std::string>{"start", "goal"}, {"start", "high", "goal"}}) {
