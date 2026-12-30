@@ -1,5 +1,5 @@
-// What rules a list out, or puts it later in the queue, without a repair (docs/design/BACKWARD_SEARCH.md#limits). Each is a
-// proof: none leaves out a list some route needs.
+// What rules a list out, or puts it later in the queue, without a repair (docs/design/BACKWARD_SEARCH.md#limits). None leaves
+// out a list some route needs, as long as what a repair found to always hit does.
 #pragma once
 
 #include <cstdint>
@@ -56,11 +56,12 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
 // the place before allows. Moves `without` are left out.
 std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check);
 
-// The shortest runs of moves found impossible from the fastest arrival on their place, whatever comes before and after.
-class ImpossibleRuns {
+// The shortest runs of moves found to fail from every way to arrive on their place, whatever comes before and after: impossible,
+// or always hitting. They hold until that place gains a way to arrive or a faster one.
+class FailingRuns {
 public:
     // `learns` false: only the moves ruled out are known.
-    ImpossibleRuns(const PlaceMoves& all, ListSolver& solver, bool learns = true) : all_(all), solver_(solver), learns_(learns) {}
+    FailingRuns(const PlaceMoves& all, ListSolver& solver, bool learns = true) : all_(all), solver_(solver), learns_(learns) {}
 
     // Forgets every run, which hold for the arrivals they were learned with: the most speed on each place from now on (kFastest
     // on the others), and the single moves ruled out.
@@ -69,21 +70,24 @@ public:
     void forget(const std::set<int>& places);
     void rule_out(int move);
 
-    // Remembers the shortest impossible run a list found impossible begins with, or ends with.
-    void learn_beginning(const std::vector<int>& moves) { learn(moves, true); }
-    void learn_ending(const std::vector<int>& moves) { learn(moves, false); }
-    // Whether `move` put in front of `list` (a list, first move first) begins with one. Shorter ones were looked for before.
-    bool begins_impossible(int move, const MoveList* list) const { return holds(move, list, true); }
-    // Whether `move` put behind `list` (a list, last move first) ends with one.
-    bool ends_impossible(int move, const MoveList* list) const { return holds(move, list, false); }
+    // Remembers the shortest beginning of a failing list that fails too, and gives its length. It is found by halving, as a longer
+    // one is no easier; `fails` is asked about shorter ones than the list only.
+    std::size_t learn_beginning(const std::vector<int>& moves, const std::function<bool(const std::vector<int>&)>& fails);
+    // Remembers the shortest impossible run a row found impossible ends with.
+    void learn_ending(const std::vector<int>& moves);
+    void add(const std::vector<int>& run);  // known to fail
+    // The length of the shortest one `move` put in front of `list` (a list, first move first) begins with; 0: none. A run that
+    // begins later in the list is looked for before.
+    std::size_t begins_failing(int move, const MoveList* list) const { return holds(move, list, true); }
+    // Of the shortest one `move` put behind `list` (a list, last move first) ends with.
+    std::size_t ends_failing(int move, const MoveList* list) const { return holds(move, list, false); }
 
     double fastest(int place) const { return static_cast<std::size_t>(place) < fastest_.size() ? fastest_[static_cast<std::size_t>(place)] : kFastest; }
     bool known(int move) const { return static_cast<std::size_t>(move) < known_.size() && known_[static_cast<std::size_t>(move)]; }
     const std::set<std::vector<int>>& runs() const { return runs_; }
 
 private:
-    void learn(const std::vector<int>& moves, bool beginning);
-    bool holds(int move, const MoveList* list, bool in_front) const;
+    std::size_t holds(int move, const MoveList* list, bool in_front) const;
 
     const PlaceMoves& all_;
     ListSolver& solver_;
@@ -134,7 +138,7 @@ public:
     // The moves in `all` so far are known. `impossible` may change between two calls of `make`. `hits_alone` is asked about a
     // move each time a possible row would go through it. One that hits is ruled out in `impossible`, and the row isn't kept: it
     // would make ticks too early. Without it no move is asked about. `known` may get later ticks at any time (take_known).
-    EarliestTicks(const PlaceMoves& all, ListSolver& solver, ImpossibleRuns& impossible, std::function<void()> check,
+    EarliestTicks(const PlaceMoves& all, ListSolver& solver, FailingRuns& impossible, std::function<void()> check,
                   std::function<bool(int move)> hits_alone = {}, const KnownTicks* known = nullptr);
 
     void limit(std::int64_t ticks);  // kNever - 1 at first: every route
@@ -203,7 +207,7 @@ private:
 
     const PlaceMoves& all_;
     ListSolver& solver_;
-    ImpossibleRuns& impossible_;
+    FailingRuns& failing_;
     std::function<void()> check_;
     std::function<bool(int)> hits_alone_;
     const KnownTicks* known_;

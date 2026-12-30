@@ -87,7 +87,7 @@ TEST(BackwardSearchTests, EveryLimitOffGivesTheSameTicks) {
         };
         EXPECT_EQ(ticks, without(&BackwardOptions::drop_moves_that_hit_alone));
         EXPECT_EQ(ticks, without(&BackwardOptions::lower_arrivals));
-        EXPECT_EQ(ticks, without(&BackwardOptions::learn_impossible));
+        EXPECT_EQ(ticks, without(&BackwardOptions::learn_failing));
         EXPECT_EQ(ticks, without(&BackwardOptions::time_first_moves));
         EXPECT_EQ(ticks, without(&BackwardOptions::repair_lists));
         EXPECT_EQ(ticks, without(&BackwardOptions::meet_beginnings));
@@ -299,6 +299,29 @@ TEST(BackwardSearchTests, ARouteThatGetsFartherAnotherWayRoundTheWallsIsSolved) 
     for (const OpenRoute& left_out : result.open) EXPECT_NE(all_solved.route->moves, left_out.moves);
 }
 
+TEST(BackwardSearchTests, WhatAlwaysHitsIsRememberedForListsThatBeginAlike) {
+    // Jumps into the post always hit, whatever comes behind them. Without a memory each list that begins so is repaired itself.
+    std::array<int, 2> hits{};
+    for (const bool learn : {false, true}) {
+        BackwardOptions options;
+        options.learn_failing = learn;
+        options.drop_moves_that_hit_alone = false;
+        std::vector<std::vector<int>> hit;
+        BackwardEvents events;
+        events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
+            if (verdict != "hits") return;
+            ++hits[learn];
+            if (learn)
+                for (const std::vector<int>& before : hit)
+                    EXPECT_FALSE(before.size() <= moves.size() && std::equal(before.begin(), before.end(), moves.begin()));
+            hit.push_back(moves);
+        };
+        EXPECT_EQ(search(detour()).route.value().ticks, search(detour(), options, events).route.value().ticks);
+    }
+    EXPECT_GT(hits[1], 0);
+    EXPECT_LT(hits[1], hits[0]);
+}
+
 TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt) {
     // With hardly any rows at first the earliest ticks are far too early, so the search starts over with more on the way, and
     // it does for each greater limit. A list that stays, stays. One ruled out may only be judged again within a greater limit,
@@ -308,7 +331,7 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
     int more = 0, limits = 0, again = 0;
     std::set<std::pair<PlaceState, std::vector<int>>> stays, out, whole;
     BackwardEvents events;
-    events.made_rows = [&](const EarliestTicks&, const ImpossibleRuns&, std::int64_t rows) {
+    events.made_rows = [&](const EarliestTicks&, const FailingRuns&, std::int64_t rows) {
         if (rows > few.first_rows) ++more;
         else ++limits, again += static_cast<int>(out.size()), out.clear();
     };
@@ -337,7 +360,7 @@ TEST(BackwardSearchTests, NoMoreRowsAreMadeOnceTheyDontMakeTheGoalLater) {
     std::int64_t last = 0, before = 0;  // the goal's earliest tick with the last rows, and with those before
     BackwardEvents events;
     events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { ++lists; };
-    events.made_rows = [&](const EarliestTicks& earliest, const ImpossibleRuns&, std::int64_t rows) {
+    events.made_rows = [&](const EarliestTicks& earliest, const FailingRuns&, std::int64_t rows) {
         more += rows > options.first_rows;
         if (rows > 4 * options.first_rows) EXPECT_GT(last, before) << rows;
         before = last, last = earliest.at(PlaceState{1, 1});  // the goal, right after the start

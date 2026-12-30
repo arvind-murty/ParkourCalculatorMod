@@ -26,7 +26,7 @@ struct Limits {
     Scene scene;
     PlaceMoves all;
     ListSolver solver;
-    ImpossibleRuns impossible;
+    FailingRuns impossible;
     explicit Limits(Scene from, const std::vector<std::string>& anchors = {"start", "goal"})
         : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all),
           impossible(all, solver) {
@@ -340,33 +340,35 @@ TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {
     Limits c(stairs());
     const int run = test::run_tick(c.all, c.all.start);
     // Standing still on the start face for one tick and then the far jump: not enough speed for the goal.
-    ImpossibleRuns known(c.all, c.solver);
+    FailingRuns known(c.all, c.solver);
     known.start_over(std::vector<double>(c.all.places.size(), 0.), {});
     const std::vector<int> jumps = moves_between(c.all, face_place(c.all, "low"), c.all.goal);
     ASSERT_FALSE(jumps.empty());
     const int jump = jumps.front(), before = moves_between(c.all, c.all.start, face_place(c.all, "low")).front();
-    ASSERT_FALSE(c.solver.possible({jump}, {face_place(c.all, "low"), 0.}));
-    known.learn_beginning({jump, run});
+    const Begin slow{face_place(c.all, "low"), 0.};
+    ASSERT_FALSE(c.solver.possible({jump}, slow));
+    const auto impossible = [&](const std::vector<int>& moves) { return !c.solver.possible(moves, slow); };
+    EXPECT_EQ(1u, known.learn_beginning({jump, run}, impossible));
     EXPECT_EQ((std::set<std::vector<int>>{{jump}}), known.runs());
     const auto none = std::make_shared<const MoveList>();
-    EXPECT_TRUE(known.begins_impossible(jump, none.get()));
-    EXPECT_TRUE(known.ends_impossible(jump, longer(before, none, 0).get()));
-    EXPECT_FALSE(known.begins_impossible(before, none.get()));
+    EXPECT_TRUE(known.begins_failing(jump, none.get()));
+    EXPECT_TRUE(known.ends_failing(jump, longer(before, none, 0).get()));
+    EXPECT_FALSE(known.begins_failing(before, none.get()));
     // A move ruled out is one too. Both are forgotten when their place gains a way to arrive, and only then.
     known.start_over({}, {before});
-    known.learn_beginning({jump, run});
-    EXPECT_TRUE(known.begins_impossible(before, none.get()));
+    known.learn_beginning({jump, run}, impossible);
+    EXPECT_TRUE(known.begins_failing(before, none.get()));
     known.forget({face_place(c.all, "high")});
-    EXPECT_TRUE(known.begins_impossible(before, none.get()));
+    EXPECT_TRUE(known.begins_failing(before, none.get()));
     known.forget({c.all.start});
-    EXPECT_FALSE(known.begins_impossible(before, none.get()));
+    EXPECT_FALSE(known.begins_failing(before, none.get()));
 }
 
 TEST(BackwardLimitsTests, EveryKnownRunIsFoundAndNoOther) {
     // Against a look through all the runs, also once some are forgotten.
     // Nobody arrives anywhere with any speed, so many rows are impossible; some of up to four moves are learned.
     Limits c(stairs());
-    ImpossibleRuns known(c.all, c.solver);
+    FailingRuns known(c.all, c.solver);
     known.start_over(std::vector<double>(c.all.places.size(), 0.), {});
     std::vector<std::vector<int>> rows;
     for (std::size_t id = 0; id < c.all.moves.size(); ++id) rows.push_back({static_cast<int>(id)});
@@ -379,8 +381,9 @@ TEST(BackwardLimitsTests, EveryKnownRunIsFoundAndNoOther) {
         }
     }
     for (std::size_t i = 0; i < rows.size(); i += 5) {
-        if (c.solver.possible(rows[i], {c.all.move(rows[i].front()).from, 0.})) continue;
-        if (i % 2) known.learn_beginning(rows[i]);
+        const Begin begin{c.all.move(rows[i].front()).from, 0.};
+        if (c.solver.possible(rows[i], begin)) continue;
+        if (i % 2) known.learn_beginning(rows[i], [&](const std::vector<int>& run) { return !c.solver.possible(run, begin); });
         else known.learn_ending(rows[i]);
     }
     const auto list = [](auto from, auto to) {  // `from` is its last one put on
@@ -393,14 +396,14 @@ TEST(BackwardLimitsTests, EveryKnownRunIsFoundAndNoOther) {
         const auto& runs = known.runs();
         int found = 0;
         for (const std::vector<int>& row : rows) {
-            bool begins = false, ends = false;
+            std::size_t begins = 0, ends = 0;  // the shortest one's length
             for (auto k = static_cast<std::ptrdiff_t>(row.size()); k > 0; --k) {
-                begins |= runs.count(std::vector<int>(row.begin(), row.begin() + k)) > 0;
-                ends |= runs.count(std::vector<int>(row.end() - k, row.end())) > 0;
+                if (runs.count(std::vector<int>(row.begin(), row.begin() + k))) begins = static_cast<std::size_t>(k);
+                if (runs.count(std::vector<int>(row.end() - k, row.end()))) ends = static_cast<std::size_t>(k);
             }
-            EXPECT_EQ(begins, known.begins_impossible(row.front(), list(row.begin() + 1, row.end()).get()));
-            EXPECT_EQ(ends, known.ends_impossible(row.back(), list(row.rbegin() + 1, row.rend()).get()));
-            found += begins + ends;
+            EXPECT_EQ(begins, known.begins_failing(row.front(), list(row.begin() + 1, row.end()).get()));
+            EXPECT_EQ(ends, known.ends_failing(row.back(), list(row.rbegin() + 1, row.rend()).get()));
+            found += (begins > 0) + (ends > 0);
         }
         return found;
     };
@@ -431,7 +434,7 @@ TEST(BackwardLimitsTests, EveryRouteWithinTheLimitHasItsMovesListed) {
             MoveLister lister(moves, anchors, map, nothing);
             const PlaceMoves& all = lister.all();
             ListSolver solver(whole.scene, all);
-            ImpossibleRuns impossible(all, solver);
+            FailingRuns impossible(all, solver);
             EarliestTicks earliest(all, solver, impossible, nothing);
             std::size_t before = 0;
             for (const std::int64_t limit : {20, 26, 34}) {
@@ -502,7 +505,7 @@ TEST(BackwardLimitsTests, AMoveFoundToHitAsARowComesToItLosesNoOtherRow) {
             std::set<int> hits;
             for (int id = part; id < static_cast<int>(c.all.moves.size()); id += 4)
                 if (!c.all.move(id).run) hits.insert(id);
-            ImpossibleRuns impossible(c.all, c.solver);
+            FailingRuns impossible(c.all, c.solver);
             EarliestTicks earliest(c.all, c.solver, impossible, nothing, [&](int move) { return hits.count(move) > 0; });
             const auto none_too_late = [&] {
                 for (const std::vector<int>& row : rows) {

@@ -129,7 +129,7 @@ Running out of time or being cancelled is never a verdict: the `Timeout` passes 
 ## Limits
 
 What rules a list out without a repair, or puts it later in the queue (`backward/limits`). Each only ever leaves out what no
-route can use:
+route can use, as far as "always hits" can be trusted ([below](#what-can-lose-a-route)):
 
 - **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried. The answer is kept for
   each way to arrive and holds in every search of a run (`TriedAlone`), so only a new way asks for more solves. One way that
@@ -142,7 +142,9 @@ route can use:
   air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
   A move is tried from many ways to arrive at once, in the box around them, and the box is halved only while it still promises
   more than any single way gives.
-- **Impossible runs of moves**, the shortest found, of at most eight moves.
+- **Failing beginnings** (`FailingRuns`). Of a list that is impossible or always hits, halving finds how few of its first moves
+  already fail, and every list that begins with them is out. Rows that turn out impossible give impossible runs too, by the
+  shortest of at most eight moves they end with.
 - **Earliest ticks** for each place and each move (`EarliestTicks`): rows of moves from the player's own start and from each
   anchor on, without the scene. They are aimed at one face after another, the nearest first: the row with the least ticks so
   far plus the least own ticks still to go is made longer first, so a big start face doesn't use them up. From the start they
@@ -258,7 +260,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
 
 - **What the ways past a hit don't cover** ([above](#repairing-a-list)): they stay 0.0001 off a side, so a path that has to pass
   closer is lost. A step that only works by meeting a solid this path misses, other than the one it steps onto, isn't offered. A
-  hit that fits none of the rules gets the generator's ways, which can leave some out.
+  hit that fits none of the rules gets the generator's ways, which can leave some out. So "always hits" is no proof, and one wrong
+  verdict leaves out every list that begins the same way ([failing beginnings](#limits)).
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a

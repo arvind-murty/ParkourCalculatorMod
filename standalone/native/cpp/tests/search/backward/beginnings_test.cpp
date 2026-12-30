@@ -23,7 +23,7 @@ struct Prepared {
     PlaceMoves all;
     ListSolver solver;
     std::set<int> hits;
-    ImpossibleRuns impossible;
+    FailingRuns impossible;
     EarliestTicks earliest;
     Prepared(Scene from, const std::vector<std::string>& anchors)
         : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all), hits(test::hitting_alone(scene, all, every(), solver)),

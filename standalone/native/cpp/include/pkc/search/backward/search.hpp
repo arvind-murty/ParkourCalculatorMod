@@ -23,7 +23,7 @@ namespace pkc::backward {
 struct BackwardOptions {
     bool drop_moves_that_hit_alone = true;
     bool lower_arrivals = true;     // fastest_arrivals, else kFastest everywhere
-    bool learn_impossible = true;   // ImpossibleRuns
+    bool learn_failing = true;      // FailingRuns
     bool time_first_moves = true;   // EarliestTicks::begins, else only `at`
     bool repair_lists = true;       // an unfinished list that always hits is dropped
     bool meet_beginnings = true;    // Beginnings, else every list is made longer back to the player's start
@@ -102,7 +102,7 @@ struct BackwardResult {
 
 // What the search does, for the tests and the port's comparison; every one may be empty.
 struct BackwardEvents {
-    std::function<void(const EarliestTicks& earliest, const ImpossibleRuns& impossible, std::int64_t rows)> made_rows;
+    std::function<void(const EarliestTicks& earliest, const FailingRuns& impossible, std::int64_t rows)> made_rows;
     // Where the lists of this total meet the beginnings: at its start, and again when that was too late.
     std::function<void(std::int64_t total, std::int64_t cut)> chose_cut;
     // A list judged: how, and what its repair found (none for `whole`, `impossible` and `known impossible`).
