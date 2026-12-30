@@ -30,7 +30,8 @@ matters to your sentence.
 
 ## 3. Build the smallest course
 
-Two to four blocks, with sizes worked out from step 2 in player space. Take the setup from the nearest test of that source
+Two to four blocks, with sizes worked out from step 2 in player space. Before running anything, write down why each size is what
+it is and where the player should be at the tick that counts; a course drawn at random has no such reason. Take the setup from the nearest test of that source
 file; `native/cpp/tests/support/backward.hpp` has `course` and lists its moves. The solver's own code does every solve, repair
 and movement.
 
@@ -55,14 +56,15 @@ Look first at what the rule itself returns, then at one move, then at that move 
 whole search. A wrong answer often gets made up for by a later step. Find what saved it and take that away: close the other way
 round, narrow the floor, move the goal to where only this path arrives in time.
 
-Change one number at a time, towards the switch and past it. When the right size isn't clear, let the probe go through a grid of
-one or two sizes of this course and print where the two versions differ.
+Change one number at a time, towards the switch and past it. When this course reaches the rule and the right size still isn't
+clear, let the probe go through a grid of one or two of its sizes and print where the two versions differ.
 
 ## 6. Get the right answer from elsewhere
 
 Judge by something that owes nothing to the rule: a path that passes the scene check (`path_past_the_hits` and `attack_moves` in
 `native/cpp/tests/support/backward_checks.hpp` look for one on your course), or a player's keys through the game-tick simulation
-(`fastest_play` in `random_player.hpp`). A route that `pkc_solve` replays to the end is real.
+(`fastest_play` in `random_player.hpp`). A route that `pkc_solve` replays to the end is real. Hold both versions against it: where
+both are worse, there is an older bug, to be reported on its own.
 
 A course proves something only when the right version passes and the wrong one fails. Go on to the next suspect when it does, or
 when both sides of every switch are shown right.
