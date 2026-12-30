@@ -12,7 +12,6 @@
 #include "pkc/gate.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
-#include "pkc/movement/transfer_targets.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
@@ -84,71 +83,89 @@ Program standing(const Scene& scene, const std::string& face) {
 
 }  // namespace
 
-class CourseMoves::Maker {
+class MoveLister::Lister {
 public:
-    Maker(const Scene& scene, std::string start) : scene_(scene), geometry_(scene_geometry(scene)), start_(std::move(start)) {}
-
-    const Scene& scene() const { return scene_; }
-    const std::string& start() const { return start_; }
-
-    const std::vector<std::pair<const Launch*, std::int64_t>>& targets(const Launch& launch) {
-        if (const auto known = targets_.find(launch); known != targets_.end()) return known->second;
-        if (!transfers_) transfers_.emplace(scene_);
-        std::vector<std::pair<const Launch*, std::int64_t>> out;
-        for (const auto& [target, ticks] : transfers_->of(launch, fastest_off(scene_, start_, launch)))
-            out.push_back({&*launches_.insert(target).first, ticks});
-        return targets_.emplace(launch, std::move(out)).first->second;
+    Lister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
+        : scene_(scene), geometry_(scene_geometry(scene)), map_(map), check_(std::move(check)) {
+        out_.anchors = anchors;
+        out_.passing.resize(anchors.size());
+        for (std::size_t i = 0; i < anchors.size(); ++i) anchor_[anchors[i]] = static_cast<int>(i);
+        out_.start = place_of(geometry_.launch_on(anchors.front()));
+        out_.goal = place_of(geometry_.launch_on(anchors.back()));
+        listed_[static_cast<std::size_t>(out_.goal)] = true;
+        add_player_start();
     }
 
-    const std::vector<std::shared_ptr<const MadeMove>>& off(const Launch& launch, const std::function<void()>& check) {
-        if (const auto known = moves_.find(launch); known != moves_.end()) return known->second;
-        transfers_.reset();  // the map is made; another one asks for few new launches
-        const Reached here = launch.supported ? Reached{launch.face, std::make_shared<const Program>(standing(scene_, launch.face))} : pretend_.at(launch);
-        std::vector<std::shared_ptr<const MadeMove>> made;
-        if (!geometry_.face(here.launched).regions.empty()) made = moves_from(launch, here, check);
-        return moves_.emplace(launch, std::move(made)).first->second;
+    const PlaceMoves& all() const { return out_; }
+    PlaceMoves take() { return std::move(out_); }
+    bool listed(int place) const { return listed_[static_cast<std::size_t>(place)]; }
+
+    std::set<int> list(int place) {
+        std::set<int> gained;
+        if (listed(place)) return gained;
+        listed_[static_cast<std::size_t>(place)] = true;
+        const Launch launch = out_.place(place).launch;  // a copy: more places are added on the way
+        const Reached here = launch.supported ? Reached{launch.face, std::make_shared<const Program>(standing(scene_, launch.face))} : pretend_.at(place);
+        const std::vector<Region>& regions = geometry_.face(here.launched).regions;
+        if (regions.empty()) return gained;
+        const Rect& r = regions.front();
+        const Scene scene = scene_from(scene_, here.launched, {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2});
+        const AnchorScene anchors(scene);
+        for (MovementChoice& choice : choices_from_anywhere(scene, launch, fastest_off(scene_, out_.anchors.front(), launch), check_)) {
+            const std::optional<Program> program = append_choice(*here.program, choice);
+            if (!program || !program->profile.grounded.back()) continue;
+            const Launch end = end_of(anchors, *program);
+            const bool onto_goal = end.face == out_.anchors.back();  // also on a pretend face over it
+            // A second pretend face in a row: the map has no place for it.
+            if (!onto_goal && !end.supported && !map_.has(end)) continue;
+            PlaceMove m = move_of(scene, anchors, *program, std::move(choice), here, launch, end);
+            m.from = place;
+            m.to = onto_goal ? out_.goal : place_of(end);
+            if (!onto_goal) {
+                if (!end.supported && !pretend_.count(m.to))
+                    pretend_.emplace(m.to, Reached{here.launched, std::make_shared<const Program>(*program)});
+                Arrival arrival = arrival_of(m, *program, launch, end);
+                arrival.number = ++arrivals_;
+                if (add_arrival(out_.places[static_cast<std::size_t>(m.to)].arrivals, std::move(arrival))) gained.insert(m.to);
+            }
+            add_move(std::move(m));
+        }
+        return gained;
     }
 
 private:
-    // A program that ends on a launch, for the generator. Which one doesn't matter to the moves off it.
+    // A program that ends on a place, for the generator. Which one doesn't matter to the moves off it.
     struct Reached {
         std::string launched;  // the face it starts on
         std::shared_ptr<const Program> program;
     };
 
-    std::vector<std::shared_ptr<const MadeMove>> moves_from(const Launch& launch, const Reached& here, const std::function<void()>& check) {
-        const Rect& r = geometry_.face(here.launched).regions.front();
-        const Scene scene = scene_from(scene_, here.launched, {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2});
-        const AnchorScene anchors(scene);
-        std::vector<std::shared_ptr<const MadeMove>> made;
-        std::map<Launch, std::vector<std::shared_ptr<MadeMove>>> arriving;  // by end: those with an arrival
-        for (MovementChoice& choice : choices_from_anywhere(scene, launch, fastest_off(scene_, start_, launch), check)) {
-            const std::optional<Program> program = append_choice(*here.program, choice);
-            if (!program || !program->profile.grounded.back()) continue;
-            const auto move = std::make_shared<MadeMove>(move_of(scene, anchors, *program, std::move(choice), here, launch));
-            add_arrival_to(arriving[move->end], move, arrival_of(*move, *program, launch));
-            if (!move->end.supported && !pretend_.count(move->end))
-                pretend_.emplace(move->end, Reached{here.launched, std::make_shared<const Program>(*program)});
-            made.push_back(move);
-        }
-        return made;
+    int anchor_of(const std::string& face) const {
+        const auto found = anchor_.find(face);
+        return found == anchor_.end() ? -1 : found->second;
     }
 
-    // Every search lists the moves off a launch together, so an arrival one of them allows all of is never needed.
-    void add_arrival_to(std::vector<std::shared_ptr<MadeMove>>& others, const std::shared_ptr<MadeMove>& move, Arrival arrival) {
-        if (std::any_of(others.begin(), others.end(), [&](const auto& o) { return adds_nothing(arrival, *o->arrival); })) return;
-        const auto kept = std::remove_if(others.begin(), others.end(), [&](const auto& o) {
-            const bool dropped = adds_nothing(*o->arrival, arrival);
-            if (dropped) o->arrival.reset();
-            return dropped;
-        });
-        others.erase(kept, others.end());
-        const auto known = [&](const Launch& launch) { return &*launches_.insert(launch).first; };
-        const Alike alike{known(move->end), known(geometry_.launch_on(arrival.over)), arrival.keeps, arrival.run, arrival.movement_case,
-                          !arrival.front, arrival.stood, arrival.begin};
-        arrival.number = numbers_.try_emplace(alike, static_cast<int>(numbers_.size()) + 1).first->second;
-        move->arrival = std::make_shared<const Arrival>(std::move(arrival));
-        others.push_back(move);
+    // The place's number, a new one if there is none yet.
+    int place_of(const Launch& launch) {
+        const auto [known, fresh] = ids_.try_emplace(launch, static_cast<int>(out_.places.size()));
+        if (!fresh) return known->second;
+        Place place;
+        place.launch = launch;
+        place.anchor = anchor_of(launch.face);
+        place.to_go = map_.to_go(launch);
+        out_.places.push_back(std::move(place));
+        out_.into.emplace_back();
+        out_.out_of.emplace_back();
+        listed_.push_back(false);
+        return known->second;
+    }
+
+    void add_move(PlaceMove m) {
+        const int id = static_cast<int>(out_.moves.size());
+        out_.into[static_cast<std::size_t>(m.to)].push_back(id);
+        out_.out_of[static_cast<std::size_t>(m.from)].push_back(id);
+        out_.moves.push_back(std::move(m));
+        add_passing(id);
     }
 
     // Where a grounded program ends.
@@ -159,18 +176,18 @@ private:
         return *pretend;
     }
 
-    MadeMove move_of(const Scene& scene, const AnchorScene& anchors, const Program& program, MovementChoice choice,
-                     const Reached& here, const Launch& launch) const {
+    // All of it but the places it goes between.
+    PlaceMove move_of(const Scene& scene, const AnchorScene& anchors, const Program& program, MovementChoice choice,
+                      const Reached& here, const Launch& launch, const Launch& end) const {
         const std::int64_t before = here.program->profile.duration;  // the ticks to get here, no part of the move
-        MadeMove m;
-        m.end = end_of(anchors, program);
-        const bool stays = m.end == launch;
+        PlaceMove m;
+        const bool stays = end == launch;
         m.ticks = program.profile.duration - before;
         m.name = name_of(choice, stays);
         m.run = stays && m.ticks == 1 && !choice.profile.jump.at(0);
         for (const auto& [tick, face] : anchors.visits(program))
             if ((!before || tick > before) && face != (m.visits.empty() ? launch.face : m.visits.back().face))
-                m.visits.push_back({tick - before, face});
+                m.visits.push_back({tick - before, face}), m.anchors.push_back(anchor_of(face));
         const Preparation ready = gate_prepare(scene, geometry_, program, false);
         const Coefficients compiled = compile_coefficients(coefficient_request(ready.route, ready.plan));
         m.pushes.assign(compiled.magnitude.begin() + before, compiled.magnitude.end());
@@ -181,7 +198,7 @@ private:
     }
 
     // The way a move lets the next one begin: its own last tick, cut off as a move of one tick.
-    Arrival arrival_of(const MadeMove& m, const Program& program, const Launch& from) const {
+    Arrival arrival_of(const PlaceMove& m, const Program& program, const Launch& from, const Launch& end) const {
         const Profile &whole = program.profile, &p = m.choice->profile;
         const std::int64_t last = p.duration - 1;
         const auto at = static_cast<std::size_t>(whole.duration - 1);
@@ -197,11 +214,11 @@ private:
                 r[a + 2] = std::min(r[a + 2], l.high);
             }
 
-        auto before = std::make_shared<Program>(standing(scene_, m.end.face));
+        auto before = std::make_shared<Program>(standing(scene_, end.face));
         before->initial = ScalarState{whole.grounded[at], whole.position[at], false, whole.velocity[at]};
         // A landing drops first and moves after, so any height above the face is the same tick. The least one can't be
         // inside something higher up, where no real fall comes from.
-        if (!whole.grounded[at] && !steps) before->initial = {false, m.end.feet + kAboveTheFace, false, -kRestFall};
+        if (!whole.grounded[at] && !steps) before->initial = {false, end.feet + kAboveTheFace, false, -kRestFall};
         before->profile.position = {before->initial.position};
         before->profile.velocity = {before->initial.velocity};
         before->profile.grounded = {before->initial.on_ground};
@@ -210,7 +227,7 @@ private:
         std::optional<MovementChoice> tick = last_tick(*m.choice, before->initial, from.face, out);
         const std::optional<Program> again = tick ? append_choice(*before, *tick) : std::nullopt;
         if (!again || again->profile.position.back() != whole.position.back() || !again->profile.grounded.back() || out.over.empty())
-            fail("a move's last tick doesn't stand alone: " + m.name + " from " + from.face + " to " + m.end.face);
+            fail("a move's last tick doesn't stand alone: " + m.name + " from " + from.face + " to " + end.face);
 
         for (std::size_t a = 0; a < 2; ++a) {  // where the move leaves a side open
             double low = kOpen, high = -kOpen;
@@ -219,14 +236,14 @@ private:
             if (!std::isfinite(out.stood[a])) out.stood[a] = low;
             if (!std::isfinite(out.stood[a + 2])) out.stood[a + 2] = high;
         }
-        if (steps && m.end.supported) {
+        if (steps && end.supported) {
             // A step may start past the lower face's edge, where the scene check can't begin, and a blip where no real
             // fall comes from. The program begins after the step instead, on the higher face; the solve still has the
             // step's tick, so no start is lost.
             if (!std::all_of(out.begin.begin(), out.begin.end(), [](double v) { return std::isfinite(v); }))
-                fail("a step ends anywhere: " + m.name + " from " + from.face + " to " + m.end.face);
-            out.over = m.end.face;
-            out.program = std::make_shared<const Program>(standing(scene_, m.end.face));
+                fail("a step ends anywhere: " + m.name + " from " + from.face + " to " + end.face);
+            out.over = end.face;
+            out.program = std::make_shared<const Program>(standing(scene_, end.face));
             return out;
         }
         out.program = std::move(before);
@@ -268,96 +285,6 @@ private:
         return movement_choice(kind, initial, std::move(trace), finite, cases, rows, choice.terminal_support, p.landing_phase);
     }
 
-    const Scene& scene_;
-    const SceneGeometry& geometry_;
-    const std::string start_;
-    std::optional<TransferTargets> transfers_;  // while a map is made
-    std::set<Launch> launches_;  // that `targets_` and `numbers_` point to
-    std::map<Launch, std::vector<std::pair<const Launch*, std::int64_t>>> targets_;
-    // Where a way to arrive ends, the face it starts over, and all of it that adds_nothing compares.
-    using Alike = std::tuple<const Launch*, const Launch*, double, bool, std::optional<MovementCase>, bool, Rect, Rect>;
-    std::map<Alike, int> numbers_;
-    std::map<Launch, Reached> pretend_;
-    std::map<Launch, std::vector<std::shared_ptr<const MadeMove>>> moves_;
-};
-
-CourseMoves::CourseMoves(const Scene& scene, std::string start) : maker_(std::make_unique<Maker>(scene, std::move(start))) {}
-CourseMoves::~CourseMoves() = default;
-const Scene& CourseMoves::scene() const { return maker_->scene(); }
-const std::string& CourseMoves::start() const { return maker_->start(); }
-const std::vector<std::pair<const Launch*, std::int64_t>>& CourseMoves::targets(const Launch& launch) { return maker_->targets(launch); }
-const std::vector<std::shared_ptr<const MadeMove>>& CourseMoves::off(const Launch& launch, const std::function<void()>& check) {
-    return maker_->off(launch, check);
-}
-
-class MoveLister::Lister {
-public:
-    Lister(CourseMoves& moves, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
-        : moves_(moves), scene_(moves.scene()), geometry_(scene_geometry(moves.scene())), map_(map), check_(std::move(check)) {
-        out_.anchors = anchors;
-        out_.passing.resize(anchors.size());
-        for (std::size_t i = 0; i < anchors.size(); ++i) anchor_[anchors[i]] = static_cast<int>(i);
-        out_.start = place_of(geometry_.launch_on(anchors.front()));
-        out_.goal = place_of(geometry_.launch_on(anchors.back()));
-        listed_[static_cast<std::size_t>(out_.goal)] = true;
-        add_player_start();
-    }
-
-    const PlaceMoves& all() const { return out_; }
-    PlaceMoves take() { return std::move(out_); }
-    bool listed(int place) const { return listed_[static_cast<std::size_t>(place)]; }
-
-    std::set<int> list(int place) {
-        std::set<int> gained;
-        if (listed(place)) return gained;
-        listed_[static_cast<std::size_t>(place)] = true;
-        for (const std::shared_ptr<const MadeMove>& made : moves_.off(out_.place(place).launch, check_))
-            if (const int to = add_move(place, made); to >= 0) gained.insert(to);
-        return gained;
-    }
-
-private:
-    int anchor_of(const std::string& face) const {
-        const auto found = anchor_.find(face);
-        return found == anchor_.end() ? -1 : found->second;
-    }
-
-    // The place's number, a new one if there is none yet.
-    int place_of(const Launch& launch) {
-        const auto [known, fresh] = ids_.try_emplace(launch, static_cast<int>(out_.places.size()));
-        if (!fresh) return known->second;
-        Place place;
-        place.launch = launch;
-        place.anchor = anchor_of(launch.face);
-        place.to_go = map_.to_go(launch);
-        out_.places.push_back(std::move(place));
-        out_.into.emplace_back();
-        out_.out_of.emplace_back();
-        listed_.push_back(false);
-        return known->second;
-    }
-
-    // The place it ends on when it is a new way to arrive there, else -1.
-    int add_move(int from, const std::shared_ptr<const MadeMove>& made) {
-        const bool onto_goal = made->end.face == out_.anchors.back();
-        // A second pretend face in a row: the map has no place for it.
-        if (!onto_goal && !made->end.supported && !map_.has(made->end)) return -1;
-        PlaceMove m;
-        m.from = from;
-        m.to = onto_goal ? out_.goal : place_of(made->end);
-        m.ticks = made->ticks;
-        m.run = made->run;
-        m.made = made;
-        for (const FaceVisit& v : made->visits) m.anchors.push_back(anchor_of(v.face));
-        const int to = m.to, id = static_cast<int>(out_.moves.size());
-        const bool gains = to != out_.goal && made->arrival && add_arrival(out_.places[static_cast<std::size_t>(to)].arrivals, *made->arrival);
-        out_.into[static_cast<std::size_t>(to)].push_back(id);
-        out_.out_of[static_cast<std::size_t>(from)].push_back(id);
-        out_.moves.push_back(std::move(m));
-        add_passing(id);
-        return gains ? to : -1;
-    }
-
     void add_player_start() {
         const std::array<double, 3>&at = scene_.initial.position, &v = scene_.initial.velocity;
         Arrival& own = out_.player_start;
@@ -379,23 +306,24 @@ private:
             if (!after) continue;
             for (std::size_t v = 0; v + 1 < m.anchors.size(); ++v)
                 if (const int anchor = m.anchors[v]; anchor > before)
-                    out_.passing[static_cast<std::size_t>(anchor)].push_back({id, before, *after, m.made->visits[v].tick});
+                    out_.passing[static_cast<std::size_t>(anchor)].push_back({id, before, *after, m.visits[v].tick});
         }
     }
 
-    CourseMoves& moves_;
     const Scene& scene_;
     const SceneGeometry& geometry_;
     const PlaceMap& map_;
     const std::function<void()> check_;
     std::map<std::string, int> anchor_;
-    std::map<Launch, int> ids_;  // of the places
-    std::vector<bool> listed_;   // by place
+    std::map<Launch, int> ids_;       // of the places
+    std::vector<bool> listed_;        // by place
+    std::map<int, Reached> pretend_;  // by place, for the pretend faces
+    int arrivals_ = 0;                // worked out so far
     PlaceMoves out_;
 };
 
-MoveLister::MoveLister(CourseMoves& moves, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
-    : lister_(std::make_unique<Lister>(moves, anchors, map, std::move(check))) {}
+MoveLister::MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
+    : lister_(std::make_unique<Lister>(scene, anchors, map, std::move(check))) {}
 MoveLister::~MoveLister() = default;
 const PlaceMoves& MoveLister::all() const { return lister_->all(); }
 bool MoveLister::listed(int place) const { return lister_->listed(place); }
@@ -459,7 +387,7 @@ std::string in_words(const PlaceMoves& all, const std::vector<int>& moves, std::
         }
         add_runs();
         if (++shown > most) return out + ", ...";
-        add(m.made->name + (m.from == m.to ? "" : onto(all.place(m.to))));
+        add(m.name + (m.from == m.to ? "" : onto(all.place(m.to))));
     }
     add_runs();
     return out;

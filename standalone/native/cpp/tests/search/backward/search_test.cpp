@@ -14,9 +14,9 @@
 
 #include <gtest/gtest.h>
 
-#include "pkc/numerics/disk.hpp"
 #include "pkc/work.hpp"
 #include "support/backward.hpp"
+#include "support/backward_checks.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -25,13 +25,7 @@ using test::course;
 using test::stairs;
 
 // Stands in for the full-strength solve: the relaxed one, so every clear route works.
-NumericalResult relaxed(const Problem& problem) {
-    RelaxedServices services;
-    services.full = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) { return NumericalResult{}; };
-    services.answer = [](const std::string&, const std::string&) -> const NumericalResult* { return nullptr; };
-    services.remember = [](const std::string&, const std::string&, const NumericalResult&) {};
-    return relaxed_dispatch(problem, INFINITY, false, DispatchMode::solve, {}, services);
-}
+const std::function<NumericalResult(const Problem&)> relaxed = test::weakened(1.);
 BackwardServices services() { return {relaxed, [] {}, [] {}, {}}; }
 
 // From `start` past a post that is too wide to jump round, over `aside` to `goal`.
@@ -99,9 +93,9 @@ std::string in_full(const PlaceMoves& all, int id) {
     const PlaceMove& m = all.move(id);
     std::ostringstream out;
     out.precision(17);
-    out << all.place(m.from).name() << " > " << all.place(m.to).name() << ": " << m.made->name << ' ' << m.ticks;
-    for (std::size_t t = 0; t < static_cast<std::size_t>(m.ticks); ++t) out << (m.made->choice->profile.jump.at(t) ? 'J' : '-');
-    for (const Limit& l : m.made->limits) out << ' ' << l.axis << ' ' << l.state << ' ' << l.low << ' ' << l.high;
+    out << all.place(m.from).name() << " > " << all.place(m.to).name() << ": " << m.name << ' ' << m.ticks;
+    for (std::size_t t = 0; t < static_cast<std::size_t>(m.ticks); ++t) out << (m.choice->profile.jump.at(t) ? 'J' : '-');
+    for (const Limit& l : m.limits) out << ' ' << l.axis << ' ' << l.state << ' ' << l.low << ' ' << l.high;
     return out.str();
 }
 
@@ -467,8 +461,7 @@ TEST(BackwardSearchTests, ItStopsWhenTheWorkIsUsedUp) {
     // between two of them. It gives back what it had.
     int asked = 0, listing = 0;
     const Scene scene = detour();
-    CourseMoves moves(scene, "start");
-    PlaceMap(moves, "goal", [&] { ++listing; });  // nothing is listed before it
+    PlaceMap(scene, "start", "goal", [&] { ++listing; });  // nothing is listed before it
     ASSERT_GT(listing, 1);
     BackwardServices counting = services();
     counting.check = counting.before_solve = [&] { ++asked; };

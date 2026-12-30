@@ -11,9 +11,8 @@ fallback").
 hundreds of thousands of moves, nearly all where no route within reason goes. [Within a limit](#within-a-limit) says which
 places get theirs.
 
-- **What a move is depends on its launch alone** (`CourseMoves`, `MadeMove`), not on the goal or the anchors, and so do the
-  targets the map is made of. The search adds its own numbers and which anchors the move visits (`PlaceMove`). A move that ends
-  on a pretend face over the goal ends on the goal.
+- **A move** (`PlaceMove`) goes from one place to another and says which faces and anchors it visits. One that ends on a pretend
+  face over the goal ends on the goal.
 - **The map** (`backward/place_map`) comes first: every place there is, and the fewest ticks from it to the goal, without a
   move. `TransferTargets` (`movement/transfer_targets`) gives the targets of a place's transfer table with their fewest
   ticks, asking only whether the rectangles a move would stand in are in reach of one another. No move the table gives is
@@ -127,7 +126,7 @@ Running out of time or being cancelled is never a verdict: the `Timeout` passes 
 
 ## Limits
 
-What rules a list out without a repair, or puts it later in the queue (`backward/limits`). Each only ever leaves out what no
+What rules a list out without a repair, or says how soon it can begin (`backward/limits`). Each only ever leaves out what no
 route can use, as far as "always hits" can be trusted ([below](#what-can-lose-a-route)):
 
 - **Moves that hit alone**, from the fastest start anywhere on their place with every way past tried. The answer is kept for

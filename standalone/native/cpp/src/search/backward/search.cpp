@@ -531,7 +531,7 @@ private:
     // A whole route's program.
     Program program_of(const std::vector<int>& moves) const {
         Program out = *all_.player_start.program;
-        for (const int id : moves) out = append_choice(out, *all_.move(id).made->choice).value();
+        for (const int id : moves) out = append_choice(out, *all_.move(id).choice).value();
         return out;
     }
 
@@ -598,10 +598,9 @@ private:
 BackwardResult search_backward(const Scene& scene, const std::vector<std::string>& anchors, const BackwardOptions& options,
                                const BackwardServices& services, const BackwardEvents& events) {
     const double started = seconds_now();
-    CourseMoves course_moves(scene, anchors.front());
     std::optional<PlaceMap> map;
     try {
-        map.emplace(course_moves, anchors.back(), services.check);
+        map.emplace(scene, anchors.front(), anchors.back(), services.check);
     } catch (const Timeout& stopped) {
         BackwardResult out;
         out.ending = {stopped.termination, stopped.message};
@@ -609,7 +608,7 @@ BackwardResult search_backward(const Scene& scene, const std::vector<std::string
         return out;
     }
     const double mapped = seconds_now() - started;
-    MoveLister lister(course_moves, anchors, *map, services.check);
+    MoveLister lister(scene, anchors, *map, services.check);
     BackwardResult out = Search(scene, options, services, events, lister).run();
     out.setup_seconds += mapped;
     return out;

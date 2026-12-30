@@ -131,20 +131,19 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
                                    const std::function<void()>& check, TriedAlone& tried) {
     std::set<int> out;
     for (const int id : moves) {
-        const PlaceMove& move = all.move(id);
         ListRepair alone;
         alone.moves = {id};
-        alone.begin = {move.from, kFastest};
+        alone.begin = {all.move(id).from, kFastest};
         const std::vector<Arrival>& arrivals = solver.arrivals(alone.begin);
         // One way that doesn't always hit keeps the move, so a known one spares the rest.
         const auto stays = [](std::optional<Verdict> verdict) { return verdict && *verdict != Verdict::hits; };
-        bool hits = std::none_of(arrivals.begin(), arrivals.end(), [&](const Arrival& a) { return stays(tried.of(*move.made, a)); });
+        bool hits = std::none_of(arrivals.begin(), arrivals.end(), [&](const Arrival& a) { return stays(tried.of(id, a)); });
         for (std::size_t i = 0; i < arrivals.size() && hits; ++i) {
-            if (tried.of(*move.made, arrivals[i])) continue;
+            if (tried.of(id, arrivals[i])) continue;
             alone.arrival = &arrivals[i];
-            alone.tries = tried.tries_left(*move.made);
+            alone.tries = tried.tries_left(id);
             const RepairedList repaired = repair_list(scene, all, solver, alone, check);
-            tried.add(*move.made, arrivals[i], repaired.verdict, repaired.tries);
+            tried.add(id, arrivals[i], repaired.verdict, repaired.tries);
             hits = repaired.verdict == Verdict::hits;
         }
         if (hits) out.insert(id);
@@ -152,20 +151,20 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
     return out;
 }
 
-std::optional<Verdict> TriedAlone::of(const MadeMove& move, const Arrival& arrival) const {
-    const auto known = moves_.find(&move);
+std::optional<Verdict> TriedAlone::of(int move, const Arrival& arrival) const {
+    const auto known = moves_.find(move);
     if (known == moves_.end()) return std::nullopt;
     const auto verdict = known->second.verdicts.find(arrival.number);
     return verdict == known->second.verdicts.end() ? std::nullopt : std::optional(verdict->second);
 }
 
-void TriedAlone::add(const MadeMove& move, const Arrival& arrival, Verdict verdict, int tries) {
-    Tried& of = moves_[&move];
+void TriedAlone::add(int move, const Arrival& arrival, Verdict verdict, int tries) {
+    Tried& of = moves_[move];
     of.verdicts[arrival.number] = verdict, of.tries += tries;
 }
 
-int TriedAlone::tries_left(const MadeMove& move) const {
-    const auto known = moves_.find(&move);
+int TriedAlone::tries_left(int move) const {
+    const auto known = moves_.find(move);
     return ListRepair{}.tries - (known == moves_.end() ? 0 : known->second.tries);
 }
 
@@ -599,7 +598,7 @@ void EarliestTicks::combine(int sources) {
             for (std::size_t v = 0; v < move.anchors.size(); ++v)
                 if (move.anchors[v] > reached) {
                     std::int64_t& at = visited[static_cast<std::size_t>(move.anchors[v])];
-                    at = std::min(at, begins + move.made->visits[v].tick);
+                    at = std::min(at, begins + move.visits[v].tick);
                 }
         }
     }

@@ -14,10 +14,7 @@ using test::course;
 using test::face_place;
 using test::stairs;
 
-PlaceMap map_of(const Scene& scene) {
-    CourseMoves moves(scene, "start");
-    return PlaceMap(moves, "goal", [] {});
-}
+PlaceMap map_of(const Scene& scene) { return PlaceMap(scene, "start", "goal", [] {}); }
 
 // The fewest ticks from each place to the goal by the moves themselves.
 std::vector<std::int64_t> by_moves(const PlaceMoves& all) {

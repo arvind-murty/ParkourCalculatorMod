@@ -9,7 +9,6 @@
 
 #include <gtest/gtest.h>
 
-#include "pkc/work.hpp"
 #include "support/backward.hpp"
 
 namespace pkc::backward {
@@ -50,18 +49,17 @@ TEST(BackwardMovesTests, APretendFaceIsLeftOnTheNextInput) {
     for (const PlaceMove& m : all.moves) {
         if (!all.place(m.from).pretend()) continue;
         ++off;
-        EXPECT_FALSE(m.run) << m.made->name;
-        EXPECT_NE(m.from, m.to) << m.made->name;
-        EXPECT_FALSE(all.place(m.to).pretend()) << m.made->name;
+        EXPECT_FALSE(m.run) << m.name;
+        EXPECT_NE(m.from, m.to) << m.name;
+        EXPECT_FALSE(all.place(m.to).pretend()) << m.name;
     }
     EXPECT_GT(off, 0);
 }
 
 TEST(BackwardMovesTests, OnlyThePlacesAskedForHaveMoves) {
     const Scene scene = stairs();
-    CourseMoves moves_of_course(scene, "start");
-    const PlaceMap map(moves_of_course, "goal", [] {});
-    MoveLister lister(moves_of_course, {"start", "goal"}, map, [] {});
+    const PlaceMap map(scene, "start", "goal", [] {});
+    MoveLister lister(scene, {"start", "goal"}, map, [] {});
     const PlaceMoves& all = lister.all();
     ASSERT_EQ(2u, all.places.size());
     EXPECT_FALSE(lister.listed(all.start));
@@ -87,59 +85,23 @@ TEST(BackwardMovesTests, OnlyThePlacesAskedForHaveMoves) {
     const PlaceMoves whole = test::every_move(scene, {"start", "goal"});
     EXPECT_EQ(whole.moves.size(), all.moves.size());
     std::multiset<std::pair<Launch, std::string>> one, other;
-    for (const PlaceMove& m : all.moves) one.insert({all.place(m.from).launch, m.made->name});
-    for (const PlaceMove& m : whole.moves) other.insert({whole.place(m.from).launch, m.made->name});
+    for (const PlaceMove& m : all.moves) one.insert({all.place(m.from).launch, m.name});
+    for (const PlaceMove& m : whole.moves) other.insert({whole.place(m.from).launch, m.name});
     EXPECT_EQ(other, one);
 }
 
-TEST(BackwardMovesTests, SearchesToDifferentFacesShareTheirMoves) {
-    // Two searches of one run hold the very same moves. A blip over the face one goes to ends on its goal there, and on a
-    // pretend face for the other. Each lists what it would have made alone.
-    const Scene scene = stairs();
-    CourseMoves moves(scene, "start");
-    const auto listed = [&](const std::vector<std::string>& anchors) {
-        const PlaceMap map(moves, anchors.back(), [] {});
-        MoveLister lister(moves, anchors, map, [] {});
-        for (std::size_t place = 0; place < lister.all().places.size(); ++place) lister.list(static_cast<int>(place));
-        return lister.take();
+TEST(BackwardMovesTests, APretendFaceOverTheGoalIsTheGoal) {
+    // The same moves off the start face lead onto `low` and over it: to places of their own, or all to the goal when it is one.
+    const auto onto_low = [](const PlaceMoves& all, bool pretend) {
+        std::vector<std::string> names;
+        for (const int id : all.out_of[static_cast<std::size_t>(all.start)])
+            if (const Place& to = all.place(all.move(id).to); to.launch.face == "low" && (to.pretend() || !pretend)) names.push_back(all.move(id).name);
+        return names;
     };
-    const PlaceMoves whole = listed({"start", "low", "goal"}), part = listed({"start", "low"});
-    for (const auto& [together, anchors] : {std::pair(&whole, std::vector<std::string>{"start", "low", "goal"}), {&part, {"start", "low"}}}) {
-        const PlaceMoves alone = test::every_move(scene, anchors);
-        ASSERT_EQ(alone.moves.size(), together->moves.size());
-        for (std::size_t i = 0; i < alone.moves.size(); ++i) {
-            const PlaceMove &a = alone.moves[i], &b = together->moves[i];
-            EXPECT_EQ(std::tie(a.from, a.to, a.ticks, a.run, a.anchors, a.made->name, a.made->pushes),
-                      std::tie(b.from, b.to, b.ticks, b.run, b.anchors, b.made->name, b.made->pushes));
-        }
-    }
-    std::set<const MadeMove*> made;
-    std::set<Launch> left;
-    for (const PlaceMove& m : whole.moves) made.insert(m.made.get()), left.insert(whole.place(m.from).launch);
-    int shared = 0, onto_goal = 0;
-    for (const PlaceMove& m : part.moves) {
-        EXPECT_EQ(left.count(part.place(m.from).launch), made.count(m.made.get())) << m.made->name;
-        shared += static_cast<int>(made.count(m.made.get()));
-        onto_goal += m.to == part.goal && !m.made->end.supported;
-        EXPECT_TRUE(part.place(m.to).launch == m.made->end || m.to == part.goal);
-    }
-    EXPECT_GT(shared, 0);
-    EXPECT_GT(onto_goal, 0);
-}
-
-TEST(BackwardMovesTests, MovesStoppedHalfWayAreMadeAgain) {
-    const Scene scene = stairs();
-    const Launch start = scene_geometry(scene).launch_on("start");
-    CourseMoves moves(scene, "start"), whole(scene, "start");
-    int asked = 0;
-    const std::size_t all = whole.off(start, [&] { ++asked; }).size();
-    ASSERT_GT(asked, 2);
-    for (const int most : {0, asked / 2, asked - 1}) {
-        int left = most;
-        EXPECT_THROW(moves.off(start, [&] { if (left-- == 0) throw Timeout(Termination::deadline, "stopped"); }), Timeout);
-    }
-    EXPECT_EQ(all, moves.off(start, [] {}).size());
-    moves.off(start, [] { FAIL() << "they are kept"; });
+    const PlaceMoves past = test::every_move(stairs(), {"start", "low", "goal"}), there = test::every_move(stairs(), {"start", "low"});
+    EXPECT_FALSE(onto_low(past, true).empty());
+    EXPECT_TRUE(onto_low(there, true).empty());
+    EXPECT_EQ(onto_low(past, false), onto_low(there, false));
 }
 
 // The start face is an L of two overlapping rectangles: x 0 to 6 by z 0 to 1, and x 0 to 1 by z 0 to 6 (plus the half-width).
@@ -155,13 +117,13 @@ TEST(BackwardMovesTests, ARunTickIsOfferedInEveryRectangle) {
     // Wherever the player starts, the moves are the same: a place is asked in each of its rectangles.
     const PlaceMoves first = corner_moves(5., .5), second = corner_moves(.5, .5);
     ASSERT_EQ(first.moves.size(), second.moves.size());
-    for (std::size_t i = 0; i < first.moves.size(); ++i) EXPECT_EQ(first.moves[i].made->name, second.moves[i].made->name);
+    for (std::size_t i = 0; i < first.moves.size(); ++i) EXPECT_EQ(first.moves[i].name, second.moves[i].name);
     // One rectangle reaches x 6.3, the other z 6.3: the run tick holds both.
     const std::vector<const PlaceMove*> runs = between(first, first.start, first.start);
-    const auto run = std::find_if(runs.begin(), runs.end(), [](const PlaceMove* m) { return m->run && m->made->choice->profile.case_events.empty(); });
+    const auto run = std::find_if(runs.begin(), runs.end(), [](const PlaceMove* m) { return m->run && m->choice->profile.case_events.empty(); });
     ASSERT_NE(runs.end(), run);
     std::array<double, 2> high{-kOpen, -kOpen};
-    for (const Limit& l : (*run)->made->limits)
+    for (const Limit& l : (*run)->limits)
         if (l.high < kOpen) high[static_cast<std::size_t>(l.axis)] = std::max(high[static_cast<std::size_t>(l.axis)], l.high);
     EXPECT_NEAR(6.3, high[0], 1e-3);  // less the rows' margin
     EXPECT_NEAR(6.3, high[1], 1e-3);
@@ -170,10 +132,10 @@ TEST(BackwardMovesTests, ARunTickIsOfferedInEveryRectangle) {
 TEST(BackwardMovesTests, MovesAlikeButForTheirRectanglesAreOne) {
     const PlaceMoves all = corner_moves(5., .5);
     int plain_runs = 0;
-    for (const PlaceMove* m : between(all, all.start, all.start)) plain_runs += m->run && m->made->choice->profile.case_events.empty();
+    for (const PlaceMove* m : between(all, all.start, all.start)) plain_runs += m->run && m->choice->profile.case_events.empty();
     EXPECT_EQ(1, plain_runs);
     // One move's box is held in its program too, for the repair.
-    for (const PlaceMove& m : all.moves) EXPECT_TRUE(m.made->choice->own_places.empty());
+    for (const PlaceMove& m : all.moves) EXPECT_TRUE(m.choice->own_places.empty());
 }
 
 TEST(BackwardMovesTests, AnAnchorPassedOnTheWayIsReached) {
@@ -181,8 +143,8 @@ TEST(BackwardMovesTests, AnAnchorPassedOnTheWayIsReached) {
     const PlaceMoves all = test::every_move(stairs(), {"start", "low", "goal"});
     int passes = 0;
     for (const PlaceMove& m : all.moves) {
-        if (m.from != all.start || all.place(m.to).launch.face != "high" || m.made->visits.size() < 2) continue;
-        ASSERT_EQ("low", m.made->visits.front().face);
+        if (m.from != all.start || all.place(m.to).launch.face != "high" || m.visits.size() < 2) continue;
+        ASSERT_EQ("low", m.visits.front().face);
         ++passes;
         EXPECT_EQ(1, anchor_after(all, m, 0));
         EXPECT_EQ((std::vector<PlaceState>{{all.start, 0}}), states_before(all, m, {m.to, 1}));
@@ -192,7 +154,7 @@ TEST(BackwardMovesTests, AnAnchorPassedOnTheWayIsReached) {
         ASSERT_NE(listed.end(), own);
         EXPECT_EQ(0, own->before);
         EXPECT_EQ(1, own->after);
-        EXPECT_EQ(m.made->visits.front().tick, own->tick);
+        EXPECT_EQ(m.visits.front().tick, own->tick);
     }
     EXPECT_GT(passes, 0);
 }
@@ -261,7 +223,7 @@ TEST(BackwardMovesTests, ARowInWordsCountsItsRunTicksTogether) {
     for (const PlaceMove* m : between(all, all.start, all.start))
         if (m->run && run < 0) run = id_of(m);
     for (const PlaceMove* m : between(all, all.start, face_place(all, "low")))
-        if (m->made->name == "jump" && jump < 0) jump = id_of(m);
+        if (m->name == "jump" && jump < 0) jump = id_of(m);
     ASSERT_GE(run, 0);
     ASSERT_GE(jump, 0);
     EXPECT_EQ("run 2, jump>low", in_words(all, {run, run, jump}));

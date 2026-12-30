@@ -43,7 +43,7 @@ struct Arrival {
     std::string over;                             // the face it starts over
     std::shared_ptr<const Program> program;       // the program before it
     std::shared_ptr<const MovementChoice> front;  // the tick itself; none when the program begins after it
-    int number = 0;  // in every search of a run the same for ways that are alike (CourseMoves); 0: the player's own start
+    int number = 0;  // its own; 0: the player's own start
     std::int64_t lead() const { return front ? 1 : 0; }
 };
 
@@ -64,28 +64,19 @@ struct FaceVisit {
     std::string face;
 };
 
-// What a move is whichever goal a search has and whichever anchors it asks for. Made once a run (CourseMoves).
-struct MadeMove {
-    Launch end;  // a pretend face over a search's goal counts as the goal there
+// A move between two places. It holds from anywhere on its launch at any speed (choices_from_anywhere). Moves that differ in
+// nothing but their rectangles are one move, held to the box around them: the parts of the box with no floor are the repair's
+// to go round (missing_floor).
+struct PlaceMove {
+    int from = 0, to = 0;  // places; one that ends on a pretend face over the goal ends on the goal
     std::int64_t ticks = 0;
     bool run = false;  // a run tick, or its step over a notch of the face
     std::vector<double> pushes, frictions;  // the strongest push and what each tick keeps of its movement
     std::vector<Limit> limits;
-    // Its rectangle rows hold the box around the rectangles it may stand in.
-    std::shared_ptr<const MovementChoice> choice;
+    std::shared_ptr<const MovementChoice> choice;  // its rectangle rows hold the box
     std::vector<FaceVisit> visits;  // the faces it visits after the one it leaves, as AnchorScene counts them
+    std::vector<int> anchors;       // by visit: which of the anchors its face is; -1: none
     std::string name;               // for people
-    // The way it lets the next move begin. None when another move off there with the same end allows all of it.
-    std::shared_ptr<const Arrival> arrival;
-};
-
-// A move between two places of one search.
-struct PlaceMove {
-    int from = 0, to = 0;  // places
-    std::int64_t ticks = 0;
-    bool run = false;
-    std::shared_ptr<const MadeMove> made;
-    std::vector<int> anchors;  // by visit: which of the anchors its face is; -1: none
 };
 
 // The place stood on and the last anchor reached by then.
@@ -115,35 +106,12 @@ struct PlaceMoves {
     const Place& place(int id) const { return places[static_cast<std::size_t>(id)]; }
 };
 
-// The moves of a course and where its transfers lead, each worked out when first asked for and kept: the searches of a run go
-// to different faces from the same start and share them. A move holds from anywhere on its launch at any speed
-// (choices_from_anywhere). Moves that differ in nothing but their rectangles are one move, held to the box around them: the
-// parts of the box with no floor are the repair's to go round (missing_floor).
-class CourseMoves {
-public:
-    // `start` is the face the player starts on. `scene` has its face table and outlives this.
-    CourseMoves(const Scene& scene, std::string start);
-    ~CourseMoves();
-
-    const Scene& scene() const;
-    const std::string& start() const;
-    // The launches a transfer off `launch` ends on, by the fewest ticks (TransferTargets), at the most speed anyone leaves it with.
-    const std::vector<std::pair<const Launch*, std::int64_t>>& targets(const Launch& launch);
-    // Every move off `launch`, in the generator's order: a face, or a pretend face some move made before ends on. `check` is
-    // asked all along and may throw to stop; then none of them is kept.
-    const std::vector<std::shared_ptr<const MadeMove>>& off(const Launch& launch, const std::function<void()>& check);
-
-private:
-    class Maker;
-    std::unique_ptr<Maker> maker_;
-};
-
-// Lists a search's moves, off one place at a time, so that a large map's are only made where a route may go.
+// Makes a course's moves, off one place at a time, so that a large map's are only made where a route may go.
 class MoveLister {
 public:
-    // Only the start and the goal face are places yet. `map` is of the same goal, the last anchor; it and `moves` outlive this.
-    // `check` is asked all along and may throw to stop.
-    MoveLister(CourseMoves& moves, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check);
+    // Only the start and the goal face are places yet. `map` is from the first anchor to the last; it and `scene`, which has its
+    // face table, outlive this. `check` is asked all along and may throw to stop: nothing can be listed after that.
+    MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check);
     ~MoveLister();
 
     // Numbers never change: new moves and places come behind the others.

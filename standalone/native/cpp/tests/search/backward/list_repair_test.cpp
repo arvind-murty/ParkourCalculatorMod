@@ -31,7 +31,7 @@ struct Course {
 
     int jump(int from, int to) const {
         for (const int id : moves_between(all, from, to))
-            if (all.move(id).made->name == "jump") return id;
+            if (all.move(id).name == "jump") return id;
         throw std::out_of_range("no jump from " + all.place(from).name() + " to " + all.place(to).name());
     }
     RepairedList repair(const ListRepair& list, const std::function<void()>& check = [] {}) { return repair_list(scene, all, solver, list, check); }
@@ -281,7 +281,7 @@ TEST(BackwardRepairTests, ATickPastOneLowCornerIsPassedBesideTheBlockItEndsOn) {
     int jumps = 0;
     for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
         const ListRepair list{{static_cast<int>(id)}, {c.all.moves[id].from, kFastest}};
-        if (c.all.moves[id].made->name != "jump" || c.all.moves[id].to != c.all.goal || !c.solver.possible(list.moves, list.begin)) continue;
+        if (c.all.moves[id].name != "jump" || c.all.moves[id].to != c.all.goal || !c.solver.possible(list.moves, list.begin)) continue;
         ++jumps;
         EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves) << " from " << c.all.place(list.begin.place).name();
     }
@@ -310,7 +310,7 @@ TEST(BackwardRepairTests, AStepsTickIsPastWhatItMeetsAboveItsFeet) {
     for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
         const PlaceMove& m = c.all.moves[id];
         const ListRepair list{{static_cast<int>(id)}, {m.from, kFastest}};
-        if (m.made->name != "grind+blip" || m.to != c.all.goal || !c.all.place(m.from).pretend() || !c.solver.possible(list.moves, list.begin)) continue;
+        if (m.name != "grind+blip" || m.to != c.all.goal || !c.all.place(m.from).pretend() || !c.solver.possible(list.moves, list.begin)) continue;
         ++grinds;
         EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves);
     }
@@ -326,7 +326,7 @@ TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
     for (const int boost : moves_between(c.all, c.all.start, one))
         for (const int step : moves_between(c.all, one, c.all.goal)) {
             const ListRepair list{{boost, step}, {c.all.start, kFastest}};
-            if (c.all.move(boost).made->name != "boost" || c.all.move(step).made->name != "step" || !c.solver.possible(list.moves, list.begin)) continue;
+            if (c.all.move(boost).name != "boost" || c.all.move(step).name != "step" || !c.solver.possible(list.moves, list.begin)) continue;
             ++pairs;
             EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves);
         }
@@ -442,7 +442,7 @@ TEST(BackwardRepairTests, AStepAcrossTheInsideCornerOfATopEndsOnItsFloor) {
         Course c(scene, {scene_geometry(scene).start_face(scene).name, "goal"});
         int steps = 0;
         for (const int id : moves_between(c.all, c.all.start, c.all.start)) {
-            if (c.all.move(id).made->name != "step") continue;
+            if (c.all.move(id).name != "step") continue;
             ++steps;
             ListRepair list{{id, c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};
             list.unfinished = true;
@@ -476,7 +476,7 @@ TEST(BackwardRepairTests, ABlipWhoseFirstPathEndsOverMissingFloorGetsAnotherOne)
     int first_ends_over_none = 0;
     for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
         const PlaceMove& m = c.all.moves[id];
-        if (m.made->name != "blip" || c.all.place(m.to).launch.face != high.name) continue;
+        if (m.name != "blip" || c.all.place(m.to).launch.face != high.name) continue;
         const std::vector<Arrival>& arrivals = c.all.place(m.from).arrivals;
         const auto from = std::find_if(arrivals.begin(), arrivals.end(), [&](const Arrival& a) { return c.solver.solve({static_cast<int>(id)}, a, kFastest).has_value(); });
         if (from == arrivals.end() || over(c.solver.solve({static_cast<int>(id)}, *from, kFastest)->positions.back())) continue;
@@ -496,11 +496,11 @@ TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
     const int far = face_place(c.all, "far");
     int steps = 0;
     for (const int id : moves_between(c.all, c.all.start, far)) {
-        const std::vector<ConstraintRow>& rows = c.all.move(id).made->choice->profile.position_constraints;
+        const std::vector<ConstraintRow>& rows = c.all.move(id).choice->profile.position_constraints;
         const bool from_in_front = std::any_of(rows.begin(), rows.end(), [](const ConstraintRow& r) {
             return r.name == "case:outside" && r.mode == ConstraintMode::z && r.cmp == Comparison::less_equal && r.rhs < .5;
         });
-        if (c.all.move(id).made->name != "step" || !from_in_front) continue;
+        if (c.all.move(id).name != "step" || !from_in_front) continue;
         ListRepair list{{id, test::run_tick(c.all, far)}, {c.all.start, .3}};
         if (!c.solver.possible(list.moves, list.begin)) continue;  // whatever it hits
         ++steps;

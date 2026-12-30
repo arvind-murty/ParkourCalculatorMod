@@ -1,4 +1,4 @@
-// What rules a list out, or puts it later in the queue, without a repair (docs/design/BACKWARD_SEARCH.md#limits). None leaves
+// What rules a list out without a repair, or says how soon it can begin (docs/design/BACKWARD_SEARCH.md#limits). None leaves
 // out a list some route needs, as long as what a repair found to always hit does.
 #pragma once
 
@@ -36,16 +36,16 @@ inline std::uint64_t tree_key(int node, int move) { return static_cast<std::uint
 // one only.
 class TriedAlone {
 public:
-    std::optional<Verdict> of(const MadeMove& move, const Arrival& arrival) const;
-    void add(const MadeMove& move, const Arrival& arrival, Verdict verdict, int tries);
-    int tries_left(const MadeMove& move) const;  // ListRepair::tries for all of its ways to arrive together
+    std::optional<Verdict> of(int move, const Arrival& arrival) const;
+    void add(int move, const Arrival& arrival, Verdict verdict, int tries);
+    int tries_left(int move) const;  // ListRepair::tries for all of its ways to arrive together
 
 private:
     struct Tried {
         int tries = 0;
         std::map<int, Verdict> verdicts;  // by Arrival::number
     };
-    std::map<const MadeMove*, Tried> moves_;
+    std::map<int, Tried> moves_;
 };
 
 // Those of `moves` that always hit even alone, from the fastest start anywhere on their place and past any side of a wall. One

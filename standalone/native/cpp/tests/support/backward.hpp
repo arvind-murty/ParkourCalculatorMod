@@ -47,9 +47,8 @@ inline Scene stairs() {
 // Every place a player can get to and every move between them. The search itself only lists what a route within its limit may
 // need.
 inline backward::PlaceMoves every_move(const Scene& scene, const std::vector<std::string>& anchors, const std::function<void()>& check = [] {}) {
-    backward::CourseMoves moves(scene, anchors.front());
-    const backward::PlaceMap map(moves, anchors.back(), check);
-    backward::MoveLister lister(moves, anchors, map, check);
+    const backward::PlaceMap map(scene, anchors.front(), anchors.back(), check);
+    backward::MoveLister lister(scene, anchors, map, check);
     for (std::size_t place = 0; place < lister.all().places.size(); ++place) lister.list(static_cast<int>(place));
     return lister.take();
 }
@@ -59,14 +58,6 @@ inline std::set<int> hitting_alone(const Scene& scene, const backward::PlaceMove
                                    const std::function<void()>& check = [] {}) {
     backward::TriedAlone tried;
     return backward::moves_that_hit_alone(scene, all, moves, solver, check, tried);
-}
-
-// Gives `move` a changed copy of what searches share.
-template <class Change>
-void remake(backward::PlaceMove& move, const Change& change) {
-    backward::MadeMove made = *move.made;
-    change(made);
-    move.made = std::make_shared<const backward::MadeMove>(std::move(made));
 }
 
 // The place that is face `name`.
@@ -87,7 +78,7 @@ inline std::vector<int> moves_between(const backward::PlaceMoves& all, int from,
 // The plain run tick on a place.
 inline int run_tick(const backward::PlaceMoves& all, int place) {
     for (const int id : moves_between(all, place, place))
-        if (all.move(id).run && all.move(id).made->choice->profile.case_events.empty()) return id;
+        if (all.move(id).run && all.move(id).choice->profile.case_events.empty()) return id;
     throw std::out_of_range("no run tick on " + all.place(place).name());
 }
 

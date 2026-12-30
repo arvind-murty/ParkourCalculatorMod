@@ -224,7 +224,7 @@ Attacked attack_jumps(const RandomCourse& course, int times) {
     ListSolver solver(scene, all);
     std::mt19937 random(7);
     for (const int id : moves_between(all, all.start, all.goal)) {
-        if (all.move(id).made->name != "jump") continue;
+        if (all.move(id).name != "jump") continue;
         for (const int runs : {0, 2, 5}) {
             ListRepair list;
             list.moves.assign(static_cast<std::size_t>(runs), run_tick(all, all.start));

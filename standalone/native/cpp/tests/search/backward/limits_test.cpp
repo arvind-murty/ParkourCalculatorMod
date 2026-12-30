@@ -354,9 +354,8 @@ TEST(BackwardLimitsTests, EveryRouteWithinTheLimitHasItsMovesListed) {
         for (const std::int64_t rows : {3, 300}) {
             Limits whole(course(blocks), anchors);
             const std::vector<std::vector<int>> all_rows = possible_rows(whole, 34, 4000);
-            CourseMoves moves(whole.scene, "start");
-            const PlaceMap map(moves, "goal", nothing);
-            MoveLister lister(moves, anchors, map, nothing);
+            const PlaceMap map(whole.scene, "start", "goal", nothing);
+            MoveLister lister(whole.scene, anchors, map, nothing);
             const PlaceMoves& all = lister.all();
             ListSolver solver(whole.scene, all);
             FailingRuns impossible(all, solver);
@@ -479,31 +478,26 @@ TEST(BackwardLimitsTests, OnlyMovesThatHitAloneAreLeftOut) {
 
 TEST(BackwardLimitsTests, AMoveIsTriedAloneOnceForEachWayToArrive) {
     // A post across the way, and a course asked for one place at a time: the ways to arrive on a place grow. What is asked again
-    // is what was never tried, and another search of the run, to `aside`, asks nothing it finds answered. Both get what they
-    // would alone.
+    // is what was never tried, and the answers are those of a search that knows none.
     const Scene scene = course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -14, 3.5, 5, 5}}, {"aside", {2.5, 0, 5.5, 4.5, 1, 8}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
-    CourseMoves moves(scene, "start");
+    const PlaceMap map(scene, "start", "goal", nothing);
+    MoveLister lister(scene, {"start", "goal"}, map, nothing);
+    const PlaceMoves& all = lister.all();
+    ListSolver solver(scene, all);
     TriedAlone tried;
+    std::vector<int> every;
     int again = 0, spared = 0;
-    const auto check = [&](const std::string& goal) {
-        const PlaceMap map(moves, goal, nothing);
-        MoveLister lister(moves, {"start", goal}, map, nothing);
-        const PlaceMoves& all = lister.all();
-        ListSolver solver(scene, all);
-        std::vector<int> every;
-        for (std::size_t place = 0; place < all.places.size(); ++place) {
-            lister.list(static_cast<int>(place));
-            every.resize(all.moves.size());
-            std::iota(every.begin(), every.end(), 0);
-            int asked = 0, alone = 0;
-            const std::set<int> hits = moves_that_hit_alone(scene, all, every, solver, [&] { ++asked; }, tried);
-            EXPECT_EQ(test::hitting_alone(scene, all, every, solver, [&] { ++alone; }), hits) << goal << ' ' << place;
-            EXPECT_LE(asked, alone);
-            spared += alone - asked;
-            moves_that_hit_alone(scene, all, every, solver, [&] { ++again; }, tried);
-        }
-    };
-    check("goal"), check("aside");
+    for (std::size_t place = 0; place < all.places.size(); ++place) {
+        lister.list(static_cast<int>(place));
+        every.resize(all.moves.size());
+        std::iota(every.begin(), every.end(), 0);
+        int asked = 0, alone = 0;
+        const std::set<int> hits = moves_that_hit_alone(scene, all, every, solver, [&] { ++asked; }, tried);
+        EXPECT_EQ(test::hitting_alone(scene, all, every, solver, [&] { ++alone; }), hits) << place;
+        EXPECT_LE(asked, alone);
+        spared += alone - asked;
+        moves_that_hit_alone(scene, all, every, solver, [&] { ++again; }, tried);
+    }
     EXPECT_EQ(0, again);
     EXPECT_GT(spared, 0);
 }
@@ -511,14 +505,13 @@ TEST(BackwardLimitsTests, AMoveIsTriedAloneOnceForEachWayToArrive) {
 TEST(BackwardLimitsTests, AnUndecidedMoveIsNotTriedAgain) {
     // Its tries are for all of its ways together, and one undecided way keeps it.
     Limits c(stairs());
-    const int id = moves_between(c.all, c.all.start, c.all.goal).empty() ? c.all.out_of[0].front() : moves_between(c.all, c.all.start, c.all.goal).front();
-    const MadeMove& move = *c.all.move(id).made;
+    const int id = c.all.out_of[static_cast<std::size_t>(c.all.start)].front();
     const std::vector<Arrival>& arrivals = c.all.place(c.all.start).arrivals;
     ASSERT_FALSE(arrivals.empty());
     TriedAlone tried;
-    const int all = tried.tries_left(move);
-    tried.add(move, arrivals.front(), Verdict::undecided, all);
-    EXPECT_EQ(0, tried.tries_left(move));
+    const int all = tried.tries_left(id);
+    tried.add(id, arrivals.front(), Verdict::undecided, all);
+    EXPECT_EQ(0, tried.tries_left(id));
     int asked = 0;
     EXPECT_TRUE(moves_that_hit_alone(c.scene, c.all, {id}, c.solver, [&] { ++asked; }, tried).empty());
     EXPECT_EQ(0, asked);
