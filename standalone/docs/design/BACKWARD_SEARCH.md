@@ -222,8 +222,13 @@ solves to the faces its routes go through, to learn when a player can really be 
 - **What it tells is a reason like any other** ([above](#the-search)), one that needs none of a list's moves: nobody stands
   there before this tick, whatever comes behind. It speaks of standing on that face with those anchors behind, not of touching
   it, so it holds for every route that does. A face that was a bad choice costs time, never a route.
-- **How much work:** all such faces together may take three times the lists the course's own have taken (`kFaceLists`). One that
-  runs out leaves the reasons it has and goes on before a later total.
+- **Faces inside:** a search to a face solves to others in the same way (`BackwardOptions::solve_inside_faces`), by its own lists and
+  after 100 of them (`kBeforeInside`). One face behind a hard stretch takes most of this work, each tick of its gap about 1.7 to 2
+  times the one before. Faces that most ways through the stretch share leave two short gaps in place of a long one, and the course's own
+  lists never reach back to them, so nobody else asks. A face is never asked for inside a search that is on the way to it.
+- **How much work:** all such faces together, those inside too, may take three times the lists the course's own have taken
+  (`kFaceLists`). One that runs out leaves the reasons it has and goes on before a later total. More pays on some long courses and costs
+  on short ones.
 - **A whole route there whose repair ends undecided** may work, so the search to that face ends with it and the tick stays.
 
 The result's counts are of the course's own lists, its seconds and solves of all.

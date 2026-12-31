@@ -34,6 +34,13 @@ Scene detour() {
     return course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 2.5}}, {"aside", {2.5, 0, 3.5, 4, 1, 6}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
 }
 
+// Three of them in a row, by turns on either side.
+Scene detours() {
+    return course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 2.5}}, {"aside", {2.5, 0, 3.5, 4, 1, 6}}, {"middle", {4.5, 0, -2, 7, 1, 2}},
+                   {"post2", {8, 0, -2.5, 8.5, 5, 12}}, {"aside2", {7.5, 0, -6, 9, 1, -3.5}}, {"next", {9.5, 0, -2, 12, 1, 2}},
+                   {"post3", {13, 0, -12, 13.5, 5, 2.5}}, {"aside3", {12.5, 0, 3.5, 14, 1, 6}}, {"goal", {14.5, 0, -2, 17, 1, 2}}});
+}
+
 BackwardResult search(const Scene& scene, const BackwardOptions& options = {}, const BackwardEvents& events = {},
                       const BackwardServices& with = services()) {
     return search_backward(scene, {"start", "goal"}, options, with, events);
@@ -207,7 +214,9 @@ TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
                                                                                                 {detour(), {"start", "goal"}},
                                                                                                 {hops(), {"start", "goal"}},
                                                                                                 {hops(), {"start", "b", "goal"}},
-                                                                                                {hops(), {"start", "a", "b", "c", "goal"}}}) {
+                                                                                                {hops(), {"start", "a", "b", "c", "goal"}},
+                                                                                                {detours(), {"start", "goal"}},
+                                                                                                {detours(), {"start", "middle", "goal"}}}) {
         const BackwardResult without = search_backward(scene, anchors, with_faces(false), services());
         const BackwardResult with = search_backward(scene, anchors, with_faces(true), services());
         EXPECT_TRUE(without.faces.empty());
@@ -227,6 +236,23 @@ TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
         }
     }
     EXPECT_GT(reached, 0);
+}
+
+TEST(BackwardSearchTests, ASearchToAFaceSolvesToThoseInsideItsStretch) {
+    // The first face is on every way to the later ones, so their searches ask for it too, and then need fewer lists of their own.
+    std::array<std::map<std::string, std::int64_t>, 2> lists;
+    std::array<std::int64_t, 2> ticks{};
+    for (const bool inside : {false, true}) {
+        BackwardOptions options = with_faces(true);
+        options.before_faces = 10, options.solve_inside_faces = inside;
+        const BackwardResult result = search_backward(detours(), {"start", "goal"}, options, services());
+        ASSERT_TRUE(result.route);
+        ticks[inside] = result.route->ticks;
+        for (const SearchedFace& face : result.faces) lists[inside][face.face] = face.lists;
+    }
+    EXPECT_EQ(ticks[0], ticks[1]);
+    EXPECT_GT(lists[1].at("aside"), lists[0].at("aside"));
+    EXPECT_LT(lists[1].at("aside2"), lists[0].at("aside2"));
 }
 
 TEST(BackwardSearchTests, SolvingToFacesSharesTheRunsWork) {

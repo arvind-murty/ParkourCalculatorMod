@@ -23,8 +23,9 @@ constexpr int kFullStrengthTries = 400;  // each clear way costs a whole route a
 constexpr std::int64_t kLimitStep = 4;
 // The search solves to a face on the way when at least this part of its lists that reach back as far goes through it, and when
 // those are more than a small part of all. All such faces together may take this many times the course's own lists. It looks for
-// faces again once those are more by a tenth.
+// faces again once those are more by a tenth. A search to a face looks for faces inside it the same way, after fewer lists.
 constexpr double kMostLists = .5, kLeastBack = .02;
+constexpr std::int64_t kBeforeInside = 100;
 constexpr std::int64_t kFaceLists = 3;
 constexpr std::pair<std::int64_t, std::int64_t> kAskAgain{11, 10};
 
@@ -198,12 +199,13 @@ private:
     // greater limit may bring more.
     bool solve_to(PlaceState end) {
         const auto none = std::make_shared<const MoveList>();
+        const OnTop solving{ends_, end};
         // Without planned wall hits and weaker presses, and with them. A route with one takes as many ticks as the same moves without,
         // so a total is searched without first, and they are only asked for once it has no such route.
         Reasons::Known plain = reasons_.of(end, -1, none.get(), kNever - 1);
         Reasons::Known known = fixes() ? reasons_with_fixes_.of(end, -1, none.get(), kNever - 1) : plain;
         while (known.tick <= limit_ - all_.place(end.place).to_go) {
-            if (!aside_ && options_.solve_to_faces) solve_to_faces();
+            if (options_.solve_to_faces && (!aside_ || options_.solve_inside_faces)) solve_to_faces();
             total_ = known.tick;
             out_.total = std::max(out_.total, total_);
             for (const bool with_fixes : {false, true}) {
@@ -233,30 +235,31 @@ private:
         if (!with_fixes_ && fixes() && !fixes_tell()) reasons_with_fixes_.add(state, list.get(), why);
     }
 
-    // Solves to the faces on the way that most of the course's lists go through, as far as they reach back to them, in the order a
-    // route comes to them. What it learns are reasons like any other: nobody stands there sooner, whatever comes behind.
+    // Solves to the faces on the way that most lists of the search go through, as far as they reach back to them, in the order a
+    // route comes to them. What it learns are reasons like any other: nobody stands there sooner, whatever comes behind. A search to
+    // a face does the same: most of its lists may go through faces the course's own never reach back to, and two short stretches
+    // take far fewer than the whole.
     void solve_to_faces() {
-        const std::int64_t own = out_.counts.taken;
-        if (own < options_.before_faces || own * kAskAgain.second < asked_at_ * kAskAgain.first) return;
-        asked_at_ = own;
+        Judged& judged = judged_to_[ends_.back()];
+        const std::int64_t least = aside_ ? std::min(options_.before_faces, kBeforeInside) : options_.before_faces;
+        if (judged.lists < least || judged.lists * kAskAgain.second < judged.asked_at * kAskAgain.first) return;
+        judged.asked_at = judged.lists;
+        if (!aside_) most_face_lists_ = kFaceLists * judged.lists;
         const auto none = std::make_shared<const MoveList>();
         const auto known = [&](PlaceState state) { return reasons(true).of(state, -1, none.get(), kNever - 1).tick; };
-        std::int64_t all = 0;
-        for (const auto& [state, lists] : begins_) all += lists;
         std::vector<std::pair<std::int64_t, PlaceState>> faces;
-        for (const auto& [state, lists] : through_) {
+        for (const auto& [state, lists] : judged.through) {
             const auto before = faces_.find(state);
             const std::int64_t tick = known(state);
-            if ((before != faces_.end() && before->second.done) || tick >= kNever) continue;
+            if ((before != faces_.end() && before->second.done) || tick >= kNever || std::find(ends_.begin(), ends_.end(), state) != ends_.end()) continue;
             std::int64_t back = 0;  // the lists that reach back at least that far
-            for (const auto& [begins, begun] : begins_)
+            for (const auto& [begins, begun] : judged.begins)
                 if (earliest_.at(begins) <= earliest_.at(state)) back += begun;
-            if (static_cast<double>(back) > kLeastBack * static_cast<double>(all) && static_cast<double>(lists) >= kMostLists * static_cast<double>(back)) faces.push_back({tick, state});
+            if (static_cast<double>(back) > kLeastBack * static_cast<double>(judged.lists) && static_cast<double>(lists) >= kMostLists * static_cast<double>(back)) faces.push_back({tick, state});
         }
         std::sort(faces.begin(), faces.end());
         for (const auto& [tick, state] : faces) {
-            most_ = kFaceLists * own - face_lists_;
-            if (most_ <= 0) break;
+            if (face_lists_ >= most_face_lists_) break;
             const Place& place = all_.place(state.place);
             OnTheWay to{faces_.try_emplace(state).first->second};
             {
@@ -264,13 +267,12 @@ private:
                 solve_to(state);
                 to.face.reached = out_.route.has_value();
                 to.done = to.face.reached || (!out_.open.empty() && out_.open.back().undecided);
-                to.face.lists += out_.counts.taken, face_lists_ += out_.counts.taken;
+                to.face.lists += out_.counts.taken;
             }
             to.face.face = place.launch.face, to.face.behind = place.anchor >= 0 ? place.anchor - 1 : state.reached;
             to.face.tick = to.face.reached ? total_ : std::min(known(state), limit_ + 1 - place.to_go);
             faces_[state] = to;
         }
-        most_ = kNever;
     }
     struct OnTheWay {
         SearchedFace face;
@@ -279,9 +281,9 @@ private:
     // What is found on the way to a face is no part of the course's result, but for its seconds.
     struct Aside {
         Search& search;
-        BackwardResult course;
-        explicit Aside(Search& of) : search(of), course(std::exchange(of.out_, {})) {
-            search.aside_ = true;
+        BackwardResult course;  // or of the search to a face this one is inside
+        const bool inside;
+        explicit Aside(Search& of) : search(of), course(std::exchange(of.out_, {})), inside(std::exchange(of.aside_, true)) {
             search.out_.by_place.resize(course.by_place.size());
         }
         Aside(const Aside&) = delete;
@@ -289,30 +291,34 @@ private:
             const BackwardResult& found = search.out_;
             course.setup_seconds += found.setup_seconds, course.repair_seconds += found.repair_seconds, course.full_strength_seconds += found.full_strength_seconds;
             search.out_ = std::move(course);
-            search.aside_ = false;
+            search.aside_ = inside;
         }
     };
-    // Counts a list of the course for where it begins and for each face it goes through, the one it begins on too.
+    // Counts a list for where it begins and for each face it goes through, the one it begins on too.
     void goes_through(PlaceState begins) {
-        ++begins_[begins];
+        Judged& judged = judged_to_[ends_.back()];
+        ++judged.lists, ++judged.begins[begins];
+        if (aside_) ++face_lists_;
         std::set<PlaceState> at(trail_.begin(), trail_.end());
         at.insert(begins);
         for (const PlaceState& state : at)
-            if (!all_.place(state.place).pretend() && !(state == goal()) && !(state == PlaceState{all_.start, 0})) ++through_[state];
+            if (!all_.place(state.place).pretend() && !(state == ends_.back()) && !(state == PlaceState{all_.start, 0})) ++judged.through[state];
     }
+    // The states followed or solved to now, the last on top.
+    struct OnTop {
+        std::vector<PlaceState>& all;
+        OnTop(std::vector<PlaceState>& of, PlaceState state) : all(of) { all.push_back(state); }
+        OnTop(const OnTop&) = delete;
+        ~OnTop() { all.pop_back(); }
+    };
 
     // Follows every list one move longer that can still make the total, depth first, back to the player's start. The list itself
     // stays. Why none of them did, which holds for every list there that begins with the same moves; nothing once a route works,
     // or when a search to a face stops.
     std::optional<Reasons::Known> follow(PlaceState state, const MoveListPtr& list) {
         services_.check();
-        if (aside_ && out_.counts.taken >= most_) return std::nullopt;
-        struct OnTrail {
-            std::vector<PlaceState>& trail;
-            OnTrail(std::vector<PlaceState>& of, PlaceState state) : trail(of) { trail.push_back(state); }
-            OnTrail(const OnTrail&) = delete;
-            ~OnTrail() { trail.pop_back(); }
-        } const on_trail(trail_, state);
+        if (aside_ && face_lists_ >= most_face_lists_) return std::nullopt;
+        const OnTop on_trail{trail_, state};
         Reasons::Known why{kNever, 0, false};
         const auto count = [&](std::int64_t tick, std::size_t moves, bool later) {
             why.tick = std::min(why.tick, tick), why.moves = std::max(why.moves, moves), why.later = why.later || later;
@@ -490,7 +496,7 @@ private:
         const auto [fail, fresh] = judged_.try_emplace(moves_of(list), 0);
         if (fresh) {
             fail->second = judge(state, fail->first, list->ticks);
-            if (!aside_) goes_through(state);
+            goes_through(state);
         }
         return fail->second;
     }
@@ -783,13 +789,17 @@ private:
     std::int64_t limit_ = 0;      // on a whole route's ticks
     std::int64_t set_up_at_ = 0;  // the last limit with a setup
     std::int64_t total_ = 0;      // of the routes looked for now
-    // The lists of the course judged so far: by where they begin, and by the faces they go through.
-    std::map<PlaceState, std::int64_t> begins_, through_;
+    // The lists a search has judged so far: by where they begin, and by the faces they go through.
+    struct Judged {
+        std::int64_t lists = 0, asked_at = 0;  // all; the last time it looked for faces to solve to
+        std::map<PlaceState, std::int64_t> begins, through;
+    };
+    std::map<PlaceState, Judged> judged_to_;               // by where the search ends
+    std::vector<PlaceState> ends_;                         // of the searches under way: the course's, those to faces inside it
     std::vector<PlaceState> trail_;                        // the states of the list followed now, from its end on
     std::map<PlaceState, OnTheWay> faces_;                 // the faces solved to
-    std::int64_t asked_at_ = 0, face_lists_ = 0;           // the course's own lists the last time; all that those took
     bool aside_ = false;                                   // on the way to a face now
-    std::int64_t most_ = kNever;                           // lists that may take
+    std::int64_t face_lists_ = 0, most_face_lists_ = 0;    // judged on the way to faces; how many may be
     TriedAlone tried_;
     SolvedSpeeds speeds_;
     std::set<int> hits_;             // the moves that hit alone
