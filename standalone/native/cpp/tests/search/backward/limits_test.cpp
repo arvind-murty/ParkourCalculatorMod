@@ -29,7 +29,7 @@ struct Limits {
     explicit Limits(Scene from, const std::vector<std::string>& anchors = {"start", "goal"})
         : scene(std::move(from)), all(test::every_move(scene, anchors)), solver(scene, all),
           impossible(all, solver) {
-        impossible.start_over(fastest_arrivals(all, {}, nothing), {});
+        impossible.start_over(test::fastest(all), {});
     }
 };
 
@@ -128,12 +128,30 @@ TEST(BackwardLimitsTests, GroupedWaysToArriveGiveWhatEachGivesByItself) {
     for (const Scene& scene : {stairs(), posts}) {
         const PlaceMoves all = test::every_move(scene, {"start", "goal"});
         std::size_t alike = 0;
-        const std::vector<double> each = fastest_one_by_one(all, alike), grouped = fastest_arrivals(all, {}, nothing);
+        const std::vector<double> each = fastest_one_by_one(all, alike), grouped = test::fastest(all);
         EXPECT_GT(alike, 3u);
         ASSERT_EQ(each.size(), grouped.size());
         for (std::size_t p = 0; p < each.size(); ++p) EXPECT_NEAR(each[p], grouped[p], 1e-5) << all.places[p].name();
         EXPECT_LT(*std::min_element(grouped.begin(), grouped.end()), kFastest - .1);  // not all at the cap
     }
+}
+
+TEST(BackwardLimitsTests, SpeedsSolvedBeforeMoreMovesWereListedStillHold) {
+    // A course listed one place at a time, so places gain ways to arrive. What was solved before gives what solving all again does.
+    const Scene scene = stairs();
+    const PlaceMap map(scene, "start", "goal", nothing);
+    MoveLister lister(scene, {"start", "goal"}, map, nothing);
+    const PlaceMoves& all = lister.all();
+    SolvedSpeeds solved;
+    std::size_t spared = 0;
+    for (std::size_t place = 0; place < all.places.size(); ++place) {
+        lister.list(static_cast<int>(place));
+        SolvedSpeeds none;
+        const std::size_t before = solved.most.size();
+        EXPECT_EQ(fastest_arrivals(all, {}, nothing, none), fastest_arrivals(all, {}, nothing, solved)) << place;
+        spared += none.most.size() - (solved.most.size() - before);
+    }
+    EXPECT_GT(spared, 0u);
 }
 
 TEST(BackwardLimitsTests, NoEarliestTickIsLaterThanASolvedRoutes) {
@@ -264,6 +282,27 @@ TEST(BackwardLimitsTests, AnImpossibleRunIsLearnedFromTheWholeRowOnly) {
         EXPECT_FALSE(c.solver.possible(run, begin)) << in_words(c.all, run);
         if (run.size() > 1) EXPECT_TRUE(c.solver.possible({run.begin() + 1, run.end()}, {c.all.move(run[1]).from, c.impossible.fastest(c.all.move(run[1]).from)}));
     }
+}
+
+TEST(BackwardLimitsTests, APossibleEndingIsAskedAgainOnlyForASlowerStart) {
+    // The far jump is possible at the fastest, and not from standing still.
+    Limits c(stairs());
+    const int low = face_place(c.all, "low"), jump = moves_between(c.all, low, c.all.goal).front();
+    ASSERT_TRUE(c.solver.possible({jump}, {low, kFastest}));
+    ASSERT_FALSE(c.solver.possible({jump}, {low, 0.}));
+    FailingRuns known(c.all, c.solver);
+    const auto solves = [&](double speed) {
+        known.start_over(std::vector<double>(c.all.places.size(), speed), {});
+        const std::int64_t before = c.solver.solves();
+        known.learn_ending({jump});
+        return c.solver.solves() - before;
+    };
+    EXPECT_GT(solves(kFastest - .01), 0);
+    EXPECT_EQ(0, solves(kFastest - .01));
+    EXPECT_EQ(0, solves(kFastest));
+    EXPECT_TRUE(known.runs().empty());
+    EXPECT_GT(solves(0.), 0);
+    EXPECT_EQ((std::set<std::vector<int>>{{jump}}), known.runs());
 }
 
 TEST(BackwardLimitsTests, AListIsKnownImpossibleByTheRunItBeginsOrEndsWith) {

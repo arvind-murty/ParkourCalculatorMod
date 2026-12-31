@@ -50,11 +50,19 @@ std::vector<std::vector<Try>> tries_onto(const PlaceMoves& all, const std::set<i
     return out;
 }
 
-// Solves a try from the start speed `speed`. Undecided it promises what it did before.
-void solve_try(const PlaceMoves& all, const Arrival& arrival, Try& t, double speed) {
+// The most speed the try's move leaves in its direction, started with at most `speed`; -1: impossible; none: undecided.
+std::optional<double> most_left(const PlaceMoves& all, const Arrival& arrival, const Try& t, double speed) {
     const MostSpeed most = most_speed(all, t.move, arrival, speed, t.angle);
+    if (most.verdict == TickVerdict::undecided) return std::nullopt;
+    return most.verdict == TickVerdict::feasible ? most.speed : -1.;
+}
+
+// Solves a try from the start speed `speed`, unless it was before. Undecided it promises what it did before.
+void solve_try(const PlaceMoves& all, const Arrival& arrival, Try& t, double speed, SolvedSpeeds& solved) {
+    const auto [known, fresh] = solved.most.try_emplace({t.move, t.angle, speed, arrival.keeps, arrival.stood, arrival.begin});
+    if (fresh) known->second = most_left(all, arrival, t, speed);
     t.from = speed;
-    if (most.verdict != TickVerdict::undecided) t.promise = most.verdict == TickVerdict::feasible ? most.speed : -1.;
+    t.promise = known->second.value_or(t.promise);
 }
 
 }  // namespace
@@ -132,7 +140,7 @@ int TriedAlone::tries_left(int move) const {
     return ListRepair{}.tries - (known == moves_.end() ? 0 : known->second.tries);
 }
 
-std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check) {
+std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check, SolvedSpeeds& solved) {
     std::vector<double> out(all.places.size(), kFastest);
     std::vector<std::optional<Groups>> groups(all.places.size());
     std::vector<std::vector<Try>> onto = tries_onto(all, without, groups);
@@ -159,7 +167,7 @@ std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>&
                 const Groups::Group& group = groups[from]->groups[static_cast<std::size_t>(t.group)];
                 if (t.from != out[from]) {
                     check();
-                    solve_try(all, group.around, t, out[from]);
+                    solve_try(all, group.around, t, out[from], solved);
                     put(t);
                 } else if (group.halves) {
                     for (const int half : *group.halves) put({t.move, half, t.angle, t.promise});
@@ -234,7 +242,10 @@ void FailingRuns::learn_ending(const std::vector<int>& moves) {
     for (std::size_t k = 1; k <= std::min(moves.size(), kLongestEnding); ++k) {
         const std::vector<int> run(moves.end() - static_cast<std::ptrdiff_t>(k), moves.end());
         const int place = all_.move(run.front()).from;
-        if (!solver_.possible(run, {place, fastest(place)})) return add(run);
+        const double speed = fastest(place);
+        if (const auto known = possible_.find(run); known != possible_.end() && known->second <= speed) continue;
+        if (!solver_.possible(run, {place, speed})) return add(run);
+        possible_[run] = speed;
     }
 }
 

@@ -84,9 +84,12 @@ public:
 
     // Any path of the list from one arrival; none when it is impossible.
     std::optional<Path> solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more = {});
-    // Whether the list is possible from any arrival, whatever it hits.
-    bool possible(const std::vector<int>& moves, const Begin& begin) { return end_of(moves, begin).has_value(); }
-    std::optional<ListEnd> end_of(const std::vector<int>& moves, const Begin& begin);
+    // Whether the list is possible from any arrival, whatever it hits. `paths` gets what each arrival asked gave, in the order
+    // of `arrivals`, up to the first path (ListRepair::first_paths).
+    bool possible(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths = nullptr) {
+        return end_of(moves, begin, paths).has_value();
+    }
+    std::optional<ListEnd> end_of(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths = nullptr);
     // The end after one more move. Only a yes is sure: the list may have other ways to end.
     std::optional<ListEnd> one_more(const ListEnd& from, const PlaceMove& move);
 

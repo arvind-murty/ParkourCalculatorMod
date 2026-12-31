@@ -27,7 +27,7 @@ at the repository root still loads the mod guidance. Read the root `AGENTS.md`
 deliberately when a task touches the mod. See
 [Claude discovery](https://code.claude.com/docs/en/memory).
 
-`standalone/.claude/rules/` holds path-scoped rules (`search.md`, `numerics.md`, `research.md`): each loads into a
+`standalone/.claude/rules/` holds path-scoped rules (`search.md`, `numerics.md`, `research.md`, `tests.md`): each loads into a
 Claude session when it reads, or writes, a file its `paths:` match, and points to the contracts agents must not
 break there. They link docs rather than restate them; the code-to-doc table in `AGENTS.md` stays the owner, since
 Codex does not read these rules. Compaction drops a loaded rule; it loads again the next time the session reads a
@@ -37,12 +37,12 @@ Antigravity (`agy`) reads `AGENTS.md` directly and ignores `claudeMdExcludes` in
 `standalone/.claude/settings.json`, so an `agy` session started in `standalone/`
 also sees the repository-root `AGENTS.md` (capped at Antigravity's 24,000-byte
 per-file rule limit); [standalone/AGENTS.md](../AGENTS.md) still governs standalone
-tasks. `standalone/.agents/rules/` mirrors the three path-scoped rules using
+tasks. `standalone/.agents/rules/` mirrors the path-scoped rules using
 Antigravity's `trigger: model_decision` frontmatter (kept separate from
 `standalone/.claude/rules/` because Claude reads `paths:` while Antigravity CLI
 exposes `model_decision` rules by `description:`), and `standalone/.agents/skills/` holds
 the canonical progressive-disclosure workflows (`solve-and-report`,
-`standalone-checks`), with per-skill relative symlinks from
+`standalone-checks`, `trip-the-bug`), with per-skill relative symlinks from
 `standalone/.claude/skills/<name>` to `../../.agents/skills/<name>` for Claude Code.
 When `standalone/` is the sole sandboxed workspace in `agy`, `git` commands
 cannot walk to `.git` in `..` inside the sandbox and require repo-root access or

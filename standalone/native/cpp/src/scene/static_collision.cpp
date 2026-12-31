@@ -374,15 +374,17 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneCon
         const auto axis = static_cast<int>(event.axis);
         const double plane = event.plane;
         const Face* face = face_of(scene, event);
+        const bool supported = face && overlaps(*face, {hit.position[0], hit.position[2], hit.position[0], hit.position[2]});
         if (event.movement_case) {
-            if (!hit.stepped || (face && !triggered_by(*face, hit.step_triggers)) || axis != 1 ||
+            // Any side a move meets makes the game step, also a lower block's in front of the top. A normal step and a slab boost
+            // are what they are by the top they end on, the other cases by the side they meet.
+            const bool by_its_end = *event.movement_case == MovementCase::normal_step || *event.movement_case == MovementCase::slab_boost;
+            if (!hit.stepped || (face && !(by_its_end ? supported : triggered_by(*face, hit.step_triggers))) || axis != 1 ||
                 std::abs(hit.position[1] - plane) > kReplayTolerance)
                 return true;
             continue;
         }
         if (event.step.value_or(false)) {
-            const bool supported = face && overlaps(*face, {hit.position[0], hit.position[2], hit.position[0],
-                                                            hit.position[2]});
             if (!hit.stepped || axis != 1 || event.direction != -1 || (face && !supported) ||
                 std::abs(hit.position[1] - plane) > kReplayTolerance)
                 return true;

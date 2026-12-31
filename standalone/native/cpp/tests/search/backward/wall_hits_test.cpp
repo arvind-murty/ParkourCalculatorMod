@@ -233,7 +233,7 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
     int impossible = 0, always_hit = 0, made_to_work = 0;
     for (const Scene& scene : {stopped_in_the_air(), into_the_wall_first(), round_the_corner()}) {
         Course c(scene, false);
-        c.fastest = fastest_arrivals(c.all, {}, nothing);
+        c.fastest = test::fastest(c.all);
         std::vector<std::vector<int>> runs;
         for (int id = 0; id < static_cast<int>(c.all.moves.size()); ++id) runs.push_back({id});
         for (std::size_t i = 0; i < runs.size(); ++i)
@@ -272,7 +272,7 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
 TEST(BackwardWallHitTests, NoHitArrivesFasterThanTheRaisedLimit) {
     // Every move onto each place with each hit in it, started as fast as the place before allows, in many directions.
     Course c(stopped_in_the_air(), false);
-    c.fastest = fastest_arrivals(c.all, {}, nothing);
+    c.fastest = test::fastest(c.all);
     c.hits.raise(c.fastest, {}, {});
     int faster_than_half = 0;
     const std::size_t moves = c.all.moves.size();

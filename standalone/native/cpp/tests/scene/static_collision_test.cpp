@@ -111,6 +111,27 @@ TEST(SharedContactTests, AWalkPastALowCornerIsNoStep) {
     EXPECT_FALSE(tick("[[-5, 0, -5, 5, 1, 5], [0, 1, 0, 2, 1.5, 2], [-2, 2.9, 0, 2, 3.5, 4]]", -.4, 2.2, .2, 1, fall, 1, true, true));
 }
 
+// A lower block's side in front of a top starts the step onto it as well (owner, 2026-12-30): the player ends on the top.
+TEST(SharedContactTests, AStepIsOntoTheTopItEndsOnWhicheverSideItMeets) {
+    // Runs off the start's X- edge (x -0.3) and steps by `d` onto s2 (X+ side at -0.7375), s1 (at -0.6125) in front of it.
+    auto step = [&](double low, double top, double dy, double d, double z, const char* kind) {
+        const Value scene = box_scene(array({json("[0, 0, -2, 2, 1, 2]"), array({r(-1.2875), r(0), r(-.125), r(-.9125), r(low), r(.125)}),
+                                             array({r(-1.5375), r(0), r(-1), r(-1.0375), r(top), r(1)})}));
+        const Value floor = object({{"state", i(1)}, {"axis", i(1)}, {"plane", r(1)}, {"direction", i(-1)}, {"face", text("s0")}});
+        const Value end = object({{"state", i(2)}, {"axis", i(1)}, {"plane", r(top)}, {"direction", i(-1)}, {"face", text("s2")}, {"movementCase", text(kind)}});
+        const double fall = -0.0784000015258789;
+        return feasible(scene_check(scene, array({point(r(-.27), r(1), r(z)), point(r(-.54), r(1), r(z)), point(r(-.54 - d), r(top), r(z))}),
+                                    array({point(r(-.27), r(fall), r(0)), point(r(-d), r(dy), r(0))}),
+                                    array({boolean(true), boolean(true), boolean(dy < 0)}), 5, array({floor, end})));
+    };
+    const double fall = -0.0784000015258789;
+    for (const double z : {0., .7}) {  // toward s1, and beside it
+        EXPECT_TRUE(step(.9375, 1.375, fall, .275, z, "normal_step")) << z;
+        EXPECT_TRUE(step(1.45, 1.5, .42, .275, z, "slab_boost")) << z;
+        EXPECT_FALSE(step(.9375, 1.375, fall, .15, z, "normal_step")) << z;  // short of the top
+    }
+}
+
 // What the repair takes for a walk past a corner is what the replay lets past its X side.
 TEST(SharedContactTests, WalksPastSaysWhatTheReplayDoes) {
     const std::array<double, 2> from{-.4, 2.2}, to{-.2, 2.4};

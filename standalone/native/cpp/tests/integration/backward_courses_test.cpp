@@ -84,6 +84,22 @@ TEST(BackwardCoursesTests, NoPlayOfRandomKeysIsFasterThanTheSearch) {
     EXPECT_GT(as_fast, 0);  // else the player is too slow to show anything
 }
 
+TEST(BackwardCoursesTests, AStepOntoTheGoalMayMeetALowerBlocksSideFirst) {
+    // The feet fall by 0.0784 in a tick that starts over no floor, below the top of a block a little lower than the start. Its side
+    // is in front of the goal's, and starts the step onto the goal as well (owner, 2026-12-30).
+    const auto ticks = [](RandomCourse course) {
+        course.anchors = {"start", "goal"};
+        const Played compared = compare_with_plays(course, 20000, kSolves);
+        EXPECT_TRUE(compared.finished);
+        EXPECT_TRUE(compared.wrong.empty()) << in_lines(compared.wrong);
+        EXPECT_EQ(compared.played, compared.ticks);
+        return compared.ticks;
+    };
+    for (const double top : {.9, .925, .9375, .96875, 1.})  // the first is below the fall, the last as high as the start
+        EXPECT_EQ(7, ticks({{{"start", {0, 0, -.625, 2, 1, .375}}, {"low", {-1.2875, 0, -.125, -.9125, top, .125}}, {"goal", {-1.5375, 0, -1, -1.0375, 1.375, 0}}}, {}, {.75, -.125}})) << top;
+    EXPECT_EQ(4, ticks({{{"start", {-1, 0, 0, 1, 1, 3}}, {"lip", {-1, 0, -.9, 1, .95, -.8}}, {"goal", {-1, 0, -2.9, 1, 1, -.9}}}, {}}));
+}
+
 TEST(BackwardCoursesTests, TheRepairLosesNoClearPathFromElsewhere) {
     int hit = 0, passed = 0;
     for (const Posts kind : kPosts)

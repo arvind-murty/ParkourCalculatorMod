@@ -120,9 +120,10 @@ grounded player's feet lies below the jump's peak and within one move of the lau
 
 A scene contact names its face. Each generation type keeps its existing check, on faces: a landing's, ceiling hit's or
 wall contact's last clip on its axis is on its face; a step ends on its face (a cover rectangle holds the final
-point); a movement case (normal step, slab boost, blip, blip-up, the corner cases and grind) stepped, a horizontal clip
-that triggered the step is on a side face along one of its face's edges, at that edge, and the stepped height is the
-case's plane. A wall, ceiling, landing or step contact naming a face of another axis, side or plane is invalid. Ladder
+point), and so does a normal step or slab boost, stepped to the case's plane, whichever side the move met: a lower block's
+in front of the top makes the game step too; any other movement case (blip, blip-up, the corner cases, grind and step over)
+stepped, a horizontal clip that triggered the step is on a side face along one of its face's edges, at that edge, and the
+stepped height is the case's plane. A wall, ceiling, landing or step contact naming a face of another axis, side or plane is invalid. Ladder
 geometry has no face table: its contacts carry their blocks' boxes and keep the blocks' check (the clip point in front
 of one of the boxes, expanded, on the contact's plane). A collision in the reply names the face it met and the cover
 rectangle holding where the move stopped; the repair tree keys its hits by them.

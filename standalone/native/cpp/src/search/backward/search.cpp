@@ -152,7 +152,7 @@ private:
         for (std::size_t id = 0; id < within.size(); ++id)
             if (!within[id]) without.insert(static_cast<int>(id));
         std::vector<double> fastest(all_.places.size(), kFastest);
-        if (options_.lower_arrivals) fastest = fastest_arrivals(all_, without, services_.check);
+        if (options_.lower_arrivals) fastest = fastest_arrivals(all_, without, services_.check, speeds_);
         if (options_.wall_hits && options_.lower_arrivals) {
             std::map<int, std::vector<int>> with;  // of the moves that hit alone, those a route within the limit may have
             for (const auto& [move, by] : saved_)
@@ -161,8 +161,12 @@ private:
         }
         for (std::size_t place = 0; place < fastest_.size(); ++place)
             if (fastest[place] > fastest_[place]) gained_.insert(static_cast<int>(place));
-        for (auto it = judged_.begin(); it != judged_.end();)
-            it = it->second && gained_.count(all_.move(it->first.front()).from) ? judged_.erase(it) : std::next(it);
+        const auto judge_again = [&](auto& known) {
+            for (auto it = known.begin(); it != known.end();)
+                it = it->second && gained_.count(all_.move(it->first.front()).from) ? known.erase(it) : std::next(it);
+        };
+        judge_again(judged_);
+        judge_again(beginnings_);
         fastest_ = fastest;
         // What failed from kFastest while the moves were listed fails from these arrivals too.
         std::set<std::vector<int>> runs = failing_.runs();
@@ -399,19 +403,27 @@ private:
             if (events_.judged && !aside_) events_.judged(state, total_, ticks, moves, verdict, repair);
         };
         const Begin begin{state.place, failing_.fastest(state.place)};
-        if (!solver_.possible(moves, begin)) {
+        std::vector<std::optional<Path>> paths;
+        if (!solver_.possible(moves, begin, &paths)) {
             ++out_.counts.impossible, ++here.impossible;
             say("impossible");
             return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return !solver_.possible(run, begin); });
         }
         if (!options_.repair_lists) return 0;
-        const RepairedList repaired = repair_unfinished(moves, begin);
+        const RepairedList repaired = repair_unfinished(moves, begin, std::move(paths));
         say(repaired.verdict == Verdict::clear ? "clear" : repaired.verdict == Verdict::hits ? "hits" : "undecided", &repaired);
         if (repaired.verdict == Verdict::clear) ++here.clear;
         if (repaired.verdict == Verdict::undecided) ++out_.counts.undecided, ++here.undecided;
         if (repaired.verdict != Verdict::hits) return 0;
         ++out_.counts.hits, ++here.hits;
-        return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; });
+        return failing_.learn_beginning(moves, [&](const std::vector<int>& run) { return beginning_hits(run, begin); });
+    }
+    // Whether a beginning of a list always hits, unless it was asked before, or judged as a list itself.
+    bool beginning_hits(const std::vector<int>& run, const Begin& begin) {
+        if (const auto judged = judged_.find(run); judged != judged_.end()) return judged->second > 0;
+        const auto [known, fresh] = beginnings_.try_emplace(run, false);
+        if (fresh) known->second = repair_unfinished(run, begin).verdict == Verdict::hits;
+        return known->second;
     }
 
     // A list from the player's own start as a whole route, and with hits also with each hit that makes its failing moves work: how
@@ -440,11 +452,12 @@ private:
         if (!fresh) return fail->second;
         const Begin begin = players_begin(all_);
         const auto impossible = [&](const std::vector<int>& run) { return !solver_.possible(run, begin); };
-        if (impossible(moves)) return fail->second = {shortest_beginning(moves, impossible), false};
+        std::vector<std::optional<Path>> paths;
+        if (!solver_.possible(moves, begin, &paths)) return fail->second = {shortest_beginning(moves, impossible), false};
         std::vector<ConstraintRow> through;
         if (options_.repair_lists) {
             // First as an unfinished list, which settles most of them: past the sides of walls, and any path will do.
-            RepairedList repaired = repair_unfinished(moves, begin);
+            RepairedList repaired = repair_unfinished(moves, begin, std::move(paths));
             if (repaired.verdict == Verdict::hits) {
                 ++out_.counts.routes_that_hit;
                 return fail->second = {shortest_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; }), false};
@@ -461,11 +474,13 @@ private:
         return fail->second;
     }
 
-    // It begins with the way its list without the first move got past the walls.
-    RepairedList repair_unfinished(const std::vector<int>& moves, const Begin& begin) {
+    // It begins with the way its list without the first move got past the walls. `paths`: of the solver's `possible` for it,
+    // when that was just asked.
+    RepairedList repair_unfinished(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>> paths = {}) {
         ListRepair wanted;
         wanted.moves = moves;
         wanted.begin = begin;
+        wanted.first_paths = std::move(paths);
         wanted.unfinished = true;
         if (const auto shorter = ways_.find({moves.begin() + 1, moves.end()}); shorter != ways_.end()) wanted.way = shorter->second;
         RepairedList repaired = repair(wanted);
@@ -580,6 +595,7 @@ private:
     bool aside_ = false;                                   // on the way to a face now
     std::int64_t most_ = kNever;                           // lists that may take
     TriedAlone tried_;
+    SolvedSpeeds speeds_;
     std::set<int> hits_;             // the moves that hit alone
     std::map<int, std::vector<int>> saved_;  // of them those a wall hit makes work, by the moves with one
     std::vector<bool> tried_alone_;  // by move
@@ -587,6 +603,7 @@ private:
     std::set<int> gained_;           // places with a new way to arrive since their lists were judged
     std::vector<double> fastest_;    // the arrivals they were judged with
 
+    std::map<std::vector<int>, bool> beginnings_;                  // whether a beginning of a list that hits does too
     std::map<std::vector<int>, std::size_t> judged_;               // by list: judge's answer
     std::map<std::vector<int>, RouteFails> routes_;                // as_a_route's
     std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)

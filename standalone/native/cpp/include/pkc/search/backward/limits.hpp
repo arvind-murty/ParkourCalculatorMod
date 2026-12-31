@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -57,9 +58,16 @@ private:
 std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, const std::vector<int>& moves, ListSolver& solver,
                                    const std::function<void()>& check, TriedAlone& tried);
 
+// The most speed moves left in one direction, by all a solve for it knows. So an answer holds for good, whatever is listed later.
+struct SolvedSpeeds {
+    // The move, the direction, the start speed, and of the way to arrive what its tick keeps, where it starts and where it ends.
+    using Question = std::tuple<int, double, double, double, Rect, Rect>;
+    std::map<Question, std::optional<double>> most;  // -1: impossible; none: undecided
+};
+
 // The most speed a player can arrive with on each place: no more than the fastest move onto it gives, started no faster than
-// the place before allows. Moves `without` are left out.
-std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check);
+// the place before allows. Moves `without` are left out. `solved` is asked first and told after.
+std::vector<double> fastest_arrivals(const PlaceMoves& all, const std::set<int>& without, const std::function<void()>& check, SolvedSpeeds& solved);
 
 // How many of a failing list's first moves already fail, by halving, as a longer beginning is no easier. `fails` is asked about
 // shorter ones than the list only.
@@ -102,6 +110,9 @@ private:
     std::vector<double> fastest_;
     std::vector<bool> known_;  // by move
     std::set<std::vector<int>> runs_;
+    // The least speed a row's ending was found possible from. It holds for good: more speed or another way to arrive takes no
+    // path away.
+    std::map<std::vector<int>, double> possible_;
     // The runs as two trees, by their moves from the front and from the back, as they are looked for with every move a list
     // could get: a look ends at the first move no run goes on with. A forgotten run's nodes stay, without its mark.
     struct Trees {

@@ -35,11 +35,11 @@ places get theirs.
   Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.
 - **A way up over an edge is one move per edge** (owner, 2026-12-29): a step, a slab boost, a blip and a blip up onto a higher top
   (`entered_by_edge`, `movement/transfer_variants`). The tick before, the player is outside the edge; the tick after, in the box
-  around the parts of the top within a tick's move of it. They meet its side between its two ends, as only that makes
-  Minecraft step: X moves before Z, so at an edge facing x it is the z before the tick that lies between them, at one facing z
-  the x after it. Edges that touch on one line are one, a gap or a wall parts them. What stands beside the edge is the
-  repair's to go round, like the parts of the top without floor. A level step and a step over go onto their top the same way,
-  and a corner's moves are one per corner.
+  around the parts of the top within a tick's move of it. They meet its side between its two ends, or would without a lower
+  block in front, whose side makes Minecraft step as well: X moves before Z, so at an edge facing x it is the z before the tick
+  that lies between them, at one facing z the x after it. Edges that touch on one line are one, a gap or a wall parts them. What
+  stands beside the edge is the repair's to go round, like the parts of the top without floor. A level step and a step over go
+  onto their top the same way, and a corner's moves are one per corner.
 - **A way off a face is one move per edge too** (owner, 2026-12-29): a walk-off, a level step and a step over
   (`ways_off_by_edge`). On the tick that takes them off, the player ends past the edge's line, in a free area along the edge
   and within a tick's move of it. The areas differ mostly farther off, so nearly every edge has one; where another part of
@@ -115,7 +115,9 @@ too.
 
 **The shorter list's way:** an unfinished list first begins with the rows the list without its first move got through with
 (`RepairedList::way`), their ticks counted back from the end, for three solves per arrival. When that gives no clear path it
-is repaired from scratch: the new move may need another way round. So a way can make a list clear, never drop one.
+is repaired from scratch: the new move may need another way round. So a way can make a list clear, never drop one. The path
+without any rows is solved once for both, and the list's program is made once. The search has asked just before whether the
+list is possible, and hands on the paths that gave (`ListRepair::first_paths`).
 A whole route solved at full strength begins with the rows it got through with as an unfinished list in the same way, which
 saves finding them again.
 
@@ -138,10 +140,14 @@ route can use, as far as "always hits" can be trusted ([below](#what-can-lose-a-
   and never more than an air tick leaves (`kFastest`, 0.407 x 0.91). The tick a list begins behind moves at most 0.407 in the
   air and 0.5004 on the ground (`most_moved`), so behind a run tick the player is slower. These hold on ordinary ground only.
   A move is tried from many ways to arrive at once, in the box around them, and the box is halved only while it still promises
-  more than any single way gives.
+  more than any single way gives. They are worked out anew for each limit, but no solve is made twice: `SolvedSpeeds` keeps each
+  answer by everything the solve knows, so it holds whatever is listed later.
 - **Failing beginnings** (`FailingRuns`). Of a list that is impossible or always hits, halving finds how few of its first moves
   already fail, and every list that begins with them is out. Rows that turn out impossible give impossible runs too, by the
-  shortest of at most eight moves they end with.
+  shortest of at most eight moves they end with. An ending found possible is asked again only for a slower start: more speed
+  or another way to arrive takes no path away. Whether a beginning always hits is asked once too (`Search::beginning_hits`),
+  but that answer goes when its place gains a way to arrive or a faster one, which may get past the wall. How many ways there
+  are doesn't tell: a new one takes the place of those it allows all of.
 - **Earliest ticks** for each place and each move (`EarliestTicks`): rows of moves from the player's own start and from each
   anchor on, without the scene. They are aimed at one face after another, the nearest first: the row with the least ticks so
   far plus the least own ticks still to go is made longer first, so a big start face doesn't use them up. From the start they
@@ -275,6 +281,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   closer is lost. A step that only works by meeting a solid this path misses, other than the one it steps onto, isn't offered. A
   hit that fits none of the rules gets the generator's ways, which can leave some out. So "always hits" is no proof, and one wrong
   verdict leaves out every list that begins the same way ([failing beginnings](#limits)).
+- **A step past the end of its top's edge.** The side of another block, sticking out farther along, can start a step that ends on
+  the top all the same. A move onto a top is held between the ends of the top's own edge, so this one is never listed.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a

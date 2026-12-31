@@ -75,6 +75,10 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 
 ## Writing tests
 
+- **Build the course that trips the rule.** Say what would go wrong, read the rule's condition in the code, build two or three
+  faces that meet it, and show that the test reaches the rule. Then change one number at a time, on both sides of the condition.
+  Random courses come after that, for what nobody thought of: most never reach the rule in question. The
+  [trip-the-bug](../.agents/skills/trip-the-bug/SKILL.md) skill goes through it step by step.
 - One test file per source unit, at the unit's path: `src/search/comparison.cpp` is tested by
   `tests/search/comparison_test.cpp`.
 - `test::json_eq` compares JSON values (1 equals 1.0, object keys unordered) and names the first differing path;
@@ -164,8 +168,8 @@ are outside the search (deferred M6). Report it explicitly if encountered; do no
 mechanism during non-ladder work. The other disabled tests are the stale parity snapshots above and two of the learned
 search's guide points (`TightGuidePointTests`, `ContactGuideTests` in `frame/guide_points_test.cpp`).
 
-For new runs record source revision plus dirty diff, compiler and build tree, command, wall time,
-counts/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute
+For new runs record source revision plus dirty diff, compiler and build tree, command,
+[instructions](PERFORMANCE.md#measuring) when speed matters, counts/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute
 for explaining an exclusion or generation defect. Unknown outcomes remain in the audit. Documentation changes need
 local navigation/inventory validation, not solver reruns.
 
