@@ -179,6 +179,7 @@ void describe(R& c, V& v, HorizontalContact*) {
     v.req("axis", c.axis);
     v.req("plane", c.plane);
     v.req("direction", c.direction);
+    v.opt("past", c.past);
 }
 
 template <class R, class V>

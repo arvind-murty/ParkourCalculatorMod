@@ -47,7 +47,7 @@ struct RowHits {
         for (const auto& [tick, h] : all) {
             const auto a = static_cast<std::size_t>(h->axis), t = from + static_cast<std::size_t>(tick);
             const double plane = h->plane - origin[a];
-            p.stops.push_back({static_cast<std::int64_t>(t), h->axis, plane, h->direction, kSolverMargin});
+            p.stops.push_back({static_cast<std::int64_t>(t), h->axis, plane, h->direction, h->past.value_or(kSolverMargin)});
             if (h->direction > 0) p.high[a][t] = std::min(p.high[a][t], plane);
             else p.low[a][t] = std::max(p.low[a][t], plane);
         }

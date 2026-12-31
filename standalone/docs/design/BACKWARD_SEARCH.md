@@ -268,9 +268,19 @@ far as there is room over the whole way, also under the upper part of the wall i
 heights as well: else they go over a low one, under one that begins above their head, or into a gap between two parts. On a tick that
 steps only those heights count.
 
-A wall that stops the player only because a ceiling is over them, such as one half a block high under a ceiling 0.2 above the head, or
-any wall under a ceiling that reaches past it, is a hit for each rectangle of that ceiling (`Hit::under`): the move is then held to
-start the tick there.
+A wall that stops the player only because of a ceiling, such as one half a block high under a ceiling 0.2 above the head, is a hit for
+each block whose underside is that low (`WallHits::Asking::under_a_ceiling`), under the conditions that make it one:
+
+- **The tick starts under it**, or in front of it: from there the lifted player runs into its side (`Hit::under`).
+- **The tick ends under it**, though it starts beside it (`Hit::ends_under`): the game's second height is under anything over the way.
+  That also keeps the player out of a gap in the wall.
+- **It begins behind the wall's plane:** then the tick has to be so fast that it would go that far past the wall (`Hit::past`, which the
+  contact takes along to every solver).
+
+Three kinds are left out. Two low ceilings at different heights, one over the start and one farther along the way, can together stop
+the player at a wall with a gap where neither does alone. In an inner corner both walls can stop the player in one tick, which takes
+two hits ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). And where the lifted player gets past the wall but less
+far on the other axis, the game keeps the plain move.
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 

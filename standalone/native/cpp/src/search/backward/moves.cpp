@@ -207,6 +207,7 @@ private:
         ContactEvent contact;
         contact.axis = h.axis == 0 ? Axis::x : Axis::z;
         contact.direction = h.direction, contact.offset = h.tick, contact.plane = h.plane;
+        contact.past = h.past;
         contact.role = ContactRole::contact;
         contact.face = h.face;
         std::vector<ContactEvent>& contacts = choice.profile.contact_events;
@@ -217,6 +218,7 @@ private:
             limit.low = from + kSolverMargin, limit.high = to - kSolverMargin;
             m.limits.push_back(limit);
             for (const bool low : {true, false}) {
+                if (std::isinf(low ? limit.low : limit.high)) continue;
                 ConstraintRow row;
                 row.name = name + h.face;
                 row.mode = axis == 0 ? ConstraintMode::x : ConstraintMode::z;
@@ -228,7 +230,7 @@ private:
         };
         within("beside:", 1 - h.axis, h.axis == 0 ? h.tick : h.tick + 1, h.low, h.high);
         if (h.under)
-            for (const int axis : {0, 1}) within("under a ceiling:", axis, h.tick, (*h.under)[static_cast<std::size_t>(axis)], (*h.under)[static_cast<std::size_t>(axis) + 2]);
+            for (const int axis : {0, 1}) within("under a ceiling:", axis, h.under_at(axis),(*h.under)[static_cast<std::size_t>(axis)], (*h.under)[static_cast<std::size_t>(axis) + 2]);
     }
 
     // Where a grounded program ends.

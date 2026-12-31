@@ -74,16 +74,22 @@ struct PlaceMove {
     std::vector<double> pushes, frictions;  // the strongest push and what each tick keeps of its movement
     std::vector<Limit> limits;
     // A planned wall hit on its tick `tick`, moving `direction` along `axis` (0: x, 1: z) into the wall at `plane`: that axis ends
-    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis. With `under` it is one only for a player
-    // who starts the tick under that ceiling, within [x0, z0, x1, z1]: it keeps the game from lifting them past the wall.
+    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis. Without it the tick would go at least
+    // `past` farther. With `under` it is one only on a tick that begins within [x0, z0, x1, z1], or on the axis along the wall ends
+    // there (`ends_under`): a ceiling then keeps the game from lifting the player past the wall.
     struct Hit {
         std::int64_t tick = 0;
         int axis = 0, direction = 1;
         double plane = 0, low = 0, high = 0;
         std::string face;
         std::optional<Region> under;
+        bool ends_under = false;
+        std::optional<double> past;  // unset: the solver's margin
+        // The state in which the limit of `under` on axis `a` holds.
+        std::int64_t under_at(int a) const { return tick + (ends_under && a != axis ? 1 : 0); }
         bool operator<(const Hit& o) const {
-            return std::tie(tick, axis, direction, plane, low, under) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.under);
+            return std::tie(tick, axis, direction, plane, low, under, ends_under, past) <
+                   std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.under, o.ends_under, o.past);
         }
     };
     std::vector<Hit> hits;             // by tick

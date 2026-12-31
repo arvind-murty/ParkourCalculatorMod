@@ -327,6 +327,7 @@ void describe(R& e, V& v, ContactEvent*) {
     v.opt("state", e.state);
     v.opt("solidIndex", e.solid_index);
     v.opt("plane", e.plane);
+    v.opt("past", e.past);
     v.opt("box", e.box);
     v.opt("boxes", e.boxes);
     v.opt("regions", e.regions);

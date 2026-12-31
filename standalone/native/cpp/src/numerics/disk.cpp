@@ -151,7 +151,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
                 equalities.row({{pos(axis, t + 1), 1.}}, plane);
                 equalities.row({{vel(axis, t + 1), 1.}}, 0.);
                 inequalities.row({{pos(axis, t), d}}, d * plane);
-                inequalities.row({{pos(axis, t), -d}, {vel(axis, t), -d}, {control(axis, t), -d}}, -d * plane - kSolverMargin);
+                inequalities.row({{pos(axis, t), -d}, {vel(axis, t), -d}, {control(axis, t), -d}}, -d * plane - contact.past.value_or(kSolverMargin));
             }
         }
     }
@@ -504,7 +504,7 @@ TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cu
     for (const HorizontalContact& c : content.contacts) {  // as DiskProblem's: in front of the wall before, past it without it
         const int axis = static_cast<int>(c.axis), direction = c.direction > 0 ? 1 : -1;
         const double plane = c.plane - content.position[axis];
-        out.stops.push_back({c.state - 1, axis, plane, direction, kSolverMargin});
+        out.stops.push_back({c.state - 1, axis, plane, direction, c.past.value_or(kSolverMargin)});
         double &low = out.low[axis][c.state - 1], &high = out.high[axis][c.state - 1];
         if (direction > 0) high = std::min(high, plane);
         else low = std::max(low, plane);
