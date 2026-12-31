@@ -10,6 +10,7 @@ current revision; files under `research/` are dated evidence.
 | [.agents/rules/research.md](../.agents/rules/research.md) | Current navigation / implementation or evidence record: research.md |
 | [.agents/rules/search.md](../.agents/rules/search.md) | Current navigation / implementation or evidence record: search.md |
 | [.agents/rules/tests.md](../.agents/rules/tests.md) | Current navigation / implementation or evidence record: tests.md |
+| [.agents/skills/open-pr/SKILL.md](../.agents/skills/open-pr/SKILL.md) | Current navigation / implementation or evidence record: Open a Pull Request |
 | [.agents/skills/solve-and-report/SKILL.md](../.agents/skills/solve-and-report/SKILL.md) | Current navigation / implementation or evidence record: Solve and Report Workflow |
 | [.agents/skills/standalone-checks/SKILL.md](../.agents/skills/standalone-checks/SKILL.md) | Current navigation / implementation or evidence record: Standalone Build, Test, and Doc Checks |
 | [.agents/skills/trip-the-bug/SKILL.md](../.agents/skills/trip-the-bug/SKILL.md) | Current navigation / implementation or evidence record: Trip the Bug |
@@ -18,6 +19,7 @@ current revision; files under `research/` are dated evidence.
 | [.claude/rules/search.md](../.claude/rules/search.md) | Current navigation / implementation or evidence record: search.md |
 | [.claude/rules/tests.md](../.claude/rules/tests.md) | Current navigation / implementation or evidence record: tests.md |
 | [AGENTS.md](../AGENTS.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
+| [CHANGELOG.md](../CHANGELOG.md) | Current navigation / implementation or evidence record: Backward search changelog |
 | [CLAUDE.md](../CLAUDE.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [README.md](../README.md) | Current navigation / implementation or evidence record: Standalone parkour solver |
 | [cases/linkcraft2/README.md](../cases/linkcraft2/README.md) | Current navigation / implementation or evidence record: Linkcraft II cases |
