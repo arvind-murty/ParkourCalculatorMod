@@ -35,8 +35,8 @@ public:
     ~WallHits();
 
     // Every wall the move's tick can end on: at the height the tick ends at, wall parts in one plane that touch being one. From the
-    // ground, on a landing tick and on one that steps the player goes up over what is no more than 0.6 above where the tick starts,
-    // so there the wall has to stand at that height too.
+    // ground and on a landing tick the player goes up over what is no more than 0.6 above where the tick starts, or under what begins
+    // higher, so there the wall has to stand at that height and where the tick starts too. On a tick that steps, at that height.
     std::vector<PlaceMove::Hit> on_tick(const PlaceMove& move, std::int64_t tick);
 
     // Each hit that alone makes the run work, a run that is impossible or always hits something from every way to arrive on its first

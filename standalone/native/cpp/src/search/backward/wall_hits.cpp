@@ -142,20 +142,22 @@ public:
         const auto event = std::find_if(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input == tick; });
         const bool any = event != p.case_events.end();
         const bool steps = any && event->movement_case != MovementCase::ceiling_hit && event->movement_case != MovementCase::grind;
-        std::vector<Hit> out;
-        if (!p.grounded.at(s) && !p.grounded.at(s + 1)) {
-            out = lines_at(p.position.at(s + 1));
-        } else if (const std::vector<Hit>& risen = lines_at(p.position.at(s) + kStepHeight); steps) {
-            out = risen;
-        } else {
-            for (const Hit& a : lines_at(p.position.at(s + 1)))
-                for (const Hit& b : risen) {
+        // What of the walls stands at this height too.
+        const auto also_at = [&](const std::vector<Hit>& walls, double feet) {
+            std::vector<Hit> both;
+            for (const Hit& a : walls)
+                for (const Hit& b : lines_at(feet)) {
                     if (a.axis != b.axis || a.direction != b.direction || a.plane != b.plane) continue;
-                    Hit both = a;
-                    both.low = std::max(a.low, b.low), both.high = std::min(a.high, b.high);
-                    if (both.low < both.high) out.push_back(std::move(both));
+                    Hit h = a;
+                    h.low = std::max(a.low, b.low), h.high = std::min(a.high, b.high);
+                    if (h.low < h.high) both.push_back(std::move(h));
                 }
-        }
+            return both;
+        };
+        std::vector<Hit> out = lines_at(steps ? p.position.at(s) + kStepHeight : p.position.at(s + 1));
+        // The game lifts the player off where the tick starts by up to kStepHeight, less under a ceiling, and takes that way when it
+        // goes farther: over a wall that ends below, or under one that begins above.
+        if (!steps && (p.grounded.at(s) || p.grounded.at(s + 1))) out = also_at(also_at(out, p.position.at(s) + kStepHeight), p.position.at(s));
         for (Hit& h : out) h.tick = tick;
         const auto taken = [&](const Hit& h) {
             return std::any_of(move.hits.begin(), move.hits.end(), [&](const Hit& o) { return o.tick == h.tick && o.axis == h.axis; });

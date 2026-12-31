@@ -152,6 +152,19 @@ TEST(BackwardWallHitTests, NoWallThatThePlayerStepsOver) {
     EXPECT_GT(beside_half, 0);
 }
 
+TEST(BackwardWallHitTests, NoWallOverheadThatThePlayerSlipsUnder) {
+    // Beside the way a block begins 2 above the floor: a jump tick rises .42 and would meet it with the head, but on that tick the
+    // game takes the way under it. From the next tick on it is a wall.
+    Course c(course({{"start", {-3, 0, -2, 1, 1, 2}}, {"over", {-3, 3, 2, 1, 4, 3}}, {"goal", {3, 0, -2, 5, 1, 2}}}));
+    const int jump = c.named("start", "goal", "jump").front();
+    const auto meets = [&](std::int64_t tick) {
+        const std::vector<PlaceMove::Hit> hits = c.hits.on_tick(c.all.move(jump), tick);
+        return std::any_of(hits.begin(), hits.end(), [](const PlaceMove::Hit& h) { return h.axis == 1 && std::abs(h.plane - 1.7) < 1e-6; });
+    };
+    EXPECT_FALSE(meets(0));
+    EXPECT_TRUE(meets(1));
+}
+
 TEST(BackwardWallHitTests, PartsThatTouchAreOneWallAndAGapPartsThem) {
     Course c(course({{"start", {-3, 0, -2, 1, 1, 2}}, {"a", {-3, 1, 2, -2, 4, 3}}, {"b", {-2, 1, 2, -1, 3, 3}}, {"c", {0, 1, 2, 1, 4, 3}}, {"goal", {3, 0, -2, 5, 1, 2}}}));
     std::vector<std::array<double, 2>> along;
