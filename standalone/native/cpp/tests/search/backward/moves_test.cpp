@@ -200,6 +200,28 @@ TEST(BackwardMovesTests, EveryArrivalGivesAStart) {
     EXPECT_TRUE(std::any_of(low.begin(), low.end(), [](const Arrival& a) { return !a.run && !a.movement_case && a.front; }));
 }
 
+TEST(BackwardMovesTests, APlaceIsNamedWhenANewWayToArriveReplacesOne) {
+    // Coming from `start` over the gap, a run's last tick starts within 0.3 of the edge of `beside`. A run tick on `beside` itself
+    // may start anywhere on it, so it takes that one's place: as many ways as before, but another.
+    const Scene scene = course({{"start", {-2, 0, -1, 1, 1, 1}}, {"beside", {2, 0, -1, 4, 1, 1}}, {"goal", {7, 0, -1, 9, 1, 1}}});
+    const PlaceMap map(scene, "start", "goal", [] {});
+    MoveLister lister(scene, {"start", "goal"}, map, [] {});
+    lister.list(lister.all().start);
+    const int beside = face_place(lister.all(), "beside");
+    const auto ways = [&] { return lister.all().place(beside).arrivals; };  // a copy
+    const std::vector<Arrival> before = ways();
+    ASSERT_TRUE(before.front().run);
+    EXPECT_LT(before.front().stood[2], 2.1);
+
+    const std::set<int> gained = lister.list(beside);
+    const std::vector<Arrival> after = ways();
+    ASSERT_TRUE(after.front().run);
+    EXPECT_GT(after.front().stood[2], 4.);
+    EXPECT_NE(before.front().number, after.front().number);
+    EXPECT_EQ(before.size(), after.size());
+    EXPECT_TRUE(gained.count(beside));
+}
+
 TEST(BackwardMovesTests, ThePlayersOwnStartIsOnePlaceAndOneSpeed) {
     const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {4, 0, -2, 6, 1, 2}}};
     const PlaceMoves still = test::every_move(course(blocks, {.5, .25}), {"start", "goal"});

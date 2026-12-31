@@ -60,6 +60,12 @@ inline std::set<int> hitting_alone(const Scene& scene, const backward::PlaceMove
     return backward::moves_that_hit_alone(scene, all, moves, solver, check, tried);
 }
 
+// fastest_arrivals of a search that has solved none yet.
+inline std::vector<double> fastest(const backward::PlaceMoves& all, const std::function<void()>& check = [] {}) {
+    backward::SolvedSpeeds solved;
+    return backward::fastest_arrivals(all, {}, check, solved);
+}
+
 // The place that is face `name`.
 inline int face_place(const backward::PlaceMoves& all, const std::string& name) {
     for (std::size_t i = 0; i < all.places.size(); ++i)
