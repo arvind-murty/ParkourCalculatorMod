@@ -12,6 +12,7 @@ current revision; files under `research/` are dated evidence.
 | [.agents/rules/tests.md](../.agents/rules/tests.md) | Current navigation / implementation or evidence record: tests.md |
 | [.agents/skills/solve-and-report/SKILL.md](../.agents/skills/solve-and-report/SKILL.md) | Current navigation / implementation or evidence record: Solve and Report Workflow |
 | [.agents/skills/standalone-checks/SKILL.md](../.agents/skills/standalone-checks/SKILL.md) | Current navigation / implementation or evidence record: Standalone Build, Test, and Doc Checks |
+| [.agents/skills/trip-the-bug/SKILL.md](../.agents/skills/trip-the-bug/SKILL.md) | Current navigation / implementation or evidence record: Trip the Bug |
 | [.claude/rules/numerics.md](../.claude/rules/numerics.md) | Current navigation / implementation or evidence record: numerics.md |
 | [.claude/rules/research.md](../.claude/rules/research.md) | Current navigation / implementation or evidence record: research.md |
 | [.claude/rules/search.md](../.claude/rules/search.md) | Current navigation / implementation or evidence record: search.md |

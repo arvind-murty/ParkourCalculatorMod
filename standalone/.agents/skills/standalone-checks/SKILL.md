@@ -31,10 +31,9 @@ Or build/record provenance with `python -m tools.native_cpp build [--variant san
   ctest --test-dir build/native/cpp --output-on-failure -R <pattern>
   ctest --test-dir build/native/cpp-sanitize --output-on-failure -R <pattern>
   ```
+- **A change to what the backward search lists, repairs, rules out, skips or replays:** first the `trip-the-bug` skill for each rule it touches, as the sets below can miss a wrong rule. Then `pkc_backward_courses quick` ([many courses](../../../docs/TESTING.md#many-courses)), and `full` once, only before it is merged or pushed. Don't run either on the old version too: they judge each course by itself. Report what each showed, and which rules were not shown right.
 - **Milestones / before commit or push / orchestration, worker, replay, or persistence edits:** run the full suite in all three trees (`build/native/cpp`, `build/native/cpp-sanitize`, `build/native/cpp-address`).
 - Note: `LadderRegionTests.DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule` in `movement/ladder/episodes_test.cpp` is a known disabled test; report it if encountered without fixing unrelated ladder behavior.
-
-- Search or repair changes also need a course set: [many courses](../../../docs/TESTING.md#many-courses).
 
 ## 3. Speed
 

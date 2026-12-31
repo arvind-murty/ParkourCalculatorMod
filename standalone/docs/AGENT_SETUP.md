@@ -42,7 +42,7 @@ Antigravity's `trigger: model_decision` frontmatter (kept separate from
 `standalone/.claude/rules/` because Claude reads `paths:` while Antigravity CLI
 exposes `model_decision` rules by `description:`), and `standalone/.agents/skills/` holds
 the canonical progressive-disclosure workflows (`solve-and-report`,
-`standalone-checks`), with per-skill relative symlinks from
+`standalone-checks`, `trip-the-bug`), with per-skill relative symlinks from
 `standalone/.claude/skills/<name>` to `../../.agents/skills/<name>` for Claude Code.
 When `standalone/` is the sole sandboxed workspace in `agy`, `git` commands
 cannot walk to `.git` in `..` inside the sandbox and require repo-root access or

@@ -24,6 +24,23 @@ cmake --build build/native/cpp -j2
 and records the build's provenance. Each build tree holds `pkc_solve`, `pkc_ipopt`, `pkc_report` and
 `pkc_numerics_worker`; the first two run the worker from their own directory.
 
+## Probes: an experiment against the solver
+
+`tools/probe.py` runs C++ of your own against the solver, and beside it against a solver with some sources changed, without
+touching the tree:
+
+```sh
+python -m tools.probe start NAME [--change src/FILE.cpp]...
+python -m tools.probe run NAME [--test tests/FILE_test.cpp]... [--reach src/FILE.cpp:FIRST-LAST] [--seconds 30] [-- ARGUMENT...]
+```
+
+`start` makes `build/probes/NAME`, with a copy to edit of each source named; write `probe.cpp` there, a GoogleTest file or one
+with its own `main`. `run` brings the release build's solver up to date with the tree, compiles the probe (and the existing
+tests named with `--test`) with the test binary's flags, and runs it as `as-is` and, with copies, as `changed`. Each one's whole
+output goes to a file of its own there, and `changes.diff` holds what the copies change. `--reach` shows how often each of those
+lines, and each side of their conditions, ran in `as-is`. Headers can't be changed this way: the whole library is compiled
+with them. Delete the folder when done.
+
 ## Java movement compiler, only for table regeneration and replay/export
 
 From the repository root, build the standalone compiler adapters using current

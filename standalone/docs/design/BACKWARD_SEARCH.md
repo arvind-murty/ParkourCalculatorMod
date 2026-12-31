@@ -35,11 +35,11 @@ places get theirs.
   Only the box is worked out for each pair of rectangles, and each move is built once: a large floor has millions of pairs.
 - **A way up over an edge is one move per edge** (owner, 2026-12-29): a step, a slab boost, a blip and a blip up onto a higher top
   (`entered_by_edge`, `movement/transfer_variants`). The tick before, the player is outside the edge; the tick after, in the box
-  around the parts of the top within a tick's move of it. They meet its side between its two ends, as only that makes
-  Minecraft step: X moves before Z, so at an edge facing x it is the z before the tick that lies between them, at one facing z
-  the x after it. Edges that touch on one line are one, a gap or a wall parts them. What stands beside the edge is the
-  repair's to go round, like the parts of the top without floor. A level step and a step over go onto their top the same way,
-  and a corner's moves are one per corner.
+  around the parts of the top within a tick's move of it. They meet its side between its two ends, or would without a lower
+  block in front, whose side makes Minecraft step as well: X moves before Z, so at an edge facing x it is the z before the tick
+  that lies between them, at one facing z the x after it. Edges that touch on one line are one, a gap or a wall parts them. What
+  stands beside the edge is the repair's to go round, like the parts of the top without floor. A level step and a step over go
+  onto their top the same way, and a corner's moves are one per corner.
 - **A way off a face is one move per edge too** (owner, 2026-12-29): a walk-off, a level step and a step over
   (`ways_off_by_edge`). On the tick that takes them off, the player ends past the edge's line, in a free area along the edge
   and within a tick's move of it. The areas differ mostly farther off, so nearly every edge has one; where another part of
@@ -231,6 +231,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   closer is lost. A step that only works by meeting a solid this path misses, other than the one it steps onto, isn't offered. A
   hit that fits none of the rules gets the generator's ways, which can leave some out. So "always hits" is no proof, and one wrong
   verdict leaves out every list that begins the same way ([failing beginnings](#limits)).
+- **A step past the end of its top's edge.** The side of another block, sticking out farther along, can start a step that ends on
+  the top all the same. A move onto a top is held between the ends of the top's own edge, so this one is never listed.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
