@@ -283,6 +283,7 @@ Plan schedule(const Route& route) {
         plan.ladder_ticks = profile.ladder_ticks;
         plan.sneak = profile.sneak;
     }
+    plan.pressed_ticks = profile.pressed_ticks;
     CompiledContacts compiled = compile_contact_events(route);
     walls.insert(walls.end(), compiled.rows.begin(), compiled.rows.end());
     scene_contacts.insert(scene_contacts.end(), compiled.scene.begin(), compiled.scene.end());
@@ -310,6 +311,10 @@ std::vector<double> initial_guess(const Route& route, const Plan& plan, const Ca
     if (route.inputs.force45) {
         for (std::size_t t = 0; t < result.size(); ++t)
             if ((!prior || t >= prior->size()) && !plan.jump[t]) result[t] = result[t] + 45.;
+        if (plan.pressed_ticks)
+            for (const PressedTick& p : *plan.pressed_ticks)
+                if (const auto t = static_cast<std::size_t>(p.input); p.press == WeakerPress::no_sprint && (!prior || t >= prior->size()))
+                    result[t] += plan.jump[t] ? 135. : 90.;  // S+A
     }
     if (!parent)
         if (const auto& warm = route.warm_yaw)

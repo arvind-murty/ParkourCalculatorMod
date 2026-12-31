@@ -252,6 +252,7 @@ void describe(R& p, V& v, Plan*) {
     v.req("sceneContacts", p.scene_contacts);
     v.opt("ladderTicks", p.ladder_ticks);
     v.opt("sneak", p.sneak);
+    v.opt("pressedTicks", p.pressed_ticks);
     v.opt("verticalContacts", p.vertical_contacts);
     v.opt("vertical", p.vertical);
 }

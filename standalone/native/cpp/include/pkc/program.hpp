@@ -168,6 +168,16 @@ struct MovementUnit {
     std::optional<std::vector<MovementUnit>> effects;
 };
 
+// Keys that push less than the route's own on one tick on the ground. strafe_jump: jump and sprint with W+A, so the push is 45
+// degrees off the sprint's boost. no_sprint: S+A, which ends the sprint (letting go of the sprint key doesn't while W is held), so
+// an air tick right behind it is weaker too.
+enum class WeakerPress { strafe_jump, no_sprint };
+
+struct PressedTick {  // profile.pressedTicks
+    std::int64_t input = 0;
+    WeakerPress press = WeakerPress::strafe_jump;
+};
+
 struct Profile {
     std::int64_t duration = 0;
     std::vector<double> position, velocity;
@@ -175,6 +185,7 @@ struct Profile {
     std::vector<VerticalContact> contacts;
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
+    std::optional<std::vector<PressedTick>> pressed_ticks;  // by input; absent: every tick has the route's own keys
     std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
     // A move's units, checked against its inputs when it is appended. A program stores them only when it has ladders:

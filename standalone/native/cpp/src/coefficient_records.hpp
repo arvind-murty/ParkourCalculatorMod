@@ -30,6 +30,7 @@ void describe(R& r, V& v, CoefficientRequest*) {
     v.req("sharedMovement", r.shared_movement);
     v.req("contacts", r.contacts);
     v.opt("sneak", r.sneak);
+    v.opt("pressedTicks", r.pressed_ticks);
     v.req("previousHorizontalCollision", r.previous_horizontal_collision);
 }
 

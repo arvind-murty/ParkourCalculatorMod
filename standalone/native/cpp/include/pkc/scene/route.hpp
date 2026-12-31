@@ -128,6 +128,7 @@ struct Plan {
     std::vector<HorizontalContact> contacts;
     std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
+    std::optional<std::vector<PressedTick>> pressed_ticks;  // Profile::pressed_ticks
     std::optional<std::vector<VerticalContact>> vertical_contacts;
     std::optional<VerticalSetup> vertical;  // set once the schedule is checked
 };

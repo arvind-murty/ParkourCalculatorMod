@@ -518,6 +518,9 @@ Chains chain(const Profile& profile, std::int64_t through, const ChainAnchor* an
                 state.count(events->count);
                 state.append(events->key.bytes);
             }
+            if (profile.pressed_ticks)
+                for (const PressedTick& p : *profile.pressed_ticks)
+                    if (p.input + 1 == t) state.add(p.press);
             if (wanted.shared) advance(h.shared, t, state.bytes, o.parts[0]);
             if (wanted.physics) advance(h.physics, t, state.bytes, o.rows);
         }
@@ -581,6 +584,11 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     for (auto owner : tail.constraint_owners.value_or(std::vector<std::int64_t>(tail.position_constraints.size(), 0)))
         owners.push_back(owner ? cut + owner : 0);
     profile.constraint_owners = std::move(owners);
+    profile.pressed_ticks = old.pressed_ticks;
+    if (tail.pressed_ticks) {
+        if (!profile.pressed_ticks) profile.pressed_ticks.emplace();
+        for (const PressedTick& p : *tail.pressed_ticks) profile.pressed_ticks->push_back({cut + p.input, p.press});
+    }
 
     Program result;
     result.initial = program.initial;

@@ -1,6 +1,9 @@
 #include "pkc/coefficients.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -53,6 +56,7 @@ TEST(CoefficientCompilerTests, ContinuedSchedulesCompileAsTheWhole) {
         std::vector<bool> grounded, jump;
         std::vector<ContactState> contacts;
         std::int64_t start;  // the continued request's first tick
+        std::optional<std::vector<PressedTick>> pressed = {};
     };
     const std::int64_t cut = 4;
     const std::vector<bool> run(8, true), off = {true, true, true, true, true, false, false, false};
@@ -62,6 +66,8 @@ TEST(CoefficientCompilerTests, ContinuedSchedulesCompileAsTheWhole) {
         {"wall hit at the cut", run, none, {{4, 0}}, cut},
         {"jump on the cut", off, {false, false, false, false, true, false, false, false}, {{6, 0}}, cut},
         {"jump held across the cut", run, {false, false, true, true, true, false, false, false}, {}, 2},
+        {"weaker keys around the cut", off, {false, false, false, false, true, false, false, false}, {}, cut,
+         {{{3, WeakerPress::no_sprint}, {4, WeakerPress::no_sprint}}}},
     };
     const auto from = [](const auto& values, std::int64_t first) {
         return std::vector<typename std::decay_t<decltype(values)>::value_type>(values.begin() + first, values.end());
@@ -70,12 +76,15 @@ TEST(CoefficientCompilerTests, ContinuedSchedulesCompileAsTheWhole) {
         SCOPED_TRACE(c.name);
         // Sprinting coming in, so a sprint lost before the cut is the head's to carry.
         const CoefficientRequest request{c.grounded, c.jump, InputPolicy{.98, 0., true, true, true}, true, c.contacts,
-                                         {}, false};
+                                         {}, false, c.pressed};
         const Coefficients whole = compile_coefficients(request);
         // The head runs on without jumping or hitting anything past the cut.
         CoefficientRequest other = request;
         for (std::size_t t = cut; t < other.jump.size(); ++t) other.jump[t] = false;
         other.contacts.clear();
+        if (other.pressed_ticks)
+            other.pressed_ticks->erase(std::remove_if(other.pressed_ticks->begin(), other.pressed_ticks->end(), [&](const PressedTick& p) { return p.input >= cut; }),
+                                       other.pressed_ticks->end());
         for (const ContactState& contact : request.contacts)
             if (contact.state <= cut) other.contacts.push_back(contact);
         const CompiledMovement head = compile_coefficients(other).movement.value();
@@ -92,6 +101,41 @@ TEST(CoefficientCompilerTests, ContinuedSchedulesCompileAsTheWhole) {
         EXPECT_EQ(from(w.horizontal_collision, cut), from(t.horizontal_collision, skip));
         EXPECT_EQ(from(w.move_forward, cut), from(t.move_forward, skip));
     }
+}
+
+// Weaker keys on one tick on the ground: S+A pushes like W+A without the sprint, faced a quarter turn off it, and also takes the
+// sprint from an air tick right behind it, from nothing else. A strafe jump is the sprint's boost and a run tick's push 45 degrees
+// off it.
+TEST(CoefficientCompilerTests, WeakerKeysChangeTheirTickAndTheAirTickRightBehind) {
+    CoefficientRequest request;
+    request.grounded = {true, true, true, false, false}, request.jump = {false, false, true, false, false};
+    request.inputs = InputPolicy{.98, 0., true, true, true}, request.shared_movement = true;
+    const Coefficients plain = compile_coefficients(request);
+    const auto with = [&](std::int64_t input, WeakerPress press) {
+        CoefficientRequest pressed = request;
+        pressed.pressed_ticks = {{input, press}};
+        Coefficients out = compile_coefficients(pressed);
+        EXPECT_EQ(plain.friction, out.friction);
+        return out;
+    };
+    const double run = plain.magnitude[1], jump = plain.magnitude[2], air = plain.magnitude[3];
+
+    const Coefficients slow = with(1, WeakerPress::no_sprint);
+    EXPECT_FLOAT_EQ(run / 1.3, slow.magnitude[1]);
+    EXPECT_DOUBLE_EQ(plain.base[1] - M_PI / 2, slow.base[1]);
+    for (const std::size_t t : {0, 2, 3, 4}) EXPECT_EQ(plain.magnitude[t], slow.magnitude[t]) << t;
+
+    const Coefficients low = with(2, WeakerPress::no_sprint);
+    EXPECT_EQ(slow.magnitude[1], low.magnitude[2]);
+    EXPECT_FLOAT_EQ(air / 1.3, low.magnitude[3]);
+    for (const std::size_t t : {0, 1, 4}) EXPECT_EQ(plain.magnitude[t], low.magnitude[t]) << t;
+
+    const Coefficients strafed = with(2, WeakerPress::strafe_jump);
+    const double boost = 0.2f, aside = run * std::sqrt(.5);
+    EXPECT_NEAR(std::hypot(boost + aside, aside), strafed.magnitude[2], 1e-15);
+    EXPECT_NEAR(M_PI / 2 - std::atan2(aside, boost + aside), strafed.base[2], 1e-12);
+    EXPECT_LT(strafed.magnitude[2], jump);
+    for (const std::size_t t : {0, 1, 3, 4}) EXPECT_EQ(plain.magnitude[t], strafed.magnitude[t]) << t;
 }
 
 }  // namespace

@@ -19,8 +19,8 @@ struct ContactState {
 };
 
 // What the coefficient tables are looked up by: the plan's ground and jump schedule and the route's input policy. A
-// shared-movement request adds the scene contacts (each wall contact stops sprinting at its state), the sneak inputs
-// and whether the start is against a wall.
+// shared-movement request adds the scene contacts (each wall contact stops sprinting at its state), the sneak inputs,
+// the ticks with weaker keys and whether the start is against a wall.
 struct CoefficientRequest {
     std::vector<bool> grounded, jump;
     InputPolicy inputs;
@@ -28,6 +28,7 @@ struct CoefficientRequest {
     std::vector<ContactState> contacts;
     std::optional<std::vector<bool>> sneak;  // absent: no sneaking
     bool previous_horizontal_collision = false;
+    std::optional<std::vector<PressedTick>> pressed_ticks;  // only on the ground, and strafe jumps on jump ticks
 };
 
 // The coefficient request of a route's scheduled plan.
