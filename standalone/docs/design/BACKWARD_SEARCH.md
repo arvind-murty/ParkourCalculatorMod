@@ -307,6 +307,8 @@ Letting go of the sprint key doesn't end a sprint while W is held, so W goes. Th
   2,055 whole routes past their walls on B1 to B22+706 and 455 on the ladder+449 that a press on any tick helped (2026-12-30).
 - **Which presses stay:** those with which the moves aren't proven impossible any more. The list with each goes on in place of the one
   without, is judged, repaired and followed like any other, and may be asked again for another run of moves that fails.
+- **One press per run of moves that fails:** a run that needs two, neither enough alone, is lost. So short runs matter: without
+  `learn_full_strength` the whole route is one, and B1 to B22+706 takes 181 ticks instead of 180, whose route has two presses.
 - **A move with a press** (`MoveLister::with_press`) is the same move but for its keys (`Profile::pressed_ticks`), so the pushes of the
   list, the program, the final replay and the facings all come from one place. The first tick of a move is always on the ground,
   so S+A never weakens the next move.
