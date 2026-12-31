@@ -140,9 +140,14 @@ std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arriv
     return path_of(problem, answer);
 }
 
-std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin) {
-    for (const Arrival& arrival : arrivals(begin))
-        if (const std::optional<Path> path = solve(moves, arrival, begin.speed)) return ListEnd{path->positions.back(), path->leaves};
+std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths) {
+    for (const Arrival& arrival : arrivals(begin)) {
+        std::optional<Path> path = solve(moves, arrival, begin.speed);
+        std::optional<ListEnd> end;
+        if (path) end = {path->positions.back(), path->leaves};
+        if (paths) paths->push_back(std::move(path));
+        if (end) return end;
+    }
     return std::nullopt;
 }
 
@@ -175,9 +180,10 @@ std::optional<ListProgram> ListSolver::program(const std::vector<int>& moves, co
     const Rect& over = geometry.face(arrival.over).regions.front();
     const std::array<double, 2> at = arrival.front ? path.stood : path.positions.at(0), speed = arrival.front ? path.stepped : path.carried();
     const Scene own = scene_from(scene_, arrival.over, {std::clamp(at[0], over[0], over[2]), std::clamp(at[1], over[1], over[3])}, speed);
-    std::optional<Program> program = arrival.front ? append_choice(*arrival.program, *arrival.front) : std::optional<Program>(*arrival.program);
+    // Without keys: the search keeps lists by their moves, and a whole route it hands out is made anew.
+    std::optional<Program> program = arrival.front ? append_choice(*arrival.program, *arrival.front, false) : std::optional<Program>(*arrival.program);
     for (const int id : moves)
-        if (program) program = append_choice(*program, *all_.move(id).choice);
+        if (program) program = append_choice(*program, *all_.move(id).choice, false);
     if (!program) return std::nullopt;
     Preparation ready = gate_prepare(own, geometry, *program, false);
     Coefficients compiled = compile_coefficients(coefficient_request(ready.route, ready.plan));

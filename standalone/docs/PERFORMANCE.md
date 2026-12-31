@@ -5,6 +5,11 @@ are timed observations of recorded controls, not optimality certificates.
 
 ## Measuring
 
+**Record and compare instructions, never CPU or wall time.** The machine is shared, and seconds follow its load: the same
+solver on the same course took 49 to 62 CPU seconds in one afternoon, with instructions within 0.6%. Run the old and the new
+`pkc_solve` on the same input under `/usr/bin/time -l` and compare "instructions retired"; one run each is enough. The count is
+of one process: IPOPT runs in its own, so also compare the numbers of solves.
+
 Run a cold solve from `standalone/` into a fresh output directory:
 
 ```sh

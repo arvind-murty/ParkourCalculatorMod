@@ -455,7 +455,7 @@ struct Program {
     // The faces the corners of its kept rows turn onto, for every later repair (re-hits and turned-onto extensions).
     std::optional<std::vector<TurnedSide>> turned;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
-    // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
+    // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent, or left out).
     std::optional<std::int64_t> parent_ticks;
     std::optional<ChainAnchor> prefix_chain;
     std::vector<OwnPlace> own_places;  // of the moves since its decision (append_choice)
@@ -514,8 +514,9 @@ struct Unsupported : std::logic_error {
 constexpr std::int64_t kMaxMoveInputs = 200;
 
 // The program extended by `choice`, or nullopt when the choice does not compose.
-// Malformed input throws std::invalid_argument.
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice);
+// Malformed input throws std::invalid_argument. `keyed` false leaves out the prefix chain, most of an append's work: for a
+// program nobody asks for its key. Its keys are the same all the same, hashed from tick 0.
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, bool keyed = true);
 
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);

@@ -250,6 +250,17 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
                 const std::optional<Program> child = append_choice(parent, choice);
                 // A child resumes its parent's chains; every key is the same folded from scratch (key_disagreements).
                 if (child) all.push_back(*child);
+                // Without keys it is the same program but for its prefix chain, and folding that from scratch gives the same.
+                const std::optional<Program> unkeyed = append_choice(parent, choice, false);
+                ASSERT_EQ(child.has_value(), unkeyed.has_value());
+                if (child) {
+                    EXPECT_FALSE(unkeyed->prefix_chain);
+                    EXPECT_EQ(program_key(*child), program_key(*unkeyed));
+                    EXPECT_EQ(program_physics_key(*child), program_physics_key(*unkeyed));
+                    Program bare = *child;
+                    bare.prefix_chain.reset();
+                    EXPECT_TRUE(json_eq(to_value(bare), to_value(*unkeyed)));
+                }
                 if (parent.last_tick) {
                     // The rebuild path traces and copies the whole program from scratch.
                     EXPECT_TRUE(json_eq(program_or_null(child), program_or_null(append_choice_rebuilt(parent, choice))));
