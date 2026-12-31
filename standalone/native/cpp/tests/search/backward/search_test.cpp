@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -323,32 +324,50 @@ TEST(BackwardSearchTests, NoListIsJudgedAgainThatStaysOrWithoutANewWayToBeginIt)
     EXPECT_EQ(search(detour()).route.value().ticks, result.route.value().ticks);
 }
 
-TEST(BackwardSearchTests, WhatIsKnownToFailFailsHoweverThePlayerArrives) {
-    // With a greater limit a place gains a way to arrive, and a beginning that always hit from the others gets past its wall from
-    // that one. An answer from before would rule out every list that begins with it.
-    const test::RandomCourse random = test::random_course(100010);
-    const Scene scene = random.scene();
-    const FailingRuns* failing = nullptr;
-    std::optional<FailingRuns> last;  // as the search left them
-    int limits = 0;
+TEST(BackwardSearchTests, WhatAlwaysHitIsAskedAgainOnceThePlayerArrivesFaster) {
+    // From a standstill the jumps onto `middle` and right on to `next` always hit the first post. A greater limit leaves time to
+    // run up, and then they get round it, as the route does. The second post makes the jump right after them hit then too, so the
+    // search asks again which beginning does. An answer from before would rule out every list with these jumps.
+    const Scene scene = course({{"start", {-1, 0, -1, 1, 1, 1}},
+                                {"middle", {3, 0, -1, 4.5, 1, 1}},
+                                {"post", {5, 0, -1.65, 5.25, 5, 1.65}},
+                                {"next", {7.5, 0, -2, 8.5, 1, 2}},
+                                {"second", {10, 0, -2.2, 10.25, 5, 2.2}},
+                                {"goal", {11.5, 0, -2, 12.5, 1, 2}}});
+    std::vector<double> speeds;  // the fastest arrival on `start`, by limit
+    std::set<std::pair<std::size_t, std::vector<int>>> hits;
     BackwardEvents events;
-    events.set_up = [&](const EarliestTicks&, const FailingRuns& known) { ++limits, failing = &known; };
-    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>&, const std::string&, const RepairedList*) { last.emplace(*failing); };
-    const BackwardResult result = search_backward(scene, random.faces(scene), test::eager_search(), services(), events);
+    events.set_up = [&](const EarliestTicks&, const FailingRuns& failing) {
+        speeds.push_back(failing.fastest(0));
+        if (speeds.size() > 10) throw std::runtime_error("the route is lost: the limit rises for ever");
+    };
+    events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
+        if (verdict == "hits") hits.insert({speeds.size(), moves});
+    };
+    const BackwardResult result = search(scene, {}, events);
     ASSERT_TRUE(result.route);
-    EXPECT_GT(limits, 1);
+    ASSERT_EQ(0, result.moves.start);
+
+    const std::vector<int>& route = result.route->moves;
+    const auto onto = [&](const char* face) {
+        return std::find_if(route.begin(), route.end(), [&](int id) { return result.moves.move(id).from != result.moves.move(id).to && result.moves.move(id).to == test::face_place(result.moves, face); });
+    };
+    const auto first = onto("middle");
+    ASSERT_EQ(first + 1, onto("next"));  // the route has the two jumps in a row
+    const std::vector<int> jumps(first, first + 2);
     ListSolver solver(scene, result.moves);
-    int hits = 0;
-    for (const std::vector<int>& run : last.value().runs()) {
-        const int place = result.moves.move(run.front()).from;
-        ListRepair list;
-        list.moves = run, list.unfinished = true;
-        list.begin = {place, last->fastest(place)};
-        if (!solver.possible(run, list.begin)) continue;
-        ++hits;
-        EXPECT_EQ(Verdict::hits, repair_list(scene, result.moves, solver, list, [] {}).verdict) << in_words(result.moves, run);
-    }
-    EXPECT_GT(hits, 0);
+    const auto verdict = [&](double speed) {
+        ListRepair list{jumps, {result.moves.start, speed}};
+        list.unfinished = true;
+        return repair_list(scene, result.moves, solver, list, [] {}).verdict;
+    };
+    EXPECT_EQ(Verdict::hits, verdict(speeds.front()));
+    EXPECT_EQ(Verdict::clear, verdict(speeds.back()));
+
+    std::set<std::size_t> asked;  // the limits at which a list that begins with them hit
+    for (const auto& [limit, moves] : hits)
+        if (moves.size() > 2 && std::equal(jumps.begin(), jumps.end(), moves.begin())) asked.insert(limit);
+    EXPECT_GT(asked.size(), 1u);
 }
 
 TEST(BackwardSearchTests, NoMovesAreListedWhereNoRouteGoes) {
