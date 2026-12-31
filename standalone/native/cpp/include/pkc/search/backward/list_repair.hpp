@@ -39,6 +39,9 @@ struct ListRepair {
     int tries = 5000;
     bool unfinished = false;  // moves come in front of the list, and may settle a wall hit in its first jump
     FullStrength at_full_strength;  // set: a clear path counts only when it is also clear at full strength
+    // Set: every path is one at full strength, by this proof. So `hits` says that no way past the walls has one. Where the proof is
+    // undecided any path goes on.
+    PushProof proof;
     // RepairedList::way of the list without its first move. The repair begins with it, and again without it when that gives
     // no clear path within `way_tries` solves per arrival: the new move may need another way round.
     std::vector<ConstraintRow> way;

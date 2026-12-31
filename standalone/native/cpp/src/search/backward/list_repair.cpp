@@ -101,7 +101,7 @@ class ArrivalRepair {
 public:
     ArrivalRepair(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list, const Arrival& arrival,
                   const std::function<void()>& check, int& tries, RepairedList& out)
-        : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), solver_(solver), list_(list),
+        : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), all_(all), solver_(solver), list_(list),
           arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {
         std::int64_t state = arrival.lead();
         for (const int id : list.moves) {
@@ -373,8 +373,15 @@ private:
         --tries_;
         const std::vector<ConstraintRow> rows(branch.constraints.begin() + static_cast<std::ptrdiff_t>(own_rows_), branch.constraints.end());
         SolveResult out;
+        FullPath full{FullStrengthVerdict::undecided, std::nullopt};
+        if (list_.proof) {
+            full = list_at_full_strength(list_problem(all_, list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead())), arrival_, list_.proof);
+            if (full.verdict == FullStrengthVerdict::impossible) return out;
+        }
         // Without rows it is the first path's own problem.
-        std::optional<Path> path = rows.empty() ? *first_ : solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
+        std::optional<Path> path = full.path          ? std::move(full.path)
+                                   : rows.empty()     ? *first_
+                                                      : solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
         // A clear path at full strength is the answer, for the loop to check and go on repairing like any other.
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
         if (!path) return out;
@@ -425,6 +432,7 @@ private:
 
     const SceneGeometry& geometry_;
     const CollisionScene& collision_;
+    const PlaceMoves& all_;
     ListSolver& solver_;
     const ListRepair& list_;
     const Arrival& arrival_;

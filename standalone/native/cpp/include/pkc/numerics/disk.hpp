@@ -176,7 +176,8 @@ struct DiskDeficits {
     std::vector<double> values;
     std::optional<std::int64_t> tick;
 };
-DiskDeficits disk_deficits(const Model& model, const Controls& controls);
+DiskDeficits disk_deficits(const std::vector<double>& magnitude, const Controls& controls);
+inline DiskDeficits disk_deficits(const Model& model, const Controls& controls) { return disk_deficits(model.magnitude, controls); }
 
 std::vector<double> ipopt_seed(const std::vector<double>& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).

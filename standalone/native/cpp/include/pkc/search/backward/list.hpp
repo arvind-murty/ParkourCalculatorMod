@@ -4,11 +4,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
 #include "pkc/coefficients.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/numerics/full_strength_proof.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/numerics/tick_solver.hpp"
 #include "pkc/program.hpp"
@@ -52,6 +54,16 @@ struct Path {
     std::array<double, 2> leaves{};            // its speed at the last state
     std::array<double, 2> carried() const { return {stepped[0] * keeps, stepped[1] * keeps}; }
 };
+
+// Whether ticks can be done with every push at full strength (prove_full_strength): their problem, and each tick's full push, 0
+// where any will do.
+using PushProof = std::function<FullStrengthPushes(const TickProblem& ticks, const std::vector<double>& full)>;
+// The list at full strength, whatever it hits. The tick in front of it may be any the arrival allows.
+struct FullPath {
+    FullStrengthVerdict verdict;
+    std::optional<Path> path;  // when possible
+};
+FullPath list_at_full_strength(const ListProblem& problem, const Arrival& arrival, const PushProof& proof);
 
 // Where a solved list ends and how fast. `hits`: whether its last tick and the one before it end in a planned wall hit, which
 // leaves the next pushes weaker.

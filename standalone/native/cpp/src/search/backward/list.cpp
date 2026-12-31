@@ -191,20 +191,26 @@ void stand_on_the_walls(Route& route, Plan& plan, const PlaceMoves& all, const s
     }
 }
 
-TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
-    const TickProblem& p = problem.ticks;
+namespace {
+
+// The two made-up ticks of an arrival at one place and one speed.
+std::array<std::array<double, 2>, 2> made_up(const ListProblem& problem, const Arrival& arrival) {
     const Rect &stood = arrival.stood, &begin = arrival.begin;
-    if (!one_place(arrival)) return solve_ticks(p);
-    TickAnswer none;
-    none.verdict = TickVerdict::infeasible;
-    const std::array<double, 2> to{stood[0] - problem.origin[0], stood[1] - problem.origin[1]}, moved{begin[0] - stood[0], begin[1] - stood[1]};
-    if (std::hypot(moved[0], moved[1]) > p.radius[1]) return none;  // faster than allowed
+    return {{{stood[0] - problem.origin[0], stood[1] - problem.origin[1]}, {begin[0] - stood[0], begin[1] - stood[1]}}};
+}
+
+// The problem behind them, from that place at that speed; none: the list can't begin so.
+std::optional<TickProblem> from_one_place(const ListProblem& problem, const Arrival& arrival) {
+    const TickProblem& p = problem.ticks;
+    const Rect& begin = arrival.begin;
+    const std::array<double, 2> moved = made_up(problem, arrival)[1];
+    if (std::hypot(moved[0], moved[1]) > p.radius[1]) return std::nullopt;  // faster than allowed
     TickProblem q;
     q.radius.assign(p.radius.begin() + kMadeUp, p.radius.end());
     q.friction.assign(p.friction.begin() + kMadeUp, p.friction.end());
     for (std::size_t a = 0; a < 2; ++a) {
         for (const std::size_t s : {std::size_t{1}, std::size_t{2}})
-            if (p.low[a][s] > p.high[a][s]) return none;  // the list's own limits leave the start out
+            if (p.low[a][s] > p.high[a][s]) return std::nullopt;  // the list's own limits leave the start out
         const double at = begin[a] - problem.origin[a];
         q.velocity[a] = moved[a] * p.friction[1];
         for (std::size_t s = kMadeUp; s < p.low[a].size(); ++s) {
@@ -220,9 +226,44 @@ TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
     const auto pulls = [](const std::array<double, 2>& v) { return v[0] != 0. || v[1] != 0.; };
     if (p.pull.size() > kMadeUp && std::any_of(p.pull.begin() + kMadeUp, p.pull.end(), pulls))
         q.pull.assign(p.pull.begin() + kMadeUp, p.pull.end());
-    TickAnswer out = solve_ticks(q);
-    if (out.verdict == TickVerdict::feasible) out.pushes.insert(out.pushes.begin(), {to, moved});
+    return q;
+}
+
+// Whether some state's limits leave no room at all, which the tick solver isn't asked about.
+bool no_room(const TickProblem& p) {
+    for (std::size_t a = 0; a < 2; ++a)
+        for (std::size_t s = 0; s < p.low[a].size(); ++s)
+            if (p.low[a][s] > p.high[a][s]) return true;
+    return false;
+}
+
+}  // namespace
+
+TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
+    if (!one_place(arrival)) return solve_ticks(problem.ticks);
+    const std::optional<TickProblem> behind = from_one_place(problem, arrival);
+    TickAnswer out;
+    out.verdict = TickVerdict::infeasible;
+    if (behind) out = solve_ticks(*behind);
+    const auto front = made_up(problem, arrival);
+    if (out.verdict == TickVerdict::feasible) out.pushes.insert(out.pushes.begin(), front.begin(), front.end());
     return out;
+}
+
+FullPath list_at_full_strength(const ListProblem& problem, const Arrival& arrival, const PushProof& proof) {
+    if (no_room(problem.ticks)) return {FullStrengthVerdict::impossible, std::nullopt};
+    const std::optional<TickProblem> behind = one_place(arrival) ? from_one_place(problem, arrival) : problem.ticks;
+    if (!behind) return {FullStrengthVerdict::impossible, std::nullopt};
+    std::vector<double> full;
+    for (const double radius : behind->radius) full.push_back(radius - kDiskAllowance);
+    if (!one_place(arrival)) std::fill_n(full.begin(), kMadeUp, 0.);  // the arrival's boxes and speed say what these may be
+    FullStrengthPushes found = proof(*behind, full);
+    if (found.verdict != FullStrengthVerdict::possible) return {found.verdict, std::nullopt};
+    const auto front = made_up(problem, arrival);
+    if (one_place(arrival)) found.pushes.insert(found.pushes.begin(), front.begin(), front.end());
+    TickAnswer answer;
+    answer.pushes = std::move(found.pushes);
+    return {found.verdict, path_of(problem, answer)};
 }
 
 const std::vector<Arrival>& ListSolver::arrivals(const Begin& begin) const {
@@ -231,10 +272,7 @@ const std::vector<Arrival>& ListSolver::arrivals(const Begin& begin) const {
 
 std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more) {
     const ListProblem problem = list_problem(all_, moves, arrival, speed, more);
-    const TickProblem& p = problem.ticks;
-    for (std::size_t a = 0; a < 2; ++a)
-        for (std::size_t s = 0; s < p.low[a].size(); ++s)
-            if (p.low[a][s] > p.high[a][s]) return std::nullopt;
+    if (no_room(problem.ticks)) return std::nullopt;
     ++solves_;
     const TickAnswer answer = solve_list(problem, arrival);
     if (answer.verdict != TickVerdict::feasible) return std::nullopt;

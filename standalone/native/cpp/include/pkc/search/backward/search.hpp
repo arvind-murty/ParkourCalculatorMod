@@ -32,6 +32,7 @@ struct BackwardOptions {
     bool solve_to_faces = true;     // on the way, to learn how late a player can be there
     std::int64_t before_faces = 500;  // lists judged before that
     bool wall_hits = false;         // planned wall hits (WallHits), where a list fails without one
+    bool learn_full_strength = true;  // which of a route's moves are impossible at full strength, for the routes that share them
 };
 
 struct BackwardServices {
@@ -41,6 +42,8 @@ struct BackwardServices {
     // solve a list's repair asks for, or a whole route's at full strength.
     std::function<void()> check, before_solve;
     std::function<bool(const Program&)> allowed;  // whether the case allows a whole route (within_caps); empty: every one
+    // The same as `full_strength` of some of a route's moves, by the proof alone; empty: nothing is learned from a route that can't.
+    PushProof pushes;
 };
 
 // A whole route solved at full strength.
@@ -66,6 +69,7 @@ struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
     // Whole routes. Impossible: every way past the walls was, at full strength.
     std::int64_t routes_that_hit = 0, routes_impossible = 0, routes_not_allowed = 0;
+    std::int64_t runs_at_full_strength = 0;  // learned from those impossible: moves in a row that are from anywhere
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };

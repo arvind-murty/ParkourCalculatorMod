@@ -381,12 +381,11 @@ Controls controls_of(const std::vector<std::array<double, 2>>& points) {
     return out;
 }
 
-DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
-    const std::vector<double>& magnitudes = model.magnitude;
+DiskDeficits disk_deficits(const std::vector<double>& magnitude, const Controls& controls) {
     DiskDeficits out;
-    const std::size_t count = std::min(magnitudes.size(), controls.size());
+    const std::size_t count = std::min(magnitude.size(), controls.size());
     for (std::size_t t = 0; t < count; ++t) {
-        const double m = magnitudes[t];
+        const double m = magnitude[t];
         double value = 0.;
         if (m > 0) {
             const double gap = m - std::hypot(controls[t][0], controls[t][1]);
