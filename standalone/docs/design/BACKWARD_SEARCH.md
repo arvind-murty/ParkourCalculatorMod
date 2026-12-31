@@ -277,10 +277,15 @@ each block whose underside is that low (`WallHits::Asking::under_a_ceiling`), un
 - **It begins behind the wall's plane:** then the tick has to be so fast that it would go that far past the wall (`Hit::past`, which the
   contact takes along to every solver).
 
-Three kinds are left out. Two low ceilings at different heights, one over the start and one farther along the way, can together stop
-the player at a wall with a gap where neither does alone. In an inner corner both walls can stop the player in one tick, which takes
-two hits ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). And where the lifted player gets past the wall but less
-far on the other axis, the game keeps the plain move.
+Three kinds are left out:
+
+- **An inner corner:** both walls can stop the player in one tick, which takes two hits
+  ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+- **A step that loses more sideways:** lifted, the player gets past the wall, but a taller wall or a ceiling's side then stops them on
+  the other axis. They get less far in all, so the game keeps the plain move and the wall does stop them.
+- **Two low ceilings, one of them in front of the wall:** the lower one holds the first lift down, so it meets the wall, and the second
+  lift runs into the other's side before it comes to the wall. Neither ceiling does that alone. Where that side is level with the wall
+  the two are one wall, and the hit is planned.
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 
