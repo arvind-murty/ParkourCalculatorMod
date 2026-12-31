@@ -12,7 +12,9 @@
 #include <variant>
 
 #include "../../constraints/variant_state.hpp"
+#include "../../scene/records.hpp"
 #include "../../schema.hpp"
+#include "../result_records.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -173,11 +175,15 @@ public:
         }
         if (result.status == NumericalStatus::error) fail("the repair of a list failed: " + result.error.value_or("?"));
         // A check that failed for another reason than a hit says nothing about the list.
-        const bool failed = result.contact_attempts &&
-                            std::any_of(result.contact_attempts->begin(), result.contact_attempts->end(), [](const ContactAttempt& a) {
-                                return a.reason && !std::holds_alternative<RepairCheckReason>(*a.reason);
-                            });
-        if (tries_ <= 0 || failed) out_.verdict = Verdict::undecided;
+        if (tries_ <= 0) out_.verdict = Verdict::undecided, out_.undecided_by = "out_of_tries", out_.undecided_at.reset();
+        if (!result.contact_attempts || !out_.undecided_by.empty()) return;
+        for (const ContactAttempt& a : *result.contact_attempts) {
+            if (!a.reason || std::holds_alternative<RepairCheckReason>(*a.reason)) continue;
+            out_.verdict = Verdict::undecided;
+            out_.undecided_by = std::visit([](auto reason) { return std::string(codec::enum_name(reason)); }, *a.reason);
+            if (a.geometry_check && a.geometry_check->tick) out_.undecided_at = *a.geometry_check->tick - arrival_.lead();
+            return;
+        }
     }
 
 private:
@@ -475,7 +481,7 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         }
         if (!start.path) return false;
         if (!start.program) {
-            out.verdict = Verdict::undecided;
+            out.verdict = Verdict::undecided, out.undecided_by = "moves_dont_compose", out.undecided_at.reset();
             return true;
         }
         ArrivalRepair(scene, all, solver, list, arrival, check, tries, out).run(*start.program, *start.path, way);
@@ -491,6 +497,7 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
             int tries = list.way_tries;
             if (settles(*arrival, list.way, tries)) return out;
             out.verdict = Verdict::hits;  // not clear this way says nothing about the list
+            out.undecided_by.clear(), out.undecided_at.reset();
         }
     int tries = list.tries;
     for (const Arrival* arrival : arrivals) {
@@ -498,7 +505,14 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         out.tries = list.tries - tries;
         if (settled || tries <= 0) break;
     }
+    if (out.verdict != Verdict::undecided) out.undecided_by.clear(), out.undecided_at.reset();
     return out;
+}
+
+void count_undecided(UndecidedByReason& all, const std::vector<int>& moves, const RepairedList& repaired) {
+    if (repaired.verdict != Verdict::undecided) return;
+    UndecidedRepairs& of = all[repaired.undecided_by];
+    if (!of.repairs++) of.moves = moves, of.tick = repaired.undecided_at;
 }
 
 }  // namespace pkc::backward

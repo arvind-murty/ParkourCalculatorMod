@@ -532,6 +532,13 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
                 clips.push_back({c.face->name, static_cast<std::int64_t>(rectangle), c.axis,
                                  c.requested > 0 ? 1 : -1, c.at});
             }
+            // Up from a floor the player was to have left, over the planned wall: that floor is what is in the way.
+            if (hit.stepped && clips.empty() && !expected_ground[t + 1])
+                if (const auto floor = last.find(1); floor != last.end() && diagnostics[floor->second].requested < 0) {
+                    const Clip& c = diagnostics[floor->second];
+                    const std::size_t rectangle = cover_rectangle(*c.face, c.at[kTangentAxes[1][0]], c.at[kTangentAxes[1][1]]);
+                    clips.push_back({c.face->name, static_cast<std::int64_t>(rectangle), 1, -1, c.at});
+                }
             out.position_error = error;
             out.contact_mismatch = mismatch;
             out.occupancy_mismatch = occupancy;

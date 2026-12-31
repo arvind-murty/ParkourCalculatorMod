@@ -11,7 +11,10 @@ ENDINGS = dict(first_feasible='it found a route that works',
                numerical_call_limit='out of solver calls',
                cancelled='it was cancelled')
 OPEN_REASONS = dict(not_proven='a way past every wall, but no answer at full strength',
-                    undecided='its repair ran out of tries')
+                    undecided='its repair ended without an answer')
+UNDECIDED = dict(out_of_tries='out of tries', moves_dont_compose="its moves don't make one program",
+                 unplanned_step='the game steps up where no step is planned', scene_collision='the replay goes elsewhere without a face in the way',
+                 scene_query='the replay failed')
 
 
 def place_text(place):
@@ -116,6 +119,10 @@ def render(report):
         ['Face', 'Clear', 'Impossible', 'Always hit', 'Undecided (kept)'],
         [[face_text(f['face'])]+[f[c] for c in columns] for f in search['byFace']]
         +[['**All**']+[sum(f[c] for f in search['byFace']) for c in columns]])
+    if undecided := search.get('undecidedRepairs'):
+        lines += ['Repairs without an answer, whose moves are kept:', '']+table(
+            ['Why', 'Repairs', 'The first one\'s moves', 'Its tick'],
+            [[UNDECIDED.get(u['why'], u['why']), u['repairs'], u['firstMoves'], '' if u['firstTick'] is None else u['firstTick']] for u in undecided])
     names = block_names((result.get('task') or {}).get('scene'))
     if names:
         lines += ['## Blocks', '', 'Collision boxes in world coordinates, exact.', '']+table(

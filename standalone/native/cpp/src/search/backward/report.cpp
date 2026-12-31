@@ -70,6 +70,12 @@ Value to_value(const BackwardResult& result) {
         open.push_back(object({{"ticks", integer_value(route.ticks)},
                                {"reason", text(route.undecided ? "undecided" : "not_proven")},
                                {"moves", text(in_words(all, route.moves, route.moves.size()))}}));
+    Array undecided;
+    for (const auto& [why, of] : result.undecided)
+        undecided.push_back(object({{"why", text(why)},
+                                    {"repairs", integer_value(of.repairs)},
+                                    {"firstMoves", text(in_words(all, of.moves, of.moves.size()))},
+                                    {"firstTick", of.tick ? integer_value(*of.tick) : kNull}}));
     const auto n = [](std::int64_t count) { return integer_value(count); };
     return object({{"totalTicks", n(result.total)},
                    {"anchors", array(std::move(anchors))},
@@ -88,6 +94,7 @@ Value to_value(const BackwardResult& result) {
                                            {"hit", n(c.routes_that_hit)},
                                            {"notAllowed", n(c.routes_not_allowed)}})},
                    {"byFace", by_face(result)},
+                   {"undecidedRepairs", array(std::move(undecided))},
                    {"solves", n(c.solves)},
                    {"sceneChecks", n(c.checks)},
                    {"seconds", object({{"setup", real(result.setup_seconds)},

@@ -15,6 +15,7 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/backward/list.hpp"
+#include "pkc/search/backward/list_repair.hpp"
 #include "pkc/search/backward/moves.hpp"
 
 namespace pkc::backward {
@@ -36,7 +37,7 @@ public:
 
     // Every wall the move's tick can end on: at the height the tick ends at, wall parts in one plane that touch being one. From the
     // ground and on a landing tick the player goes up over what is no more than 0.6 above where the tick starts, or under what begins
-    // higher, so there the wall has to stand at that height and where the tick starts too. On a tick that steps, at that height.
+    // higher, so there the wall has to stand all the way from where the tick starts to that height. On a tick that steps, at that height.
     std::vector<PlaceMove::Hit> on_tick(const PlaceMove& move, std::int64_t tick);
 
     // Each hit that alone makes the run work, a run that is impossible or always hits something from every way to arrive on its first
@@ -56,7 +57,8 @@ public:
 
     struct Counts {
         std::int64_t runs = 0, rescued = 0;                   // asked, and those a hit makes work
-        std::int64_t solves = 0, repairs = 0, undecided = 0;  // of lists with a hit; repairs without an answer
+        std::int64_t solves = 0, repairs = 0;                 // of lists with a hit
+        UndecidedByReason undecided;                          // of those repairs
         double seconds = 0, repair_seconds = 0;               // all, and of it the repairs
         std::int64_t raised = 0;                              // places reached faster with a hit, at each limit
         double raise_seconds = 0;

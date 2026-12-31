@@ -23,6 +23,8 @@ def report(termination='first_feasible', route=True, open_routes=(), total=6):
                             lists=dict(tried=7, impossible=2, hits=3, undecided=1),
                             wholeRoutes=dict(work=int(route), open=len(open_routes), impossible=4, hit=2, notAllowed=0), solves=30, sceneChecks=20,
                             byFace=[dict(face='b1', clear=1, impossible=2, hits=0, undecided=1), dict(face='b2', clear=0, impossible=0, hits=3, undecided=0)],
+                            undecidedRepairs=[dict(why='out_of_tries', repairs=2, firstMoves='jump>b2', firstTick=None),
+                                              dict(why='unplanned_step', repairs=3, firstMoves='run 1, jump+hit>b2', firstTick=1)],
                             seconds=dict(setup=.5, repair=1., fullStrength=.25))))
 
 
@@ -40,6 +42,8 @@ class BackwardReportTests(unittest.TestCase):
         self.assertIn('| the missing floor of B2 | t6 |', page)
         self.assertIn('| Whole routes tried | 7: 1 worked, 0 not settled, 4 impossible at full strength, 2 always hit |', page)
         self.assertIn('| B2 | 0 | 0 | 3 | 0 |\n| **All** | 1 | 2 | 3 | 1 |', page)
+        self.assertIn('| out of tries | 2 | jump>b2 |  |', page)
+        self.assertIn('| the game steps up where no step is planned | 3 | run 1, jump+hit>b2 | 1 |', page)
         self.assertIn('| B1 | [0, 1] | [0, 1] | [0, 1] |', page)
         self.assertNotIn('not settled\n', page)
 

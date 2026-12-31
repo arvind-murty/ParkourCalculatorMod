@@ -165,6 +165,60 @@ TEST(BackwardWallHitTests, NoWallOverheadThatThePlayerSlipsUnder) {
     EXPECT_TRUE(meets(1));
 }
 
+// A jump beside a wall whose upper block begins at `under`, over a lower one .2 above the floor: the player's box fits between them
+// when that is more than 1.8.
+Scene beside_a_parted_wall(double under) {
+    return course({{"start", {-3, 0, -2, 1, 1, 2}}, {"low", {-3, 1, 2, 1, 1.2, 3}}, {"high", {-3, under, 2, 1, under + 2, 3}}, {"goal", {3, 0, -2, 5, 1, 2}}});
+}
+
+TEST(BackwardWallHitTests, NoWallWithAGapThatThePlayerStepsInto) {
+    // It stands where the jump tick starts, where it ends and .6 above its start. But the game lifts the player into the gap.
+    Course gap(beside_a_parted_wall(3.1)), whole(beside_a_parted_wall(2.9));
+    const auto jump = [](const Course& c) { return c.named("start", "goal", "jump").front(); };
+    const auto on_the_wall = [&](Course& c, std::int64_t tick) -> std::optional<PlaceMove::Hit> {
+        for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(jump(c)), tick))
+            if (h.axis == 1 && std::abs(h.plane - 1.7) < 1e-6) return h;
+        return std::nullopt;
+    };
+    EXPECT_FALSE(on_the_wall(gap, 0));
+    EXPECT_TRUE(on_the_wall(gap, 1));  // in the air nothing lifts them
+    ASSERT_TRUE(on_the_wall(whole, 0));
+
+    // The replay says the same of the jump tick's hit, put in anyway.
+    const auto repaired = [&](Course& c, PlaceMove::Hit hit) {
+        hit.tick = 0;
+        ListRepair wanted;
+        wanted.moves = {c.lister.with_hit(jump(c), hit)}, wanted.begin = {c.all.start, kFastest};
+        return repair_list(c.scene, c.all, c.solver, wanted, nothing);
+    };
+    EXPECT_EQ(Verdict::clear, repaired(whole, *on_the_wall(whole, 0)).verdict);
+    const RepairedList stepped = repaired(gap, *on_the_wall(gap, 1));
+    EXPECT_EQ(Verdict::undecided, stepped.verdict);
+    EXPECT_EQ("unplanned_step", stepped.undecided_by);
+    EXPECT_EQ(std::optional<std::int64_t>(0), stepped.undecided_at);
+}
+
+TEST(BackwardWallHitTests, AHitBelowAFloorIsPastTheEndOfIt) {
+    // Round the corner of a wall half a block higher than the start, by a corner jump cancel, and down against the wall's Z+ side on
+    // the tick behind. Over the start's floor still, the player would step up onto the wall on that tick instead: it has to end by
+    // then, X- of its edge.
+    const auto repaired = [](double begins) {
+        Course c(course({{"start", {begins, 0, 0, 3, 1, 3}}, {"wall", {0, -2, -8, 1, 1.5, 0}}, {"goal", {-3, -3, -1, 0, -1.5, 3}}}, {2., 2.}));
+        const int cancel = c.named("start", "goal", "corner jump cancel").front();
+        for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(cancel), 1)) {
+            if (h.axis != 1 || std::abs(h.plane - .3) > 1e-6) continue;
+            ListRepair wanted;
+            wanted.moves = {c.lister.with_hit(cancel, h)}, wanted.begin = {c.all.start, kFastest};
+            return repair_list(c.scene, c.all, c.solver, wanted, nothing);
+        }
+        throw std::out_of_range("no hit on that side");
+    };
+    EXPECT_EQ(Verdict::hits, repaired(.875).verdict);  // from X+ of the wall that is farther than any tick goes
+    const RepairedList past = repaired(1.2);
+    ASSERT_EQ(Verdict::clear, past.verdict) << past.undecided_by;
+    EXPECT_LT(past.path->positions.at(1)[0], .9);
+}
+
 TEST(BackwardWallHitTests, PartsThatTouchAreOneWallAndAGapPartsThem) {
     Course c(course({{"start", {-3, 0, -2, 1, 1, 2}}, {"a", {-3, 1, 2, -2, 4, 3}}, {"b", {-2, 1, 2, -1, 3, 3}}, {"c", {0, 1, 2, 1, 4, 3}}, {"goal", {3, 0, -2, 5, 1, 2}}}));
     std::vector<std::array<double, 2>> along;

@@ -4,8 +4,10 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -27,7 +29,20 @@ struct RepairedList {
     std::int64_t waited = 0;  // wall hits in the first jump left to the move in front of it
     int tries = 0;            // solves, of ListRepair::tries
     std::set<std::int64_t> short_ticks;  // with ListRepair::proof: the list's ticks that were short on some way (FullPath::short_ticks)
+    // Why it is undecided: out_of_tries, moves_dont_compose, or the SceneCheckReason of the check that failed, on that tick of the
+    // list (-1: the one in front). Empty when it isn't.
+    std::string undecided_by;
+    std::optional<std::int64_t> undecided_at;
 };
+
+// The repairs that ended undecided, by why, for the report.
+struct UndecidedRepairs {
+    std::int64_t repairs = 0;
+    std::vector<int> moves;            // the first one's
+    std::optional<std::int64_t> tick;  // its RepairedList::undecided_at
+};
+using UndecidedByReason = std::map<std::string, UndecidedRepairs>;
+void count_undecided(UndecidedByReason& all, const std::vector<int>& moves, const RepairedList& repaired);
 
 // A clear path solved at full strength within the rows its repair ended with, by the program's states; none when that fails.
 using FullStrength = std::function<std::optional<Path>(const Path& relaxed, const std::vector<ConstraintRow>& rows)>;

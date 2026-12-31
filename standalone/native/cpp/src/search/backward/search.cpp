@@ -59,6 +59,12 @@ public:
         out_.by_place.resize(all_.places.size());
         for (const auto& [state, to] : faces_) out_.faces.push_back(to.face);
         out_.wall_hits = wall_hits_.counts();
+        for (const UndecidedByReason* of : {&tried_.undecided, &undecided_, &out_.wall_hits.undecided})
+            for (const auto& [why, some] : *of) {
+                const std::int64_t before = out_.undecided[why].repairs;
+                if (!before) out_.undecided[why] = some;
+                else out_.undecided[why].repairs += some.repairs;
+            }
         out_.moves = lister_.take();
         return std::move(out_);
     }
@@ -670,6 +676,7 @@ private:
         wanted.proof = services_.pushes;
         out.way = wanted.way;
         RepairedList repaired = repair_list(scene_, all_, solver_, wanted, services_.before_solve);
+        count_undecided(undecided_, moves, repaired);
         out.verdict = repaired.verdict, out.short_ticks = std::move(repaired.short_ticks);
         return out;
     }
@@ -690,6 +697,7 @@ private:
     RepairedList repair(const ListRepair& wanted) {
         const Timer timer{out_.repair_seconds};
         RepairedList out = repair_list(scene_, all_, solver_, wanted, services_.before_solve);
+        count_undecided(undecided_, wanted.moves, out);
         out_.counts.checks += out.checks;
         out_.counts.waited += out.waited;
         return out;
@@ -800,6 +808,7 @@ private:
     std::map<PlaceState, OnTheWay> faces_;                 // the faces solved to
     bool aside_ = false;                                   // on the way to a face now
     std::int64_t face_lists_ = 0, most_face_lists_ = 0;    // judged on the way to faces; how many may be
+    UndecidedByReason undecided_;  // of the lists' repairs, also of the searches to faces on the way
     TriedAlone tried_;
     SolvedSpeeds speeds_;
     std::set<int> hits_;             // the moves that hit alone

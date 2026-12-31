@@ -89,7 +89,8 @@ missing floor are hits alike. Three verdicts:
 - **Always hits:** the loop ended without one. The ways past a hit leave none out, so nobody gets past the scene with these
   moves, but for [what is left to the generator](#what-can-lose-a-route).
 - **Undecided:** the tries ran out (5,000 solves, 400 for a whole route at full strength), a check failed for another reason
-  than a hit, or the moves don't compose. An undecided list is kept.
+  than a hit, or the moves don't compose. An undecided list is kept. `RepairedList::undecided_by` says which of these it was, and
+  a report counts all such repairs by it, with the first one's moves and tick (`undecidedRepairs`).
 
 **The sides of what was hit, at that tick:** a way past a hit says on which of its four sides the player is on the hit's tick,
 and nothing of any other tick (`ArrivalRepair::sides`). Every path that doesn't meet it on that tick is on one of the four, so
@@ -260,8 +261,9 @@ search meets is asked for the hits that make it work, and only those lists go on
 **Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
 height the feet are at when the tick ends. Parts in one plane that touch there are one wall, a gap parts them. From the ground and on a
 landing tick the game also tries the way from up to 0.6 higher than where the tick starts, less under a ceiling, and takes it when it
-goes farther. So there the wall has to stand at that height and at the start's too: else the player goes over a low one or under one
-that begins above their head. On a tick that steps it is the height the step rises to. A tick can hit one wall on each axis.
+goes farther. So there the wall has to stand all the way from the start's height to that one: else the player goes over a low one,
+under one that begins above their head, or into a gap between two parts. On a tick that steps it is the height the step rises to. A tick
+can hit one wall on each axis.
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 

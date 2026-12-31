@@ -134,6 +134,8 @@ public:
           player_({all_.player_start}) {
         for (Face& f : scene_geometry(scene).all_faces())
             if (f.axis != 1 && !f.floor_edge) walls_.push_back(std::move(f));
+        for (const Face& f : walls_)
+            for (const Rect& r : f.cover) undersides_.insert(r[f.axis == 0 ? 0 : 1]);
     }
 
     std::vector<Hit> on_tick(const PlaceMove& move, std::int64_t tick) {
@@ -157,7 +159,12 @@ public:
         std::vector<Hit> out = lines_at(steps ? p.position.at(s) + kStepHeight : p.position.at(s + 1));
         // The game lifts the player off where the tick starts by up to kStepHeight, less under a ceiling, and takes that way when it
         // goes farther: over a wall that ends below, or under one that begins above.
-        if (!steps && (p.grounded.at(s) || p.grounded.at(s + 1))) out = also_at(also_at(out, p.position.at(s) + kStepHeight), p.position.at(s));
+        if (!steps && (p.grounded.at(s) || p.grounded.at(s + 1))) {
+            const double from = p.position.at(s);
+            out = also_at(also_at(out, from + kStepHeight), from);
+            // Nor may a gap part the wall between those heights: lifted as far as the underside above it, the player goes in.
+            for (auto under = undersides_.upper_bound(from); under != undersides_.end() && *under < from + kStepHeight; ++under) out = also_at(out, *under);
+        }
         for (Hit& h : out) h.tick = tick;
         const auto taken = [&](const Hit& h) {
             return std::any_of(move.hits.begin(), move.hits.end(), [&](const Hit& o) { return o.tick == h.tick && o.axis == h.axis; });
@@ -345,7 +352,7 @@ private:
         ++counts_.repairs;
         const RepairedList repaired = repair_list(scene_, all_, solver_, wanted, before_solve_);
         counts_.repair_seconds += seconds_now() - began;
-        counts_.undecided += repaired.verdict == Verdict::undecided;
+        count_undecided(counts_.undecided, moves, repaired);
         return known.learn(repaired.verdict != Verdict::hits, begin.speed, newest);
     }
 
@@ -417,6 +424,7 @@ private:
     Counts& counts_;
     const Groups player_;  // the player's own start
     std::vector<Face> walls_;
+    std::set<double> undersides_;  // the heights their parts begin at
     std::map<double, std::vector<Hit>> lines_;               // by the feet's height
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
     std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits

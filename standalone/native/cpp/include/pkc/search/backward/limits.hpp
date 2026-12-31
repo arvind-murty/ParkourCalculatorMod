@@ -44,6 +44,7 @@ public:
     std::optional<Verdict> of(int move, const Arrival& arrival) const;
     void add(int move, const Arrival& arrival, Verdict verdict, int tries);
     int tries_left(int move) const;  // ListRepair::tries for all of its ways to arrive together
+    UndecidedByReason undecided;     // of those repairs
 
 private:
     struct Tried {

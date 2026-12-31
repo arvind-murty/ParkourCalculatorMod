@@ -106,6 +106,7 @@ struct BackwardResult {
     std::vector<std::int64_t> earliest;  // the earliest tick of each anchor (EarliestTicks::anchors); empty: stopped before
     std::vector<SearchedFace> faces;     // by name; the counts above are the course's own search's
     WallHits::Counts wall_hits;          // of all searches
+    UndecidedByReason undecided;         // repairs of any kind, of all searches
     double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // of all searches; `repair` without its full-strength solves
 };
 
