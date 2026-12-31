@@ -9,6 +9,7 @@
 #include "../../schema.hpp"
 #include "arrival_groups.hpp"
 #include "pkc/numerics/disk.hpp"
+#include "pkc/search/backward/limits.hpp"
 #include "pkc/search/backward/list_repair.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
@@ -455,6 +456,7 @@ private:
         int newest = 0;
     };
     std::map<int, Raised> raised_;  // by move: asked from `start`, no hit in it gave more than `limit`
+    SolvedSpeeds speeds_;           // of moves with hits, and of others from a raised start
 };
 
 void WallHits::Asking::raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone) {
@@ -468,9 +470,14 @@ void WallHits::Asking::raise(std::vector<double>& fastest, const std::set<int>& 
             const Groups::Group& g = of.groups[at(groups.back())];
             groups.pop_back();
             check_();
-            const auto [verdict, speed] = most_speed(all_, move, g.around, start, direction * kPi / (kDirections / 2));
-            if (verdict == TickVerdict::infeasible) continue;
-            const double here = verdict == TickVerdict::feasible ? speed / between + 1e-6 : kFastest;
+            const double angle = direction * kPi / (kDirections / 2);
+            const auto [known, fresh] = speeds_.most.try_emplace({move, angle, start, g.around.keeps, g.around.stood, g.around.begin});
+            if (fresh) {
+                const auto [verdict, speed] = most_speed(all_, move, g.around, start, angle);
+                if (verdict != TickVerdict::undecided) known->second = verdict == TickVerdict::feasible ? speed : -1.;
+            }
+            if (known->second == -1.) continue;
+            const double here = known->second ? *known->second / between + 1e-6 : kFastest;
             if (here <= std::max(most, limit)) continue;
             if (g.halves) groups.insert(groups.end(), g.halves->begin(), g.halves->end());
             else most = here;
