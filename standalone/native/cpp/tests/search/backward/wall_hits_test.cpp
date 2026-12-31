@@ -13,6 +13,8 @@
 #include "pkc/numerics/disk.hpp"
 #include "pkc/search/backward/limits.hpp"
 #include "pkc/search/backward/search.hpp"
+#include "pkc/vertical.hpp"
+#include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
 #include "support/backward.hpp"
 #include "support/backward_checks.hpp"
@@ -66,6 +68,13 @@ Scene into_the_wall_first() {
     return course({{"start", {0, 0, 0, 1, 1, 1}}, {"beside", {1, .5, 0, 2, 1, 1}}, {"step", {2, -1.5, 4, 3, 1.5, 5}}, {"goal", {3, -1, 4, 4, 2, 5}},
                    {"behind", {0, 1, -1, 1, 3, 0}}, {"over", {4, 3, 4, 5, 3.5, 5}}, {"before", {4, .5, 3, 5, 2, 4}}},
                   {.4033176462900448, .3247586274768112}, {-.08651217288803363, -.180525189695055});
+}
+
+// The same into the goal's own side, whose top is 1.5 above the floor, under a ceiling half a block above the head; then round over
+// `step`. The ceiling is over the wall's plane too, so the player is lifted by .5 at most.
+Scene into_the_wall_under_a_ceiling() {
+    return course({{"start", {0, 0, 0, 1, 1, 1}}, {"step", {-2, .5, -1, -1, 1.5, 0}}, {"goal", {0, 1.5, -1, 1, 2.5, 0}}, {"low", {0, 3.3, 0, 1, 3.8, 1}}},
+                  {.24598687127342286, .3066150867263938}, {.020412196037685907, -.15011201311585445});
 }
 
 // Up a block and round the corner of a taller one: the wall beside the way to the goal takes the player's z in the air, and the tick
@@ -196,6 +205,86 @@ TEST(BackwardWallHitTests, NoWallWithAGapThatThePlayerStepsInto) {
     EXPECT_EQ(Verdict::undecided, stepped.verdict);
     EXPECT_EQ("unplanned_step", stepped.undecided_by);
     EXPECT_EQ(std::optional<std::int64_t>(0), stepped.undecided_at);
+}
+
+TEST(BackwardWallHitTests, AWallIsWhatTheGameStopsAt) {
+    // One wall X+ of the start, up to `low` above the floor and again from where the feet are `high` above it, and a ceiling with
+    // `room` over the head, over the whole start, up to in front of the wall's plane or only from behind it on. From many places and
+    // speeds straight at the wall: on_tick has a hit exactly where the game's own move ends on it without going over or into it.
+    int stopped = 0, passed = 0, only_under = 0, landing = 0;
+    for (const double low : {0., .3, .5, 1., 3.})
+        for (const double high : {9., .2, .4, .55})
+            for (const double room : {9., 0., .25, .5})
+                for (const std::array<double, 2>& along : room > 1 ? std::vector<std::array<double, 2>>{{0, 0}} : std::vector<std::array<double, 2>>{{-2, 2}, {-2, .2}, {1.1, 2}}) {
+                    std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {-7, 0, -2, -5, 1, 2}}};
+                    if (low > 0) blocks.push_back({"wall", {1, 1, -2, 2, 1 + low, 2}});
+                    if (high < 9) blocks.push_back({"upper", {1, 2.8 + high, -2, 2, 6, 2}});
+                    if (room < 9) blocks.push_back({"ceiling", {along[0], room > 0 ? 2.8 + room : 2.8125, -2, along[1], 7, 1}});
+                    if (blocks.size() < 3) continue;
+                    Course c(course(blocks));
+                    const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
+                    for (std::size_t id = 0, all = c.all.moves.size(); id < all; ++id) {
+                        const PlaceMove move = c.all.move(static_cast<int>(id));
+                        const Profile& p = move.choice->profile;
+                        if (move.from != c.all.start || !p.case_events.empty()) continue;
+                        for (std::int64_t t = 0; t < move.ticks; ++t) {
+                            const auto s = static_cast<std::size_t>(t);
+                            const double from = p.position.at(s), to = p.position.at(s + 1);
+                            if (!p.grounded.at(s) && !p.grounded.at(s + 1)) continue;
+                            const std::vector<PlaceMove::Hit> hits = c.hits.on_tick(move, t);
+                            const double falls = to > from ? kJumpVelocity : to < from ? to - from - .05 : -.0784;
+                            for (const double x : {.65, .45, .2})
+                                for (const double z : {0., 1.2, 1.5})
+                                    for (const double past : {.01, .2}) {
+                                        const Vector at{x, from, z};
+                                        if (game.inside(at, game.every_face())) continue;
+                                        if (game.move(at, {0., falls, 0.}, p.grounded.at(s), false, game.every_face()).position[1] != to) continue;  // no tick of this move
+                                        const Motion moved = game.move(at, {.7 + past - x, falls, 0.}, p.grounded.at(s), false, game.every_face());
+                                        const bool stops = !moved.stepped && moved.blocked_x && std::abs(moved.position[0] - .7) < 1e-6;  // else on the ceiling's side
+                                        const auto here = [&](const PlaceMove::Hit& h) {
+                                            return h.axis == 0 && h.direction == 1 && std::abs(h.plane - .7) < 1e-6 && h.low < z && z < h.high &&
+                                                   (!h.under || ((*h.under)[0] < x && x < (*h.under)[2] && (*h.under)[1] < z && z < (*h.under)[3]));
+                                        };
+                                        const auto hit = std::find_if(hits.begin(), hits.end(), here);
+                                        EXPECT_EQ(stops, hit != hits.end()) << move.name << " tick " << t << ", wall to " << low << " and from " << high << ", room " << room << " x " << along[0]
+                                                                            << " to " << along[1] << ", from x " << x << " z " << z << " to " << past << " past";
+                                        ++(stops ? stopped : passed);
+                                        only_under += stops && hit != hits.end() && hit->under;
+                                        landing += stops && to < from;
+                                    }
+                        }
+                    }
+                }
+    EXPECT_GT(stopped, 1000);
+    EXPECT_GT(passed, 1000);
+    EXPECT_GT(only_under, 100);
+    EXPECT_GT(landing, 100);
+}
+
+TEST(BackwardWallHitTests, AHitUnderACeilingStartsUnderIt) {
+    // Half a block X+ of the player, who is stopped by it only while a ceiling .2 above the head is over them, up to x .5: from there
+    // the replay says so too. With the whole start under the ceiling a wall of any height is a hit.
+    const auto beside = [](double wall, double ends) {
+        return course({{"start", {-2, 0, -2, 2, 1, 2}}, {"wall", {1, 1, -2, 2, 1 + wall, 2}}, {"low", {-2, 3, -2, ends, 4, 2}}, {"goal", {-7, 0, -2, -5, 1, 2}}}, {.4, 0.}, {.3, 0.});
+    };
+    for (const auto& [wall, ends] : std::vector<std::array<double, 2>>{{.5, .2}, {.5, 2.}, {3., 2.}}) {
+        Course c(beside(wall, ends));
+        const int run = test::run_tick(c.all, c.all.start);
+        int found = 0;
+        for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run), 0)) {
+            if (h.axis != 0 || std::abs(h.plane - .7) > 1e-6) continue;
+            ++found;
+            ASSERT_TRUE(h.under);
+            const int with = c.lister.with_hit(run, h);
+            ListRepair wanted;
+            wanted.moves = {with}, wanted.begin = {c.all.start, kFastest};
+            const RepairedList repaired = repair_list(c.scene, c.all, c.solver, wanted, nothing);
+            ASSERT_EQ(Verdict::clear, repaired.verdict) << repaired.undecided_by;
+            EXPECT_LT(repaired.path->positions.at(0)[0], (*h.under)[2]);
+            EXPECT_NEAR(.7, repaired.path->positions.at(1)[0], 1e-6);
+        }
+        EXPECT_EQ(1, found) << "a wall of " << wall << ", ceiling up to x " << ends;
+    }
 }
 
 TEST(BackwardWallHitTests, AHitBelowAFloorIsPastTheEndOfIt) {
@@ -359,7 +448,7 @@ TEST(BackwardWallHitTests, AHitSavesTicks) {
         Scene scene;
         std::int64_t without, with;
     };
-    for (const Case& c : {Case{stopped_in_the_air(), 17, 16}, Case{into_the_wall_first(), 21, 17}, Case{round_the_corner(), 27, 26}}) {
+    for (const Case& c : {Case{stopped_in_the_air(), 17, 16}, Case{into_the_wall_first(), 21, 17}, Case{round_the_corner(), 27, 26}, Case{into_the_wall_under_a_ceiling(), 16, 14}}) {
         const BackwardResult without = search(c.scene, false), with = search(c.scene, true);
         ASSERT_TRUE(without.route);
         ASSERT_TRUE(with.route);

@@ -74,13 +74,17 @@ struct PlaceMove {
     std::vector<double> pushes, frictions;  // the strongest push and what each tick keeps of its movement
     std::vector<Limit> limits;
     // A planned wall hit on its tick `tick`, moving `direction` along `axis` (0: x, 1: z) into the wall at `plane`: that axis ends
-    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis.
+    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis. With `under` it is one only for a player
+    // who starts the tick under that ceiling, within [x0, z0, x1, z1]: it keeps the game from lifting them past the wall.
     struct Hit {
         std::int64_t tick = 0;
         int axis = 0, direction = 1;
         double plane = 0, low = 0, high = 0;
         std::string face;
-        bool operator<(const Hit& o) const { return std::tie(tick, axis, direction, plane, low) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low); }
+        std::optional<Region> under;
+        bool operator<(const Hit& o) const {
+            return std::tie(tick, axis, direction, plane, low, under) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.under);
+        }
     };
     std::vector<Hit> hits;             // by tick
     std::vector<PressedTick> presses;  // by tick; `pushes` are without them, as an ended sprint reaches into the next move (list_problem)

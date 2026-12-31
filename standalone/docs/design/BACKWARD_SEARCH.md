@@ -259,11 +259,18 @@ search meets is asked for the hits that make it work, and only those lists go on
 - **A move that hits alone** is a failing run of one move.
 
 **Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
-height the feet are at when the tick ends. Parts in one plane that touch there are one wall, a gap parts them. From the ground and on a
-landing tick the game also tries the way from up to 0.6 higher than where the tick starts, less under a ceiling, and takes it when it
-goes farther. So there the wall has to stand all the way from the start's height to that one: else the player goes over a low one,
-under one that begins above their head, or into a gap between two parts. On a tick that steps it is the height the step rises to. A tick
-can hit one wall on each axis.
+height the feet are at when the tick ends. Parts in one plane that touch there are one wall, a gap parts them. A tick can hit one wall
+on each axis.
+
+From the ground and on a landing tick the game also tries the way from two heights above where the tick starts (`StaticScene::move`),
+and takes one that goes farther. The first is 0.6 higher, or as far as there is room under a ceiling over the start. The second is as
+far as there is room over the whole way, also under the upper part of the wall itself. So the wall has to stop the player at those
+heights as well: else they go over a low one, under one that begins above their head, or into a gap between two parts. On a tick that
+steps only those heights count.
+
+A wall that stops the player only because a ceiling is over them, such as one half a block high under a ceiling 0.2 above the head, or
+any wall under a ceiling that reaches past it, is a hit for each rectangle of that ceiling (`Hit::under`): the move is then held to
+start the tick there.
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 

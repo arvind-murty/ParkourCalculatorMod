@@ -201,8 +201,8 @@ private:
     }
 
     // The contact, and between the wall's two ends when the tick meets it: X moves before Z, so at a wall facing x it is the z
-    // before the tick that counts, at one facing z the x after it. The repair reads the move's rows, so they say the same as
-    // its limits.
+    // before the tick that counts, at one facing z the x after it. And under the ceiling the hit needs. The repair reads the move's
+    // rows, so they say the same as its limits.
     static void add_hit(PlaceMove& m, MovementChoice& choice, const PlaceMove::Hit& h) {
         ContactEvent contact;
         contact.axis = h.axis == 0 ? Axis::x : Axis::z;
@@ -211,19 +211,24 @@ private:
         contact.face = h.face;
         std::vector<ContactEvent>& contacts = choice.profile.contact_events;
         contacts.insert(std::upper_bound(contacts.begin(), contacts.end(), contact, [](const ContactEvent& a, const ContactEvent& b) { return a.offset < b.offset; }), contact);
-        Limit beside;
-        beside.axis = 1 - h.axis, beside.state = h.axis == 0 ? h.tick : h.tick + 1;
-        beside.low = h.low + kSolverMargin, beside.high = h.high - kSolverMargin;
-        m.limits.push_back(beside);
-        for (const bool low : {true, false}) {
-            ConstraintRow row;
-            row.name = "beside:" + h.face;
-            row.mode = beside.axis == 0 ? ConstraintMode::x : ConstraintMode::z;
-            row.cmp = low ? Comparison::greater_equal : Comparison::less_equal;
-            row.rhs = low ? beside.low : beside.high;
-            row.t1 = beside.state;
-            choice.profile.position_constraints.push_back(std::move(row));
-        }
+        const auto within = [&](const char* name, int axis, std::int64_t state, double from, double to) {
+            Limit limit;
+            limit.axis = axis, limit.state = state;
+            limit.low = from + kSolverMargin, limit.high = to - kSolverMargin;
+            m.limits.push_back(limit);
+            for (const bool low : {true, false}) {
+                ConstraintRow row;
+                row.name = name + h.face;
+                row.mode = axis == 0 ? ConstraintMode::x : ConstraintMode::z;
+                row.cmp = low ? Comparison::greater_equal : Comparison::less_equal;
+                row.rhs = low ? limit.low : limit.high;
+                row.t1 = state;
+                choice.profile.position_constraints.push_back(std::move(row));
+            }
+        };
+        within("beside:", 1 - h.axis, h.axis == 0 ? h.tick : h.tick + 1, h.low, h.high);
+        if (h.under)
+            for (const int axis : {0, 1}) within("under a ceiling:", axis, h.tick, (*h.under)[static_cast<std::size_t>(axis)], (*h.under)[static_cast<std::size_t>(axis) + 2]);
     }
 
     // Where a grounded program ends.

@@ -105,6 +105,17 @@ std::optional<Span> along_the_wall(const Base& base, std::size_t T, const Hit& h
     return out.empty() ? std::nullopt : std::optional(out);
 }
 
+// Whether the tick can start under the ceiling the hit needs, if any (Lister::add_hit).
+bool under_the_ceiling(const Base& base, std::size_t T, const Hit& h) {
+    for (std::size_t a = 0; h.under && a < 2; ++a) {
+        if (base.reach[a].dead <= T) return false;
+        const Span& at = base.reach[a].by_state[T].at;
+        const double from = base.problem.origin[a];
+        if (Span{std::max(at.low, (*h.under)[a] + kSolverMargin - from), std::min(at.high, (*h.under)[a + 2] - kSolverMargin - from)}.empty()) return false;
+    }
+    return true;
+}
+
 // Each axis for itself: can the player get past the plane on tick T of a run, and from rest there meet the later limits?
 bool may_hit(const PlaceMoves& all, const std::vector<int>& run, const Base& base, std::size_t T, const Hit& h) {
     const TickProblem& p = base.problem.ticks;
@@ -112,7 +123,7 @@ bool may_hit(const PlaceMoves& all, const std::vector<int>& run, const Base& bas
     if (base.reach[1 - a].dead <= p.radius.size() || base.reach[a].dead <= T) return false;
     const double plane = h.plane - base.problem.origin[a];
     if (!gets_past(base.reach[a].by_state[T], p.radius[T], h.direction, plane)) return false;
-    if (!along_the_wall(base, T, h)) return false;
+    if (!under_the_ceiling(base, T, h) || !along_the_wall(base, T, h)) return false;
     const Span wall = on_the_wall(all, run, T, h);  // last of these: it goes through the whole run's limits
     if (h.plane < wall.low - kRound || h.plane > wall.high + kRound) return false;
     Walk w{{plane, plane}, {0, 0}};
@@ -135,7 +146,8 @@ public:
         : scene_(scene), lister_(lister), all_(lister.all()), solver_(solver), fastest_(std::move(fastest)), check_(std::move(check)), before_solve_(std::move(before_solve)), counts_(counts),
           player_({all_.player_start}) {
         for (Face& f : scene_geometry(scene).all_faces())
-            if (f.axis != 1 && !f.floor_edge) walls_.push_back(std::move(f));
+            if (f.axis == 1 && f.sign < 0) ceilings_.push_back(std::move(f));
+            else if (f.axis != 1 && !f.floor_edge) walls_.push_back(std::move(f));
         for (const Face& f : walls_)
             for (const Rect& r : f.cover) undersides_.insert(r[f.axis == 0 ? 0 : 1]);
     }
@@ -158,14 +170,37 @@ public:
                 }
             return both;
         };
-        std::vector<Hit> out = lines_at(steps ? p.position.at(s) + kStepHeight : p.position.at(s + 1));
-        // The game lifts the player off where the tick starts by up to kStepHeight, less under a ceiling, and takes that way when it
-        // goes farther: over a wall that ends below, or under one that begins above.
-        if (!steps && (p.grounded.at(s) || p.grounded.at(s + 1))) {
-            const double from = p.position.at(s);
-            out = also_at(also_at(out, from + kStepHeight), from);
-            // Nor may a gap part the wall between those heights: lifted as far as the underside above it, the player goes in.
-            for (auto under = undersides_.upper_bound(from); under != undersides_.end() && *under < from + kStepHeight; ++under) out = also_at(out, *under);
+        const double from = p.position.at(s), to = p.position.at(s + 1);
+        std::vector<Hit> out;
+        if (!steps && !p.grounded.at(s) && !p.grounded.at(s + 1)) {
+            out = lines_at(to);
+        } else {
+            // StaticScene::move also tries the way from two heights above where the tick starts, and takes one that goes farther: up to
+            // `top`, as high as there is room over the start, and up to the lowest underside over the whole way. So the wall has to
+            // stand at both. A wall itself has such an underside where it begins above the head or above a gap.
+            const auto stops_at = [&](double top) {
+                std::vector<Hit> walls = lines_at(steps ? top : to);
+                for (auto under = undersides_.lower_bound(from); under != undersides_.end() && *under < top; ++under) walls = also_at(walls, *under);
+                return also_at(walls, top);
+            };
+            out = stops_at(from + kStepHeight);
+            const std::size_t anywhere = out.size();
+            for (const Face& ceiling : ceilings_) {
+                if (ceiling.plane < from || ceiling.plane >= from + kStepHeight || (steps && ceiling.plane < to)) continue;
+                for (const Hit& wall : stops_at(ceiling.plane)) {
+                    const auto stops_anyway = [&](const Hit& h) {
+                        return h.axis == wall.axis && h.direction == wall.direction && h.plane == wall.plane && h.low <= wall.low && wall.high <= h.high;
+                    };
+                    if (std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(anywhere), stops_anyway)) continue;
+                    const auto a = static_cast<std::size_t>(wall.axis);
+                    for (const Rect& r : ceiling.cover) {
+                        if (wall.direction > 0 ? r[a] >= wall.plane : r[a + 2] <= wall.plane) continue;  // all of it behind the wall
+                        Hit h = wall;
+                        h.under = r;
+                        out.push_back(std::move(h));
+                    }
+                }
+            }
         }
         for (Hit& h : out) h.tick = tick;
         const auto taken = [&](const Hit& h) {
@@ -443,8 +478,8 @@ private:
     const std::function<void()> check_, before_solve_;
     Counts& counts_;
     const Groups player_;  // the player's own start
-    std::vector<Face> walls_;
-    std::set<double> undersides_;  // the heights their parts begin at
+    std::vector<Face> walls_, ceilings_;
+    std::set<double> undersides_;  // the heights the walls' parts begin at
     std::map<std::pair<int, std::int64_t>, std::vector<Hit>> on_ticks_;  // by move and tick
     std::map<double, std::vector<Hit>> lines_;               // by the feet's height
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
