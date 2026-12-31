@@ -82,8 +82,9 @@ struct PlaceMove {
         std::string face;
         bool operator<(const Hit& o) const { return std::tie(tick, axis, direction, plane, low) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low); }
     };
-    std::vector<Hit> hits;  // by tick
-    int plain = -1;         // the same move without them; -1: it has none
+    std::vector<Hit> hits;             // by tick
+    std::vector<PressedTick> presses;  // by tick; `pushes` are without them, as an ended sprint reaches into the next move (list_problem)
+    int plain = -1;                    // the same move without hits and weaker presses; -1: it has none
     std::shared_ptr<const MovementChoice> choice;  // its rectangle rows hold the box
     std::vector<FaceVisit> visits;  // the faces it visits after the one it leaves, as AnchorScene counts them
     std::vector<int> anchors;       // by visit: which of the anchors its face is; -1: none
@@ -134,6 +135,7 @@ public:
     std::set<int> list(int place);
     // The move with one more planned wall hit, made the first time it is asked for. No place lists it (PlaceMoves::into, out_of).
     int with_hit(int move, const PlaceMove::Hit& hit);
+    int with_press(int move, const PressedTick& press);  // the same with weaker keys on one more tick
     PlaceMoves take();  // the moves listed; nothing can be listed any more
 
 private:

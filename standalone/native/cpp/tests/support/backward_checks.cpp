@@ -27,6 +27,10 @@ constexpr int kChecks = 400000;  // a search without anything left to solve may 
 BackwardResult run(const Scene& scene, const std::vector<std::string>& faces, const BackwardOptions& options, double strength, int solves) {
     BackwardServices services;
     services.full_strength = weakened(strength), services.pushes = weakened_pushes(strength);
+    if (options.weaker_presses) {
+        services.full_strength = [](const Problem& p) { return prove_full_strength(p, [] {}); };
+        services.pushes = [](const TickProblem& ticks, const std::vector<double>& full) { return prove_full_strength(ticks, full, [] {}); };
+    }
     services.check = [left = std::make_shared<int>(kChecks)] {
         if (!(*left)--) throw Timeout(Termination::deadline, "out of checks");
     };
@@ -180,11 +184,12 @@ BackwardOptions eager_search() {
     return out;
 }
 
-Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits) {
+Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits, bool weaker_presses) {
     const Scene scene = course.scene();
     const std::vector<std::string> faces = course.faces(scene);
     BackwardOptions without = plain_search(), with = eager_search();
-    without.wall_hits = with.wall_hits = wall_hits;
+    without.wall_hits = with.wall_hits = wall_hits, without.weaker_presses = with.weaker_presses = weaker_presses;
+    without.press_short_ticks = false;
     const BackwardResult plain = run(scene, faces, without, strength, solves);
     const BackwardResult eager = run(scene, faces, with, strength, solves);
     Compared out;
@@ -192,7 +197,7 @@ Compared compare_with_plain(const RandomCourse& course, double strength, int sol
     if (!out.finished) return out;
     if (plain.route) out.ticks = plain.route->ticks;
     if (plain.route)
-        for (const int id : plain.route->moves) out.hits += plain.moves.move(id).hits.size();
+        for (const int id : plain.route->moves) out.hits += plain.moves.move(id).hits.size(), out.presses += plain.moves.move(id).presses.size();
     out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(plain.open.size()) + plain.counts.routes_impossible;
     out.learned = eager.counts.runs_at_full_strength;
     if (ticks_of(plain) != ticks_of(eager)) out.wrong.push_back(ticks_of(eager) + ", the plain search " + ticks_of(plain));

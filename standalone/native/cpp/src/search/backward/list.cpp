@@ -63,31 +63,49 @@ struct RowHits {
     }
 };
 
-// A wall hit ends the sprint. What that leaves of the push right behind it, on a run tick and on a jump tick, and of an air tick's
-// one later: the air tick right behind it still has the sprint's.
-struct Weaker {
-    double run, jump, air;
+// What the weaker keys of a tick on the ground and a sprint that ended before it leave of its push, and what the sprint's end leaves
+// of an air tick's: that one still has the sprint of the tick before it.
+class PushLeft {
+public:
+    PushLeft() {
+        const auto push = [](std::vector<bool> grounded, std::vector<bool> jump, std::size_t tick, std::optional<WeakerPress> press, bool unsprinted) {
+            CoefficientRequest request;
+            request.grounded = std::move(grounded), request.jump = std::move(jump), request.shared_movement = true;
+            request.inputs.incoming_sprint = true, request.inputs.force45 = true;
+            if (press) request.pressed_ticks = {{static_cast<std::int64_t>(tick), *press}};
+            if (unsprinted) request.contacts.push_back({1, 0});
+            return compile_coefficients(request).magnitude.at(tick);
+        };
+        for (const bool jump : {false, true})
+            for (const bool unsprinted : {false, true})
+                for (const std::optional<WeakerPress> press : {std::optional<WeakerPress>{}, std::optional(WeakerPress::strafe_jump), std::optional(WeakerPress::no_sprint)})
+                    if (jump || press != WeakerPress::strafe_jump)
+                        ground_[jump][unsprinted][index(press)] = push({true, true}, {false, jump}, 1, press, unsprinted) / push({true, true}, {false, jump}, 1, {}, false);
+        air_ = push({true, false, false}, {true, false, false}, 2, {}, true) / push({true, false, false}, {true, false, false}, 2, {}, false);
+    }
+    double ground(bool jump, bool unsprinted, std::optional<WeakerPress> press) const { return ground_[jump][unsprinted][index(press)]; }
+    double air() const { return air_; }
+
+private:
+    static std::size_t index(std::optional<WeakerPress> press) { return press ? 1 + static_cast<std::size_t>(*press) : 0; }
+    double ground_[2][2][3]{}, air_ = 1.;
 };
-const Weaker& weaker() {
-    const auto left = [](std::vector<bool> grounded, std::vector<bool> jump, std::size_t tick) {
-        CoefficientRequest request;
-        request.grounded = std::move(grounded), request.jump = std::move(jump), request.shared_movement = true;
-        request.inputs.incoming_sprint = true;
-        const double plain = compile_coefficients(request).magnitude.at(tick);
-        request.contacts.push_back({1, 0});
-        return compile_coefficients(request).magnitude.at(tick) / plain;
-    };
-    static const Weaker out{left({true, true}, {false, false}, 1), left({true, true}, {false, true}, 1), left({true, false, false}, {true, false, false}, 2)};
-    return out;
+
+std::optional<WeakerPress> press_on(const PlaceMove& move, std::int64_t tick) {
+    for (const PressedTick& p : move.presses)
+        if (p.input == tick) return p.press;
+    return std::nullopt;
 }
 
-// Weakens a move's pushes behind the hits, `radius` from its first tick on. `hit`: by tick, from two ticks before the move on.
-void weaken(double* radius, const PlaceMove& move, std::vector<bool>::const_iterator hit) {
+// Weakens a move's pushes, `radius` from its first tick on. `unsprinted`: the ticks without a sprint, from the one before the move on.
+void weaken(double* radius, const PlaceMove& move, std::vector<bool>::const_iterator unsprinted) {
+    static const PushLeft left;
     const Profile& p = move.choice->profile;
-    for (std::size_t t = 0; t < static_cast<std::size_t>(move.ticks); ++t, ++hit) {
-        const bool ground = p.grounded.at(t);
-        if (ground ? hit[1] : hit[0])
-            radius[t] = (radius[t] - kDiskAllowance) * (!ground ? weaker().air : p.jump.at(t) ? weaker().jump : weaker().run) + kDiskAllowance;
+    for (std::size_t t = 0; t < static_cast<std::size_t>(move.ticks); ++t, ++unsprinted) {
+        const double share = p.grounded.at(t)  ? left.ground(p.jump.at(t), unsprinted[1], press_on(move, static_cast<std::int64_t>(t)))
+                             : unsprinted[0] ? left.air()
+                                             : 1.;
+        if (share != 1.) radius[t] = (radius[t] - kDiskAllowance) * share + kDiskAllowance;
     }
 }
 
@@ -160,13 +178,15 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
         from += all.move(id).ticks;
     }
     for (const Limit& l : more) add(l, 0);
-    if (hits.all.empty()) return out;
+    if (hits.all.empty() && std::all_of(moves.begin(), moves.end(), [&](int id) { return all.move(id).presses.empty(); })) return out;
     hits.stop(p, kMadeUp, out.origin);
-    std::vector<bool> hit(p.radius.size(), false);
-    for (const TickProblem::Stop& s : p.stops) hit[static_cast<std::size_t>(s.tick)] = true;
+    std::vector<bool> unsprinted(p.radius.size() + 1, false);
+    for (const TickProblem::Stop& s : p.stops) unsprinted[static_cast<std::size_t>(s.tick) + 1] = true;
     std::size_t at = kMadeUp;
     for (const int id : moves) {
-        weaken(&p.radius[at], all.move(id), hit.begin() + static_cast<std::ptrdiff_t>(at - 2));
+        for (const PressedTick& press : all.move(id).presses)
+            if (press.press == WeakerPress::no_sprint) unsprinted[at + static_cast<std::size_t>(press.input)] = true;
+        weaken(&p.radius[at], all.move(id), unsprinted.begin() + static_cast<std::ptrdiff_t>(at - 1));
         at += static_cast<std::size_t>(all.move(id).ticks);
     }
     return out;
@@ -258,7 +278,11 @@ FullPath list_at_full_strength(const ListProblem& problem, const Arrival& arriva
     for (const double radius : behind->radius) full.push_back(radius - kDiskAllowance);
     if (!one_place(arrival)) std::fill_n(full.begin(), kMadeUp, 0.);  // the arrival's boxes and speed say what these may be
     FullStrengthPushes found = proof(*behind, full);
-    if (found.verdict != FullStrengthVerdict::possible) return {found.verdict, std::nullopt};
+    if (found.verdict != FullStrengthVerdict::possible) {
+        if (!one_place(arrival))
+            for (std::int64_t& tick : found.short_ticks) tick -= static_cast<std::int64_t>(kMadeUp);
+        return {found.verdict, std::nullopt, std::move(found.short_ticks)};
+    }
     const auto front = made_up(problem, arrival);
     if (one_place(arrival)) found.pushes.insert(found.pushes.begin(), front.begin(), front.end());
     TickAnswer answer;
@@ -287,9 +311,12 @@ std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const B
         if (paths) paths->push_back(std::move(path));
         if (!end) continue;
         std::int64_t left = 0;  // ticks behind the move
-        for (auto id = moves.rbegin(); id != moves.rend() && left < 2; left += all_.move(*id).ticks, ++id)
-            for (const PlaceMove::Hit& h : all_.move(*id).hits)
-                if (const std::int64_t behind = left + all_.move(*id).ticks - 1 - h.tick; behind < 2) end->hits[static_cast<std::size_t>(behind)] = true;
+        for (auto id = moves.rbegin(); id != moves.rend() && left < 2; left += all_.move(*id).ticks, ++id) {
+            const PlaceMove& m = all_.move(*id);
+            for (const PlaceMove::Hit& h : m.hits)
+                if (const std::int64_t behind = left + m.ticks - 1 - h.tick; behind < 2) end->unsprinted[static_cast<std::size_t>(1 - behind)] = true;
+            if (left == 0 && press_on(m, m.ticks - 1) == WeakerPress::no_sprint) end->unsprinted[0] = true;
+        }
         return end;
     }
     return std::nullopt;
@@ -314,14 +341,16 @@ std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove
         if (p.low[a][s] > p.high[a][s] || (s == 0 && (p.low[a][s] > 0. || p.high[a][s] < 0.))) return std::nullopt;
     }
     hits.stop(p, 0, from.at);
-    std::vector<bool> hit(ticks + 2, false);
-    hit[0] = from.hits[1], hit[1] = from.hits[0];
+    std::vector<bool> unsprinted(ticks + 2, false);  // from the tick before the move on
+    unsprinted[0] = from.unsprinted[0], unsprinted[1] = from.unsprinted[1];
     for (const TickProblem::Stop& s : p.stops) {
         const auto a = static_cast<std::size_t>(s.axis);
         if (s.tick == 0 && (p.low[a][0] > 0. || p.high[a][0] < 0.)) return std::nullopt;  // behind the wall already
-        hit[static_cast<std::size_t>(s.tick) + 2] = true;
+        unsprinted[static_cast<std::size_t>(s.tick) + 2] = true;
     }
-    if (std::find(hit.begin(), hit.end(), true) != hit.end()) weaken(p.radius.data(), move, hit.begin());
+    for (const PressedTick& press : move.presses)
+        if (press.press == WeakerPress::no_sprint) unsprinted[static_cast<std::size_t>(press.input) + 1] = true;
+    if (!move.presses.empty() || std::find(unsprinted.begin(), unsprinted.end(), true) != unsprinted.end()) weaken(p.radius.data(), move, unsprinted.begin());
     ++solves_;
     const TickAnswer answer = solve_ticks(p);
     if (answer.verdict != TickVerdict::feasible) return std::nullopt;
@@ -330,7 +359,7 @@ std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove
         step(out.at, out.speed, answer.pushes[t], p.friction[t]);
         stop_at_walls(p.stops, t, from.at, out.at, out.speed);
     }
-    out.hits = {hit[ticks + 1], hit[ticks]};
+    out.unsprinted = {unsprinted[ticks], unsprinted[ticks + 1]};
     return out;
 }
 

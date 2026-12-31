@@ -16,7 +16,8 @@ namespace pkc {
 namespace {
 
 const double kShort = 1e-5;       // a part whose ticks are all less short than this holds a path worth finishing
-const double kFinished = 1e-8;    // where finishing stops: far under the replay's tolerance
+const double kNoticed = 1e-3;     // a tick shorter than this counts as short (FullStrengthPushes::short_ticks)
+const double kFinished = 1e-8;   // where finishing stops: far under the replay's tolerance
 const int kFinishPulls = 10;
 const double kFinishGap = 1e-10;  // as the post-alarm pipeline's push steps: a small pull hardly counts in the gap
 const double kNoDirection = 1e-3;  // a push under this share of the full one has no direction to be pulled along
@@ -72,12 +73,14 @@ struct Found {
     TickProblem ticks;
     Controls pushes;
     double shortfall = 0.;
+    std::vector<std::int64_t> short_ticks;  // of the whole problem's own answer
 };
 
 Found split(const TickProblem& whole, const std::vector<double>& full, const std::function<void()>& check, std::int64_t most_parts) {
     std::priority_queue<Part, std::vector<Part>, Later> parts;
     parts.push({});
     std::int64_t made = 0;
+    std::vector<std::int64_t> short_ticks;
     for (std::int64_t tried = 0; !parts.empty(); ++tried) {
         if (tried >= most_parts) return {};
         check();
@@ -92,12 +95,15 @@ Found split(const TickProblem& whole, const std::vector<double>& full, const std
         ticks.pull = outward(full, answer.pushes);
         if (TickAnswer pulled = solve_ticks(ticks); pulled.verdict == TickVerdict::feasible) answer = std::move(pulled);
         const DiskDeficits deficits = disk_deficits(full, answer.pushes);
-        if (deficits.peak <= kShort) return {FullStrengthVerdict::possible, std::move(ticks), std::move(answer.pushes), deficits.peak};
+        if (deficits.peak <= kShort) return {FullStrengthVerdict::possible, std::move(ticks), std::move(answer.pushes), deficits.peak, {}};
+        if (part.depth == 0)
+            for (std::size_t t = 0; t < full.size(); ++t)
+                if (deficits.values[t] > kNoticed) short_ticks.push_back(static_cast<std::int64_t>(t));
         const std::int64_t tick = deficits.tick.value();
         for (Sectors& sectors : sector_children(part.sectors, tick, answer.pushes[static_cast<std::size_t>(tick)]))
             parts.push({std::move(sectors), deficits.peak, part.depth + 1, ++made});
     }
-    return {FullStrengthVerdict::impossible, {}, {}, 0.};
+    return {FullStrengthVerdict::impossible, {}, {}, 0., std::move(short_ticks)};
 }
 
 }  // namespace
@@ -117,7 +123,7 @@ FullStrengthProof prove_full_strength(const Problem& problem, const std::functio
 FullStrengthPushes prove_full_strength(const TickProblem& ticks, const std::vector<double>& full, const std::function<void()>& check,
                                        std::int64_t most_parts) {
     Found found = split(ticks, full, check, most_parts);
-    return {found.verdict, std::move(found.pushes)};
+    return {found.verdict, std::move(found.pushes), std::move(found.short_ticks)};
 }
 
 }  // namespace pkc

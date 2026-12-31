@@ -218,7 +218,9 @@ problem fingerprint; a cache hit reports 0 calls and 0 solves.
 strength, whatever its objective, with the [tick solver](#tick-solver) alone. The [backward search](../design/BACKWARD_SEARCH.md#the-search)
 asks it about a whole route before the [full-strength solve](#frame-end-re-solves), which it still runs when the proof is undecided.
 It also asks about some of a route's moves, as bare ticks: each with its full push, or 0 where any push will do, as for the ticks in
-front that stand for every way to arrive. There a possible answer ends with step 3's first line, all ticks within 1e-5 of full.
+front that stand for every way to arrive. There a possible answer ends with step 3's first line, all ticks within 1e-5 of full, and an
+impossible one names the ticks that were over 0.1% short after step 2 of the whole problem, for the search's
+[weaker presses](../design/BACKWARD_SEARCH.md#weaker-presses).
 
 1. Solve the problem without its objective. Infeasible: nothing in this part of the directions, on to the next part.
    Undecided: the whole answer is `undecided`.

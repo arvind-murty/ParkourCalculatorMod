@@ -44,7 +44,7 @@ backward::BackwardOptions eager_search();
 struct Compared {
     bool finished = false;  // within the solves; else nothing is known of the course
     std::optional<std::int64_t> ticks;  // the plain search's; none: no route
-    std::size_t hits = 0;               // planned wall hits of the route
+    std::size_t hits = 0, presses = 0;  // planned wall hits and weaker presses of the route
     // What the course had to check: faces solved to on the way, whole routes of the plain search that failed at full strength, and
     // the moves the other one learned from those.
     std::int64_t faces = 0, open = 0, learned = 0;
@@ -52,7 +52,9 @@ struct Compared {
 };
 // Both searches of a course, each with `solves` solver calls: the same ticks, both routes pass the final replay, and no face on the
 // way is known to be reached later than a search of its own, or a route found, gets there. `wall_hits`: all of them plan wall hits.
-Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits = false);
+// `weaker_presses`: all of them press weaker keys, the plain ones on any tick, and full strength is the game's own by the proof, as
+// `strength` of every push is what no weaker key helps with.
+Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits = false, bool weaker_presses = false);
 
 struct Played {
     bool finished = false;                      // the search, within its solves

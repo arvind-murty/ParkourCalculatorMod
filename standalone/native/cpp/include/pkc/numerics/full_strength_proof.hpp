@@ -35,6 +35,9 @@ FullStrengthProof prove_full_strength(const Problem& problem, const std::functio
 struct FullStrengthPushes {
     FullStrengthVerdict verdict = FullStrengthVerdict::undecided;
     std::vector<std::array<double, 2>> pushes;  // when possible: every tick less than 1e-5 of its push short
+    // When impossible: the ticks that push over 0.1% too little when every push is pulled as far out as the limits let it, so where
+    // less push may help. None when the limits can't be met with any pushes.
+    std::vector<std::int64_t> short_ticks;
 };
 FullStrengthPushes prove_full_strength(const TickProblem& ticks, const std::vector<double>& full, const std::function<void()>& check,
                                        std::int64_t most_parts = kFullStrengthParts);

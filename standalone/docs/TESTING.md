@@ -63,7 +63,9 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 | `ticks` | Nothing: the ticks as `pkc_solve` finds them, real full strength and final replay included. For comparing two versions line by line, and with the [ticks known from elsewhere](../cases/linkcraft2/README.md) | |
 
 - **`plain SEEDS... --wall-hits`** does the same check with [planned wall hits](design/BACKWARD_SEARCH.md#planned-wall-hits) in both
-  searches. It is in no set, as they are off by default.
+  searches. It is in no set, as they are off by default. [Weaker
+  presses](design/BACKWARD_SEARCH.md#weaker-presses) are checked so by the suite alone, on scenes made for them
+  (`BackwardCoursesTests.SoItDoesWithWeakerPresses`): on none of seeds 0 to 59 and 100000 to 100059 does a route fail only at the game's full strength.
 - **Limits count solves, never seconds,** so a busy machine changes how long a run takes and not what it says. A course that
   ends `out of solves` says nothing; one that begins or stops doing so shows a change in cost.
 - **Random courses** (`support/random_courses.hpp`) are named by their seed, and a seed's course never changes. From 100000 on

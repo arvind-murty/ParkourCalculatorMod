@@ -135,17 +135,31 @@ public:
     }
 
     int with_hit(int move, const PlaceMove::Hit& hit) {
-        const int plain = out_.move(move).plain < 0 ? move : out_.move(move).plain;
         std::vector<PlaceMove::Hit> hits = out_.move(move).hits;
         hits.insert(std::upper_bound(hits.begin(), hits.end(), hit), hit);
-        const auto [known, fresh] = planned_.try_emplace({plain, hits}, static_cast<int>(out_.moves.size()));
+        return planned(move, std::move(hits), out_.move(move).presses);
+    }
+    int with_press(int move, const PressedTick& press) {
+        std::vector<PressedTick> presses = out_.move(move).presses;
+        presses.insert(std::upper_bound(presses.begin(), presses.end(), press), press);
+        return planned(move, out_.move(move).hits, std::move(presses));
+    }
+    int planned(int move, std::vector<PlaceMove::Hit> hits, std::vector<PressedTick> presses) {
+        const int plain = out_.move(move).plain < 0 ? move : out_.move(move).plain;
+        const auto [known, fresh] = planned_.try_emplace({plain, hits, presses}, static_cast<int>(out_.moves.size()));
         if (!fresh) return known->second;
         PlaceMove m = out_.move(plain);
         auto choice = std::make_shared<MovementChoice>(*m.choice);
         for (const PlaceMove::Hit& h : hits) add_hit(m, *choice, h);
-        m.name += "+hit";
+        if (!hits.empty()) m.name += "+hit";
+        for (const PressedTick& p : presses)
+            m.name += p.press == WeakerPress::strafe_jump                                    ? "+strafejump"
+                      : choice->profile.jump.at(static_cast<std::size_t>(p.input)) ? "+nosprintjump"
+                                                                                             : "+nosprint";
+        if (!presses.empty()) choice->profile.pressed_ticks = presses;
         m.choice = std::move(choice);
         m.hits = std::move(hits);
+        m.presses = std::move(presses);
         m.plain = plain;
         out_.moves.push_back(std::move(m));
         return known->second;
@@ -359,7 +373,7 @@ private:
     const PlaceMap& map_;
     const std::function<void()> check_;
     const bool every_backward_;
-    std::map<std::pair<int, std::vector<PlaceMove::Hit>>, int> planned_;  // moves with hits, by the plain one
+    std::map<std::tuple<int, std::vector<PlaceMove::Hit>, std::vector<PressedTick>>, int> planned_;  // moves with hits and presses, by the plain one
     std::map<std::string, int> anchor_;
     std::map<Launch, int> ids_;       // of the places
     std::vector<bool> listed_;        // by place
@@ -376,6 +390,7 @@ const PlaceMoves& MoveLister::all() const { return lister_->all(); }
 bool MoveLister::listed(int place) const { return lister_->listed(place); }
 std::set<int> MoveLister::list(int place) { return lister_->list(place); }
 int MoveLister::with_hit(int move, const PlaceMove::Hit& hit) { return lister_->with_hit(move, hit); }
+int MoveLister::with_press(int move, const PressedTick& press) { return lister_->with_press(move, press); }
 PlaceMoves MoveLister::take() { return lister_->take(); }
 
 std::string Place::name() const {

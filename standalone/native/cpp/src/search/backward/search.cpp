@@ -45,7 +45,7 @@ public:
           wall_hits_(scene_, lister_, solver_, [this](int place) { return failing_.fastest(place); }, services_.check, services_.before_solve),
           earliest_(all_, solver_, failing_, services_.check, [this](int move) { return hits_alone(move) && !saved_.count(move); },
                     options_.wall_hits ? &wall_hits_ : nullptr),
-          reasons_(all_, earliest_, options_.time_first_moves), reasons_with_hits_(all_, earliest_, options_.time_first_moves) {}
+          reasons_(all_, earliest_, options_.time_first_moves), reasons_with_fixes_(all_, earliest_, options_.time_first_moves) {}
 
     BackwardResult run() {
         try {
@@ -179,10 +179,14 @@ private:
         at_full_strength_.start_over({}, {});
         for (const std::vector<int>& run : runs)
             if (!gained_.count(all_.move(run.front()).from)) at_full_strength_.add(run);
+        for (auto it = pressed_.begin(); it != pressed_.end();) {
+            const auto& [players_start, run] = it->first;
+            it = !players_start && gained_.count(all_.move(run.front()).from) ? pressed_.erase(it) : std::next(it);
+        }
         earliest_.arrives_anew(every_place());
         earliest_.make(options_.rows);
         reasons_.limit_rose(set_up_at_, !gained_.empty());
-        reasons_with_hits_.limit_rose(set_up_at_, !gained_.empty());
+        reasons_with_fixes_.limit_rose(set_up_at_, !gained_.empty());
         gained_.clear();
         set_up_at_ = limit_;
         if (events_.set_up) events_.set_up(earliest_, failing_);
@@ -194,28 +198,37 @@ private:
     // greater limit may bring more.
     bool solve_to(PlaceState end) {
         const auto none = std::make_shared<const MoveList>();
-        // Without planned wall hits, and with them. A route with a hit takes as many ticks as the same moves without, so a total
-        // is searched without first, and hits are only asked for once it has no such route.
+        // Without planned wall hits and weaker presses, and with them. A route with one takes as many ticks as the same moves without,
+        // so a total is searched without first, and they are only asked for once it has no such route.
         Reasons::Known plain = reasons_.of(end, -1, none.get(), kNever - 1);
-        Reasons::Known known = options_.wall_hits ? reasons_with_hits_.of(end, -1, none.get(), kNever - 1) : plain;
+        Reasons::Known known = fixes() ? reasons_with_fixes_.of(end, -1, none.get(), kNever - 1) : plain;
         while (known.tick <= limit_ - all_.place(end.place).to_go) {
             if (!aside_ && options_.solve_to_faces) solve_to_faces();
             total_ = known.tick;
             out_.total = std::max(out_.total, total_);
-            for (const bool with_hits : {false, true}) {
-                if (with_hits ? !options_.wall_hits : plain.tick > total_) continue;
-                with_hits_ = with_hits;
+            for (const bool with_fixes : {false, true}) {
+                if (with_fixes ? !fixes_tell() : plain.tick > total_) continue;
+                with_fixes_ = with_fixes;
                 const std::optional<Reasons::Known> why = follow(end, none);
-                with_hits_ = false;
+                with_fixes_ = false;
                 if (!why) return false;
-                (with_hits ? known : plain) = *why;
+                (with_fixes ? known : plain) = *why;
             }
-            if (!options_.wall_hits) known = plain;
+            if (!fixes_tell()) known = plain;
         }
         return known.tick < kNever || known.later;
     }
+    // Planned wall hits and weaker presses: moves that fail go on with one put in.
+    bool fixes() const { return options_.wall_hits || options_.weaker_presses; }
+    // Whether lists with them can differ from those without: weaker presses are only asked for where a route failed at full strength.
+    bool fixes_tell() const { return options_.wall_hits || (options_.weaker_presses && failed_at_full_strength_); }
+    bool hits_put_in() const { return with_fixes_ && options_.wall_hits; }
     // Of the lists looked for now, or `all`: of every list there is.
-    Reasons& reasons(bool all = false) { return with_hits_ || (all && options_.wall_hits) ? reasons_with_hits_ : reasons_; }
+    Reasons& reasons(bool all = false) { return with_fixes_ || (all && fixes()) ? reasons_with_fixes_ : reasons_; }
+    void remember(PlaceState state, const MoveListPtr& list, const Reasons::Known& why) {
+        reasons().add(state, list.get(), why);
+        if (!with_fixes_ && fixes() && !fixes_tell()) reasons_with_fixes_.add(state, list.get(), why);
+    }
 
     // Solves to the faces on the way that most of the course's lists go through, as far as they reach back to them, in the order a
     // route comes to them. What it learns are reasons like any other: nobody stands there sooner, whatever comes behind.
@@ -322,9 +335,9 @@ private:
         const std::int64_t begins = total_ - list->ticks;  // the list, in a route of this total
         std::vector<Longer> open;
         for (const int id : all_.into[static_cast<std::size_t>(state.place)]) {
-            const std::size_t fail = fails(id, list);
-            if (fail && !(with_hits_ && may_be_rescued(id, list, fail))) {
-                count(kNever, fail - 1, false);
+            const Failing fail = fails(id, list);
+            if (fail.moves && !(with_fixes_ && may_be_rescued(id, list, fail))) {
+                count(kNever, fail.moves - 1, false);
                 continue;
             }
             for (const PlaceState& before : states_before(all_, all_.move(id), state)) {
@@ -334,13 +347,13 @@ private:
             }
         }
         std::stable_sort(open.begin(), open.end(), [](const Longer& a, const Longer& b) { return a.tick < b.tick; });
-        // Goes on with a list one move longer, its move in front `move`. One that fails is out, but with hits the list with each hit
-        // that makes its failing moves work goes on in its place, and what those need of the list counts as well. False: stop.
+        // Goes on with a list one move longer, its move in front `move`. One that fails is out, but with fixes the list with each hit
+        // or press that makes its failing moves work goes on in its place, and what those need of the list counts as well. False: stop.
         const std::function<bool(PlaceState, int, const MoveListPtr&)> go_on = [&](PlaceState before, int move, const MoveListPtr& rest) {
             // More may be known by now.
-            std::size_t fail = fails(move, rest);
-            if (fail && !(with_hits_ && may_be_rescued(move, rest, fail))) {
-                count(kNever, fail - 1, false);
+            Failing fail = fails(move, rest);
+            if (fail.moves && !(with_fixes_ && may_be_rescued(move, rest, fail))) {
+                count(kNever, fail.moves - 1, false);
                 return true;
             }
             if (const Reasons::Known known = known_of(before, move, rest.get()); known.tick > begins) {
@@ -349,15 +362,18 @@ private:
             }
             const std::int64_t own = all_.move(move).ticks;
             const MoveListPtr longer_list = longer(move, rest, rest->ticks + own);
-            if (!fail) fail = judged(before, longer_list);
-            if (!fail) {
+            if (!fail.moves) fail.moves = judged(before, longer_list);
+            if (!fail.moves) {
                 const std::optional<Reasons::Known> behind = follow(before, longer_list);
-                if (behind) count(std::min(kNever, behind->tick + own), behind->moves - (behind->moves > 0), behind->later);
-                return behind.has_value();
+                if (!behind) return false;
+                count(std::min(kNever, behind->tick + own), behind->moves - (behind->moves > 0), behind->later);
+                // A route may have taught that its first moves are impossible at full strength.
+                if (with_fixes_) fail = fails(move, rest);
+                if (!fail.at_full_strength) return true;
             }
-            count(kNever, fail - 1, false);
-            if (!with_hits_) return true;
-            for (const Rescue& by : wall_hits_.rescue(first_moves(longer_list, fail), begin_of(longer_list, fail))) {
+            count(kNever, fail.moves - 1, false);
+            if (!with_fixes_) return true;
+            for (const Rescue& by : rescues(longer_list, fail)) {
                 const MoveListPtr with = replaced(longer_list, by.at, by.with);
                 if (!go_on(before, with->move, with->rest)) return false;
             }
@@ -368,7 +384,7 @@ private:
             if (doomed_) return no_use(state, list);
         }
         if (!options_.remember_reasons) why.moves = length(list);
-        reasons().add(state, list.get(), why);
+        remember(state, list, why);
         return why;
     }
     // A route just taught that some of the list's moves are impossible at full strength from anywhere: nothing in front of it works.
@@ -377,20 +393,67 @@ private:
         const std::size_t own = length(list);
         const Reasons::Known why{kNever, options_.remember_reasons ? own - moves + run : own, false};
         if (own == moves) doomed_.reset();  // the list that begins with them
-        reasons().add(state, list.get(), why);
+        // With weaker presses that list goes on, so it is no reason against itself.
+        if (own != moves || !with_fixes_) reasons().add(state, list.get(), why);
         return why;
     }
-    // How many moves a list with `move` in front fails by, as far as that is known; 0: it isn't known to. A wall hit may make moves
-    // work that only fail at full strength, and nobody asks which, so with hits these stay.
-    std::size_t fails(int move, const MoveListPtr& list) const {
-        if (saved_.count(move)) return 1;
-        const std::size_t fail = failing_.begins_failing(move, list.get()), full = with_hits_ ? 0 : at_full_strength_.begins_failing(move, list.get());
-        return fail && full ? std::min(fail, full) : fail + full;
+    // How many moves a list with `move` in front fails by, as far as that is known; 0: it isn't known to.
+    struct Failing {
+        std::size_t moves = 0;
+        bool at_full_strength = false;  // only there
+    };
+    // Those that fail relaxed too come first with fixes, as no press helps them. A wall hit may make moves work that only fail at full
+    // strength, and nobody asks which, so with hits these stay.
+    Failing fails(int move, const MoveListPtr& list) const {
+        if (saved_.count(move)) return {1};
+        const std::size_t fail = failing_.begins_failing(move, list.get()), full = hits_put_in() ? 0 : at_full_strength_.begins_failing(move, list.get());
+        if (!full || (fail && (with_fixes_ || fail <= full))) return {fail};
+        return {full, true};
     }
-    // Whether a wall hit may make those moves work.
-    bool may_be_rescued(int move, const MoveListPtr& list, std::size_t fail) const {
+    // Whether a wall hit or a weaker press may make those moves work.
+    bool may_be_rescued(int move, const MoveListPtr& list, const Failing& fail) const {
         const MoveListPtr whole = longer(move, list, 0);
-        return !wall_hits_.hopeless(first_moves(whole, fail), begin_of(whole, fail));
+        const std::vector<int> moves = first_moves(whole, fail.moves);
+        if (!fail.at_full_strength) return options_.wall_hits && !wall_hits_.hopeless(moves, begin_of(whole, fail.moves));
+        const auto known = pressed_.find({false, moves});
+        return known == pressed_.end() || !known->second.empty();
+    }
+    std::vector<Rescue> rescues(const MoveListPtr& list, const Failing& fail) {
+        const std::vector<int> moves = first_moves(list, fail.moves);
+        const Begin begin = begin_of(list, fail.moves);
+        if (fail.at_full_strength) return with_a_press(moves, begin);
+        return options_.wall_hits ? wall_hits_.rescue(moves, begin) : std::vector<Rescue>{};
+    }
+    // Each weaker press that alone makes moves work that are impossible at full strength, from any way to arrive or from the player's
+    // own start. Only the ticks that lacked push on some way past the walls are asked: it was never spread out, and those held a press
+    // that helps wherever any tick did (docs/design/BACKWARD_SEARCH.md#weaker-presses).
+    std::vector<Rescue> with_a_press(const std::vector<int>& run, const Begin& begin) {
+        const auto [known, fresh] = pressed_.try_emplace({begin.players_start, run});
+        std::vector<Rescue>& out = known->second;
+        if (!fresh) return out;
+        const Timer timer{out_.full_strength_seconds};
+        const AtFullStrength plain = judge_at_full_strength(run, begin, {});
+        if (plain.verdict != Verdict::hits) return out;
+        ++out_.counts.runs_pressed;
+        std::int64_t from = 0;
+        for (std::size_t j = 0; j < run.size(); from += all_.move(run[j]).ticks, ++j) {
+            const std::shared_ptr<const MovementChoice> choice = all_.move(run[j]).choice;
+            const std::vector<PressedTick> has = all_.move(run[j]).presses;
+            for (std::int64_t t = 0; t < all_.move(run[j]).ticks; ++t) {
+                const auto at = static_cast<std::size_t>(t);
+                if (!choice->profile.grounded.at(at) || (options_.press_short_ticks && !plain.short_ticks.count(from + t))) continue;
+                if (std::any_of(has.begin(), has.end(), [&](const PressedTick& p) { return p.input == t; })) continue;
+                for (const WeakerPress press : {WeakerPress::strafe_jump, WeakerPress::no_sprint}) {
+                    if (press == WeakerPress::strafe_jump && !choice->profile.jump.at(at)) continue;
+                    const Rescue by{j, lister_.with_press(run[j], {t, press})};
+                    ++out_.counts.press_tries;
+                    if (judge_at_full_strength(rescued(run, by), begin, plain.way).verdict == Verdict::hits) continue;
+                    ++out_.counts.presses;
+                    out.push_back(by);
+                }
+            }
+        }
+        return out;
     }
     static std::vector<int> first_moves(const MoveListPtr& list, std::size_t many) {
         std::vector<int> out;
@@ -447,64 +510,96 @@ private:
         return known->second;
     }
 
-    // A list from the player's own start as a whole route, and with hits also with each hit that makes its failing moves work: how
-    // many of its first moves that all needs; 0: one works.
-    std::size_t as_routes(const MoveListPtr& list) {
-        const RouteFails failed = as_a_route(moves_of(list), list->ticks);
+    // A list from the player's own start as a whole route, and with fixes also with each hit or press that makes its failing moves
+    // work: how many of its first moves that all needs; 0: one works. `followed`: the search is in this list, not in one like it.
+    std::size_t as_routes(const MoveListPtr& list, bool followed = true) {
+        auto run = learned_in(list);
+        const RouteFails failed = run ? RouteFails{run->first + run->second, Finish::impossible} : as_a_route(moves_of(list), list->ticks);
         std::size_t most = failed.moves;
-        if (!most || !with_hits_) return most;
-        if (failed.at_full_strength) return length(list);  // with a hit in it, a route that begins the same may work
-        for (const Rescue& by : wall_hits_.rescue(first_moves(list, failed.moves), players_begin(all_))) {
-            const std::size_t fail = as_routes(replaced(list, by.at, by.with));
-            if (!fail) return 0;
-            most = std::max(most, fail);
+        if (!most) return 0;
+        // What `by` needs in the list's moves from `from` on; whether one works.
+        const auto one_works = [&](const std::vector<Rescue>& by, std::size_t from) {
+            for (const Rescue& r : by) {
+                const std::size_t fail = as_routes(replaced(list, from + r.at, r.with), false);
+                if (!fail) return true;
+                most = std::max(most, fail);
+            }
+            return false;
+        };
+        if (failed.end == Finish::hits) return hits_put_in() && one_works(wall_hits_.rescue(first_moves(list, failed.moves), players_begin(all_)), 0) ? 0 : most;
+        if (failed.end == Finish::impossible) {
+            if (!run) run = learned_in(list);  // now
+            if (run && followed) {
+                doomed_ = {length(list) - run->first, run->second};
+                return most;
+            }
+            if (with_fixes_ && options_.weaker_presses) {
+                std::vector<int> moves = first_moves(list, failed.moves);
+                const std::size_t from = run ? run->first : 0;
+                moves.erase(moves.begin(), moves.begin() + static_cast<std::ptrdiff_t>(from));
+                const int place = all_.move(moves.front()).from;
+                if (one_works(with_a_press(moves, run ? Begin{place, failing_.fastest(place)} : players_begin(all_)), from)) return 0;
+            }
         }
-        return most;
+        return hits_put_in() ? length(list) : most;  // with a hit in it, a route that begins the same may work
+    }
+    // The first moves of a list, behind some or none, that are known to be impossible at full strength from anywhere: how many are in
+    // front of them, and how many they are.
+    std::optional<std::pair<std::size_t, std::size_t>> learned_in(const MoveListPtr& list) const {
+        if (hits_put_in()) return std::nullopt;
+        std::size_t before = 0;
+        for (const MoveList* at = list.get(); at->move >= 0; at = at->rest.get(), ++before)
+            if (const std::size_t many = at_full_strength_.begins_failing(at->move, at->rest.get())) return std::pair{before, many};
+        return std::nullopt;
     }
     // How many of a whole route's first moves fail; 0: none.
     struct RouteFails {
         std::size_t moves;
-        bool at_full_strength;  // it gets past the scene
+        Finish end;  // hits: also when it is impossible without full strength
     };
 
     // From the player's own start, as a whole route: how many of its first moves fail; 0: it works and is the answer, or, on the
     // way to a face, it may work. That says nothing of lists that begin elsewhere on the start face, so no other hears of it.
     RouteFails as_a_route(const std::vector<int>& moves, std::int64_t ticks) {
-        const auto [fail, fresh] = routes_.try_emplace(moves, RouteFails{moves.size(), false});
+        const auto [fail, fresh] = routes_.try_emplace(moves, RouteFails{moves.size(), Finish::hits});
         if (!fresh) return fail->second;
         const Begin begin = players_begin(all_);
         const auto impossible = [&](const std::vector<int>& run) { return !solver_.possible(run, begin); };
         std::vector<std::optional<Path>> paths;
-        if (!solver_.possible(moves, begin, &paths)) return fail->second = {shortest_beginning(moves, impossible), false};
+        if (!solver_.possible(moves, begin, &paths)) return fail->second = {shortest_beginning(moves, impossible), Finish::hits};
         std::vector<ConstraintRow> through;
         if (options_.repair_lists) {
             // First as an unfinished list, which settles most of them: past the sides of walls, and any path will do.
             RepairedList repaired = repair_unfinished(moves, begin, std::move(paths));
             if (repaired.verdict == Verdict::hits) {
                 ++out_.counts.routes_that_hit;
-                return fail->second = {shortest_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; }), false};
+                return fail->second = {shortest_beginning(moves, [&](const std::vector<int>& run) { return repair_unfinished(run, begin).verdict == Verdict::hits; }), Finish::hits};
             }
             through = std::move(repaired.way);
         }
         const Finish end = finish(moves, ticks, through);
         if (events_.judged && !aside_) events_.judged({all_.start, 0}, total_, ticks, moves, "whole " + std::to_string(static_cast<int>(end)), nullptr);
-        fail->second = {end == Finish::works ? 0 : moves.size(), end != Finish::hits};
+        fail->second = {end == Finish::works ? 0 : moves.size(), end};
         if (end == Finish::undecided && aside_) {  // it may work, so nothing is learned from it
             routes_.erase(fail);
-            return {0, false};
+            return {0, end};
         }
-        if (end == Finish::impossible && !with_hits_ && options_.learn_full_strength && services_.pushes)
-            fail->second.moves = learn_at_full_strength(moves, through);
+        if (end == Finish::impossible) {
+            failed_at_full_strength_ = true;
+            if (options_.learn_full_strength && services_.pushes && (!hits_put_in() || options_.weaker_presses))
+                fail->second.moves = learn_at_full_strength(moves, through);
+        }
         return fail->second;
     }
 
     // Learns from a whole route that is impossible at full strength: gives how few of its first moves are from the player's own
-    // start, and remembers the fewest of the last of those that are from anywhere, if any are. `through`: the route's way past its
-    // walls (RepairedList::way).
+    // start, and remembers the fewest of the last of those that are from anywhere, if any are. With hits put in it doesn't, as nobody
+    // would read it. `through`: the route's way past its walls (RepairedList::way).
     std::size_t learn_at_full_strength(const std::vector<int>& moves, const std::vector<ConstraintRow>& through) {
         const Timer timer{out_.full_strength_seconds};
         const std::size_t count = shortest_beginning(
             moves, [&](const std::vector<int>& run) { return judged_at_full_strength(moves, 0, run.size(), players_begin(all_), through) == Verdict::hits; });
+        if (hits_put_in()) return count;
         const auto anywhere = [&](std::size_t many) {  // of the last of them
             const int place = all_.move(moves[count - many]).from;
             return judged_at_full_strength(moves, count - many, many, {place, failing_.fastest(place)}, through);
@@ -524,26 +619,40 @@ private:
         const auto first = moves.begin() + static_cast<std::ptrdiff_t>(count - fails);
         at_full_strength_.add({first, first + static_cast<std::ptrdiff_t>(fails)});
         ++out_.counts.runs_at_full_strength;
-        doomed_ = {moves.size() - (count - fails), fails};
         return count;
     }
-    // Whether `many` of a route's moves from `first` on have a path past the walls with every push at full strength, from any way to
-    // arrive there. Hits: proven not to. It begins with the route's own way past them.
+    // Of `many` of a route's moves from `first` on, beginning with the route's own way past the walls.
     Verdict judged_at_full_strength(const std::vector<int>& route, std::size_t first, std::size_t many, const Begin& begin, const std::vector<ConstraintRow>& through) {
-        ListRepair wanted;
-        wanted.moves.assign(route.begin() + static_cast<std::ptrdiff_t>(first), route.begin() + static_cast<std::ptrdiff_t>(first + many));
-        const auto [known, fresh] = tried_at_full_strength_.try_emplace({begin.players_start, wanted.moves}, Verdict::undecided);
-        // From the player's own start it holds for good; elsewhere a new way to arrive may get past.
-        if (!fresh && (begin.players_start || known->second != Verdict::hits)) return known->second;
+        const std::vector<int> run(route.begin() + static_cast<std::ptrdiff_t>(first), route.begin() + static_cast<std::ptrdiff_t>(first + many));
         std::int64_t own = 0, behind = 0;
         for (std::size_t i = first; i < route.size(); ++i) (i < first + many ? own : behind) += all_.move(route[i]).ticks;
+        std::vector<ConstraintRow> way;
         for (ConstraintRow row : through)
-            if (*row.t1 += behind; *row.t1 <= 0 && *row.t1 > -own) wanted.way.push_back(std::move(row));
+            if (*row.t1 += behind; *row.t1 <= 0 && *row.t1 > -own) way.push_back(std::move(row));
+        return judge_at_full_strength(run, begin, std::move(way)).verdict;
+    }
+    // Whether moves have a path past the walls with every push at full strength, from any way to arrive there. Hits: proven not to.
+    struct AtFullStrength {
+        Verdict verdict = Verdict::undecided;
+        std::set<std::int64_t> short_ticks;  // RepairedList's
+        std::vector<ConstraintRow> way;      // what it began with
+    };
+    AtFullStrength judge_at_full_strength(const std::vector<int>& moves, const Begin& begin, std::vector<ConstraintRow> way) {
+        const auto [known, fresh] = tried_at_full_strength_.try_emplace({begin.players_start, moves});
+        AtFullStrength& out = known->second;
+        // From the player's own start it holds for good; elsewhere a new way to arrive may get past, which forgets the moves.
+        if (!fresh && (begin.players_start || out.verdict != Verdict::hits || at_full_strength_.runs().count(moves))) return out;
+        ListRepair wanted;
+        wanted.moves = moves;
         wanted.begin = begin;
+        wanted.way = fresh ? std::move(way) : out.way;
         wanted.tries = kFullStrengthTries;
         wanted.unfinished = !begin.players_start;
         wanted.proof = services_.pushes;
-        return known->second = repair_list(scene_, all_, solver_, wanted, services_.before_solve).verdict;
+        out.way = wanted.way;
+        RepairedList repaired = repair_list(scene_, all_, solver_, wanted, services_.before_solve);
+        out.verdict = repaired.verdict, out.short_ticks = std::move(repaired.short_ticks);
+        return out;
     }
 
     // It begins with the way its list without the first move got past the walls. `paths`: of the solver's `possible` for it,
@@ -654,8 +763,9 @@ private:
     FailingRuns at_full_strength_;  // those that only fail there
     WallHits wall_hits_;
     EarliestTicks earliest_;
-    Reasons reasons_, reasons_with_hits_;  // of lists without planned wall hits only, and of all
-    bool with_hits_ = false;               // whether hits are put in now
+    Reasons reasons_, reasons_with_fixes_;  // of lists without planned wall hits and weaker presses only, and of all
+    bool with_fixes_ = false;               // whether those are put in now
+    bool failed_at_full_strength_ = false;  // whether some route was impossible only there
 
     std::int64_t limit_ = 0;      // on a whole route's ticks
     std::int64_t set_up_at_ = 0;  // the last limit with a setup
@@ -679,8 +789,10 @@ private:
     std::map<std::vector<int>, bool> beginnings_;                  // whether a beginning of a list that hits does too
     std::map<std::vector<int>, std::size_t> judged_;               // by list: judge's answer
     std::map<std::vector<int>, RouteFails> routes_;                // as_a_route's
-    std::map<std::pair<bool, std::vector<int>>, Verdict> tried_at_full_strength_;  // from the player's own start; the moves
-    // Moves of the list followed now that at_full_strength_ just learned: how many the list has that begins with them, and they.
+    using RunKey = std::pair<bool, std::vector<int>>;                // from the player's own start; the moves
+    std::map<RunKey, AtFullStrength> tried_at_full_strength_;
+    std::map<RunKey, std::vector<Rescue>> pressed_;                  // with_a_press's
+    // Moves of the list followed now that at_full_strength_ knows: how many the list has that begins with them, and they.
     std::optional<std::pair<std::size_t, std::size_t>> doomed_;
     std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)
 };

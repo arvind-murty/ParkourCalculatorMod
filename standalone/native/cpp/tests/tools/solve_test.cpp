@@ -209,7 +209,10 @@ TEST(SolveToolTests, SearchBackwardSavesAReport) {
     }
     const Value with_hits = solved({"--search", "backward", "--wall-hits", "--input", case_path, "--output", report}, report);
     EXPECT_FALSE(is_null(key(key(with_hits, "result"), "best")));
-    EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, {"--wall-hits", "--input", case_path, "--output", report}).code);  // the forward search has none
+    const Value with_presses = solved({"--search", "backward", "--weaker-presses", "--input", case_path, "--output", report}, report);
+    EXPECT_FALSE(is_null(key(key(with_presses, "result"), "best")));
+    for (const char* flag : {"--wall-hits", "--weaker-presses"})  // the forward search has none
+        EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, {flag, "--input", case_path, "--output", report}).code) << flag;
 }
 
 }  // namespace

@@ -74,6 +74,32 @@ TEST(BackwardCoursesTests, SoItDoesWithPlannedWallHits) {
     }
 }
 
+TEST(BackwardCoursesTests, SoItDoesWithWeakerPresses) {
+    // Random courses hardly ever need one, so these are small scenes that do, each begun from several places. The plain search asks
+    // every tick on the ground, not only those that lack push.
+    struct Tight {
+        std::vector<std::pair<std::string, std::array<double, 6>>> blocks;
+        std::vector<std::array<double, 2>> starts;
+        std::array<double, 2> speed;
+    };
+    const std::vector<Tight> scenes{
+        {{{"start", {0, -2, 0, 1, 1, 1}}, {"goal", {-1, -.5, 0, 0, 2.5, 1}}, {"b1", {-1, -1, -4, 0, 2, -3}}, {"b3", {0, 1.5, -1, 1, 2, 0}}}, {{.365, .434}, {.445, .334}}, {.19804, -.01958}},
+        {{{"start", {0, -2, 0, 1, 1, 1}}, {"b2", {-1, -1, 0, 0, 2, 1}}, {"goal", {-1, 2, 2, 0, 2.5, 3}}, {"b1", {3, 1.5, 2, 4, 2, 3}}}, {{.539, .698}, {.419, .848}, {.739, .648}}, {0., 0.}},
+        {{{"start", {0, -2, 0, 1, 1, 1}}, {"b1", {1, -1.5, -4, 2, 1.5, -3}}, {"b2", {0, -1, -1, 1, 2, 0}}, {"goal", {1, 1, 3, 2, 1.5, 4}}, {"b4", {1, 1.5, 2, 2, 3, 3}}, {"b5", {0, 1.5, 2, 1, 4, 3}}},
+         {{.746, .567}, {.706, .317}}, {0., 0.}}};
+    int with_press = 0;
+    for (std::size_t n = 0; n < scenes.size(); ++n)
+        for (const std::array<double, 2>& at : scenes[n].starts) {
+            const RandomCourse course{scenes[n].blocks, {"start", "goal"}, at, 1., scenes[n].speed};
+            const Compared compared = compare_with_plain(course, 1., kSolves, false, true);
+            const std::string name = std::to_string(n) + " from " + std::to_string(at[0]) + " " + std::to_string(at[1]);
+            EXPECT_TRUE(compared.finished) << name;
+            EXPECT_TRUE(compared.wrong.empty()) << name << in_lines(compared.wrong);
+            with_press += compared.presses > 0;
+        }
+    EXPECT_GE(with_press, 5);
+}
+
 TEST(BackwardCoursesTests, NoPlayOfRandomKeysIsFasterThanTheSearch) {
     int as_fast = 0;
     for (const int seed : {0, 6, 9, 12, 15, 100002, 100017}) {

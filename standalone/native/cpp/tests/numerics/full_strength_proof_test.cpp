@@ -60,9 +60,18 @@ TEST(FullStrengthProofTests, TicksOfSomeMovesAreProvenLikeAWholeRoute) {
     // The same problems as bare ticks. One that needs no full push may stay short, as those in front of a list may.
     const auto ticks_of = [](const Problem& p) { return tick_problem(disk_spec(p, {}, nullptr, true).value()); };
     const TickProblem only_shorter = ticks_of(half_sideways(.7, .8));
-    EXPECT_EQ(Verdict::impossible, prove_full_strength(only_shorter, {1., 1.}, [] {}).verdict);
+    const FullStrengthPushes none = prove_full_strength(only_shorter, {1., 1.}, [] {});
+    EXPECT_EQ(Verdict::impossible, none.verdict);
+    EXPECT_FALSE(none.short_ticks.empty());
+    TickProblem out_of_reach = only_shorter;
+    out_of_reach.low[0].back() = 3.;  // two pushes of 1 don't get there
+    out_of_reach.high[0].back() = 4.;
+    const FullStrengthPushes never = prove_full_strength(out_of_reach, {1., 1.}, [] {});
+    EXPECT_EQ(Verdict::impossible, never.verdict);
+    EXPECT_TRUE(never.short_ticks.empty());  // no weaker push would help
     const FullStrengthPushes free = prove_full_strength(only_shorter, {0., 1.}, [] {});
     ASSERT_EQ(Verdict::possible, free.verdict);
+    EXPECT_TRUE(free.short_ticks.empty());
     EXPECT_LT(std::hypot(free.pushes[0][0], free.pushes[0][1]), .98);
     EXPECT_GT(std::hypot(free.pushes[1][0], free.pushes[1][1]), 1. - 1e-5);
     EXPECT_EQ(Verdict::possible, prove_full_strength(ticks_of(half_sideways(.8, .9)), {1., 1.}, [] {}).verdict);

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -25,6 +26,7 @@ struct RepairedList {
     std::int64_t checks = 0;  // scene checks
     std::int64_t waited = 0;  // wall hits in the first jump left to the move in front of it
     int tries = 0;            // solves, of ListRepair::tries
+    std::set<std::int64_t> short_ticks;  // with ListRepair::proof: the list's ticks that were short on some way (FullPath::short_ticks)
 };
 
 // A clear path solved at full strength within the rows its repair ended with, by the program's states; none when that fails.

@@ -120,7 +120,7 @@ build/native/cpp/pkc_solve --input cases/real11/physical-anchors.json --output /
   [--resume /path/to/earlier.json.gz] [--save-progress] [--seconds S] [--max-solver-calls N] \
   [--records /path/to/records.jsonl [--debug]]
 build/native/cpp/pkc_solve --search backward --input CASE.json --output /path/to/report.json.gz [--seconds S] [--max-solver-calls N] \
-  [--wall-hits]  # planned wall hits: docs/design/BACKWARD_SEARCH.md#planned-wall-hits
+  [--wall-hits] [--weaker-presses]  # docs/design/BACKWARD_SEARCH.md#planned-wall-hits and #weaker-presses
 build/native/cpp/pkc_report /path/to/report.json.gz [--output /path/to/report.json]
 ```
 

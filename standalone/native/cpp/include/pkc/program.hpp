@@ -176,6 +176,7 @@ enum class WeakerPress { strafe_jump, no_sprint };
 struct PressedTick {  // profile.pressedTicks
     std::int64_t input = 0;
     WeakerPress press = WeakerPress::strafe_jump;
+    bool operator<(const PressedTick& o) const { return input != o.input ? input < o.input : press < o.press; }
 };
 
 struct Profile {

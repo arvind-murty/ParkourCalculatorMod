@@ -280,6 +280,36 @@ as many runs share those. Answers are kept until the place gains a way to arrive
 - **Moves that fall back past their own face** are all listed ([backward edges](#what-can-lose-a-route)): a hit makes such a flight
   easier.
 
+## Weaker presses
+
+A relaxed solve may push less than the game does, so some moves pass it and are impossible at full strength: a jump that has to go
+nowhere much, say. Less push on one tick makes most of them work. With `BackwardOptions::weaker_presses` (`pkc_solve
+--weaker-presses`) the search tries that. It is off by default, has nothing to do with `wall_hits`, and both can be on.
+
+| Press (`WeakerPress`) | On | Push | Instead of |
+| --- | --- | --- | --- |
+| `strafe_jump`: W+A, sprint and jump | a jump tick | 0.30605, 17.5 degrees off the facing | 0.3274 |
+| `no_sprint`: S+A, with jump | a jump tick | 0.1, and 0.02 on the air tick right behind | 0.3274, and 0.026 |
+| `no_sprint`: S+A | a run tick | 0.1, and 0.02 on an air tick right behind (a walk-off) | 0.13, and 0.026 |
+
+Letting go of the sprint key doesn't end a sprint while W is held, so W goes. The pushes and facings are the game's, from the
+[generated tables](../RUNBOOK.md#java-movement-compiler-only-for-table-regeneration-and-replayexport). Every press left out is in [S47](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups).
+
+- **Only asked for where moves are impossible at full strength without one.** A route with a press has as many ticks as the same moves
+  without it, so each total is searched without first, then once more with [hits](#planned-wall-hits) and presses, whichever are on.
+  With presses alone the second search is left out until some route has failed at full strength: it would find the same.
+- **What is asked** (`Search::with_a_press`): the moves the search [learned](#the-search) are impossible at full strength from anywhere,
+  once for all routes with them, and else the first moves of a route that are from the player's own start.
+- **Which ticks:** those on the ground that lack over 0.1% of their push when every push is pulled as far out as the limits let it
+  (`FullStrengthPushes::short_ticks`), on any way past the walls. Nearly always it is one or two. That was enough on every one of the
+  2,055 whole routes past their walls on B1 to B22+706 and 455 on the ladder+449 that a press on any tick helped (2026-12-30).
+- **Which presses stay:** those with which the moves aren't proven impossible any more. The list with each goes on in place of the one
+  without, is judged, repaired and followed like any other, and may be asked again for another run of moves that fails.
+- **A move with a press** (`MoveLister::with_press`) is the same move but for its keys (`Profile::pressed_ticks`), so the pushes of the
+  list, the program, the final replay and the facings all come from one place. The first tick of a move is always on the ground,
+  so S+A never weakens the next move.
+- **The [limits](#limits) hold as they are:** a press gives less push than the relaxed solve allows, so nobody arrives sooner or faster.
+
 ## What can lose a route
 
 Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
@@ -316,7 +346,7 @@ So the answer isn't a proof.
 
 Nothing else limits the inputs. Run ticks and jumps follow each other in any order and number, also hops on one face; every
 way onto a step is made; none of the forward search's rules on run-ups, hops, sides or landings apply. What the moves
-themselves don't cover is no route here: wall hits on purpose (unless [planned](#planned-wall-hits)), ladders, water, sneaking, a tick without W or sprint, two
+themselves don't cover is no route here: wall hits on purpose (unless [planned](#planned-wall-hits)), ladders, water, sneaking, a tick without W or sprint (but for [weaker presses](#weaker-presses), which leave out some too), two
 pretend faces in a row (owner, 2026-12-26), and going back to an anchor already left.
 
 ## In a solve

@@ -62,14 +62,15 @@ using PushProof = std::function<FullStrengthPushes(const TickProblem& ticks, con
 struct FullPath {
     FullStrengthVerdict verdict;
     std::optional<Path> path;  // when possible
+    std::vector<std::int64_t> short_ticks = {};  // FullStrengthPushes::short_ticks, by the list's ticks
 };
 FullPath list_at_full_strength(const ListProblem& problem, const Arrival& arrival, const PushProof& proof);
 
-// Where a solved list ends and how fast. `hits`: whether its last tick and the one before it end in a planned wall hit, which
-// leaves the next pushes weaker.
+// Where a solved list ends and how fast. `unsprinted`: whether its last tick and the one behind it have no sprint, by S+A or a planned
+// wall hit in the tick before, which leaves the next pushes weaker.
 struct ListEnd {
     std::array<double, 2> at{}, speed{};
-    std::array<bool, 2> hits{};
+    std::array<bool, 2> unsprinted{};
 };
 
 // On the state a planned hit ends in the player is on the wall, so no row holds that keeps them in front of it. One that keeps them

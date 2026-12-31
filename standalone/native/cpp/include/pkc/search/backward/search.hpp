@@ -33,6 +33,8 @@ struct BackwardOptions {
     std::int64_t before_faces = 500;  // lists judged before that
     bool wall_hits = false;         // planned wall hits (WallHits), where a list fails without one
     bool learn_full_strength = true;  // which of a route's moves are impossible at full strength, for the routes that share them
+    bool weaker_presses = false;      // weaker keys on single ticks (WeakerPress), where moves are impossible at full strength without
+    bool press_short_ticks = true;    // only those that lack push there, else every tick on the ground
 };
 
 struct BackwardServices {
@@ -70,6 +72,7 @@ struct BackwardCounts {
     // Whole routes. Impossible: every way past the walls was, at full strength.
     std::int64_t routes_that_hit = 0, routes_impossible = 0, routes_not_allowed = 0;
     std::int64_t runs_at_full_strength = 0;  // learned from those impossible: moves in a row that are from anywhere
+    std::int64_t runs_pressed = 0, press_tries = 0, presses = 0;  // moves asked for weaker presses; those tried and those that work
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };

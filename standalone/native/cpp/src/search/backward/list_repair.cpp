@@ -376,6 +376,7 @@ private:
         FullPath full{FullStrengthVerdict::undecided, std::nullopt};
         if (list_.proof) {
             full = list_at_full_strength(list_problem(all_, list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead())), arrival_, list_.proof);
+            out_.short_ticks.insert(full.short_ticks.begin(), full.short_ticks.end());
             if (full.verdict == FullStrengthVerdict::impossible) return out;
         }
         // Without rows it is the first path's own problem.
