@@ -319,7 +319,7 @@ TEST(BackwardRepairTests, AStepsTickIsPastWhatItMeetsAboveItsFeet) {
 
 TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
     // Up two stairs, the second behind the first: a boost onto one, and a step on from its flight. The first path meets the
-    // lower stair's side alone, which is no step onto the higher one. One that starts the tick a little nearer meets both.
+    // lower stair's side alone, and steps onto the higher one all the same.
     Course c(course({{"start", {0, 0, 0, 1, 1, 1}}, {"one", {0, 0, -2, 1, 1.5, -1}}, {"goal", {-.5, 0, -3, 1, 2, -2}}}, {.5, .5}));
     const int one = face_place(c.all, "one");
     int pairs = 0;
@@ -513,8 +513,8 @@ TEST(BackwardRepairTests, ABlipWhoseFirstPathEndsOverMissingFloorGetsAnotherOne)
 
 TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
     // Two tops of one height, 0.2 apart in player space. Some of the steps leave the first over its X- or X+ edge and come
-    // back in x on the next tick, while the feet are below both tops: from in front of the second top (z 0.5) only the gap
-    // lets them. The steps onto it over its X- and X+ edges don't come from there.
+    // back in x on the next tick, while the feet are below both tops: from between the two (z 0.3 to 0.5) the gap lets them.
+    // The steps onto the second over its X- and X+ edges don't come from there.
     Course c(course({{"start", {0, 0, -2, 1, 1, 0}}, {"low", {0, 0, 0, 1, .5, .8}}, {"far", {0, 0, .8, 1, 1, 3}}, {"goal", {0, 0, 5, 1, 1, 7}}}, {.5, -1.}));
     const int far = face_place(c.all, "far");
     int steps = 0;
@@ -530,7 +530,9 @@ TEST(BackwardRepairTests, ALevelStepBackOverTheTopGoesThroughTheGap) {
         list.unfinished = true;
         ConstraintRow in_front;
         in_front.mode = ConstraintMode::z, in_front.cmp = Comparison::less_equal, in_front.rhs = .49, in_front.t1 = -c.all.move(id).ticks - 1;
-        list.way = {in_front};
+        ConstraintRow behind = in_front;  // else the first top's side makes them step across
+        behind.cmp = Comparison::greater_equal, behind.rhs = .31;
+        list.way = {in_front, behind};
         list.way_tries = list.tries;
         const RepairedList repaired = c.repair(list);
         ASSERT_EQ(Verdict::clear, repaired.verdict);

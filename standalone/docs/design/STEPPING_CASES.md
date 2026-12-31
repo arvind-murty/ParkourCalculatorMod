@@ -48,6 +48,8 @@ Let a be the lower block's height, b the higher block's height, yL the landing-t
 
 Grounded movement rises by at most 0.6. All inputs in this movement are run inputs; there is no invented air tick or jump impulse. Use the appropriate before/after block constraints. The take-off is outside every low ceiling (below), by the repair.
 
+What the move ends on makes it this step, not the side it meets: with no floor under the feet the tick's Y phase drops them by 0.0784 first, and a lower block's side in front of the top starts the same step onto it. The same holds for a slab boost.
+
 **A step onto a top as high as the feet** (`GroundKind::level_step`, the same case with no rise) crosses a gap in two
 ticks: a run tick carries the player off the launch face, still grounded, and on the next one the Y phase drops the feet
 just below the target's top, so its side is met and the step ends on the top at the old height. The state before the step
