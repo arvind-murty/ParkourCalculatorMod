@@ -372,17 +372,27 @@ TEST(BackwardRepairTests, ACeilingIsPassedBesideWhereTheHeadMeetsIt) {
 
 TEST(BackwardRepairTests, AStepsTickIsPastWhatItMeetsAboveItsFeet) {
     // A grind under `under` from a height kept over `low`, then a blip onto the goal. While the grind's tick steps it also
-    // meets `beyond`, whose bottom is above the feet, so it ends in front of that one's near side.
-    Course c(course({{"start", {-4, 0, -2, -2, 1, 1}}, {"low", {0, 0, 0, .75, .75, 1}}, {"goal", {.75, .5, 0, 1.75, 1.25, 2}}, {"under", {-.5, 3.25, 0, .5, 4.25, 1}}, {"beyond", {.75, 3.75, 0, 1.75, 6.25, 2}}}, {-3., 0.}));
-    int grinds = 0;
-    for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
-        const PlaceMove& m = c.all.moves[id];
-        const ListRepair list{{static_cast<int>(id)}, {m.from, kFastest}};
-        if (m.name != "grind+blip" || m.to != c.all.goal || !c.all.place(m.from).pretend() || !c.solver.possible(list.moves, list.begin)) continue;
-        ++grinds;
-        EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves);
+    // meets `beyond`, whose bottom is above the feet, so it ends in front of that one's near side: its X- one, and its X+ one on
+    // the course the other way round.
+    for (const bool turned : {false, true}) {
+        std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-4, 0, -2, -2, 1, 1}}, {"low", {0, 0, 0, .75, .75, 1}}, {"goal", {.75, .5, 0, 1.75, 1.25, 2}},
+                                                                          {"under", {-.5, 3.25, 0, .5, 4.25, 1}}, {"beyond", {.75, 3.75, 0, 1.75, 6.25, 2}}};
+        if (turned)
+            for (auto& [name, box] : blocks) box = {-box[3], box[1], box[2], -box[0], box[4], box[5]};
+        Course c(course(blocks, {turned ? 3. : -3., 0.}));
+        int grinds = 0;
+        for (std::size_t id = 0; id < c.all.moves.size(); ++id) {
+            const PlaceMove& m = c.all.moves[id];
+            ListRepair list{{static_cast<int>(id)}, {m.from, kFastest}};
+            if (m.name != "grind+blip" || m.to != c.all.goal || !c.all.place(m.from).pretend() || !c.solver.possible(list.moves, list.begin)) continue;
+            int hits = 0;
+            list.observe_ways = [&](const Arrival&, const std::vector<Limit>&, const std::vector<std::vector<Limit>>&) { ++hits; };
+            ++grinds;
+            EXPECT_EQ(Verdict::clear, c.repair(list).verdict) << in_words(c.all, list.moves) << turned;
+            EXPECT_GT(hits, 0) << turned;
+        }
+        EXPECT_GT(grinds, 0) << turned;
     }
-    EXPECT_GT(grinds, 0);
 }
 
 TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
