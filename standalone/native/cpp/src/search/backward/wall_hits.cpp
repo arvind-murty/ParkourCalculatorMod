@@ -104,14 +104,15 @@ std::optional<Span> along_the_wall(const Base& base, std::size_t T, const Hit& h
     return out.empty() ? std::nullopt : std::optional(out);
 }
 
-// Each axis for itself: can the player get past the plane on tick T, and from rest there meet the later limits?
-bool may_hit(const Base& base, std::size_t T, const Hit& h, const Span& wall) {
+// Each axis for itself: can the player get past the plane on tick T of a run, and from rest there meet the later limits?
+bool may_hit(const PlaceMoves& all, const std::vector<int>& run, const Base& base, std::size_t T, const Hit& h) {
     const TickProblem& p = base.problem.ticks;
     const auto a = static_cast<std::size_t>(h.axis);
     if (base.reach[1 - a].dead <= p.radius.size() || base.reach[a].dead <= T) return false;
     const double plane = h.plane - base.problem.origin[a];
     if (!gets_past(base.reach[a].by_state[T], p.radius[T], h.direction, plane)) return false;
     if (!along_the_wall(base, T, h)) return false;
+    const Span wall = on_the_wall(all, run, T, h);  // last of these: it goes through the whole run's limits
     if (h.plane < wall.low - kRound || h.plane > wall.high + kRound) return false;
     Walk w{{plane, plane}, {0, 0}};
     for (std::size_t t = T + 1; t < p.radius.size(); ++t)
@@ -252,6 +253,13 @@ private:
         return out;
     }
 
+    // on_tick of a listed move, worked out once.
+    const std::vector<Hit>& walls_on(int id, std::int64_t tick) {
+        const auto [known, fresh] = on_ticks_.try_emplace({id, tick});
+        if (fresh) known->second = on_tick(all_.move(id), tick);
+        return known->second;
+    }
+
     const Groups& groups_of(const Begin& begin) {
         if (begin.players_start) return player_;
         const int newest = newest_arrival(begin);
@@ -310,10 +318,8 @@ public:
             for (std::int64_t t = 0; t < m.ticks; ++t) {
                 const std::size_t T = start + static_cast<std::size_t>(t);
                 if (std::none_of(bases.begin(), bases.end(), [&](const Base& b) { return b.reach[0].dead > T && b.reach[1].dead > T; })) break;
-                for (Hit& h : on_tick(m, t)) {
-                    const Span wall = on_the_wall(all_, run, T, h);
-                    if (std::any_of(bases.begin(), bases.end(), [&](const Base& b) { return may_hit(b, T, h, wall); })) asked.push_back({j, std::move(h)});
-                }
+                for (const Hit& h : walls_on(run[j], t))
+                    if (std::any_of(bases.begin(), bases.end(), [&](const Base& b) { return may_hit(all_, run, b, T, h); })) asked.push_back({j, h});
             }
             start += static_cast<std::size_t>(m.ticks);
         }
@@ -382,17 +388,17 @@ private:
     };
     std::vector<Fast> maybe_faster(int id, const Groups& of, double start, double limit) {
         const double between = std::cos(kPi / kDirections);
+        const std::vector<int> alone{id};
         std::vector<Base> bases;
-        for (const int group : of.whole) bases.emplace_back(list_problem(all_, {id}, of.groups[static_cast<std::size_t>(group)].around, start), group);
+        for (const int group : of.whole) bases.emplace_back(list_problem(all_, alone, of.groups[static_cast<std::size_t>(group)].around, start), group);
         std::vector<Fast> out;
         for (std::int64_t t = 0; t < all_.move(id).ticks; ++t) {
             const std::size_t T = kFront + static_cast<std::size_t>(t);
-            for (const Hit& h : on_tick(all_.move(id), t)) {
+            for (const Hit& h : walls_on(id, t)) {
                 const auto a = static_cast<std::size_t>(h.axis), b = 1 - a;
-                const Span wall = on_the_wall(all_, {id}, T, h);
                 std::array<std::vector<int>, kDirections> groups;
                 for (const Base& base : bases) {
-                    if (!may_hit(base, T, h, wall)) continue;
+                    if (!may_hit(all_, alone, base, T, h)) continue;
                     const TickProblem& p = base.problem.ticks;
                     const std::size_t beside = a == 0 ? T : T + 1;
                     const double plane = h.plane - base.problem.origin[a];
@@ -425,6 +431,7 @@ private:
     const Groups player_;  // the player's own start
     std::vector<Face> walls_;
     std::set<double> undersides_;  // the heights their parts begin at
+    std::map<std::pair<int, std::int64_t>, std::vector<Hit>> on_ticks_;  // by move and tick
     std::map<double, std::vector<Hit>> lines_;               // by the feet's height
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
     std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits
