@@ -103,17 +103,22 @@ public:
 private:
     Launch on_top(const Face& face) const { return Launch{face.name, face.plane, true}; }
 
-    // The ways onto `top` from beside it at the feet height `y`: asked from anywhere (a table within a reach) one per edge.
-    static std::vector<JudgedVariant> onto_top(const Face& top, double y, std::int64_t state, const std::string& name, const Reach& reach) {
-        return reach.limits ? entered_by_edge(top, y, state, name, reach) : entered(top, y, state, name, After::top, reach);
+    // The ways onto `top` from beside it at the feet height `y`: asked from anywhere (a table within a reach) one per edge, and
+    // then `own_side` says whether the move has to meet that edge's own side.
+    static std::vector<JudgedVariant> onto_top(const Face& top, double y, std::int64_t state, const std::string& name, const Reach& reach,
+                                               bool own_side = true) {
+        if (!reach.limits) return entered(top, y, state, name, After::top, reach);
+        return entered_by_edge(top, own_side ? std::optional<double>(y) : std::nullopt, state, name, reach);
     }
 
     // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the next
-    // state; a level step and a step over leave the launch by a way off it too.
+    // state; a level step and a step over leave the launch by a way off it too. Any block's side starts them, but for a step
+    // over, which the replay knows by the side it meets (contact_mismatch).
     std::vector<JudgedVariant> step_variants(GroundKind kind, const Face& onto) const {
+        const bool own_side = kind == GroundKind::step_over;
         if (kind == GroundKind::level_step || kind == GroundKind::step_over)
-            return off_and_entered(ways_, onto_top(onto, top_, 0, "case:outside", walks_));
-        return onto_top(onto, top_, 0, "case:outside", jumps_);
+            return off_and_entered(ways_, onto_top(onto, top_, 0, "case:outside", walks_, own_side));
+        return onto_top(onto, top_, 0, "case:outside", jumps_, own_side);
     }
 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane

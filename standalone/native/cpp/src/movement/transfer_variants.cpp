@@ -130,12 +130,13 @@ std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t stat
     return distinct(out);
 }
 
-std::vector<JudgedVariant> entered_by_edge(const Face& face, double y, std::int64_t state, const std::string& name, const Reach& reach) {
+std::vector<JudgedVariant> entered_by_edge(const Face& face, std::optional<double> own_side_at, std::int64_t state, const std::string& name,
+                                           const Reach& reach) {
     std::vector<Region> rectangles;
     for (const Region& r : face.regions)
         if (reach.from_launch({{state + 1, r}})) rectangles.push_back(r);
     std::vector<JudgedVariant> out;
-    for (const Stretch& s : open_stretches(face, [&](const Edge& e) { return exposed(face, e, y); })) {
+    for (const Stretch& s : open_stretches(face, [&](const Edge& e) { return !own_side_at || exposed(face, e, *own_side_at); })) {
         const Edge* edge = s.edge;
         const bool faces_x = edge->axis == 0;
         // Along the edge, the box the player meets its side from ends where the edge does, the other a tick's move further.

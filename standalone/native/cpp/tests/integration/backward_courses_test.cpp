@@ -89,6 +89,30 @@ TEST(BackwardCoursesTests, AStepOntoTheGoalMayMeetALowerBlocksSideFirst) {
     EXPECT_EQ(4, ticks({{{"start", {-1, 0, 0, 1, 1, 3}}, {"lip", {-1, 0, -.9, 1, .95, -.8}}, {"goal", {-1, 0, -2.9, 1, 1, -.9}}}, {}}));
 }
 
+TEST(BackwardCoursesTests, ALowerBlockCoversTheGoalsSideAndStartsTheStep) {
+    // At the feet's height the goal's side is covered by a block between the two in height, whose own side starts the step onto the
+    // goal. Each route is one tick faster than any without that step, and the final replay, which knows nothing of the edges listed,
+    // ends on the goal.
+    const auto ticks = [](RandomCourse course, bool turned) {  // with x and z swapped: the game moves in x first
+        course.anchors = {"start", "goal"};
+        if (turned) {
+            for (auto& [name, box] : course.blocks) std::swap(box[0], box[2]), std::swap(box[3], box[5]);
+            std::swap(course.at[0], course.at[1]);
+        }
+        const Solved solved = solve_backward(course.fixture(), kSolves, worker());
+        EXPECT_TRUE(solved.finished);
+        EXPECT_TRUE(solved.replays);
+        return solved.ticks;
+    };
+    for (const bool turned : {false, true})
+        for (const double top : {1.0625, 1.25}) {
+            // Beside the goal: the last tick's x move meets it, the z move goes on round the goal's corner.
+            EXPECT_EQ(6, ticks({{{"start", {-3, 0, -4, 2, 1, 6}}, {"goal", {2, 0, 0, 3, 1.5, 1}}, {"low", {2, 0, 1, 3, top, 6}}}, {}, {.5, 1.9}}, turned)) << top << turned;
+            // In front of all of the goal, thinner than a tick's move: over it in one.
+            EXPECT_EQ(9, ticks({{{"start", {-4, 0, -3, 1.875, 1, 4}}, {"goal", {2, 0, -3, 3, 1.5, 4}}, {"low", {1.875, 0, -3, 2, top, 4}}}, {}, {-.5, .5}}, turned)) << top << turned;
+        }
+}
+
 TEST(BackwardCoursesTests, TheRepairLosesNoClearPathFromElsewhere) {
     int hit = 0, passed = 0;
     for (const Posts kind : kPosts)

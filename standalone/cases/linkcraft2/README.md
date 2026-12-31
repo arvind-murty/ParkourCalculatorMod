@@ -38,5 +38,5 @@ B2/B3/B4/B5/B7/B20, its B22, and the block at (733, 11, -1093).
 Made-up long courses: the stretches in a file's name one after the other, each turned and moved so that it starts on the goal
 of the one before (`b22` is the course up to B22, `ladder` the one up to the first ladder). They show how a solve grows with
 its length. Their anchors are the stretches' own and the goals in between, but for those that the fastest route found without
-anchors goes past: where two stretches meet there can be a faster way than either has alone. To solve without them:
-`pkc_backward_courses ticks --no-anchors` ([testing](../../docs/TESTING.md#many-courses)). No ticks are known from elsewhere.
+anchors goes past: where two stretches meet there can be a faster way than either has alone. `pkc_backward_courses ticks` solves
+without them, and with `--anchors` with them ([testing](../../docs/TESTING.md#many-courses)). No ticks are known from elsewhere.
