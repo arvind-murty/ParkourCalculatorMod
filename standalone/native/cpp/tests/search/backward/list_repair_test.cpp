@@ -412,6 +412,25 @@ TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
     EXPECT_GT(pairs, 0);
 }
 
+TEST(BackwardRepairTests, AStepStartsClearOfABlockThatLeavesNoRoomToRise) {
+    // Up onto a low trapdoor under a block, beside another one with a top trapdoor over it, from x 1.3 back in player space. That
+    // one's underside is .0125 above the head: a step that starts under it, or beside it and passes it, isn't lifted far enough
+    // (Minecraft 1.8.9 stops the first tick here on the floor, at z .7).
+    Course c(course({{"start", {-1, 0, -1, 3, 1, 1}}, {"low", {0, 1, 1, 2, 1.1875, 2}}, {"top", {0, 2.8125, 1, 1, 3, 2}}, {"over", {1, 3, 1, 2, 4, 2}}, {"goal", {5, 0, 0, 7, 1, 2}}},
+                    {1.25, .65}, {.1, .05}));
+    int found = 0;
+    for (const int step : moves_between(c.all, c.all.start, face_place(c.all, "low"))) {
+        const Begin begin = players_begin(c.all);
+        if (c.all.move(step).name != "step" || !c.solver.possible({step}, begin)) continue;
+        ++found;
+        EXPECT_EQ(Verdict::hits, c.repair({{step}, begin}).verdict);
+        const RepairedList behind = c.repair({{test::run_tick(c.all, c.all.start), step}, begin});
+        ASSERT_EQ(Verdict::clear, behind.verdict) << behind.undecided_by;
+        EXPECT_GE(behind.path->positions.at(1)[0], 1.3);
+    }
+    EXPECT_GT(found, 0);
+}
+
 TEST(BackwardRepairTests, ATickThatStepsMayStartPastASideItIsOutsideOf) {
     // A grind off the start face lands on the part of `low` behind the wall. On its first tick the path starts in front of the wall's
     // X- side, or past its Z+ one: a way past the hit starts that tick on the other side of either. No verdict shows when these are

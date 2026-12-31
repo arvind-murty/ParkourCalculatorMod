@@ -96,12 +96,13 @@ geometry, which has no face table.
 ## Collision on faces
 
 The scene check ([static_collision.cpp](../../native/cpp/src/scene/static_collision.cpp)) replays a candidate on the
-face table: the player is its feet point and an obstacle is a face's cover, so the body is never expanded and no block
-box is read. Per tick it moves the point Y, then X, then Z; each move stops at the nearest face facing against it, at
-or ahead of the point, that `overlaps` the point, and the point then lies exactly on that face's plane. A step rise
-moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside at or
-below it holding its (x, z) is an underside (leaving a block downward crosses its underside; an underside wins a tie
-with a top on its plane) and none is at its height (standing on a top or with the head at an underside is outside):
+face table: the player is its feet point and an obstacle is a face's cover, so the body is never expanded. Per tick it
+moves the point Y, then X, then Z; each move stops at the nearest face facing against it, at or ahead of the point, that
+`overlaps` the point, and the point then lies exactly on that face's plane. One of the two step rises moves the region of
+the whole horizontal move at once, which can reach into a box from outside. So that one stops under the expanded boxes
+themselves (`SceneGeometry::lowest_over`), also under one inside another's box, which is no face. The point
+is inside an obstacle when the nearest top or underside at or below it holding its (x, z) is an underside (leaving a block
+downward crosses its underside; an underside wins a tie with a top on its plane) and none is at its height (standing on a top or with the head at an underside is outside):
 the start check and the sneak edge test (the feet moved by the step and one block down). Minecraft's rules otherwise stay: the step-up alternatives, sneak
 edge steps, ladder carry and the scene bounds (each query region's body inside them).
 

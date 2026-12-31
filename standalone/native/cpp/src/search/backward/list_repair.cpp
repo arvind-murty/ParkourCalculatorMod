@@ -235,7 +235,7 @@ private:
         const auto t = static_cast<std::size_t>(before);
         const double feet = root_->envelopes().states.at(t).y[0];
         const bool low = low_corner(root_->profile(), before, feet, box[4]);
-        const NumBox* under = low ? no_room_to_step_up(geometry_, feet, box[4], hit.positions.at(t), hit.positions.at(t + 1)) : nullptr;
+        const NumBox* under = low ? geometry_.lowest_over(feet, box[4],hit.positions.at(t), hit.positions.at(t + 1)) : nullptr;
         Ways ways = round(face, {box[0], box[2], box[3], box[5]}, after, low && !under ? after : before, after);
         if (under)
             for (std::vector<ConstraintRow>& way : round(face, {(*under)[0], (*under)[2], (*under)[3], (*under)[5]}, before, before, after))

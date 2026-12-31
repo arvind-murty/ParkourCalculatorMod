@@ -247,10 +247,10 @@ Motion StaticScene::move(const Vector& point, const Vector& velocity, bool groun
         check_bounds(sweep(original, ex, step_height_, ez));
         std::vector<Clip> clips_a, clips_b;
         // A rises from the region of the whole horizontal move, B from the start point.
-        Aabb swept = sweep(original, ex, 0., ez);
-        double rise_a = clip(swept, step_height_, 1, faces, nullptr);
+        const NumBox* over = geometry_.lowest_over(original[1], original[1] + step_height_, {original[0], original[2]}, {original[0] + ex, original[2] + ez});
         Aabb a = original;
-        a[1] = a[4] = swept[1];
+        a[1] = a[4] = over ? (*over)[1] : original[1] + step_height_;
+        const double rise_a = a[1] - original[1];
         double ax = clip(a, ex, 0, faces, &clips_a);
         double az = clip(a, ez, 2, faces, &clips_a);
         Aabb b = original;

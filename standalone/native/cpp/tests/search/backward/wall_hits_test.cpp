@@ -215,7 +215,7 @@ TEST(BackwardWallHitTests, AWallIsWhatTheGameStopsAt) {
     for (const double low : {0., .3, .5, 1., 3.})
         for (const double high : {9., .2, .4, .55})
             for (const double room : {9., 0., .25, .5})
-                for (const std::array<double, 2>& along : room > 1 ? std::vector<std::array<double, 2>>{{0, 0}} : std::vector<std::array<double, 2>>{{-2, 2}, {-2, .2}, {1.1, 2}}) {
+                for (const std::array<double, 2>& along : room > 1 ? std::vector<std::array<double, 2>>{{0, 0}} : std::vector<std::array<double, 2>>{{-2, 2}, {-2, .2}, {1.25, 2}}) {
                     std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-2, 0, -2, 2, 1, 2}}, {"goal", {-7, 0, -2, -5, 1, 2}}};
                     if (low > 0) blocks.push_back({"wall", {1, 1, -2, 2, 1 + low, 2}});
                     if (high < 9) blocks.push_back({"upper", {1, 2.8 + high, -2, 2, 6, 2}});
