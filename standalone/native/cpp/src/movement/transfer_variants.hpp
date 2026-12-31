@@ -61,10 +61,12 @@ std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t stat
 // (choices_from_anywhere): outside the edge at `state`, then in the box around the parts of the top's rectangles in reach
 // that lie within a tick's move of it (kJumpTick). Edges that touch on one line are one, a gap or a wall parts them. The
 // player meets the edge's side between its two ends, or would without a lower block in front, whose side makes Minecraft step
-// as well: X moves before Z, so one facing x at the z of `state`, one facing z at the x of the next. What stands beside the
-// edge and where the top has no floor is left to the repair.
-std::vector<JudgedVariant> entered_by_edge(const Face& face, double y, std::int64_t state, const std::string& name,
-                                           const Reach& reach);
+// as well: X moves before Z, so one facing x at the z of `state`, one facing z at the x of the next. `own_side_at`: the feet
+// height at which the edge's own side has to be open, for a move the replay wants to meet it; none when any block's side will
+// do, so a lower block that covers the edge's side closes nothing. What stands beside the edge and where the top has no floor
+// is left to the repair.
+std::vector<JudgedVariant> entered_by_edge(const Face& face, std::optional<double> own_side_at, std::int64_t state,
+                                           const std::string& name, const Reach& reach);
 
 // Each way a walk-off leaves `face` at the walk-off input's state: from a rectangle of it by a way off the face that
 // rectangle borders, at any landing height, crossing only the edges between them: the face edges the way touches

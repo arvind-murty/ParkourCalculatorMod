@@ -957,7 +957,8 @@ BackwardSearchResult search_backward_routes(Run& run, const SearchTask& task, co
     const std::vector<std::string> anchors = build_guides(task.scene, task.goal, settings.anchor_policy).anchors;
     BackwardSearchResult out;
     backward::BackwardOptions options;
-    options.wall_hits = run.options.wall_hits, options.weaker_presses = run.options.weaker_presses;    out.search = backward::search_backward(task.scene, anchors, options, services);
+    options.wall_hits = run.options.wall_hits, options.weaker_presses = run.options.weaker_presses;
+    out.search = backward::search_backward(task.scene, anchors, options, services);
     if (const auto& route = out.search.route) {
         RouteBest best;
         best.candidate = route->candidate;

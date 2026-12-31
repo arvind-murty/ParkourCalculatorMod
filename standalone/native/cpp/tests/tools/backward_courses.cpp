@@ -24,12 +24,13 @@ using namespace pkc;
 using namespace pkc::test;
 
 constexpr const char* kUsage =
-    "usage: pkc_backward_courses ticks  COURSE... [--solves N] [--no-anchors]   the ticks found, as pkc_solve finds them\n"
+    "usage: pkc_backward_courses ticks  COURSE... [--solves N]                  the ticks found, as pkc_solve finds them\n"
     "       pkc_backward_courses plain  SEEDS...  [--solves N] [--strength S] [--wall-hits]\n"
     "                                                                          the search against itself without its shortcuts\n"
     "       pkc_backward_courses played SEEDS...  [--solves N] [--times N]      the search against N plays of random keys\n"
     "       pkc_backward_courses repair COURSE... [--times N] [--step N]        the repair against clear paths made from N other ones\n"
     "       pkc_backward_courses quick | full                                  a set of all four, the same for everybody\n"
+    "--anchors, with any of them: the route has to visit the courses' anchors; else they are left out\n"
     "COURSE: a case file, or SEEDS: FIRST-LAST or one seed. For repair, seeds below 100000 are jumps past posts\n";
 
 // What `quick` (about a minute of processor time) and `full` (10 to 20) run, one check after another.
@@ -40,8 +41,9 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
         args.insert(args.end(), stretches.begin(), stretches.end());
         return args;
     };
-    // Single seeds: 175, 215 and 100390 were wrong once, on the others whole routes fail. Of the stretches, 706 is the one whose low
-    // blocks and ceilings show a repair without its ways past those. On 100157 a path of a list begins where no player can be.
+    // Single seeds: 175, 215 and 100390 were wrong once, with their anchors. Whole routes fail on 95, 110, 175 and 100295 either way,
+    // on 215 and 100390 only with them. Of the stretches, 706 is the one whose low blocks and ceilings show a repair without its ways
+    // past those. On 100157 a path of a list begins where no player can be.
     if (!full)
         return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"},
                 {"played", "0-9", "100000-100009"},
@@ -50,7 +52,6 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
     return {{"plain", "110", "175", "215", "100135", "100295", "100305", "100390", "0-99", "100000-100099"},
             {"played", "0-99", "100000-100099"},
             with({"repair", "0-999", "100000-100199"}),
-            with({"ticks", "--no-anchors"}),
             with({"ticks", real11, linkcraft + "to-first-ladder.json"})};
 }
 
@@ -61,7 +62,7 @@ struct Asked {
     int solves = 100000, step = 1;
     std::optional<int> times;
     std::optional<double> strength;
-    bool anchors = true, wall_hits = false;
+    bool anchors = false, wall_hits = false;
 };
 
 Asked read_arguments(const std::vector<std::string>& args) {
@@ -80,7 +81,7 @@ Asked read_arguments(const std::vector<std::string>& args) {
         else if (arg == "--times") out.times = std::stoi(next());
         else if (arg == "--step") out.step = std::max(1, std::stoi(next()));
         else if (arg == "--strength") out.strength = std::stod(next());
-        else if (arg == "--no-anchors") out.anchors = false;
+        else if (arg == "--anchors") out.anchors = true;
         else if (arg == "--wall-hits" && out.check == "plain") out.wall_hits = true;
         else if (arg.find_first_not_of("0123456789-") == std::string::npos) {
             const std::size_t dash = arg.find('-');
@@ -102,6 +103,12 @@ Value case_file(const std::string& path, bool anchors) {
     return anchors ? fixture : without_anchors(fixture);
 }
 
+RandomCourse seeded(int seed, bool anchors) {
+    RandomCourse course = random_course(seed);
+    if (!anchors) course.anchors = {course.anchors.front(), course.anchors.back()};
+    return course;
+}
+
 // Counts the courses and the wrong ones, and prints each as it is done.
 struct Report {
     long courses = 0, wrong = 0, unfinished = 0;
@@ -118,17 +125,14 @@ void ticks(const Asked& asked, Report& report) {
         report.line(name, (solved.ticks ? std::to_string(*solved.ticks) + " ticks" : solved.finished ? "no route" : "out of solves") +
                               (solved.ticks && !solved.replays ? ", WRONG: its replay fails" : ""));
     };
-    for (const int seed : asked.seeds) {
-        const RandomCourse course = random_course(seed);
-        one(std::to_string(seed), asked.anchors ? course.fixture() : without_anchors(course.fixture()));
-    }
+    for (const int seed : asked.seeds) one(std::to_string(seed), seeded(seed, asked.anchors).fixture());
     for (const std::string& file : asked.files) one(file.substr(file.rfind('/') + 1), case_file(file, asked.anchors));
 }
 
 void plain(const Asked& asked, Report& report) {
     long faces = 0, open = 0, learned = 0;
     for (const int seed : asked.seeds) {
-        const RandomCourse course = random_course(seed);
+        const RandomCourse course = seeded(seed, asked.anchors);
         const double strength = asked.strength.value_or(course.strength);
         const Compared compared = compare_with_plain(course, strength, asked.solves, asked.wall_hits);
         faces += compared.faces, open += compared.open, learned += compared.learned;
@@ -147,7 +151,7 @@ void plain(const Asked& asked, Report& report) {
 void played(const Asked& asked, Report& report) {
     long arrived = 0, as_fast = 0;
     for (const int seed : asked.seeds) {
-        const Played compared = compare_with_plays(random_course(seed), asked.times.value_or(20000), asked.solves);
+        const Played compared = compare_with_plays(seeded(seed, asked.anchors), asked.times.value_or(20000), asked.solves);
         arrived += compared.played.has_value(), as_fast += compared.played && compared.played == compared.ticks;
         report.wrong += !compared.wrong.empty(), report.unfinished += !compared.finished;
         std::string what = !compared.finished ? "out of solves" : compared.ticks ? std::to_string(*compared.ticks) + " ticks" : "no route";
@@ -171,7 +175,7 @@ void repair(const Asked& asked, Report& report) {
     const char* const kinds[] = {"tall", "joined", "floor", "low"};
     for (const int seed : asked.seeds) {
         if (seed >= kWithCeilings) {  // every move of the course, for the steps and low ceilings posts don't have
-            const RandomCourse course = random_course(seed);
+            const RandomCourse course = seeded(seed, asked.anchors);
             const Scene scene = course.scene();
             one(std::to_string(seed), attack_moves(scene, course.faces(scene), static_cast<std::size_t>(asked.step), times));
             continue;
@@ -181,7 +185,7 @@ void repair(const Asked& asked, Report& report) {
                 one(std::to_string(seed) + " " + kinds[static_cast<std::size_t>(kind)], attack_jumps(*course, times));
     }
     for (const std::string& file : asked.files) {
-        const Value fixture = case_file(file, true);
+        const Value fixture = case_file(file, asked.anchors);
         const SearchTask task = prepare_search_task(fixture);
         const std::vector<std::string> anchors = build_guides(task.scene, task.goal, anchor_settings(at(fields(fixture), "anchorSearch"), task.scene)).anchors;
         one(file.substr(file.rfind('/') + 1), attack_moves(task.scene, anchors, static_cast<std::size_t>(asked.step), times));
@@ -194,11 +198,15 @@ void repair(const Asked& asked, Report& report) {
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::vector<std::string> args(argv + 1, argv + argc);
-    const std::string set = args.size() == 1 ? args.front() : "";
+    const bool anchors = args.size() == 2 && args.back() == "--anchors";
+    const std::string set = args.size() == 1 || anchors ? args.front() : "";
+    const bool is_set = set == "quick" || set == "full";
     std::vector<Asked> all;
     try {
-        for (const auto& run : set == "quick" || set == "full" ? set_of_all(set == "full") : std::vector<std::vector<std::string>>{args})
+        for (const auto& run : is_set ? set_of_all(set == "full") : std::vector<std::vector<std::string>>{args}) {
             all.push_back(read_arguments(run));
+            if (is_set) all.back().anchors = anchors;
+        }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s%s\n", kUsage, error.what());
         return 2;

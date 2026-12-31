@@ -62,7 +62,8 @@ whole search. A wrong answer often gets made up for by a later step. Find what s
 round, narrow the floor, move the goal to where only this path arrives in time.
 
 Change one number at a time, towards the switch and past it. When this course reaches the rule and the right size still isn't
-clear, let the probe go through a grid of one or two of its sizes and print where the two versions differ.
+clear, let the probe go through a grid of one or two of its sizes and print where the two versions differ. Mirror a course that
+reaches the rule: a fault on one side often doesn't show on the other.
 
 ## 6. Get the right answer from elsewhere
 

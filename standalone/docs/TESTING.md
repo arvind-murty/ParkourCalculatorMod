@@ -52,6 +52,11 @@ without failing a unit test: run a set after it.
 | `BackwardCoursesTests` in the suite | about 10 seconds | with the suite |
 | `pkc_backward_courses quick` | about a minute | after such a change |
 | `pkc_backward_courses full` | 10 to 20 minutes | before such a change is merged or pushed |
+| either with `--anchors` | about the same | as well, when the change touches anchors |
+
+**Without anchors is what counts** (owner, 2026-12-30): anchors aren't of much use, so the sets and checks leave out those of
+their courses, and a change is judged by that. With `--anchors` the route has to visit them. Run that version too when a change
+touches how anchors are chosen, visited or used to limit a route (`search/anchors/`, and what the backward search does with them).
 
 A set runs all four checks, which can also be run alone on any course (`pkc_backward_courses` without arguments prints how):
 
@@ -72,8 +77,7 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
   they have ceilings.
 - **`plain` and `played` put a relaxed solve in place of the one at full strength,** and `plain` gives it less push on every
   fifth seed so that some whole routes fail.
-- **Speed:** compare instructions (`/usr/bin/time -l`), which repeat to 0.1%, not seconds. IPOPT runs in a process of its own
-  and isn't counted.
+- **Speed:** compare instructions, not seconds, with the [ledger](PERFORMANCE.md#instructions-per-solve).
 
 ## Writing tests
 

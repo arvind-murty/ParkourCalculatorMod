@@ -8,7 +8,8 @@ are timed observations of recorded controls, not optimality certificates.
 **Record and compare instructions, never CPU or wall time.** The machine is shared, and seconds follow its load: the same
 solver on the same course took 49 to 62 CPU seconds in one afternoon, with instructions within 0.6%. Run the old and the new
 `pkc_solve` on the same input under `/usr/bin/time -l` and compare "instructions retired"; one run each is enough. The count is
-of one process: IPOPT runs in its own, so also compare the numbers of solves.
+of one process: IPOPT runs in its own, so also compare the numbers of solves. For the case files the old numbers are in the
+[ledger](#instructions-per-solve).
 
 Run a cold solve from `standalone/` into a fresh output directory:
 
@@ -24,9 +25,52 @@ counters (solver calls, expanded prefixes, gate metrics) are the solver's own. F
 timed. Compare changes on fixed work (`--max-solver-calls`, or a `work_only` case) with matching transitions, not on
 deadline-bound runs.
 
+## Instructions per solve
+
+The ledger: every case file solved by the backward search, `pkc_solve` as it is on an Apple M1 Pro. After a change to the solver,
+build it and compare:
+
+```sh
+python -m tools.profiling.instructions            # each case without anchors, against the ledger
+python -m tools.profiling.instructions --anchors  # the cases that have some, with them: when the change touches anchors
+```
+
+Each takes about 6 minutes. While working, name a few: `cases/linkcraft2/*-to-*.json cases/real11/*-anchors.json` take a minute
+without anchors, most of it the whole map. The solver is deterministic: ticks, solves and the route repeat exactly, so any
+difference there is the change's doing. The system's count of its instructions doesn't quite repeat: by 0.2% mostly, by up to 1%
+on a busy machine. Say in the pull request why a number changed by more. When it stays, add `--record` and commit the new rows
+with it. `Solver` is the commit it was built from, with a `+` when its sources had changed since.
+
+| Case | Anchors | Ticks | Solves | Billion instructions | Solver |
+| --- | --- | --- | --- | --- | --- |
+| `linkcraft2/209-to-280.json` | none | 71 | 256 | 1.666 | 0e449e18e |
+| `linkcraft2/209-to-280.json` | its own | 71 | 268 | 2.337 | 0e449e18e |
+| `linkcraft2/449-to-534.json` | none | 82 | 6,971 | 12.118 | 0e449e18e |
+| `linkcraft2/449-to-534.json` | its own | 82 | 6,972 | 12.649 | 0e449e18e |
+| `linkcraft2/706-to-792.json` | none | 86 | 4,306 | 4.918 | 0e449e18e |
+| `linkcraft2/706-to-792.json` | its own | 86 | 1,439 | 2.531 | 0e449e18e |
+| `linkcraft2/joined/449+706+449.json` | none | 218 | 337,470 | 537.594 | 0e449e18e |
+| `linkcraft2/joined/449+706+449.json` | its own | 218 | 370,337 | 747.389 | 0e449e18e |
+| `linkcraft2/joined/449+706.json` | none | 154 | 88,529 | 111.465 | 0e449e18e |
+| `linkcraft2/joined/449+706.json` | its own | 154 | 67,165 | 113.009 | 0e449e18e |
+| `linkcraft2/joined/706+449+209.json` | none | 238 | 237,860 | 464.487 | 0e449e18e |
+| `linkcraft2/joined/706+449+209.json` | its own | 238 | 140,146 | 414.834 | 0e449e18e |
+| `linkcraft2/joined/706+449.json` | none | 159 | 63,741 | 85.439 | 0e449e18e |
+| `linkcraft2/joined/706+449.json` | its own | 159 | 57,665 | 99.118 | 0e449e18e |
+| `linkcraft2/joined/b22+706+449.json` | none | 245 | 604,928 | 1274.766 | 0e449e18e |
+| `linkcraft2/joined/b22+706+449.json` | its own | 245 | 551,106 | 1800.992 | 0e449e18e |
+| `linkcraft2/joined/ladder+706.json` | none | 214 | 168,718 | 434.321 | 0e449e18e |
+| `linkcraft2/joined/ladder+706.json` | its own | 214 | 98,161 | 495.732 | 0e449e18e |
+| `linkcraft2/map-to-b22.json` | none | 97 | 92,541 | 591.499 | 0e449e18e |
+| `linkcraft2/to-first-ladder.json` | none | 128 | 44,278 | 89.673 | 0e449e18e |
+| `real11/extended-anchors.json` | none | 97 | 14,166 | 22.895 | 0e449e18e |
+| `real11/extended-anchors.json` | its own | 97 | 14,111 | 38.754 | 0e449e18e |
+| `real11/physical-anchors.json` | none | 63 | 38 | 0.210 | 0e449e18e |
+| `real11/physical-anchors.json` | its own | 63 | 38 | 0.212 | 0e449e18e |
+
 ## Current measurements
 
-On an Apple M1 Pro, one save at the end included:
+The forward search on an Apple M1 Pro, one save at the end included:
 
 | Run | Result |
 | --- | --- |
