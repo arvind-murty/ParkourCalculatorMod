@@ -46,7 +46,9 @@ the solver as it is, of the one with the copy (`changed`), and how often each li
 ran.
 
 A run takes a minute at most, both versions together, and only one runs at a time, also when it isn't through `probe`. If it needs
-longer, cut courses or narrow the grid; don't raise the limit. A few courses built for the rule answer in seconds.
+longer, cut courses or narrow the grid; don't raise the limit. A few courses built for the rule answer in seconds. A loop over
+sizes or seeds counts as one run. Don't turn to random courses when the first ones show nothing: go back to step 2 and work out
+what they missed.
 
 ## 4. Show that the course reaches the rule
 
