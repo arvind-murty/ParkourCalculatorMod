@@ -350,6 +350,25 @@ TEST(BackwardSearchTests, AWeakerPressSavesTicksWhereAFullPushIsTooMuch) {
     }
 }
 
+TEST(BackwardSearchTests, AWallHitSavesATickWhereNoPressDoes) {
+    // The first jump goes too far, and no weaker keys make up for it: the player jumps against the side of `up` at once. The relaxed
+    // solve passes the same moves without the hit, so only full strength tells. Upstream's search takes 27 ticks too. From a small
+    // random scene.
+    const Scene scene = course({{"start", {0, .5, 0, 1, 1, 1}}, {"up", {-1, 1.5, -1, 0, 2, 0}}, {"post", {-1, 0, 3, 0, 3, 4}}, {"goal", {-1, 3, 5, 0, 4, 6}}},
+                               {.37895709083340556, .2097405621869166}, {.15415975626610223, -.03703329234935535});
+    for (const bool wall_hits : {false, true})
+        for (const bool presses : {false, true})
+            for (const bool learn : {false, true}) {
+                BackwardOptions options;
+                options.wall_hits = wall_hits, options.weaker_presses = presses, options.learn_full_strength = learn;
+                const BackwardResult result = search_backward(scene, {"start", "goal"}, options, at_full_strength());
+                ASSERT_TRUE(result.route);
+                EXPECT_EQ(wall_hits && presses ? 27 : 28, result.route->ticks) << wall_hits << presses << learn;
+                EXPECT_TRUE(test::replays(scene, *result.route));
+                EXPECT_EQ(wall_hits && presses, result.counts.full_hits > 0);
+            }
+}
+
 TEST(BackwardSearchTests, WithoutARouteTooStrongNothingIsPressed) {
     // Every route works at full strength or fails without it, so weaker keys change nothing, not even the work.
     BackwardOptions options;

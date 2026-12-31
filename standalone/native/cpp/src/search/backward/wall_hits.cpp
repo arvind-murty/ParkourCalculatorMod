@@ -290,8 +290,9 @@ private:
         return known.learn(works, begin.speed, newest);
     }
 
-    // The hits that make the run possible in open air.
-    std::vector<Rescue> in_the_open(const std::vector<int>& run, const Begin& begin) {
+public:
+    // The hits a player can come to by the arithmetic, and whose move is possible alone.
+    std::vector<Rescue> in_reach(const std::vector<int>& run, const Begin& begin) {
         const Groups& ways = groups_of(begin);
         std::vector<Base> bases;
         for (const int group : ways.whole) bases.emplace_back(list_problem(all_, run, ways.groups[static_cast<std::size_t>(group)].around, begin.speed), group);
@@ -312,10 +313,20 @@ private:
         std::vector<Rescue> out;
         for (const auto& [j, h] : asked) {
             const Rescue r{j, lister_.with_hit(run[j], h)};
+            if (possible({r.with}, begin_of(run, j, begin), false)) out.push_back(r);
+        }
+        return out;
+    }
+
+private:
+    // The hits that make the run possible in open air.
+    std::vector<Rescue> in_the_open(const std::vector<int>& run, const Begin& begin) {
+        std::vector<Rescue> out;
+        for (const Rescue& r : in_reach(run, begin)) {
+            const std::size_t j = r.at;
             const std::vector<int> moves = rescued(run, r);
             const auto from = moves.begin() + static_cast<std::ptrdiff_t>(j);
-            // The move alone, from the hit's move on, up to it, and the whole run from its single ways to arrive.
-            if (!possible({r.with}, begin_of(run, j, begin), false)) continue;
+            // From the hit's move on, up to it, and the whole run from its single ways to arrive.
             if (j > 0 && !possible({from, moves.end()}, begin_of(run, j, begin), false)) continue;
             if (j + 1 < run.size() && !possible({moves.begin(), from + 1}, begin, false)) continue;
             if (possible(moves, begin, true)) out.push_back(r);
@@ -482,6 +493,7 @@ WallHits::WallHits(const Scene& scene, MoveLister& lister, ListSolver& solver, s
 WallHits::~WallHits() = default;
 std::vector<PlaceMove::Hit> WallHits::on_tick(const PlaceMove& move, std::int64_t tick) { return asking_->on_tick(move, tick); }
 std::vector<Rescue> WallHits::rescue(const std::vector<int>& run, const Begin& begin) { return asking_->rescue(run, begin); }
+std::vector<Rescue> WallHits::in_reach(const std::vector<int>& run, const Begin& begin) { return asking_->in_reach(run, begin); }
 bool WallHits::hopeless(const std::vector<int>& run, const Begin& begin) const { return asking_->hopeless(run, begin); }
 void WallHits::raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone) { asking_->raise(fastest, without, alone); }
 

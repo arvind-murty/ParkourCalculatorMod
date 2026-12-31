@@ -96,6 +96,9 @@ TEST(BackwardCoursesTests, SoItDoesWithWeakerPresses) {
             EXPECT_TRUE(compared.finished) << name;
             EXPECT_TRUE(compared.wrong.empty()) << name << in_lines(compared.wrong);
             with_press += compared.presses > 0;
+            const Compared both = compare_with_plain(course, 1., kSolves, true, true);
+            EXPECT_TRUE(both.finished) << name;
+            EXPECT_TRUE(both.wrong.empty()) << name << " with wall hits" << in_lines(both.wrong);
         }
     EXPECT_GE(with_press, 5);
 }

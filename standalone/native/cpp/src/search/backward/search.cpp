@@ -179,9 +179,9 @@ private:
         at_full_strength_.start_over({}, {});
         for (const std::vector<int>& run : runs)
             if (!gained_.count(all_.move(run.front()).from)) at_full_strength_.add(run);
-        for (auto it = pressed_.begin(); it != pressed_.end();) {
+        for (auto it = fixed_.begin(); it != fixed_.end();) {
             const auto& [players_start, run] = it->first;
-            it = !players_start && gained_.count(all_.move(run.front()).from) ? pressed_.erase(it) : std::next(it);
+            it = !players_start && gained_.count(all_.move(run.front()).from) ? fixed_.erase(it) : std::next(it);
         }
         earliest_.arrives_anew(every_place());
         earliest_.make(options_.rows);
@@ -223,6 +223,9 @@ private:
     // Whether lists with them can differ from those without: weaker presses are only asked for where a route failed at full strength.
     bool fixes_tell() const { return options_.wall_hits || (options_.weaker_presses && failed_at_full_strength_); }
     bool hits_put_in() const { return with_fixes_ && options_.wall_hits; }
+    // Whether moves that are impossible at full strength leave lists out. Right behind a wall hit they may work, which only a weaker
+    // press on their first tick makes up for (fixed_at_full_strength).
+    bool full_strength_tells() const { return !hits_put_in() || options_.weaker_presses; }
     // Of the lists looked for now, or `all`: of every list there is.
     Reasons& reasons(bool all = false) { return with_fixes_ || (all && fixes()) ? reasons_with_fixes_ : reasons_; }
     void remember(PlaceState state, const MoveListPtr& list, const Reasons::Known& why) {
@@ -402,11 +405,10 @@ private:
         std::size_t moves = 0;
         bool at_full_strength = false;  // only there
     };
-    // Those that fail relaxed too come first with fixes, as no press helps them. A wall hit may make moves work that only fail at full
-    // strength, and nobody asks which, so with hits these stay.
+    // Those that fail relaxed too come first with fixes, as no press helps them.
     Failing fails(int move, const MoveListPtr& list) const {
         if (saved_.count(move)) return {1};
-        const std::size_t fail = failing_.begins_failing(move, list.get()), full = hits_put_in() ? 0 : at_full_strength_.begins_failing(move, list.get());
+        const std::size_t fail = failing_.begins_failing(move, list.get()), full = full_strength_tells() ? at_full_strength_.begins_failing(move, list.get()) : 0;
         if (!full || (fail && (with_fixes_ || fail <= full))) return {fail};
         return {full, true};
     }
@@ -415,43 +417,55 @@ private:
         const MoveListPtr whole = longer(move, list, 0);
         const std::vector<int> moves = first_moves(whole, fail.moves);
         if (!fail.at_full_strength) return options_.wall_hits && !wall_hits_.hopeless(moves, begin_of(whole, fail.moves));
-        const auto known = pressed_.find({false, moves});
-        return known == pressed_.end() || !known->second.empty();
+        const auto known = fixed_.find({false, moves});
+        return known == fixed_.end() || !known->second.empty();
     }
     std::vector<Rescue> rescues(const MoveListPtr& list, const Failing& fail) {
         const std::vector<int> moves = first_moves(list, fail.moves);
         const Begin begin = begin_of(list, fail.moves);
-        if (fail.at_full_strength) return with_a_press(moves, begin);
+        if (fail.at_full_strength) return fixed_at_full_strength(moves, begin);
         return options_.wall_hits ? wall_hits_.rescue(moves, begin) : std::vector<Rescue>{};
     }
-    // Each weaker press that alone makes moves work that are impossible at full strength, from any way to arrive or from the player's
-    // own start. Only the ticks that lacked push on some way past the walls are asked: it was never spread out, and those held a press
-    // that helps wherever any tick did (docs/design/BACKWARD_SEARCH.md#weaker-presses).
-    std::vector<Rescue> with_a_press(const std::vector<int>& run, const Begin& begin) {
-        const auto [known, fresh] = pressed_.try_emplace({begin.players_start, run});
+    // Each weaker press, and with wall hits each hit, that alone makes moves work that are impossible at full strength, from any way to
+    // arrive or from the player's own start. A press is only tried on the ticks that lacked push on some way past the walls: it was
+    // never spread out, and those held a press that helps wherever any tick did (docs/design/BACKWARD_SEARCH.md#weaker-presses).
+    std::vector<Rescue> fixed_at_full_strength(const std::vector<int>& run, const Begin& begin) {
+        const auto [known, fresh] = fixed_.try_emplace({begin.players_start, run});
         std::vector<Rescue>& out = known->second;
         if (!fresh) return out;
         const Timer timer{out_.full_strength_seconds};
         const AtFullStrength plain = judge_at_full_strength(run, begin, {});
         if (plain.verdict != Verdict::hits) return out;
         ++out_.counts.runs_pressed;
+        const auto works = [&](const Rescue& by) { return judge_at_full_strength(rescued(run, by), begin, plain.way).verdict != Verdict::hits; };
+        // A wall hit right in front ends the sprint, which may make these moves work. S+A on their first tick leaves the same push (a
+        // jump's is 0.1 for 0.098), so it is always tried: what works behind a hit goes on with that, and nothing else needs these moves.
+        const bool behind_a_hit = options_.wall_hits && !begin.players_start;
         std::int64_t from = 0;
         for (std::size_t j = 0; j < run.size(); from += all_.move(run[j]).ticks, ++j) {
             const std::shared_ptr<const MovementChoice> choice = all_.move(run[j]).choice;
             const std::vector<PressedTick> has = all_.move(run[j]).presses;
             for (std::int64_t t = 0; t < all_.move(run[j]).ticks; ++t) {
                 const auto at = static_cast<std::size_t>(t);
-                if (!choice->profile.grounded.at(at) || (options_.press_short_ticks && !plain.short_ticks.count(from + t))) continue;
+                const bool lacks = !options_.press_short_ticks || plain.short_ticks.count(from + t);
+                if (!choice->profile.grounded.at(at) || !(lacks || (behind_a_hit && from + t == 0))) continue;
                 if (std::any_of(has.begin(), has.end(), [&](const PressedTick& p) { return p.input == t; })) continue;
                 for (const WeakerPress press : {WeakerPress::strafe_jump, WeakerPress::no_sprint}) {
-                    if (press == WeakerPress::strafe_jump && !choice->profile.jump.at(at)) continue;
+                    if (press == WeakerPress::strafe_jump && !(lacks && choice->profile.jump.at(at))) continue;
                     const Rescue by{j, lister_.with_press(run[j], {t, press})};
                     ++out_.counts.press_tries;
-                    if (judge_at_full_strength(rescued(run, by), begin, plain.way).verdict == Verdict::hits) continue;
+                    if (!works(by)) continue;
                     ++out_.counts.presses;
                     out.push_back(by);
                 }
             }
+        }
+        if (!options_.wall_hits) return out;
+        for (const Rescue& by : wall_hits_.in_reach(run, begin)) {
+            ++out_.counts.full_hit_tries;
+            if (!works(by)) continue;
+            ++out_.counts.full_hits;
+            out.push_back(by);
         }
         return out;
     }
@@ -538,15 +552,15 @@ private:
                 const std::size_t from = run ? run->first : 0;
                 moves.erase(moves.begin(), moves.begin() + static_cast<std::ptrdiff_t>(from));
                 const int place = all_.move(moves.front()).from;
-                if (one_works(with_a_press(moves, run ? Begin{place, failing_.fastest(place)} : players_begin(all_)), from)) return 0;
+                if (one_works(fixed_at_full_strength(moves, run ? Begin{place, failing_.fastest(place)} : players_begin(all_)), from)) return 0;
             }
         }
-        return hits_put_in() ? length(list) : most;  // with a hit in it, a route that begins the same may work
+        return full_strength_tells() ? most : length(list);  // with a hit in it, a route that begins the same may work
     }
     // The first moves of a list, behind some or none, that are known to be impossible at full strength from anywhere: how many are in
     // front of them, and how many they are.
     std::optional<std::pair<std::size_t, std::size_t>> learned_in(const MoveListPtr& list) const {
-        if (hits_put_in()) return std::nullopt;
+        if (!full_strength_tells()) return std::nullopt;
         std::size_t before = 0;
         for (const MoveList* at = list.get(); at->move >= 0; at = at->rest.get(), ++before)
             if (const std::size_t many = at_full_strength_.begins_failing(at->move, at->rest.get())) return std::pair{before, many};
@@ -586,20 +600,19 @@ private:
         }
         if (end == Finish::impossible) {
             failed_at_full_strength_ = true;
-            if (options_.learn_full_strength && services_.pushes && (!hits_put_in() || options_.weaker_presses))
+            if (options_.learn_full_strength && services_.pushes && full_strength_tells())
                 fail->second.moves = learn_at_full_strength(moves, through);
         }
         return fail->second;
     }
 
     // Learns from a whole route that is impossible at full strength: gives how few of its first moves are from the player's own
-    // start, and remembers the fewest of the last of those that are from anywhere, if any are. With hits put in it doesn't, as nobody
-    // would read it. `through`: the route's way past its walls (RepairedList::way).
+    // start, and remembers the fewest of the last of those that are from anywhere, if any are. `through`: the
+    // route's way past its walls (RepairedList::way).
     std::size_t learn_at_full_strength(const std::vector<int>& moves, const std::vector<ConstraintRow>& through) {
         const Timer timer{out_.full_strength_seconds};
         const std::size_t count = shortest_beginning(
             moves, [&](const std::vector<int>& run) { return judged_at_full_strength(moves, 0, run.size(), players_begin(all_), through) == Verdict::hits; });
-        if (hits_put_in()) return count;
         const auto anywhere = [&](std::size_t many) {  // of the last of them
             const int place = all_.move(moves[count - many]).from;
             return judged_at_full_strength(moves, count - many, many, {place, failing_.fastest(place)}, through);
@@ -791,7 +804,7 @@ private:
     std::map<std::vector<int>, RouteFails> routes_;                // as_a_route's
     using RunKey = std::pair<bool, std::vector<int>>;                // from the player's own start; the moves
     std::map<RunKey, AtFullStrength> tried_at_full_strength_;
-    std::map<RunKey, std::vector<Rescue>> pressed_;                  // with_a_press's
+    std::map<RunKey, std::vector<Rescue>> fixed_;                    // fixed_at_full_strength's
     // Moves of the list followed now that at_full_strength_ knows: how many the list has that begins with them, and they.
     std::optional<std::pair<std::size_t, std::size_t>> doomed_;
     std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)

@@ -247,8 +247,9 @@ search meets is asked for the hits that make it work, and only those lists go on
 - **A list that fails by its first moves** goes on with each hit that makes these work put in, one list for each. It is judged and
   followed like any other. When it fails again further on, the longer run is asked for one more hit, so a route may have any number.
   A reason counts at least the moves of the run whose hits it used, and what the lists with a hit needed.
-- **From the player's own start** a whole route is asked the same way, but not one that only fails at full strength. A hit may make
-  such moves work, so with hits none is left out for the moves learned there.
+- **From the player's own start** a whole route is asked the same way.
+- **Moves that are impossible only at full strength** are asked for hits when [weaker presses](#weaker-presses) are on too. With hits
+  alone they aren't, and none is left out for them ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 - **A move that hits alone** is a failing run of one move.
 
 **Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
@@ -300,14 +301,21 @@ Letting go of the sprint key doesn't end a sprint while W is held, so W goes. Th
 - **Only asked for where moves are impossible at full strength without one.** A route with a press has as many ticks as the same moves
   without it, so each total is searched without first, then once more with [hits](#planned-wall-hits) and presses, whichever are on.
   With presses alone the second search is left out until some route has failed at full strength: it would find the same.
-- **What is asked** (`Search::with_a_press`): the moves the search [learned](#the-search) are impossible at full strength from anywhere,
-  once for all routes with them, and else the first moves of a route that are from the player's own start.
+- **What is asked** (`Search::fixed_at_full_strength`): the moves the search [learned](#the-search) are impossible at full strength
+  from anywhere, once for all routes with them, and else the first moves of a route that are from the player's own start.
 - **Which ticks:** those on the ground that lack over 0.1% of their push when every push is pulled as far out as the limits let it
   (`FullStrengthPushes::short_ticks`), on any way past the walls. Nearly always it is one or two. That was enough on every one of the
   2,055 whole routes past their walls on B1 to B22+706 and 455 on the ladder+449 that a press on any tick helped (2026-12-30).
 - **Which presses stay:** those with which the moves aren't proven impossible any more. The list with each goes on in place of the one
   without, is judged, repaired and followed like any other, and may be asked again for another run of moves that fails.
-- **One press per run of moves that fails:** a run that needs two, neither enough alone, is lost. So short runs matter: without
+- **With wall hits on as well** the same moves are asked for a hit on every tick, after the presses: a wall can take a push that no
+  press makes small enough. The arithmetic and the hit's move alone come first (`WallHits::in_reach`), then the proof with the hit in,
+  which has the scene in it. The other questions for hits solve relaxed, so they would pass nearly all.
+- **Behind a wall hit** the sprint has ended, so moves that are impossible from every way to arrive may work there after all. S+A on
+  their first tick leaves the same push: a run tick has 0.1 either way and the air tick behind it 0.02, a jump 0.1 for 0.098. So with
+  hits on that press is always tried, also where the tick doesn't lack push, and the list with it stands for the one behind a hit. Moves
+  that only work with 0.098 would be lost ([S47](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+- **One press or hit per run of moves that fails:** a run that needs two, neither enough alone, is lost. So short runs matter: without
   `learn_full_strength` the whole route is one, and B1 to B22+706 takes 181 ticks instead of 180, whose route has two presses.
 - **A move with a press** (`MoveLister::with_press`) is the same move but for its keys (`Profile::pressed_ticks`), so the pushes of the
   list, the program, the final replay and the facings all come from one place. The first tick of a move is always on the ground,
@@ -332,9 +340,9 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
   is left out. Kept as it is (owner, 2026-12-28), but for the search with [planned wall hits](#planned-wall-hits), which lists them all.
 - **Planned wall hits** find one hit per failing run: a run that needs two, neither enough alone, is lost
-  ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is a route that only a hit makes possible at full
-  strength ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). A list that begins right behind a hit on a landing
-  tick is judged from where plain moves land, which ends 0.0001 before the wall.
+  ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is, without weaker presses, a route that only a hit
+  makes possible at full strength ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). A list that begins right
+  behind a hit on a landing tick is judged from where plain moves land, which ends 0.0001 before the wall.
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.

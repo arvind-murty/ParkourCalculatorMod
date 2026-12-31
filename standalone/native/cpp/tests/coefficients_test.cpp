@@ -130,6 +130,17 @@ TEST(CoefficientCompilerTests, WeakerKeysChangeTheirTickAndTheAirTickRightBehind
     EXPECT_FLOAT_EQ(air / 1.3, low.magnitude[3]);
     for (const std::size_t t : {0, 1, 4}) EXPECT_EQ(plain.magnitude[t], low.magnitude[t]) << t;
 
+    // Right behind a wall hit they push the same, but for a jump's 0.098. The backward search counts on that: moves that only work
+    // behind a hit go on with S+A on their first tick.
+    const auto behind_a_hit = [&](std::int64_t state) {
+        CoefficientRequest hit = request;
+        hit.contacts = {{state, 0}};
+        return compile_coefficients(hit);
+    };
+    EXPECT_EQ(slow.magnitude[1], behind_a_hit(1).magnitude[1]);
+    EXPECT_NEAR(low.magnitude[2], behind_a_hit(2).magnitude[2], .0021);
+    EXPECT_EQ(low.magnitude[3], behind_a_hit(2).magnitude[3]);
+
     const Coefficients strafed = with(2, WeakerPress::strafe_jump);
     const double boost = 0.2f, aside = run * std::sqrt(.5);
     EXPECT_NEAR(std::hypot(boost + aside, aside), strafed.magnitude[2], 1e-15);

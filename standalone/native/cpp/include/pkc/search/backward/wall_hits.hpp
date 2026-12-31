@@ -46,6 +46,9 @@ public:
     std::vector<Rescue> rescue(const std::vector<int>& run, const Begin& begin);
     // Whether that is known already and there is none.
     bool hopeless(const std::vector<int>& run, const Begin& begin) const;
+    // Each hit that may, by the smallest of those questions only. For a run that fails at full strength alone: the others solve
+    // relaxed, so they would pass nearly all.
+    std::vector<Rescue> in_reach(const std::vector<int>& run, const Begin& begin);
 
     // Raises each place's fastest arrival (fastest_arrivals) to the most a hit in the move onto it gives, and what follows from that
     // on the places behind it. `without` as there; `alone`: moves that hit alone, by the ones with a hit that don't.

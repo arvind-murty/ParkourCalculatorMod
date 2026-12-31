@@ -73,6 +73,7 @@ struct BackwardCounts {
     std::int64_t routes_that_hit = 0, routes_impossible = 0, routes_not_allowed = 0;
     std::int64_t runs_at_full_strength = 0;  // learned from those impossible: moves in a row that are from anywhere
     std::int64_t runs_pressed = 0, press_tries = 0, presses = 0;  // moves asked for weaker presses; those tried and those that work
+    std::int64_t full_hit_tries = 0, full_hits = 0;               // wall hits tried on the same moves, and those that work
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };
