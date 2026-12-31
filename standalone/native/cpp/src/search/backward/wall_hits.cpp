@@ -282,8 +282,21 @@ private:
             for (std::size_t s = 0; s < problem.ticks.low[a].size(); ++s)
                 if (problem.ticks.low[a][s] > problem.ticks.high[a][s]) return false;
         check_();
+        // Why these moves are impossible with one hit is often why they are with the next: the proof is tried first. A single place
+        // has a problem of its own, without the ticks in front, so its proof is for no other.
+        std::vector<TickProofTerm>* proof = nullptr;
+        if (!one_place(around)) {
+            std::vector<int> plain = moves;
+            for (int& id : plain)
+                if (const int without = all_.move(id).plain; without >= 0) id = without;
+            proof = &proofs_[std::move(plain)];
+            if (!proof->empty() && proves_impossible(problem.ticks, *proof)) return ++counts_.proven, false;
+        }
         ++counts_.solves;
-        return solve_list(problem, around).verdict != TickVerdict::infeasible;
+        TickAnswer answer = solve_list(problem, around);
+        if (answer.verdict != TickVerdict::infeasible) return true;
+        if (proof) *proof = std::move(answer.proof);
+        return false;
     }
 
     // Whether these moves are possible in open air: from the box around all ways to arrive of a group, or (`exact`) from any single
@@ -434,6 +447,7 @@ private:
     std::map<std::pair<int, std::int64_t>, std::vector<Hit>> on_ticks_;  // by move and tick
     std::map<double, std::vector<Hit>> lines_;               // by the feet's height
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
+    std::map<std::vector<int>, std::vector<TickProofTerm>> proofs_;  // by the moves without hits: of the last found impossible with one
     std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits
     std::map<Key, Answer> answers_;                          // of failing runs
     struct Raised {

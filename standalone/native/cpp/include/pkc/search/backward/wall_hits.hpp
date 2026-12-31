@@ -58,6 +58,7 @@ public:
     struct Counts {
         std::int64_t runs = 0, rescued = 0;                   // asked, and those a hit makes work
         std::int64_t solves = 0, repairs = 0;                 // of lists with a hit
+        std::int64_t proven = 0;                              // impossible by an earlier one's proof, without a solve
         UndecidedByReason undecided;                          // of those repairs
         double seconds = 0, repair_seconds = 0;               // all, and of it the repairs
         std::int64_t raised = 0;                              // places reached faster with a hit, at each limit

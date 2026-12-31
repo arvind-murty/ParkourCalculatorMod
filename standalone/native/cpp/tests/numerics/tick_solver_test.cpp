@@ -513,5 +513,46 @@ TEST(TickSolverTests, RandomAnswersWithStopsHoldAndLieBetweenClarabels) {
     EXPECT_LT(undecided, 40);
 }
 
+TEST(TickSolverTests, AProofHoldsForOtherProblemsOnlyWhereTheyAreImpossible) {
+    // Each problem's proof asked about the problem itself and ones much like it: every limit moved a bit, a stop on another tick or
+    // gone.
+    Random random(20261231);
+    int own = 0, own_yes = 0, yes = 0, no = 0, missed = 0;
+    for (int i = 0; i < 3000; ++i) {
+        SCOPED_TRACE(i);
+        TickProblem p = random_problem(random, i % 2 == 0);
+        p.goal.reset();
+        const TickAnswer answer = solve_ticks(p);
+        if (answer.verdict != TickVerdict::infeasible) continue;
+        ++own, own_yes += proves_impossible(p, answer.proof);
+        for (int k = 0; k < 4; ++k) {
+            TickProblem other = p;
+            const double by = std::pow(10., random.uniform(-6., -1.));
+            for (int axis = 0; axis < 2; ++axis)
+                for (std::size_t s = 1; s <= p.radius.size(); ++s) {
+                    other.low[axis][s] -= random.uniform(-.2, 1.) * by;
+                    other.high[axis][s] += random.uniform(-.2, 1.) * by;
+                }
+            if (!other.stops.empty() && k % 2) {
+                TickProblem::Stop& stop = other.stops.back();
+                if (k == 1) other.stops.pop_back();
+                else if (stop.tick + 1 < static_cast<std::int64_t>(p.radius.size()) && !stop_at(p, stop.axis, static_cast<int>(stop.tick) + 1)) ++stop.tick;
+            }
+            const TickVerdict verdict = solve_ticks(other).verdict;
+            if (proves_impossible(other, answer.proof)) {
+                EXPECT_NE(TickVerdict::feasible, verdict);
+                ++yes;
+            } else {
+                ++(verdict == TickVerdict::infeasible ? missed : no);
+            }
+        }
+    }
+    EXPECT_GT(own, 300);
+    EXPECT_GT(own_yes, own * 99 / 100);  // but for what is impossible by less than the rounding of longer sums
+    EXPECT_GT(yes, 300);
+    EXPECT_GT(no, 300);
+    EXPECT_GT(yes, missed);
+}
+
 }  // namespace
 }  // namespace pkc

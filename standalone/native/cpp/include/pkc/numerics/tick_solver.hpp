@@ -81,4 +81,9 @@ struct TickAnswer {
 // Reads no clock, so an answer never depends on the machine's load.
 TickAnswer solve_ticks(const TickProblem& problem);
 
+// Whether a proof, of another problem over as many ticks, shows that no pushes meet this one's limits either: a cheap question
+// before a solve of one much alike. Any weights that do are a proof, so a yes is sure. A no says nothing. Weights on what this
+// problem doesn't have are left out, and so are those on cuts and levels.
+bool proves_impossible(const TickProblem& problem, const std::vector<TickProofTerm>& proof);
+
 }  // namespace pkc

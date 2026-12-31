@@ -121,7 +121,8 @@ The answers:
 - **Feasible:** a point that breaks no limit or disk by more than 1e-9. With a goal it stops once weak duality proves the value
   within `gap_wanted` (1e-6) of the best; if rounding stalls it first, it returns the point with the smallest proven gap (`gap`).
 - **Infeasible:** only with a proof. The answer lists the limits and weights whose sum no pushes inside the disks can meet,
-  so a caller can recompute it.
+  so a caller can recompute it. Any weights that do are a proof, so one problem's may do for another: `proves_impossible` asks that
+  in one pass over the ticks. Its yes is sure, its no says nothing.
 - **Undecided:** neither. With a goal, after 60 rounds and a second solve with every linear solve refined; without one, once
   rounding ends the progress. It happens only to problems that become impossible when every limit and disk tightens by 1e-7
   blocks (and, with a goal, to some that fix a position exactly).

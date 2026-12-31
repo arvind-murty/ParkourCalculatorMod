@@ -16,6 +16,7 @@ namespace {
 
 constexpr double kOpen = TickProblem::kOpen;
 constexpr int kMostRounds = 60;
+constexpr double kSure = 1e-10;  // a proof of no answer clears rounding by this share of its terms
 
 // The problem with its tick count, and a zero aim for no goal.
 struct Task {
@@ -599,8 +600,6 @@ private:
     }
 
     using Vec = std::array<double, 3>;
-    static constexpr double kSure = 1e-10;  // a proof of no answer clears rounding by this share of its terms
-
     static constexpr double kMostRoom = .05;
 
     static TickAnswer& refuse(TickAnswer& out, std::vector<TickProofTerm> proof) {
@@ -861,6 +860,46 @@ private:
 TickAnswer solve_ticks(const TickProblem& problem) {
     static thread_local InteriorPoint solver;  // keeps its buffers between solves
     return solver.solve(Task(problem));
+}
+
+bool proves_impossible(const TickProblem& problem, const std::vector<TickProofTerm>& proof) {
+    const Task task(problem);
+    const auto n = static_cast<std::size_t>(task.n);
+    // The weights on each state's position and on where a stopped tick would have ended.
+    static thread_local std::array<std::vector<double>, 2> on_state, on_reach, on_push;
+    for (std::size_t a = 0; a < 2; ++a) on_state[a].assign(n + 1, 0.), on_reach[a].assign(n, 0.), on_push[a].assign(n, 0.);
+    double over = 0., size = 0.;  // the least the weighted sum can be over what the limits allow; all its terms
+    const auto add = [&](double term) { over += term, size += std::abs(term); };
+    for (const TickProofTerm& term : proof) {
+        const auto a = static_cast<std::size_t>(term.axis), s = static_cast<std::size_t>(term.state);
+        if (term.limit == TickLimit::position && s <= n) {
+            const double limit = (term.sign > 0 ? task.high : task.low)[a][s];
+            if (std::isinf(limit)) continue;
+            on_state[a][s] += term.weight * term.sign;
+            add(-term.weight * term.sign * limit);
+        } else if (term.limit == TickLimit::stop && s < n) {
+            const TickProblem::Stop* stop = task.stop(term.axis, static_cast<int>(s));
+            if (!stop || (stop->direction > 0) != (term.sign < 0)) continue;
+            on_reach[a][s] -= term.weight * stop->direction;
+            add(term.weight * (stop->direction * stop->plane + stop->past));
+        }
+    }
+    // Backward over the ticks: what a unit of position and of speed there is worth to the sum.
+    for (std::size_t a = 0; a < 2; ++a) {
+        double position = on_state[a][n], speed = 0.;
+        for (std::size_t t = n; t-- > 0;) {
+            if (const TickProblem::Stop* stop = task.stop(static_cast<int>(a), static_cast<int>(t))) {
+                add(position * stop->plane);  // from the wall on, at rest
+                position = on_reach[a][t], speed = 0.;
+            }
+            speed = position + task.friction[t] * speed;
+            on_push[a][t] = speed;
+            position += on_state[a][t];
+        }
+        add(speed * task.velocity[a]);
+    }
+    for (std::size_t t = 0; t < n; ++t) add(-task.radius[t] * std::hypot(on_push[0][t], on_push[1][t]));
+    return over > kSure * size;
 }
 
 }  // namespace pkc

@@ -285,6 +285,7 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
     // Rows of one and two moves that fail, from anywhere on their first place and from the player's own start. The small questions leave
     // out no hit, and what comes back is possible at least: a repair that ends undecided counts as working.
     int impossible = 0, always_hit = 0, made_to_work = 0;
+    std::int64_t proven = 0;
     for (const Scene& scene : {stopped_in_the_air(), into_the_wall_first(), round_the_corner()}) {
         Course c(scene, false);
         c.fastest = test::fastest(c.all);
@@ -317,7 +318,9 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
                 EXPECT_EQ(by.empty(), c.hits.hopeless(run, begin));
                 made_to_work += !clear.empty();
             }
+        proven += c.hits.counts().proven;
     }
+    EXPECT_GT(proven, 100);  // so the hits left out by an earlier one's proof were compared too
     EXPECT_GT(impossible, 20);
     EXPECT_GT(always_hit, 5);
     EXPECT_GE(made_to_work, 3);

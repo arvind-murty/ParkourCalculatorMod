@@ -279,7 +279,9 @@ can hit one wall on each axis.
 **Asking is cheap because most questions are small** (`WallHits::rescue`). Each is more generous than the next, so none drops a hit
 that works: arithmetic on each axis alone, the move alone, from the hit's move on, up to it, the whole run from the box around all ways
 to arrive, then from single ones. After that the scene: a run that always hits something is repaired with the hit in short parts first,
-as many runs share those. Answers are kept until the place gains a way to arrive or a faster one.
+as many runs share those. Answers are kept until the place gains a way to arrive or a faster one. The
+[proof](../reference/NUMERICAL_SOLVER.md#tick-solver) of the last hit found impossible in the same moves is tried on the next one before
+a solve.
 
 **What the limits need for it:**
 
