@@ -168,8 +168,8 @@ public:
 
     std::vector<Rescue> rescue(const std::vector<int>& run, const Begin& begin) {
         Answer& known = answers_[{begin.players_start, run}];
-        const std::size_t arrivals = solver_.arrivals(begin).size();
-        if (known.speed == begin.speed && known.arrivals == arrivals) return known.by;
+        const int newest = newest_arrival(begin);
+        if (known.speed == begin.speed && known.newest == newest) return known.by;
         const double began = seconds_now();
         const bool first = known.speed < 0;
         std::vector<Rescue> out;
@@ -179,12 +179,12 @@ public:
         counts_.runs += first;
         if (first) counts_.rescued += !out.empty();
         counts_.seconds += seconds_now() - began;
-        known = {begin.speed, arrivals, out};
+        known = {begin.speed, newest, out};
         return out;
     }
     bool hopeless(const std::vector<int>& run, const Begin& begin) const {
         const auto known = answers_.find({begin.players_start, run});
-        return known != answers_.end() && known->second.speed == begin.speed && known->second.arrivals == solver_.arrivals(begin).size() && known->second.by.empty();
+        return known != answers_.end() && known->second.speed == begin.speed && known->second.newest == newest_arrival(begin) && known->second.by.empty();
     }
 
     void raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone);
@@ -193,20 +193,20 @@ private:
     // An answer holds for a faster start (yes) or a slower one with no other way to arrive (no).
     struct Known {
         double yes = INFINITY, no = -1.;
-        std::size_t arrivals = 0;
-        std::optional<bool> at(double speed, std::size_t ways) const {
+        int newest = 0;  // newest_arrival, of the no
+        std::optional<bool> at(double speed, int arrival) const {
             if (speed >= yes) return true;
-            return speed <= no && ways == arrivals ? std::optional(false) : std::nullopt;
+            return speed <= no && arrival == newest ? std::optional(false) : std::nullopt;
         }
-        bool learn(bool works, double speed, std::size_t ways) {
+        bool learn(bool works, double speed, int arrival) {
             if (works) yes = std::min(yes, speed);
-            else no = arrivals == ways ? std::max(no, speed) : speed, arrivals = ways;
+            else no = newest == arrival ? std::max(no, speed) : speed, newest = arrival;
             return works;
         }
     };
     struct Answer {
         double speed = -1.;
-        std::size_t arrivals = 0;
+        int newest = 0;
         std::vector<Rescue> by;
     };
     using Key = std::pair<bool, std::vector<int>>;  // from the player's own start; the moves
@@ -237,12 +237,20 @@ private:
         return known->second;
     }
 
+    // The number of the way to arrive there that was added last. It tells whether there is a new one, which their count doesn't: one
+    // takes the place of those it allows all of.
+    int newest_arrival(const Begin& begin) const {
+        int out = 0;
+        for (const Arrival& a : solver_.arrivals(begin)) out = std::max(out, a.number);
+        return out;
+    }
+
     const Groups& groups_of(const Begin& begin) {
         if (begin.players_start) return player_;
-        const std::vector<Arrival>& arrivals = solver_.arrivals(begin);
+        const int newest = newest_arrival(begin);
         auto known = groups_.find(begin.place);
-        if (known != groups_.end() && known->second.first != arrivals.size()) groups_.erase(known), known = groups_.end();
-        if (known == groups_.end()) known = groups_.emplace(begin.place, std::pair{arrivals.size(), Groups(arrivals)}).first;
+        if (known != groups_.end() && known->second.first != newest) groups_.erase(known), known = groups_.end();
+        if (known == groups_.end()) known = groups_.emplace(begin.place, std::pair{newest, Groups(solver_.arrivals(begin))}).first;
         return known->second.second;
     }
 
@@ -267,8 +275,8 @@ private:
     // way.
     bool possible(const std::vector<int>& moves, const Begin& begin, bool exact) {
         Known& known = (exact ? whole_ : parts_)[{begin.players_start, moves}];
-        const std::size_t ways = solver_.arrivals(begin).size();
-        if (const std::optional<bool> answer = known.at(begin.speed, ways)) return *answer;
+        const int newest = newest_arrival(begin);
+        if (const std::optional<bool> answer = known.at(begin.speed, newest)) return *answer;
         const Groups& of = groups_of(begin);
         std::vector<int> stack = of.whole;
         bool works = false;
@@ -279,7 +287,7 @@ private:
             if (exact && g.halves) stack.insert(stack.end(), g.halves->begin(), g.halves->end());
             else works = true;
         }
-        return known.learn(works, begin.speed, ways);
+        return known.learn(works, begin.speed, newest);
     }
 
     // The hits that make the run possible in open air.
@@ -317,8 +325,8 @@ private:
 
     bool past_the_scene(const std::vector<int>& moves, const Begin& begin) {
         Known& known = scene_known_[{begin.players_start, moves}];
-        const std::size_t ways = solver_.arrivals(begin).size();
-        if (const std::optional<bool> answer = known.at(begin.speed, ways)) return *answer;
+        const int newest = newest_arrival(begin);
+        if (const std::optional<bool> answer = known.at(begin.speed, newest)) return *answer;
         ListRepair wanted;
         wanted.moves = moves, wanted.begin = begin, wanted.tries = kTries;
         wanted.unfinished = !begin.players_start;  // nothing comes in front of the player's own start
@@ -327,7 +335,7 @@ private:
         const RepairedList repaired = repair_list(scene_, all_, solver_, wanted, before_solve_);
         counts_.repair_seconds += seconds_now() - began;
         counts_.undecided += repaired.verdict == Verdict::undecided;
-        return known.learn(repaired.verdict != Verdict::hits, begin.speed, ways);
+        return known.learn(repaired.verdict != Verdict::hits, begin.speed, newest);
     }
 
     // The same of a run that always hits something without the hit. Part of it always hitting makes the whole run hit, many runs
@@ -399,12 +407,12 @@ private:
     const Groups player_;  // the player's own start
     std::vector<Face> walls_;
     std::map<double, std::vector<Hit>> lines_;               // by the feet's height
-    std::map<int, std::pair<std::size_t, Groups>> groups_;   // by place, with the ways to arrive they were made of
+    std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
     std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits
     std::map<Key, Answer> answers_;                          // of failing runs
     struct Raised {
         double start = -1., limit = INFINITY;
-        std::size_t arrivals = 0;
+        int newest = 0;
     };
     std::map<int, Raised> raised_;  // by move: asked from `start`, no hit in it gave more than `limit`
 };
@@ -449,12 +457,12 @@ void WallHits::Asking::raise(std::vector<double>& fastest, const std::set<int>& 
             } else {
                 if (round) every_way(id);
                 Raised& known = raised_[id];
-                const std::size_t arrivals = solver_.arrivals(begin).size();
-                if (start > known.start || limit < known.limit || arrivals != known.arrivals) {
+                const int newest = newest_arrival(begin);
+                if (start > known.start || limit < known.limit || newest != known.newest) {
                     double with_one = 0.;
                     for (const Fast& f : maybe_faster(id, of, start, limit)) with_one = std::max(with_one, over(f.move, of, f.groups, start, f.direction, std::max(limit, with_one)));
                     most = std::max(most, with_one);
-                    known = with_one > 0. ? Raised{} : Raised{start, limit, arrivals};
+                    known = with_one > 0. ? Raised{} : Raised{start, limit, newest};
                 }
             }
             if (most > limit) more[onto] = std::max(more[onto], most);
