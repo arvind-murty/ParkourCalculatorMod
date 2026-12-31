@@ -56,6 +56,19 @@ bool relaxed_feasible(const Problem& p) {
     return solve_ticks(tick_problem(disk_spec(p, {}, nullptr, true).value())).verdict == TickVerdict::feasible;
 }
 
+TEST(FullStrengthProofTests, TicksOfSomeMovesAreProvenLikeAWholeRoute) {
+    // The same problems as bare ticks. One that needs no full push may stay short, as those in front of a list may.
+    const auto ticks_of = [](const Problem& p) { return tick_problem(disk_spec(p, {}, nullptr, true).value()); };
+    const TickProblem only_shorter = ticks_of(half_sideways(.7, .8));
+    EXPECT_EQ(Verdict::impossible, prove_full_strength(only_shorter, {1., 1.}, [] {}).verdict);
+    const FullStrengthPushes free = prove_full_strength(only_shorter, {0., 1.}, [] {});
+    ASSERT_EQ(Verdict::possible, free.verdict);
+    EXPECT_LT(std::hypot(free.pushes[0][0], free.pushes[0][1]), .98);
+    EXPECT_GT(std::hypot(free.pushes[1][0], free.pushes[1][1]), 1. - 1e-5);
+    EXPECT_EQ(Verdict::possible, prove_full_strength(ticks_of(half_sideways(.8, .9)), {1., 1.}, [] {}).verdict);
+    EXPECT_EQ(Verdict::undecided, prove_full_strength(only_shorter, {1., 1.}, [] {}, 1).verdict);
+}
+
 TEST(FullStrengthProofTests, WhatOnlyShorterPushesMeetIsImpossible) {
     const Problem p = half_sideways(.7, .8);
     EXPECT_TRUE(relaxed_feasible(p));

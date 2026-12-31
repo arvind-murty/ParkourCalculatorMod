@@ -14,6 +14,7 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
 #include "support/backward.hpp"
+#include "support/backward_checks.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -635,6 +636,36 @@ TEST(BackwardRepairTests, AWholeRouteIsClearOnlyAtFullStrength) {
     EXPECT_GT(asked, 0);
     list.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>&) { return std::optional<Path>(relaxed); };
     EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
+}
+
+TEST(BackwardRepairTests, MovesAlwaysHitWhenEveryWayPastIsProvenImpossible) {
+    // From the player's own start, and from anywhere, where the tick in front may push as it likes.
+    Course c = gap_with_post(.5);
+    const int run = test::run_tick(c.all, c.all.start), jump = c.jump(c.all.start, c.all.goal);
+    for (const bool players : {true, false}) {
+        ListRepair list{std::vector<int>(players ? 6 : 1, run), players ? players_begin(c.all) : Begin{c.all.start, kFastest}};
+        list.moves.push_back(jump);
+        list.unfinished = !players;
+        const RepairedList plain = c.repair(list);
+        ASSERT_EQ(Verdict::clear, plain.verdict);
+        // The path without limits hits the post, and each question after it is of a way past. One ruled out leaves the others.
+        for (const std::pair<int, int> ruled_out : {std::pair{0, 0}, std::pair{1, 2}, std::pair{1, 1000}}) {
+            int asked = 0;
+            list.proof = [&](const TickProblem& ticks, const std::vector<double>& full) {
+                EXPECT_EQ(ticks.radius.size(), full.size());
+                EXPECT_EQ(players, full.front() > 0.);
+                EXPECT_GT(full.back(), 0.);
+                const int nth = asked++;
+                if (nth < ruled_out.first || nth >= ruled_out.second) return test::weakened_pushes(1.)(ticks, full);
+                return FullStrengthPushes{FullStrengthVerdict::impossible, {}};
+            };
+            const RepairedList repaired = c.repair(list);
+            EXPECT_EQ(ruled_out.second == 1000 ? Verdict::hits : Verdict::clear, repaired.verdict) << ruled_out.second;
+            EXPECT_GT(asked, ruled_out.second == 2 ? 2 : 1);
+        }
+        list.proof = [](const TickProblem&, const std::vector<double>&) { return FullStrengthPushes{}; };  // undecided: any path will do
+        EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
+    }
 }
 
 }  // namespace

@@ -197,6 +197,13 @@ total, judges the longer list, and goes on from it before it takes the next one.
   route out on that way past the walls. Only where it is undecided does the local solve run, whose "no" proves nothing. The
   search goes on after either "no". A route is settled when every way past its walls was ruled out; the result names the others
   (`BackwardResult::open`).
+- **A route ruled out so teaches which moves it fails by** (`Search::learn_at_full_strength`). Halving finds how few of its first
+  moves are impossible at full strength from the player's own start: the reason in front of the route needs no more. Then, of the
+  last of those, the fewest that are impossible from every way to arrive on their first place at any speed a player has there. No
+  list that begins with them is followed any longer, nor any the search is in. They are tried from few to many, as a long row past
+  many walls can take all its tries without an answer. Each is repaired like a list, with the proof at every step
+  (`ListRepair::proof`), so every way past the walls has to be impossible; undecided teaches nothing. They hold until their place
+  gains a way to arrive or a faster one, like [failing beginnings](#limits). The rows for the earliest ticks don't use them.
 
 ### Faces on the way
 
@@ -238,7 +245,8 @@ search meets is asked for the hits that make it work, and only those lists go on
 - **A list that fails by its first moves** goes on with each hit that makes these work put in, one list for each. It is judged and
   followed like any other. When it fails again further on, the longer run is asked for one more hit, so a route may have any number.
   A reason counts at least the moves of the run whose hits it used, and what the lists with a hit needed.
-- **From the player's own start** a whole route is asked the same way, but not one that only fails at full strength.
+- **From the player's own start** a whole route is asked the same way, but not one that only fails at full strength. A hit may make
+  such moves work, so with hits none is left out for the moves learned there.
 - **A move that hits alone** is a failing run of one move.
 
 **Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
@@ -281,6 +289,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   closer is lost. A step that only works by meeting a solid this path misses, other than the one it steps onto, isn't offered. A
   hit that fits none of the rules gets the generator's ways, which can leave some out. So "always hits" is no proof, and one wrong
   verdict leaves out every list that begins the same way ([failing beginnings](#limits)).
+- **Moves that only work because the game drops very small speeds.** The [proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof)
+  doesn't know that rule, so they are impossible to it, and so is every route with them. Known: one of Real11 in 97 ticks, by 0.00011.
 - **A step past the end of its top's edge.** The side of another block, sticking out farther along, can start a step that ends on
   the top all the same. A move onto a top is held between the ends of the top's own edge, so this one is never listed.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and

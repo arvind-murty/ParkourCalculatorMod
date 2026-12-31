@@ -26,7 +26,7 @@ constexpr int kChecks = 400000;  // a search without anything left to solve may 
 
 BackwardResult run(const Scene& scene, const std::vector<std::string>& faces, const BackwardOptions& options, double strength, int solves) {
     BackwardServices services;
-    services.full_strength = weakened(strength);
+    services.full_strength = weakened(strength), services.pushes = weakened_pushes(strength);
     services.check = [left = std::make_shared<int>(kChecks)] {
         if (!(*left)--) throw Timeout(Termination::deadline, "out of checks");
     };
@@ -150,14 +150,27 @@ std::function<FullStrengthProof(const Problem&)> weakened(double strength) {
         Problem weaker = problem;
         for (double& push : weaker.magnitude) push *= strength;
         NumericalResult result = relaxed_dispatch(weaker, INFINITY, false, DispatchMode::solve, {}, services);
-        if (!result.feasible || !result.candidate) return FullStrengthProof{};
-        return FullStrengthProof{FullStrengthVerdict::possible, std::move(result.candidate)};
+        if (result.feasible && result.candidate) return FullStrengthProof{FullStrengthVerdict::possible, std::move(result.candidate)};
+        const std::optional<DiskSpec> relaxed = disk_spec(weaker, {}, nullptr, true);
+        const bool impossible = relaxed && solve_ticks(tick_problem(*relaxed)).verdict == TickVerdict::infeasible;
+        return FullStrengthProof{impossible ? FullStrengthVerdict::impossible : FullStrengthVerdict::undecided, std::nullopt};
+    };
+}
+
+PushProof weakened_pushes(double strength) {
+    return [strength](const TickProblem& ticks, const std::vector<double>& full) {
+        TickProblem weaker = ticks;
+        for (std::size_t t = 0; t < full.size(); ++t)
+            if (full[t] > 0.) weaker.radius[t] = full[t] * strength + kDiskAllowance;
+        TickAnswer answer = solve_ticks(weaker);
+        if (answer.verdict == TickVerdict::undecided) return FullStrengthPushes{};
+        return FullStrengthPushes{answer.verdict == TickVerdict::feasible ? FullStrengthVerdict::possible : FullStrengthVerdict::impossible, std::move(answer.pushes)};
     };
 }
 
 BackwardOptions plain_search() {
     BackwardOptions out;
-    out.solve_to_faces = out.remember_reasons = out.learn_failing = false;
+    out.solve_to_faces = out.remember_reasons = out.learn_failing = out.learn_full_strength = false;
     return out;
 }
 
@@ -180,7 +193,8 @@ Compared compare_with_plain(const RandomCourse& course, double strength, int sol
     if (plain.route) out.ticks = plain.route->ticks;
     if (plain.route)
         for (const int id : plain.route->moves) out.hits += plain.moves.move(id).hits.size();
-    out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(eager.open.size());
+    out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(plain.open.size()) + plain.counts.routes_impossible;
+    out.learned = eager.counts.runs_at_full_strength;
     if (ticks_of(plain) != ticks_of(eager)) out.wrong.push_back(ticks_of(eager) + ", the plain search " + ticks_of(plain));
     for (const BackwardResult* result : {&plain, &eager})
         if (result->route && !replays(scene, *result->route)) out.wrong.push_back("the replay fails: " + in_words(result->moves, result->route->moves));

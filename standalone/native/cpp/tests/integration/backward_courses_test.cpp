@@ -49,17 +49,18 @@ TEST(BackwardCoursesTests, ASeedKeepsItsCourse) {
 }
 
 TEST(BackwardCoursesTests, TheSearchAgreesWithItselfWithoutItsShortcuts) {
-    std::int64_t faces = 0, open = 0;
+    std::int64_t faces = 0, open = 0, learned = 0;
     for (const int seed : {95, 175, 215, 100025, 100390}) {  // the last four were wrong once
         const RandomCourse course = random_course(seed);
         const Compared compared = compare_with_plain(course, course.strength, kSolves);
         EXPECT_TRUE(compared.finished) << seed;
         EXPECT_TRUE(compared.wrong.empty()) << seed << in_lines(compared.wrong);
-        faces += compared.faces, open += compared.open;
+        faces += compared.faces, open += compared.open, learned += compared.learned;
     }
-    // Faces on the way were solved to, and whole routes failed at full strength.
+    // Faces on the way were solved to, and whole routes failed at full strength, of which the search learned something.
     EXPECT_GT(faces, 0);
     EXPECT_GT(open, 0);
+    EXPECT_GT(learned, 0);
 }
 
 TEST(BackwardCoursesTests, SoItDoesWithPlannedWallHits) {

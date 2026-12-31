@@ -126,12 +126,12 @@ void ticks(const Asked& asked, Report& report) {
 }
 
 void plain(const Asked& asked, Report& report) {
-    long faces = 0, open = 0;
+    long faces = 0, open = 0, learned = 0;
     for (const int seed : asked.seeds) {
         const RandomCourse course = random_course(seed);
         const double strength = asked.strength.value_or(course.strength);
         const Compared compared = compare_with_plain(course, strength, asked.solves, asked.wall_hits);
-        faces += compared.faces, open += compared.open;
+        faces += compared.faces, open += compared.open, learned += compared.learned;
         std::string what = !compared.finished ? "out of solves" : compared.ticks ? std::to_string(*compared.ticks) + " ticks" : "no route";
         if (compared.hits) what += ", " + std::to_string(compared.hits) + " wall hits";
         if (!compared.wrong.empty()) {
@@ -141,7 +141,7 @@ void plain(const Asked& asked, Report& report) {
         report.wrong += !compared.wrong.empty(), report.unfinished += !compared.finished;
         report.line(std::to_string(seed), what);
     }
-    std::printf("%ld faces on the way solved to, %ld whole routes failed\n", faces, open);
+    std::printf("%ld faces on the way solved to, %ld whole routes failed, %ld times it learned which moves\n", faces, open, learned);
 }
 
 void played(const Asked& asked, Report& report) {

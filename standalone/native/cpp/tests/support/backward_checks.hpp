@@ -31,8 +31,9 @@ Value without_anchors(const Value& fixture);
 bool replays(const Scene& scene, const backward::BackwardRoute& route);
 
 // Stands in for the full-strength solve: the relaxed one, with `strength` of every push. It has a path whenever there is one, so
-// two searches that differ in their answer differ in the search. It proves nothing impossible.
+// two searches that differ in their answer differ in the search. What it has no path for is impossible, by a proof.
 std::function<FullStrengthProof(const Problem&)> weakened(double strength);
+backward::PushProof weakened_pushes(double strength);  // the same for BackwardServices::pushes
 
 // The search without what may leave out a route it need not try: what failed is remembered of the very list only, and nothing is
 // solved to on the way.
@@ -44,7 +45,9 @@ struct Compared {
     bool finished = false;  // within the solves; else nothing is known of the course
     std::optional<std::int64_t> ticks;  // the plain search's; none: no route
     std::size_t hits = 0;               // planned wall hits of the route
-    std::int64_t faces = 0, open = 0;  // solved to on the way, whole routes that failed: what the course had to check
+    // What the course had to check: faces solved to on the way, whole routes of the plain search that failed at full strength, and
+    // the moves the other one learned from those.
+    std::int64_t faces = 0, open = 0, learned = 0;
     std::vector<std::string> wrong;  // in words; empty: right
 };
 // Both searches of a course, each with `solves` solver calls: the same ticks, both routes pass the final replay, and no face on the

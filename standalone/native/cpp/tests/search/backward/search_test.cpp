@@ -267,8 +267,45 @@ TEST(BackwardSearchTests, RoutesThatFailAtFullStrengthDontHideOneThatWorks) {
     const BackwardResult result = search_backward(scene, {"start", "p1", "p2", "goal"}, {}, weaker);
     const BackwardResult plain = search_backward(scene, {"start", "p1", "p2", "goal"}, test::plain_search(), weaker);
     ASSERT_TRUE(result.route && plain.route);
-    EXPECT_FALSE(result.open.empty());
+    EXPECT_GT(result.counts.routes_impossible, 0);
     EXPECT_EQ(plain.route->ticks, result.route->ticks);
+
+    // The moves they fail by are learned, and spare the routes that share them.
+    weaker.pushes = test::weakened_pushes(.97);
+    const BackwardResult learned = search_backward(scene, {"start", "p1", "p2", "goal"}, {}, weaker);
+    ASSERT_TRUE(learned.route);
+    EXPECT_EQ(plain.route->ticks, learned.route->ticks);
+    EXPECT_LT(learned.counts.routes_impossible, result.counts.routes_impossible);
+}
+
+TEST(BackwardSearchTests, MovesImpossibleAtFullStrengthSpareTheOtherRoutesWithThem) {
+    // With a little less than the game's push the jump over the wide gap needs more room to run up than `near` has, though the lists
+    // pass. Many routes come to it, by other moves in front, and only the way over `aside` works.
+    const Scene scene = course({{"start", {-3, 0, -1, 1, 1, 1}}, {"near", {3.5, 0, -1, 4.5, 1, 1}}, {"aside", {3.5, 0, 3, 8, 1, 4}},
+                                {"far", {9.5, 0, -1, 10.5, 1, 1}}, {"goal", {12.5, 0, -1, 13.5, 1, 1}}});
+    BackwardServices weaker = services();
+    weaker.full_strength = test::weakened(.97), weaker.pushes = test::weakened_pushes(.97);
+    std::array<BackwardResult, 2> results;
+    std::array<std::vector<std::vector<int>>, 2> failed;  // whole routes
+    for (const bool learn : {false, true}) {
+        BackwardOptions options;
+        options.learn_full_strength = learn;
+        BackwardEvents events;
+        events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
+            if (verdict.rfind("whole", 0) == 0) failed[learn].push_back(moves);
+        };
+        results[learn] = search(scene, options, events, weaker);
+        ASSERT_TRUE(results[learn].route);
+    }
+    EXPECT_EQ(results[0].route->ticks, results[1].route->ticks);
+    EXPECT_EQ(0, results[0].counts.runs_at_full_strength);
+    EXPECT_GT(results[1].counts.runs_at_full_strength, 0);
+    EXPECT_LT(4 * results[1].counts.routes_impossible, results[0].counts.routes_impossible);
+    // It asks about no route the other one doesn't.
+    for (const std::vector<int>& moves : failed[1]) {
+        const std::string words = in_words(results[1].moves, moves);
+        EXPECT_TRUE(std::any_of(failed[0].begin(), failed[0].end(), [&](const auto& other) { return in_words(results[0].moves, other) == words; })) << words;
+    }
 }
 
 TEST(BackwardSearchTests, WhatFailsIsRememberedForListsThatBeginAlike) {
