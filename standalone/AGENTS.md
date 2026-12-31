@@ -62,6 +62,7 @@ Each fact has one owner; other docs link to it instead of restating it:
 | Test suite and fixtures | [testing](docs/TESTING.md) |
 | Timings, hotspots, speedup invariants | [performance](docs/PERFORMANCE.md) |
 | Commands and environment | [runbook](docs/RUNBOOK.md) |
+| What changed in the solver, by pull request | [changelog](CHANGELOG.md), written with the [open-pr skill](.agents/skills/open-pr/SKILL.md) before a push or pull request |
 
 | Code (under `native/cpp/src` and `native/cpp/include/pkc`) | Owning doc |
 | --- | --- |
