@@ -15,8 +15,8 @@ while read -r _ local_sha remote_ref _; do
     git diff --quiet "$base" "$local_sha" -- $solver && continue
     git diff --quiet "$base" "$local_sha" -- "$changelog" || continue
     echo "pre-push: ${remote_ref#refs/heads/} changes the solver ($solver) but not $changelog." >&2
-    echo "Add the entries with the open-pr skill. If nothing the backward search does changed, or this is only a backup" >&2
-    echo "of unfinished work, the owner can allow git push --no-verify." >&2
+    echo "Add the entries with the open-pr skill. If no solve, command or report changes, or this is only a backup of" >&2
+    echo "unfinished work, the owner can allow git push --no-verify." >&2
     exit 1
 done
 exit 0

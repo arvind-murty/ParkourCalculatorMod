@@ -19,7 +19,7 @@ current revision; files under `research/` are dated evidence.
 | [.claude/rules/search.md](../.claude/rules/search.md) | Current navigation / implementation or evidence record: search.md |
 | [.claude/rules/tests.md](../.claude/rules/tests.md) | Current navigation / implementation or evidence record: tests.md |
 | [AGENTS.md](../AGENTS.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
-| [CHANGELOG.md](../CHANGELOG.md) | Current navigation / implementation or evidence record: Backward search changelog |
+| [CHANGELOG.md](../CHANGELOG.md) | Current navigation / implementation or evidence record: Solver changelog |
 | [CLAUDE.md](../CLAUDE.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [README.md](../README.md) | Current navigation / implementation or evidence record: Standalone parkour solver |
 | [cases/linkcraft2/README.md](../cases/linkcraft2/README.md) | Current navigation / implementation or evidence record: Linkcraft II cases |

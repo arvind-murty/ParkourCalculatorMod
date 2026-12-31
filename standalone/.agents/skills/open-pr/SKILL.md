@@ -1,7 +1,7 @@
 ---
 name: open-pr
 description: >-
-  Writes the backward search's changelog entries and the pull request's description from the branch's whole diff, shows both to
+  Writes the solver's changelog entries and the pull request's description from the branch's whole diff, shows both to
   the owner, and then pushes and opens the draft. Use before any push or pull request of standalone work, when asked to open,
   update or describe one, when asked for changelog entries, and when the pre-push hook refuses a push.
 ---
@@ -24,14 +24,17 @@ and the checks for a push done ([standalone-checks](../standalone-checks/SKILL.m
 
 ## 2. Write the changelog entries
 
-An entry is one change that someone could describe, ask about or undo on its own. It is about the backward search: what it finds,
-its moves, repair and replay, commands and defaults, reports, speed, and the checks and cases used on it. Shared code counts when
-it changes what the backward search does. With no such change the pull request gets no entries; go to step 3.
+An entry is one change that someone could describe, ask about or undo on its own. Entries are about the backward search and the
+code it shares: what it finds, its moves, repair and replay, commands and defaults, reports, speed, and the checks and cases used
+on it. All changes to what only the forward search does are one entry together, last in the section under **Forward search only**.
+When no solve, command, report or check changes, the pull request gets no entries; go to step 3.
 
 - **Merge** commits that work towards one result, such as several speedups of the same part.
 - **Split** a commit that holds two unrelated changes.
 - **Drop** what the branch itself undid or replaced: a commit and its revert, a rule added and later removed, a first version. Look
   up each entry's rule, option or number in the code as it is now.
+- **Drop commits main already has** under another hash, which a branch that was rebased or built on another one repeats. The diff
+  against main doesn't have their change.
 - **Leave out** refactors, tests, docs and deferred work, unless they change how we work, such as a new check or skill.
 - **Compare with main**, not with an earlier commit of the branch. A number that measures a fix to something the branch added says
   nothing about what changed.
