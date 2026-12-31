@@ -14,6 +14,7 @@
 #include "pkc/search/backward/limits.hpp"
 #include "pkc/search/backward/list_repair.hpp"
 #include "pkc/search/backward/moves.hpp"
+#include "pkc/search/backward/wall_hits.hpp"
 #include "pkc/value.hpp"
 #include "pkc/work.hpp"
 
@@ -30,6 +31,7 @@ struct BackwardOptions {
     std::int64_t rows = 312;        // EarliestTicks::make
     bool solve_to_faces = true;     // on the way, to learn how late a player can be there
     std::int64_t before_faces = 500;  // lists judged before that
+    bool wall_hits = false;         // planned wall hits (WallHits), where a list fails without one
 };
 
 struct BackwardServices {
@@ -94,6 +96,7 @@ struct BackwardResult {
     std::vector<PlaceCounts> by_place;
     std::vector<std::int64_t> earliest;  // the earliest tick of each anchor (EarliestTicks::anchors); empty: stopped before
     std::vector<SearchedFace> faces;     // by name; the counts above are the course's own search's
+    WallHits::Counts wall_hits;          // of all searches
     double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // of all searches; `repair` without its full-strength solves
 };
 

@@ -40,14 +40,6 @@ bool finished(const BackwardResult& result) { return result.ending.termination !
 
 std::string ticks_of(const BackwardResult& result) { return result.route ? std::to_string(result.route->ticks) + " ticks" : "no route"; }
 
-bool replays(const Scene& scene, const BackwardRoute& route) {
-    RouteBest best;
-    best.candidate = route.candidate;
-    best.plan = route.plan;
-    best.route = route.route;
-    return replay_witness(scene, best).passed;
-}
-
 // The first tick the route stands on `face` with those anchors behind that its tick speaks of
 // (docs/design/BACKWARD_SEARCH.md#faces-on-the-way).
 std::optional<std::int64_t> first_on(const BackwardResult& result, const SearchedFace& face) {
@@ -141,6 +133,14 @@ Value without_anchors(const Value& fixture) {
     return object(task);
 }
 
+bool replays(const Scene& scene, const BackwardRoute& route) {
+    RouteBest best;
+    best.candidate = route.candidate;
+    best.plan = route.plan;
+    best.route = route.route;
+    return replay_witness(scene, best).passed;
+}
+
 std::function<FullStrengthProof(const Problem&)> weakened(double strength) {
     return [strength](const Problem& problem) {
         RelaxedServices services;
@@ -167,15 +167,19 @@ BackwardOptions eager_search() {
     return out;
 }
 
-Compared compare_with_plain(const RandomCourse& course, double strength, int solves) {
+Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits) {
     const Scene scene = course.scene();
     const std::vector<std::string> faces = course.faces(scene);
-    const BackwardResult plain = run(scene, faces, plain_search(), strength, solves);
-    const BackwardResult eager = run(scene, faces, eager_search(), strength, solves);
+    BackwardOptions without = plain_search(), with = eager_search();
+    without.wall_hits = with.wall_hits = wall_hits;
+    const BackwardResult plain = run(scene, faces, without, strength, solves);
+    const BackwardResult eager = run(scene, faces, with, strength, solves);
     Compared out;
     out.finished = finished(plain) && finished(eager);
     if (!out.finished) return out;
     if (plain.route) out.ticks = plain.route->ticks;
+    if (plain.route)
+        for (const int id : plain.route->moves) out.hits += plain.moves.move(id).hits.size();
     out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(eager.open.size());
     if (ticks_of(plain) != ticks_of(eager)) out.wrong.push_back(ticks_of(eager) + ", the plain search " + ticks_of(plain));
     for (const BackwardResult* result : {&plain, &eager})
@@ -190,7 +194,7 @@ Compared compare_with_plain(const RandomCourse& course, double strength, int sol
         there.goal_face = face.face;
         std::vector<std::string> before(faces.begin(), faces.begin() + face.behind + 1);
         before.push_back(face.face);
-        const BackwardResult alone = run(there, before, plain_search(), strength, solves);
+        const BackwardResult alone = run(there, before, without, strength, solves);
         // It may be later: with the face as its goal it leaves out who was there before.
         if (alone.route && alone.route->ticks < face.tick) out.wrong.push_back(known + "a search of its own gets there in " + ticks_of(alone));
     }

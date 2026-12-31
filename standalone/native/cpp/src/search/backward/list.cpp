@@ -35,14 +35,59 @@ void stop_at_walls(const std::vector<TickProblem::Stop>& stops, std::size_t tick
         if (s.tick == static_cast<std::int64_t>(tick)) at[static_cast<std::size_t>(s.axis)] = origin[static_cast<std::size_t>(s.axis)] + s.plane, speed[static_cast<std::size_t>(s.axis)] = 0.;
 }
 
-// Adds a move's planned wall hits, its first tick being `from`; before a hit the player is in front of the wall.
-void add_hits(TickProblem& p, const PlaceMove& move, std::int64_t from, const std::array<double, 2>& origin) {
-    for (const PlaceMove::Hit& h : move.hits) {
-        const auto a = static_cast<std::size_t>(h.axis), before = static_cast<std::size_t>(from + h.tick);
-        const double plane = h.plane - origin[a];
-        p.stops.push_back({from + h.tick, h.axis, plane, h.direction, kSolverMargin});
-        if (h.direction > 0) p.high[a][before] = std::min(p.high[a][before], plane);
-        else p.low[a][before] = std::max(p.low[a][before], plane);
+// The planned wall hits of a row of moves, by the row's ticks.
+struct RowHits {
+    std::vector<std::pair<std::int64_t, const PlaceMove::Hit*>> all;
+
+    void add(const PlaceMove& move, std::int64_t from) {
+        for (const PlaceMove::Hit& h : move.hits) all.push_back({from + h.tick, &h});
+    }
+    // Before a hit the player is in front of the wall, on its tick the wall stops them.
+    void stop(TickProblem& p, std::size_t from, const std::array<double, 2>& origin) const {
+        for (const auto& [tick, h] : all) {
+            const auto a = static_cast<std::size_t>(h->axis), t = from + static_cast<std::size_t>(tick);
+            const double plane = h->plane - origin[a];
+            p.stops.push_back({static_cast<std::int64_t>(t), h->axis, plane, h->direction, kSolverMargin});
+            if (h->direction > 0) p.high[a][t] = std::min(p.high[a][t], plane);
+            else p.low[a][t] = std::max(p.low[a][t], plane);
+        }
+    }
+    // A move's limit without what holds the player in front of a wall they stand on there.
+    Limit on_the_walls(Limit l, std::int64_t from) const {
+        for (const auto& [tick, h] : all)
+            if (h->axis == l.axis && tick + 1 == from + l.state) {
+                if (in_front_of(*h, l.low, false)) l.low = -kOpen;
+                if (in_front_of(*h, l.high, true)) l.high = kOpen;
+            }
+        return l;
+    }
+};
+
+// A wall hit ends the sprint. What that leaves of the push right behind it, on a run tick and on a jump tick, and of an air tick's
+// one later: the air tick right behind it still has the sprint's.
+struct Weaker {
+    double run, jump, air;
+};
+const Weaker& weaker() {
+    const auto left = [](std::vector<bool> grounded, std::vector<bool> jump, std::size_t tick) {
+        CoefficientRequest request;
+        request.grounded = std::move(grounded), request.jump = std::move(jump), request.shared_movement = true;
+        request.inputs.incoming_sprint = true;
+        const double plain = compile_coefficients(request).magnitude.at(tick);
+        request.contacts.push_back({1, 0});
+        return compile_coefficients(request).magnitude.at(tick) / plain;
+    };
+    static const Weaker out{left({true, true}, {false, false}, 1), left({true, true}, {false, true}, 1), left({true, false, false}, {true, false, false}, 2)};
+    return out;
+}
+
+// Weakens a move's pushes behind the hits, `radius` from its first tick on. `hit`: by tick, from two ticks before the move on.
+void weaken(double* radius, const PlaceMove& move, std::vector<bool>::const_iterator hit) {
+    const Profile& p = move.choice->profile;
+    for (std::size_t t = 0; t < static_cast<std::size_t>(move.ticks); ++t, ++hit) {
+        const bool ground = p.grounded.at(t);
+        if (ground ? hit[1] : hit[0])
+            radius[t] = (radius[t] - kDiskAllowance) * (!ground ? weaker().air : p.jump.at(t) ? weaker().jump : weaker().run) + kDiskAllowance;
     }
 }
 
@@ -101,19 +146,49 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
         p.high[a][2] = begin[a + 2] - out.origin[a];
     }
     const auto add = [&](const Limit& l, std::int64_t from) {
-        const auto a = static_cast<std::size_t>(l.axis), state = static_cast<std::size_t>(from + l.state);
+        const auto a = static_cast<std::size_t>(l.axis), state = kMadeUp + static_cast<std::size_t>(from + l.state);
         if (state >= states) return;  // a move's last rows can reach past its end
         p.low[a][state] = std::max(p.low[a][state], l.low - out.origin[a]);
         p.high[a][state] = std::min(p.high[a][state], l.high - out.origin[a]);
     };
-    std::int64_t from = kMadeUp;
+    RowHits hits;
+    std::int64_t from = 0;
+    for (const int id : moves) hits.add(all.move(id), from), from += all.move(id).ticks;
+    from = 0;
     for (const int id : moves) {
-        for (const Limit& l : all.move(id).limits) add(l, from);
-        add_hits(p, all.move(id), from, out.origin);
+        for (const Limit& l : all.move(id).limits) add(hits.all.empty() ? l : hits.on_the_walls(l, from), from);
         from += all.move(id).ticks;
     }
-    for (const Limit& l : more) add(l, kMadeUp);
+    for (const Limit& l : more) add(l, 0);
+    if (hits.all.empty()) return out;
+    hits.stop(p, kMadeUp, out.origin);
+    std::vector<bool> hit(p.radius.size(), false);
+    for (const TickProblem::Stop& s : p.stops) hit[static_cast<std::size_t>(s.tick)] = true;
+    std::size_t at = kMadeUp;
+    for (const int id : moves) {
+        weaken(&p.radius[at], all.move(id), hit.begin() + static_cast<std::ptrdiff_t>(at - 2));
+        at += static_cast<std::size_t>(all.move(id).ticks);
+    }
     return out;
+}
+
+bool in_front_of(const PlaceMove::Hit& hit, double bound, bool upper) {
+    return (hit.direction > 0) == upper && std::abs(bound - hit.plane) < 2.5 * kSolverMargin;
+}
+
+void stand_on_the_walls(Route& route, Plan& plan, const PlaceMoves& all, const std::vector<int>& moves, std::int64_t first) {
+    for (const int id : moves) {
+        for (const PlaceMove::Hit& h : all.move(id).hits) {
+            const auto falls_away = [&](const ConstraintRow& r) {
+                return r.mode == (h.axis == 0 ? ConstraintMode::x : ConstraintMode::z) && !r.t2 && r.t1 == first + h.tick + 1 &&
+                       r.cmp == (h.direction > 0 ? Comparison::less_equal : Comparison::greater_equal) && in_front_of(h, r.rhs, h.direction > 0);
+            };
+            for (std::vector<ConstraintRow>* rows : {&route.profile.profile.position_constraints, &plan.walls})
+                rows->erase(std::remove_if(rows->begin(), rows->end(), falls_away), rows->end());
+            route.profile.profile.constraint_owners.reset();  // one for each row there was
+        }
+        first += all.move(id).ticks;
+    }
 }
 
 TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
@@ -168,7 +243,14 @@ std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arriv
 
 std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin) {
     for (const Arrival& arrival : arrivals(begin))
-        if (const std::optional<Path> path = solve(moves, arrival, begin.speed)) return ListEnd{path->positions.back(), path->leaves};
+        if (const std::optional<Path> path = solve(moves, arrival, begin.speed)) {
+            ListEnd out{path->positions.back(), path->leaves, {}};
+            std::int64_t left = 0;  // ticks behind the move
+            for (auto id = moves.rbegin(); id != moves.rend() && left < 2; left += all_.move(*id).ticks, ++id)
+                for (const PlaceMove::Hit& h : all_.move(*id).hits)
+                    if (const std::int64_t behind = left + all_.move(*id).ticks - 1 - h.tick; behind < 2) out.hits[static_cast<std::size_t>(behind)] = true;
+            return out;
+        }
     return std::nullopt;
 }
 
@@ -179,7 +261,10 @@ std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove
     p.friction = move.frictions;
     const std::size_t ticks = p.radius.size();
     for (std::size_t a = 0; a < 2; ++a) p.low[a].assign(ticks + 1, -kOpen), p.high[a].assign(ticks + 1, kOpen);
-    for (const Limit& l : move.limits) {
+    RowHits hits;
+    hits.add(move, 0);
+    for (Limit l : move.limits) {
+        if (!hits.all.empty()) l = hits.on_the_walls(l, 0);
         const auto a = static_cast<std::size_t>(l.axis), s = static_cast<std::size_t>(l.state);
         if (s > ticks) continue;
         p.low[a][s] = std::max(p.low[a][s], l.low - from.at[a]);
@@ -187,7 +272,15 @@ std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove
         // The solver doesn't move the first state, so its limits are checked here.
         if (p.low[a][s] > p.high[a][s] || (s == 0 && (p.low[a][s] > 0. || p.high[a][s] < 0.))) return std::nullopt;
     }
-    add_hits(p, move, 0, from.at);
+    hits.stop(p, 0, from.at);
+    std::vector<bool> hit(ticks + 2, false);
+    hit[0] = from.hits[1], hit[1] = from.hits[0];
+    for (const TickProblem::Stop& s : p.stops) {
+        const auto a = static_cast<std::size_t>(s.axis);
+        if (s.tick == 0 && (p.low[a][0] > 0. || p.high[a][0] < 0.)) return std::nullopt;  // behind the wall already
+        hit[static_cast<std::size_t>(s.tick) + 2] = true;
+    }
+    if (std::find(hit.begin(), hit.end(), true) != hit.end()) weaken(p.radius.data(), move, hit.begin());
     ++solves_;
     const TickAnswer answer = solve_ticks(p);
     if (answer.verdict != TickVerdict::feasible) return std::nullopt;
@@ -196,6 +289,7 @@ std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove
         step(out.at, out.speed, answer.pushes[t], p.friction[t]);
         stop_at_walls(p.stops, t, from.at, out.at, out.speed);
     }
+    out.hits = {hit[ticks + 1], hit[ticks]};
     return out;
 }
 
@@ -210,6 +304,7 @@ std::optional<ListProgram> ListSolver::program(const std::vector<int>& moves, co
         if (program) program = append_choice(*program, *all_.move(id).choice);
     if (!program) return std::nullopt;
     Preparation ready = gate_prepare(own, geometry, *program, false);
+    stand_on_the_walls(ready.route, ready.plan, all_, moves, arrival.lead());
     Coefficients compiled = compile_coefficients(coefficient_request(ready.route, ready.plan));
     Problem problem = numerical_problem(ready.route, ready.plan, compiled, nullptr);
     return ListProgram{std::move(*program), std::move(ready), std::move(compiled), std::move(problem)};

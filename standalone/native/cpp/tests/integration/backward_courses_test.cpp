@@ -62,6 +62,17 @@ TEST(BackwardCoursesTests, TheSearchAgreesWithItselfWithoutItsShortcuts) {
     EXPECT_GT(open, 0);
 }
 
+TEST(BackwardCoursesTests, SoItDoesWithPlannedWallHits) {
+    for (const int seed : {0, 6, 9, 95, 100002, 100017}) {
+        const RandomCourse course = random_course(seed);
+        const std::optional<std::int64_t> without = compare_with_plain(course, course.strength, kSolves).ticks;
+        const Compared compared = compare_with_plain(course, course.strength, kSolves, true);
+        EXPECT_TRUE(compared.finished) << seed;
+        EXPECT_TRUE(compared.wrong.empty()) << seed << in_lines(compared.wrong);
+        if (without) EXPECT_LE(compared.ticks.value(), *without) << seed;
+    }
+}
+
 TEST(BackwardCoursesTests, NoPlayOfRandomKeysIsFasterThanTheSearch) {
     int as_fast = 0;
     for (const int seed : {0, 6, 9, 12, 15, 100002, 100017}) {

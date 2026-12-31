@@ -1,0 +1,478 @@
+// Planned wall hits: the walls a tick can end on, the hits that make a failing run work, and how fast one lets a player arrive.
+#include "pkc/search/backward/wall_hits.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+
+#include "../../schema.hpp"
+#include "arrival_groups.hpp"
+#include "pkc/numerics/disk.hpp"
+#include "pkc/search/backward/list_repair.hpp"
+#include "pkc/spatial/surfaces.hpp"
+#include "pkc/vertical.hpp"
+#include "pkc/work.hpp"
+
+namespace pkc::backward {
+namespace {
+
+using Hit = PlaceMove::Hit;
+
+constexpr std::size_t kFront = 2;     // list_problem's made-up ticks
+constexpr double kRound = 1e-7;       // room for rounding in the arithmetic, so it never says no too soon
+constexpr int kTries = 1000;          // ListRepair::tries with a hit: undecided counts as working, and the search judges it on
+constexpr int kMostRounds = 40;       // of raising arrivals
+
+// Where a player can be on one axis, or how fast.
+struct Span {
+    double low, high;
+    bool empty() const { return low > high + kRound; }
+};
+struct Walk {
+    Span at{0, 0}, speed{0, 0};
+};
+
+// Whether a tick can go past a wall it starts in front of, by the solver's margin.
+bool gets_past(const Walk& w, double push, int direction, double plane) {
+    return direction > 0 ? w.at.low <= plane + kRound && std::min(w.at.high, plane) + w.speed.high + push >= plane + kSolverMargin - kRound
+                         : w.at.high >= plane - kRound && std::max(w.at.low, plane) + w.speed.low - push <= plane - kSolverMargin + kRound;
+}
+
+// One tick on, each axis with the whole push for itself. False: nowhere to be.
+bool go_on(const TickProblem& p, std::size_t a, std::size_t t, Walk& w) {
+    const double low = p.low[a][t + 1], high = p.high[a][t + 1];
+    for (const TickProblem::Stop& s : p.stops)
+        if (s.tick == static_cast<std::int64_t>(t) && s.axis == static_cast<int>(a)) {
+            if (!gets_past(w, p.radius[t], s.direction, s.plane)) return false;
+            w = {{s.plane, s.plane}, {0, 0}};
+            return s.plane >= low - kRound && s.plane <= high + kRound;
+        }
+    Span moved{w.speed.low - p.radius[t], w.speed.high + p.radius[t]};
+    const Span to{std::max(w.at.low + moved.low, low), std::min(w.at.high + moved.high, high)};
+    moved = {std::max(moved.low, to.low - w.at.high), std::min(moved.high, to.high - w.at.low)};
+    w = {to, {moved.low * p.friction[t], moved.high * p.friction[t]}};
+    return !to.empty();
+}
+
+// Each axis of a list by itself, tick by tick.
+struct Reach {
+    std::vector<Walk> by_state;
+    std::size_t dead = 0;  // the first state with none; past the last: none
+
+    Reach(const TickProblem& p, std::size_t a) : by_state{{}}, dead(p.radius.size() + 1) {
+        Walk w;
+        for (std::size_t t = 0; t < p.radius.size(); ++t) {
+            const bool on = go_on(p, a, t, w);
+            by_state.push_back(w);
+            if (on) continue;
+            dead = t + 1;
+            break;
+        }
+    }
+};
+
+struct Base {  // a list from a group of ways to arrive
+    ListProblem problem;
+    std::array<Reach, 2> reach;
+    int group;
+    Base(ListProblem p, int g) : problem(std::move(p)), reach{Reach(problem.ticks, 0), Reach(problem.ticks, 1)}, group(g) {}
+};
+
+// The limits of the state a hit on tick `T` ends in, on its axis, without those only in front of the wall.
+Span on_the_wall(const PlaceMoves& all, const std::vector<int>& run, std::size_t T, const Hit& h) {
+    Span out{-kOpen, kOpen};
+    std::int64_t state = static_cast<std::int64_t>(T + 1 - kFront);  // counted from each move's start; its rows can reach past its end
+    for (const int id : run) {
+        for (const Limit& l : all.move(id).limits) {
+            if (l.axis != h.axis || l.state != state) continue;
+            if (!in_front_of(h, l.low, false)) out.low = std::max(out.low, l.low);
+            if (!in_front_of(h, l.high, true)) out.high = std::min(out.high, l.high);
+        }
+        if ((state -= all.move(id).ticks) < 0) break;
+    }
+    return out;
+}
+
+// Between the wall's two ends when the tick meets it, on the other axis (Lister::add_hit).
+std::optional<Span> along_the_wall(const Base& base, std::size_t T, const Hit& h) {
+    const auto b = static_cast<std::size_t>(1 - h.axis), state = h.axis == 0 ? T : T + 1;
+    if (base.reach[b].dead <= state) return std::nullopt;
+    const Span& at = base.reach[b].by_state[state].at;
+    const double from = base.problem.origin[b];
+    const Span out{std::max(at.low, h.low + kSolverMargin - from), std::min(at.high, h.high - kSolverMargin - from)};
+    return out.empty() ? std::nullopt : std::optional(out);
+}
+
+// Each axis for itself: can the player get past the plane on tick T, and from rest there meet the later limits?
+bool may_hit(const Base& base, std::size_t T, const Hit& h, const Span& wall) {
+    const TickProblem& p = base.problem.ticks;
+    const auto a = static_cast<std::size_t>(h.axis);
+    if (base.reach[1 - a].dead <= p.radius.size() || base.reach[a].dead <= T) return false;
+    const double plane = h.plane - base.problem.origin[a];
+    if (!gets_past(base.reach[a].by_state[T], p.radius[T], h.direction, plane)) return false;
+    if (!along_the_wall(base, T, h)) return false;
+    if (h.plane < wall.low - kRound || h.plane > wall.high + kRound) return false;
+    Walk w{{plane, plane}, {0, 0}};
+    for (std::size_t t = T + 1; t < p.radius.size(); ++t)
+        if (!go_on(p, a, t, w)) return false;
+    return true;
+}
+
+}  // namespace
+
+std::vector<int> rescued(std::vector<int> run, const Rescue& by) {
+    run.at(by.at) = by.with;
+    return run;
+}
+
+class WallHits::Asking {
+public:
+    Asking(const Scene& scene, MoveLister& lister, ListSolver& solver, std::function<double(int)> fastest, std::function<void()> check,
+           std::function<void()> before_solve, Counts& counts)
+        : scene_(scene), lister_(lister), all_(lister.all()), solver_(solver), fastest_(std::move(fastest)), check_(std::move(check)), before_solve_(std::move(before_solve)), counts_(counts),
+          player_({all_.player_start}) {
+        for (Face& f : scene_geometry(scene).all_faces())
+            if (f.axis != 1 && !f.floor_edge) walls_.push_back(std::move(f));
+    }
+
+    std::vector<Hit> on_tick(const PlaceMove& move, std::int64_t tick) {
+        const Profile& p = move.choice->profile;
+        const auto s = static_cast<std::size_t>(tick);
+        const auto event = std::find_if(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input == tick; });
+        const bool any = event != p.case_events.end();
+        const bool steps = any && event->movement_case != MovementCase::ceiling_hit && event->movement_case != MovementCase::grind;
+        std::vector<Hit> out;
+        if (!p.grounded.at(s) && !p.grounded.at(s + 1)) {
+            out = lines_at(p.position.at(s + 1));
+        } else if (const std::vector<Hit>& risen = lines_at(p.position.at(s) + kStepHeight); steps) {
+            out = risen;
+        } else {
+            for (const Hit& a : lines_at(p.position.at(s + 1)))
+                for (const Hit& b : risen) {
+                    if (a.axis != b.axis || a.direction != b.direction || a.plane != b.plane) continue;
+                    Hit both = a;
+                    both.low = std::max(a.low, b.low), both.high = std::min(a.high, b.high);
+                    if (both.low < both.high) out.push_back(std::move(both));
+                }
+        }
+        for (Hit& h : out) h.tick = tick;
+        const auto taken = [&](const Hit& h) {
+            return std::any_of(move.hits.begin(), move.hits.end(), [&](const Hit& o) { return o.tick == h.tick && o.axis == h.axis; });
+        };
+        out.erase(std::remove_if(out.begin(), out.end(), taken), out.end());
+        return out;
+    }
+
+    std::vector<Rescue> rescue(const std::vector<int>& run, const Begin& begin) {
+        Answer& known = answers_[{begin.players_start, run}];
+        const std::size_t arrivals = solver_.arrivals(begin).size();
+        if (known.speed == begin.speed && known.arrivals == arrivals) return known.by;
+        const double began = seconds_now();
+        const bool first = known.speed < 0;
+        std::vector<Rescue> out;
+        const bool by_the_scene = solver_.possible(run, begin);
+        for (const Rescue& r : in_the_open(run, begin))
+            if (by_the_scene ? past_the_scene_in_parts(run, r, begin) : past_the_scene(rescued(run, r), begin)) out.push_back(r);
+        counts_.runs += first;
+        if (first) counts_.rescued += !out.empty();
+        counts_.seconds += seconds_now() - began;
+        known = {begin.speed, arrivals, out};
+        return out;
+    }
+    bool hopeless(const std::vector<int>& run, const Begin& begin) const {
+        const auto known = answers_.find({begin.players_start, run});
+        return known != answers_.end() && known->second.speed == begin.speed && known->second.arrivals == solver_.arrivals(begin).size() && known->second.by.empty();
+    }
+
+    void raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone);
+
+private:
+    // An answer holds for a faster start (yes) or a slower one with no other way to arrive (no).
+    struct Known {
+        double yes = INFINITY, no = -1.;
+        std::size_t arrivals = 0;
+        std::optional<bool> at(double speed, std::size_t ways) const {
+            if (speed >= yes) return true;
+            return speed <= no && ways == arrivals ? std::optional(false) : std::nullopt;
+        }
+        bool learn(bool works, double speed, std::size_t ways) {
+            if (works) yes = std::min(yes, speed);
+            else no = arrivals == ways ? std::max(no, speed) : speed, arrivals = ways;
+            return works;
+        }
+    };
+    struct Answer {
+        double speed = -1.;
+        std::size_t arrivals = 0;
+        std::vector<Rescue> by;
+    };
+    using Key = std::pair<bool, std::vector<int>>;  // from the player's own start; the moves
+
+    // Wall parts in one plane that touch at this height, as hits on tick 0.
+    const std::vector<Hit>& lines_at(double feet) {
+        const auto [known, fresh] = lines_.try_emplace(feet);
+        if (!fresh) return known->second;
+        std::vector<Hit> parts;
+        for (const Face& f : walls_) {
+            const std::size_t y = f.axis == 0 ? 0 : 1, along = 1 - y;
+            for (std::size_t i = 0; i < f.cover.size(); ++i) {
+                // Exactly at a closed edge the player touches it: feet on a floor the wall stands on.
+                const Rect& r = f.cover[i];
+                const std::array<bool, 4>& closed = f.closed[i];
+                if ((feet > r[y] || (closed[y] && feet == r[y])) && (feet < r[y + 2] || (closed[y + 2] && feet == r[y + 2])))
+                    parts.push_back({0, f.axis == 0 ? 0 : 1, static_cast<int>(-f.sign), f.plane, r[along], r[along + 2], f.name});
+            }
+        }
+        std::sort(parts.begin(), parts.end());
+        for (Hit& part : parts) {
+            Hit* before = known->second.empty() ? nullptr : &known->second.back();
+            if (before && before->axis == part.axis && before->direction == part.direction && before->plane == part.plane && part.low <= before->high)
+                before->high = std::max(before->high, part.high);
+            else
+                known->second.push_back(std::move(part));
+        }
+        return known->second;
+    }
+
+    const Groups& groups_of(const Begin& begin) {
+        if (begin.players_start) return player_;
+        const std::vector<Arrival>& arrivals = solver_.arrivals(begin);
+        auto known = groups_.find(begin.place);
+        if (known != groups_.end() && known->second.first != arrivals.size()) groups_.erase(known), known = groups_.end();
+        if (known == groups_.end()) known = groups_.emplace(begin.place, std::pair{arrivals.size(), Groups(arrivals)}).first;
+        return known->second.second;
+    }
+
+    // Where the part of a run from its move `at` on begins.
+    Begin begin_of(const std::vector<int>& run, std::size_t at, const Begin& begin) const {
+        if (at == 0) return begin;
+        const int place = all_.move(run[at]).from;
+        return {place, fastest_(place)};
+    }
+
+    bool solves(const std::vector<int>& moves, const Arrival& around, double speed) {
+        const ListProblem problem = list_problem(all_, moves, around, speed);
+        for (std::size_t a = 0; a < 2; ++a)
+            for (std::size_t s = 0; s < problem.ticks.low[a].size(); ++s)
+                if (problem.ticks.low[a][s] > problem.ticks.high[a][s]) return false;
+        check_();
+        ++counts_.solves;
+        return solve_list(problem, around).verdict != TickVerdict::infeasible;
+    }
+
+    // Whether these moves are possible in open air: from the box around all ways to arrive of a group, or (`exact`) from any single
+    // way.
+    bool possible(const std::vector<int>& moves, const Begin& begin, bool exact) {
+        Known& known = (exact ? whole_ : parts_)[{begin.players_start, moves}];
+        const std::size_t ways = solver_.arrivals(begin).size();
+        if (const std::optional<bool> answer = known.at(begin.speed, ways)) return *answer;
+        const Groups& of = groups_of(begin);
+        std::vector<int> stack = of.whole;
+        bool works = false;
+        while (!works && !stack.empty()) {
+            const Groups::Group& g = of.groups[static_cast<std::size_t>(stack.back())];
+            stack.pop_back();
+            if (!solves(moves, g.around, begin.speed)) continue;
+            if (exact && g.halves) stack.insert(stack.end(), g.halves->begin(), g.halves->end());
+            else works = true;
+        }
+        return known.learn(works, begin.speed, ways);
+    }
+
+    // The hits that make the run possible in open air.
+    std::vector<Rescue> in_the_open(const std::vector<int>& run, const Begin& begin) {
+        const Groups& ways = groups_of(begin);
+        std::vector<Base> bases;
+        for (const int group : ways.whole) bases.emplace_back(list_problem(all_, run, ways.groups[static_cast<std::size_t>(group)].around, begin.speed), group);
+        std::vector<std::pair<std::size_t, Hit>> asked;
+        std::size_t start = kFront;
+        for (std::size_t j = 0; j < run.size(); ++j) {
+            const PlaceMove& m = all_.move(run[j]);
+            for (std::int64_t t = 0; t < m.ticks; ++t) {
+                const std::size_t T = start + static_cast<std::size_t>(t);
+                if (std::none_of(bases.begin(), bases.end(), [&](const Base& b) { return b.reach[0].dead > T && b.reach[1].dead > T; })) break;
+                for (Hit& h : on_tick(m, t)) {
+                    const Span wall = on_the_wall(all_, run, T, h);
+                    if (std::any_of(bases.begin(), bases.end(), [&](const Base& b) { return may_hit(b, T, h, wall); })) asked.push_back({j, std::move(h)});
+                }
+            }
+            start += static_cast<std::size_t>(m.ticks);
+        }
+        std::vector<Rescue> out;
+        for (const auto& [j, h] : asked) {
+            const Rescue r{j, lister_.with_hit(run[j], h)};
+            const std::vector<int> moves = rescued(run, r);
+            const auto from = moves.begin() + static_cast<std::ptrdiff_t>(j);
+            // The move alone, from the hit's move on, up to it, and the whole run from its single ways to arrive.
+            if (!possible({r.with}, begin_of(run, j, begin), false)) continue;
+            if (j > 0 && !possible({from, moves.end()}, begin_of(run, j, begin), false)) continue;
+            if (j + 1 < run.size() && !possible({moves.begin(), from + 1}, begin, false)) continue;
+            if (possible(moves, begin, true)) out.push_back(r);
+        }
+        return out;
+    }
+
+    bool past_the_scene(const std::vector<int>& moves, const Begin& begin) {
+        Known& known = scene_known_[{begin.players_start, moves}];
+        const std::size_t ways = solver_.arrivals(begin).size();
+        if (const std::optional<bool> answer = known.at(begin.speed, ways)) return *answer;
+        ListRepair wanted;
+        wanted.moves = moves, wanted.begin = begin, wanted.tries = kTries;
+        wanted.unfinished = !begin.players_start;  // nothing comes in front of the player's own start
+        const double began = seconds_now();
+        ++counts_.repairs;
+        const RepairedList repaired = repair_list(scene_, all_, solver_, wanted, before_solve_);
+        counts_.repair_seconds += seconds_now() - began;
+        counts_.undecided += repaired.verdict == Verdict::undecided;
+        return known.learn(repaired.verdict != Verdict::hits, begin.speed, ways);
+    }
+
+    // The same of a run that always hits something without the hit. Part of it always hitting makes the whole run hit, many runs
+    // share their parts, and a short list's repair is cheap: so longer and longer around the hit, then the run.
+    bool past_the_scene_in_parts(const std::vector<int>& run, const Rescue& r, const Begin& begin) {
+        const std::vector<int> moves = rescued(run, r);
+        const std::size_t at = r.at, size = moves.size();
+        const auto stays = [&](std::size_t from, std::size_t to) {
+            return past_the_scene({moves.begin() + static_cast<std::ptrdiff_t>(from), moves.begin() + static_cast<std::ptrdiff_t>(to)}, begin_of(run, from, begin));
+        };
+        if (!stays(at, at + 1)) return false;
+        for (std::size_t many = 2; at + many < size; many *= 2)
+            if (!stays(at, at + many)) return false;
+        for (std::size_t many = 1; many < at; many *= 2)
+            if (!stays(at - many, at + 1)) return false;
+        if (at > 0 && at + 1 < size && !(stays(at, size) && stays(0, at + 1))) return false;
+        return past_the_scene(moves, begin);
+    }
+
+    // The hits in a move that may let a player arrive faster than `limit`, by the direction it could be in and the groups of ways to
+    // arrive it could be from. Arithmetic on each axis: the hit's is at rest on the wall, so only the ticks behind it give speed.
+    struct Fast {
+        int move;  // with the hit
+        int direction;
+        std::vector<int> groups;
+    };
+    std::vector<Fast> maybe_faster(int id, const Groups& of, double start, double limit) {
+        const double between = std::cos(kPi / kDirections);
+        std::vector<Base> bases;
+        for (const int group : of.whole) bases.emplace_back(list_problem(all_, {id}, of.groups[static_cast<std::size_t>(group)].around, start), group);
+        std::vector<Fast> out;
+        for (std::int64_t t = 0; t < all_.move(id).ticks; ++t) {
+            const std::size_t T = kFront + static_cast<std::size_t>(t);
+            for (const Hit& h : on_tick(all_.move(id), t)) {
+                const auto a = static_cast<std::size_t>(h.axis), b = 1 - a;
+                const Span wall = on_the_wall(all_, {id}, T, h);
+                std::array<std::vector<int>, kDirections> groups;
+                for (const Base& base : bases) {
+                    if (!may_hit(base, T, h, wall)) continue;
+                    const TickProblem& p = base.problem.ticks;
+                    const std::size_t beside = a == 0 ? T : T + 1;
+                    const double plane = h.plane - base.problem.origin[a];
+                    Walk on{{plane, plane}, {0, 0}}, other{*along_the_wall(base, T, h), base.reach[b].by_state[beside].speed};
+                    bool gets_there = true;
+                    for (std::size_t s = T + 1; gets_there && s < p.radius.size(); ++s) gets_there = go_on(p, a, s, on);
+                    for (std::size_t s = beside; gets_there && s < p.radius.size(); ++s) gets_there = go_on(p, b, s, other);
+                    if (!gets_there) continue;
+                    for (int d = 0; d < kDirections; ++d) {
+                        const double angle = d * kPi / (kDirections / 2);
+                        const std::array<double, 2> way{std::cos(angle), std::sin(angle)};
+                        const double most = std::max(way[a] * on.speed.low, way[a] * on.speed.high) + std::max(way[b] * other.speed.low, way[b] * other.speed.high);
+                        if (most / between + 1e-6 > limit) groups[static_cast<std::size_t>(d)].push_back(base.group);
+                    }
+                }
+                for (int d = 0; d < kDirections; ++d)
+                    if (std::vector<int>& some = groups[static_cast<std::size_t>(d)]; !some.empty()) out.push_back({lister_.with_hit(id, h), d, std::move(some)});
+            }
+        }
+        return out;
+    }
+
+    const Scene& scene_;
+    MoveLister& lister_;
+    const PlaceMoves& all_;
+    ListSolver& solver_;
+    const std::function<double(int)> fastest_;
+    const std::function<void()> check_, before_solve_;
+    Counts& counts_;
+    const Groups player_;  // the player's own start
+    std::vector<Face> walls_;
+    std::map<double, std::vector<Hit>> lines_;               // by the feet's height
+    std::map<int, std::pair<std::size_t, Groups>> groups_;   // by place, with the ways to arrive they were made of
+    std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits
+    std::map<Key, Answer> answers_;                          // of failing runs
+    struct Raised {
+        double start = -1., limit = INFINITY;
+        std::size_t arrivals = 0;
+    };
+    std::map<int, Raised> raised_;  // by move: asked from `start`, no hit in it gave more than `limit`
+};
+
+void WallHits::Asking::raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone) {
+    const double began = seconds_now(), between = std::cos(kPi / kDirections);  // a direction between two of them gives up to this much more
+    const auto at = [](int i) { return static_cast<std::size_t>(i); };
+    const std::vector<double> plain = fastest;
+    // Of one move from a group of ways to arrive, down to the single ones: the most in one direction when it is over `limit`, else 0.
+    const auto over = [&](int move, const Groups& of, std::vector<int> groups, double start, int direction, double limit) {
+        double most = 0.;
+        while (!groups.empty()) {
+            const Groups::Group& g = of.groups[at(groups.back())];
+            groups.pop_back();
+            check_();
+            const auto [verdict, speed] = most_speed(all_, move, g.around, start, direction * kPi / (kDirections / 2));
+            if (verdict == TickVerdict::infeasible) continue;
+            const double here = verdict == TickVerdict::feasible ? speed / between + 1e-6 : kFastest;
+            if (here <= std::max(most, limit)) continue;
+            if (g.halves) groups.insert(groups.end(), g.halves->begin(), g.halves->end());
+            else most = here;
+        }
+        return most;
+    };
+    std::set<int> from;  // the places raised in the round before
+    for (int round = 0; round < kMostRounds && (round == 0 || !from.empty()); ++round) {
+        std::map<int, double> more;
+        for (int id = 0, moves = static_cast<int>(all_.moves.size()); id < moves; ++id) {
+            const int off = all_.move(id).from, onto = all_.move(id).to;  // no reference to the move: more are made on the way
+            if (all_.move(id).plain >= 0 || onto == all_.goal || (round && !from.count(off))) continue;
+            const double limit = fastest[at(onto)], start = fastest[at(off)];
+            if (limit >= kFastest) continue;
+            const Begin begin{off, start};
+            const Groups& of = groups_of(begin);
+            double most = 0.;
+            const auto every_way = [&](int move) {
+                for (int d = 0; d < kDirections; ++d) most = std::max(most, over(move, of, of.whole, start, d, std::max(limit, most)));
+            };
+            if (without.count(id)) {
+                if (const auto by = alone.find(id); by != alone.end())
+                    for (const int move : by->second) every_way(move);
+            } else {
+                if (round) every_way(id);
+                Raised& known = raised_[id];
+                const std::size_t arrivals = solver_.arrivals(begin).size();
+                if (start > known.start || limit < known.limit || arrivals != known.arrivals) {
+                    double with_one = 0.;
+                    for (const Fast& f : maybe_faster(id, of, start, limit)) with_one = std::max(with_one, over(f.move, of, f.groups, start, f.direction, std::max(limit, with_one)));
+                    most = std::max(most, with_one);
+                    known = with_one > 0. ? Raised{} : Raised{start, limit, arrivals};
+                }
+            }
+            if (most > limit) more[onto] = std::max(more[onto], most);
+        }
+        from.clear();
+        for (const auto& [place, speed] : more)
+            if (const double to = std::min(kFastest, speed); to > fastest[at(place)]) fastest[at(place)] = to, from.insert(place);
+    }
+    if (!from.empty()) fastest.assign(fastest.size(), kFastest);  // still rising: no limit is known to hold
+    for (std::size_t i = 0; i < plain.size(); ++i) counts_.raised += fastest[i] > plain[i] + 1e-5;
+    counts_.raise_seconds += seconds_now() - began;
+}
+
+WallHits::WallHits(const Scene& scene, MoveLister& lister, ListSolver& solver, std::function<double(int)> fastest, std::function<void()> check,
+                   std::function<void()> before_solve)
+    : asking_(std::make_unique<Asking>(scene, lister, solver, std::move(fastest), std::move(check), std::move(before_solve), counts_)) {}
+WallHits::~WallHits() = default;
+std::vector<PlaceMove::Hit> WallHits::on_tick(const PlaceMove& move, std::int64_t tick) { return asking_->on_tick(move, tick); }
+std::vector<Rescue> WallHits::rescue(const std::vector<int>& run, const Begin& begin) { return asking_->rescue(run, begin); }
+bool WallHits::hopeless(const std::vector<int>& run, const Begin& begin) const { return asking_->hopeless(run, begin); }
+void WallHits::raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone) { asking_->raise(fastest, without, alone); }
+
+}  // namespace pkc::backward

@@ -72,7 +72,7 @@ The position before the jump tick is on the lower level. The jump tick is on the
 
 ### Blip
 
-The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, and stays deferred with intentional wall hits.
+The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, which only the backward search [plans](BACKWARD_SEARCH.md#planned-wall-hits).
 
 The ordinary air schedule lands on the lower level, and the resulting grounded tick steps to the higher level. Require 0 <= b-yL <= 0.6. The landing tick satisfies the lower landing constraint; the grounded tick additionally satisfies the higher block's X/Z condition and yG=b. The movement producing G is still air movement. Normal grounded movement/jumping follows from the higher level.
 

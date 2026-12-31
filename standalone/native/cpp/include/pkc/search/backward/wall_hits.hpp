@@ -1,0 +1,69 @@
+// Planned wall hits: which walls a tick can run into, and which hits make a run of moves that fails work
+// (docs/design/BACKWARD_SEARCH.md#planned-wall-hits).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
+#include "pkc/search/backward/list.hpp"
+#include "pkc/search/backward/moves.hpp"
+
+namespace pkc::backward {
+
+// A run with one of its moves put in for the same with a hit.
+struct Rescue {
+    std::size_t at;
+    int with;
+};
+std::vector<int> rescued(std::vector<int> run, const Rescue& by);
+
+class WallHits {
+public:
+    // The moves with hits it makes are `lister`'s. `fastest`: the most speed a player arrives with on a place. `check` may throw to
+    // stop, `before_solve` is asked before each solve of a repair.
+    WallHits(const Scene& scene, MoveLister& lister, ListSolver& solver, std::function<double(int)> fastest, std::function<void()> check,
+             std::function<void()> before_solve);
+    ~WallHits();
+
+    // Every wall the move's tick can end on: at the height the tick ends at, wall parts in one plane that touch being one. From the
+    // ground, on a landing tick and on one that steps the player goes up over what is no more than 0.6 above where the tick starts,
+    // so there the wall has to stand at that height too.
+    std::vector<PlaceMove::Hit> on_tick(const PlaceMove& move, std::int64_t tick);
+
+    // Each hit that alone makes the run work, a run that is impossible or always hits something from every way to arrive on its first
+    // place (or from the player's own start), at `begin`'s speed: possible with it, and not always hitting something else. An
+    // undecided repair counts as working. Small questions come first, each more generous than the next, and their answers are kept
+    // until the place gains a way to arrive or a faster one.
+    std::vector<Rescue> rescue(const std::vector<int>& run, const Begin& begin);
+    // Whether that is known already and there is none.
+    bool hopeless(const std::vector<int>& run, const Begin& begin) const;
+
+    // Raises each place's fastest arrival (fastest_arrivals) to the most a hit in the move onto it gives, and what follows from that
+    // on the places behind it. `without` as there; `alone`: moves that hit alone, by the ones with a hit that don't.
+    void raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone);
+
+    struct Counts {
+        std::int64_t runs = 0, rescued = 0;                   // asked, and those a hit makes work
+        std::int64_t solves = 0, repairs = 0, undecided = 0;  // of lists with a hit; repairs without an answer
+        double seconds = 0, repair_seconds = 0;               // all, and of it the repairs
+        std::int64_t raised = 0;                              // places reached faster with a hit, at each limit
+        double raise_seconds = 0;
+    };
+    const Counts& counts() const { return counts_; }
+
+private:
+    class Asking;
+    std::unique_ptr<Asking> asking_;
+    Counts counts_;
+};
+
+}  // namespace pkc::backward

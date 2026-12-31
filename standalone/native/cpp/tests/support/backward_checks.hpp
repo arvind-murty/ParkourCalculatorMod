@@ -27,6 +27,9 @@ Solved solve_backward(const Value& fixture, int solves, const std::string& worke
 // The task with nothing the route has to visit on the way.
 Value without_anchors(const Value& fixture);
 
+// Whether a route passes the final replay.
+bool replays(const Scene& scene, const backward::BackwardRoute& route);
+
 // Stands in for the full-strength solve: the relaxed one, with `strength` of every push. It has a path whenever there is one, so
 // two searches that differ in their answer differ in the search. It proves nothing impossible.
 std::function<FullStrengthProof(const Problem&)> weakened(double strength);
@@ -40,12 +43,13 @@ backward::BackwardOptions eager_search();
 struct Compared {
     bool finished = false;  // within the solves; else nothing is known of the course
     std::optional<std::int64_t> ticks;  // the plain search's; none: no route
+    std::size_t hits = 0;               // planned wall hits of the route
     std::int64_t faces = 0, open = 0;  // solved to on the way, whole routes that failed: what the course had to check
     std::vector<std::string> wrong;  // in words; empty: right
 };
 // Both searches of a course, each with `solves` solver calls: the same ticks, both routes pass the final replay, and no face on the
-// way is known to be reached later than a search of its own, or a route found, gets there.
-Compared compare_with_plain(const RandomCourse& course, double strength, int solves);
+// way is known to be reached later than a search of its own, or a route found, gets there. `wall_hits`: all of them plan wall hits.
+Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits = false);
 
 struct Played {
     bool finished = false;                      // the search, within its solves

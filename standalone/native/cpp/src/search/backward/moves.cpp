@@ -7,6 +7,7 @@
 #include <map>
 #include <utility>
 
+#include "../../schema.hpp"
 #include "../application_internal.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/gate.hpp"
@@ -85,8 +86,8 @@ Program standing(const Scene& scene, const std::string& face) {
 
 class MoveLister::Lister {
 public:
-    Lister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
-        : scene_(scene), geometry_(scene_geometry(scene)), map_(map), check_(std::move(check)) {
+    Lister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check, bool every_backward)
+        : scene_(scene), geometry_(scene_geometry(scene)), map_(map), check_(std::move(check)), every_backward_(every_backward) {
         out_.anchors = anchors;
         out_.passing.resize(anchors.size());
         for (std::size_t i = 0; i < anchors.size(); ++i) anchor_[anchors[i]] = static_cast<int>(i);
@@ -111,7 +112,7 @@ public:
         const Rect& r = regions.front();
         const Scene scene = scene_from(scene_, here.launched, {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2});
         const AnchorScene anchors(scene);
-        for (MovementChoice& choice : choices_from_anywhere(scene, launch, fastest_off(scene_, out_.anchors.front(), launch), check_)) {
+        for (MovementChoice& choice : choices_from_anywhere(scene, launch, fastest_off(scene_, out_.anchors.front(), launch), check_, every_backward_)) {
             const std::optional<Program> program = append_choice(*here.program, choice);
             if (!program || !program->profile.grounded.back()) continue;
             const Launch end = end_of(anchors, *program);
@@ -131,6 +132,23 @@ public:
             add_move(std::move(m));
         }
         return gained;
+    }
+
+    int with_hit(int move, const PlaceMove::Hit& hit) {
+        const int plain = out_.move(move).plain < 0 ? move : out_.move(move).plain;
+        std::vector<PlaceMove::Hit> hits = out_.move(move).hits;
+        hits.insert(std::upper_bound(hits.begin(), hits.end(), hit), hit);
+        const auto [known, fresh] = planned_.try_emplace({plain, hits}, static_cast<int>(out_.moves.size()));
+        if (!fresh) return known->second;
+        PlaceMove m = out_.move(plain);
+        auto choice = std::make_shared<MovementChoice>(*m.choice);
+        for (const PlaceMove::Hit& h : hits) add_hit(m, *choice, h);
+        m.name += "+hit";
+        m.choice = std::move(choice);
+        m.hits = std::move(hits);
+        m.plain = plain;
+        out_.moves.push_back(std::move(m));
+        return known->second;
     }
 
 private:
@@ -166,6 +184,32 @@ private:
         out_.out_of[static_cast<std::size_t>(m.from)].push_back(id);
         out_.moves.push_back(std::move(m));
         add_passing(id);
+    }
+
+    // The contact, and between the wall's two ends when the tick meets it: X moves before Z, so at a wall facing x it is the z
+    // before the tick that counts, at one facing z the x after it. The repair reads the move's rows, so they say the same as
+    // its limits.
+    static void add_hit(PlaceMove& m, MovementChoice& choice, const PlaceMove::Hit& h) {
+        ContactEvent contact;
+        contact.axis = h.axis == 0 ? Axis::x : Axis::z;
+        contact.direction = h.direction, contact.offset = h.tick, contact.plane = h.plane;
+        contact.role = ContactRole::contact;
+        contact.face = h.face;
+        std::vector<ContactEvent>& contacts = choice.profile.contact_events;
+        contacts.insert(std::upper_bound(contacts.begin(), contacts.end(), contact, [](const ContactEvent& a, const ContactEvent& b) { return a.offset < b.offset; }), contact);
+        Limit beside;
+        beside.axis = 1 - h.axis, beside.state = h.axis == 0 ? h.tick : h.tick + 1;
+        beside.low = h.low + kSolverMargin, beside.high = h.high - kSolverMargin;
+        m.limits.push_back(beside);
+        for (const bool low : {true, false}) {
+            ConstraintRow row;
+            row.name = "beside:" + h.face;
+            row.mode = beside.axis == 0 ? ConstraintMode::x : ConstraintMode::z;
+            row.cmp = low ? Comparison::greater_equal : Comparison::less_equal;
+            row.rhs = low ? beside.low : beside.high;
+            row.t1 = beside.state;
+            choice.profile.position_constraints.push_back(std::move(row));
+        }
     }
 
     // Where a grounded program ends.
@@ -314,6 +358,8 @@ private:
     const SceneGeometry& geometry_;
     const PlaceMap& map_;
     const std::function<void()> check_;
+    const bool every_backward_;
+    std::map<std::pair<int, std::vector<PlaceMove::Hit>>, int> planned_;  // moves with hits, by the plain one
     std::map<std::string, int> anchor_;
     std::map<Launch, int> ids_;       // of the places
     std::vector<bool> listed_;        // by place
@@ -322,12 +368,14 @@ private:
     PlaceMoves out_;
 };
 
-MoveLister::MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
-    : lister_(std::make_unique<Lister>(scene, anchors, map, std::move(check))) {}
+MoveLister::MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check,
+                       bool every_backward)
+    : lister_(std::make_unique<Lister>(scene, anchors, map, std::move(check), every_backward)) {}
 MoveLister::~MoveLister() = default;
 const PlaceMoves& MoveLister::all() const { return lister_->all(); }
 bool MoveLister::listed(int place) const { return lister_->listed(place); }
 std::set<int> MoveLister::list(int place) { return lister_->list(place); }
+int MoveLister::with_hit(int move, const PlaceMove::Hit& hit) { return lister_->with_hit(move, hit); }
 PlaceMoves MoveLister::take() { return lister_->take(); }
 
 std::string Place::name() const {

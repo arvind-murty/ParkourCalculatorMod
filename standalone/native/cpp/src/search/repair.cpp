@@ -251,10 +251,32 @@ std::map<std::int64_t, const Face*> tops_stood_on(const SceneGeometry& faces, co
     return stood;
 }
 
+namespace {
+
+constexpr double kSlack = 1e-6;  // a solve meets its rows to less than this
+
+// Whether the player stands on a top touching the wall a planned hit just stopped them at: on its very edge along the hit's axis,
+// where a region keeps kSolverMargin away. There is floor when the wall closes that edge, none when the top just ends there.
+bool stands_against_a_wall(const Face& top, const Profile& profile, std::int64_t state, const std::array<double, 2>& at) {
+    std::array<bool, 2> hit{};
+    for (const ContactEvent& e : profile.contact_events)
+        if (e.axis != Axis::y && e.offset + 1 == state) hit[e.axis == Axis::x ? 0 : 1] = true;
+    if (!hit[0] && !hit[1]) return false;
+    for (std::size_t i = 0; i < top.cover.size(); ++i) {
+        const auto within = [&](std::size_t axis) {
+            const auto room = [&](std::size_t edge) { return (hit[axis] && top.closed[i][edge] ? 0. : kSolverMargin) - kSlack; };
+            return at[axis] >= top.cover[i][axis] + room(axis) && at[axis] <= top.cover[i][axis + 2] - room(axis + 2);
+        };
+        if (within(0) && within(1)) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const Profile& profile,
                                              const std::string& start_top, const Candidate& candidate) {
     const std::map<std::int64_t, const Face*> stood = tops_stood_on(faces, profile, start_top);
-    constexpr double kSlack = 1e-6;  // a solve meets its rows to less than this
     for (const auto& [state, top] : stood) {
         if (state >= static_cast<std::int64_t>(candidate.positions.size())) break;
         const SceneGeometry::MissingFloor* missing = faces.missing_floor(top->name);
@@ -264,6 +286,7 @@ std::optional<MissingFloorHit> missing_floor(const SceneGeometry& faces, const P
                 return r[0] - kSlack <= at[0] && at[0] <= r[2] + kSlack && r[1] - kSlack <= at[1] && at[1] <= r[3] + kSlack;
             }))
             continue;
+        if (stands_against_a_wall(*top, profile, state, at)) continue;
         const auto hit = [&](std::int64_t tick, const Face& face, std::array<double, 2> where, std::int64_t direction) {
             MissingFloorHit out;
             out.state = state;

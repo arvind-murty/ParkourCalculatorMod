@@ -1,0 +1,316 @@
+#include "pkc/search/backward/wall_hits.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "pkc/numerics/disk.hpp"
+#include "pkc/search/backward/limits.hpp"
+#include "pkc/search/backward/search.hpp"
+#include "schema.hpp"
+#include "support/backward.hpp"
+#include "support/backward_checks.hpp"
+
+namespace pkc::backward {
+namespace {
+
+using test::course;
+
+void nothing() {}
+
+// The start's face, which may be of more blocks than `start`, and the goal's.
+std::vector<std::string> ends(const Scene& scene) { return {scene_geometry(scene).start_face(scene).name, "goal"}; }
+
+// Every move of a course, and the hits to put in them.
+struct Course {
+    Scene scene;
+    PlaceMap map;
+    MoveLister lister;
+    const PlaceMoves& all;
+    ListSolver solver;
+    std::vector<double> fastest;
+    WallHits hits;
+
+    explicit Course(Scene from, bool every_backward = true)
+        : scene(std::move(from)), map(scene, ends(scene).front(), "goal", nothing), lister(scene, ends(scene), map, nothing, every_backward), all(lister.all()),
+          solver(scene, all), hits(scene, lister, solver, [this](int place) { return place < static_cast<int>(fastest.size()) ? fastest[static_cast<std::size_t>(place)] : kFastest; }, nothing, nothing) {
+        for (std::size_t place = 0; place < all.places.size(); ++place) lister.list(static_cast<int>(place));
+    }
+    // The moves from one face to another with this name.
+    std::vector<int> named(const std::string& from, const std::string& to, const std::string& name) const {
+        std::vector<int> out;
+        for (const int id : test::moves_between(all, test::face_place(all, from), test::face_place(all, to)))
+            if (all.move(id).name == name) out.push_back(id);
+        return out;
+    }
+};
+
+// A jump up to b2, on over b1 to a goal that lies half off to the side: the wall b4 beside b2 stops the player's z in mid-air, for
+// nothing, where braking for b2 costs a tick. Found by searching small random scenes with and without wall hits (upstream's too: 16
+// and 17 ticks).
+Scene stopped_in_the_air() {
+    return course({{"start", {0, -2, 0, 1, 1, 1}}, {"aside", {-4, .5, 0, -3, 1.5, 1}}, {"up", {-1, 1.5, 1, 0, 2, 2}}, {"goal", {-2, 1, 3, -1, 1.5, 4}},
+                   {"wall", {-2, 3, 1, -1, 6, 2}}, {"tall", {0, 1.5, 1, 1, 4.5, 2}}},
+                  {.6587841469990847, .41351302922153355});
+}
+
+// The player begins moving away from everything, a wall right behind them: into it on the first tick, on the ground, saves the braking.
+// Also found that way (at full strength upstream's takes 18 and 23 ticks, and so does pkc_solve's).
+Scene into_the_wall_first() {
+    return course({{"start", {0, 0, 0, 1, 1, 1}}, {"beside", {1, .5, 0, 2, 1, 1}}, {"step", {2, -1.5, 4, 3, 1.5, 5}}, {"goal", {3, -1, 4, 4, 2, 5}},
+                   {"behind", {0, 1, -1, 1, 3, 0}}, {"over", {4, 3, 4, 5, 3.5, 5}}, {"before", {4, .5, 3, 5, 2, 4}}},
+                  {.4033176462900448, .3247586274768112}, {-.08651217288803363, -.180525189695055});
+}
+
+// Up a block and round the corner of a taller one: the wall beside the way to the goal takes the player's z in the air, and the tick
+// that passes the wall's end starts touching it (upstream's: 26 and 27 ticks).
+Scene round_the_corner() {
+    return course({{"start", {0, -2, 0, 1, 1, 1}}, {"up", {-4, 1, -1, -3, 2, 0}}, {"goal", {-3, 2.5, 2, -2, 3, 3}}, {"taller", {-4, 1.5, 2, -3, 3.5, 3}}, {"over", {-3, 3, 0, -2, 5, 1}}},
+                  {.7426135784713424, .6127518950587711}, {-.10023550545650294, -.01613672894676892});
+}
+
+TEST(BackwardWallHitTests, ARowWithHitsIsTheSolversOwnProblem) {
+    // As BackwardListTests.ARowOfMovesIsTheSolversOwnProblem, with a hit in one of the moves: where the tick stops, the weaker pushes
+    // behind it, in the next move too, and no limit left that holds the player in front of the wall they stand on.
+    Course c(stopped_in_the_air());
+    int compared = 0, weaker = 0, on_landing = 0;
+    const std::size_t moves = c.all.moves.size();
+    for (std::size_t first = 0; first < moves; ++first)
+        for (std::int64_t t = 0; t < c.all.moves[first].ticks; ++t)
+            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(static_cast<int>(first)), t)) {
+                const int with = c.lister.with_hit(static_cast<int>(first), h);
+                const std::vector<int>& next = c.all.out_of[static_cast<std::size_t>(c.all.move(with).to)];
+                std::vector<int> row{with};
+                if (!next.empty()) row.push_back(next[(first * 7 + static_cast<std::size_t>(t)) % next.size()]);
+                const std::vector<Arrival>& arrivals = c.all.place(c.all.move(with).from).arrivals;
+                const Arrival& arrival = arrivals[first % arrivals.size()];
+                Path at;
+                at.stood = {(arrival.stood[0] + arrival.stood[2]) / 2, (arrival.stood[1] + arrival.stood[3]) / 2};
+                at.positions = {at.stood};
+                const std::optional<ListProgram> program = c.solver.program(row, arrival, at);
+                ASSERT_TRUE(program) << in_words(c.all, row);
+                const std::optional<DiskSpec> spec = disk_spec(program->problem, {}, nullptr, false);
+                ASSERT_TRUE(spec);
+                const TickProblem theirs = tick_problem(*spec);
+                const ListProblem ours = list_problem(c.all, row, arrival, .4), plain = list_problem(c.all, {static_cast<int>(first)}, arrival, .4);
+                const auto lead = static_cast<std::size_t>(arrival.lead()), skip = 2 - lead;
+                ASSERT_EQ(theirs.radius.size() + skip, ours.ticks.radius.size());
+                for (std::size_t s = lead; s < theirs.radius.size(); ++s) {
+                    EXPECT_NEAR(theirs.radius[s], ours.ticks.radius[s + skip], 1e-12) << in_words(c.all, row) << " hit on " << t << ", tick " << s;
+                    weaker += s + skip < plain.ticks.radius.size() && ours.ticks.radius[s + skip] < plain.ticks.radius[s + skip] - 1e-6;
+                }
+                ASSERT_EQ(1u, theirs.stops.size());
+                ASSERT_EQ(1u, ours.ticks.stops.size());
+                const TickProblem::Stop &a = theirs.stops[0], &b = ours.ticks.stops[0];
+                const auto axis = static_cast<std::size_t>(a.axis);
+                EXPECT_EQ(a.tick + static_cast<std::int64_t>(skip), b.tick);
+                EXPECT_EQ(a.axis, b.axis);
+                EXPECT_EQ(a.direction, b.direction);
+                EXPECT_EQ(a.past, b.past);
+                EXPECT_NEAR(a.plane + spec->position[axis], b.plane + ours.origin[axis], 1e-9);
+                const auto same = [](double x, double y) { return x == y || std::fabs(x - y) < 1e-9; };
+                for (std::size_t k = 0; k < 2; ++k)
+                    for (std::size_t s = 1; s < theirs.low[k].size(); ++s) {
+                        EXPECT_TRUE(same(theirs.low[k][s] + spec->position[k], ours.ticks.low[k][s + skip] + ours.origin[k])) << in_words(c.all, row) << " hit on " << t << ", state " << s;
+                        EXPECT_TRUE(same(theirs.high[k][s] + spec->position[k], ours.ticks.high[k][s + skip] + ours.origin[k])) << in_words(c.all, row) << " hit on " << t << ", state " << s;
+                    }
+                ++compared;
+                on_landing += t + 1 == c.all.move(with).ticks;
+            }
+    EXPECT_GT(compared, 100);
+    EXPECT_GT(weaker, 100);
+    EXPECT_GT(on_landing, 10);
+}
+
+TEST(BackwardWallHitTests, NoWallThatThePlayerStepsOver) {
+    // Beside the way to the goal, on the ground: half a block is stepped up, a whole one is run into. In the air both are walls at
+    // the height the feet are at.
+    Course c(course({{"start", {-3, 0, -2, 1, 1, 2}}, {"half", {-3, 1, 2, 1, 1.5, 3}}, {"whole", {-3, 1, -3, 1, 2, -2}}, {"goal", {3, 0, -2, 5, 1, 2}}}));
+    const auto planes = [&](int move, std::int64_t tick) {
+        std::set<std::pair<int, double>> out;
+        for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(move), tick))
+            if (h.axis == 1 && std::abs(h.plane) < 2.) out.insert({h.direction, std::round(h.plane * 1e4) / 1e4});  // the sides facing the way
+        return out;
+    };
+    const std::set<std::pair<int, double>> whole{{-1, -1.7}}, both{{-1, -1.7}, {1, 1.7}};
+    EXPECT_EQ(whole, planes(test::run_tick(c.all, c.all.start), 0));
+    const int jump = c.named("start", "goal", "jump").front();
+    EXPECT_EQ(whole, planes(jump, 0));
+    const std::vector<double>& feet = c.all.move(jump).choice->profile.position;
+    int beside_half = 0;
+    for (std::int64_t t = 1; t + 1 < c.all.move(jump).ticks; ++t) {
+        const double at = feet[static_cast<std::size_t>(t) + 1];
+        EXPECT_EQ(at < 1.5 ? both : at < 2. ? whole : (std::set<std::pair<int, double>>{}), planes(jump, t)) << "tick " << t;
+        beside_half += at < 1.5;
+    }
+    EXPECT_GT(beside_half, 0);
+}
+
+TEST(BackwardWallHitTests, PartsThatTouchAreOneWallAndAGapPartsThem) {
+    Course c(course({{"start", {-3, 0, -2, 1, 1, 2}}, {"a", {-3, 1, 2, -2, 4, 3}}, {"b", {-2, 1, 2, -1, 3, 3}}, {"c", {0, 1, 2, 1, 4, 3}}, {"goal", {3, 0, -2, 5, 1, 2}}}));
+    std::vector<std::array<double, 2>> along;
+    for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(test::run_tick(c.all, c.all.start)), 0))
+        if (h.axis == 1 && h.direction == 1) along.push_back({h.low, h.high});
+    const std::vector<std::array<double, 2>> expected{{-3.3, -.7}, {-.3, 1.3}};
+    ASSERT_EQ(expected.size(), along.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_NEAR(expected[i][0], along[i][0], 1e-6);  // half the player's width is a float
+        EXPECT_NEAR(expected[i][1], along[i][1], 1e-6);
+    }
+}
+
+TEST(BackwardWallHitTests, NobodyHitsASideAndLandsPastIt) {
+    // Down onto a face with a whole block more beside it: the landing tick may end against that block's side. Onto the block itself no
+    // tick may, whose landing lies past the side, but one before the feet are over it.
+    Course c(course({{"start", {-2, 0, -2, 1, 1, 2}}, {"low", {3, 0, -2, 5, 1, 2}}, {"goal", {5, 0, -2, 7, 2, 2}}}));
+    const auto possible = [&](const std::string& onto, bool landing_tick) {
+        int out = 0;
+        for (const int jump : c.named("start", onto, "jump"))
+            for (std::int64_t t = 0; t < c.all.move(jump).ticks; ++t)
+                for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(jump), t))
+                    if (h.axis == 0 && std::abs(h.plane - 4.7) < 1e-6 && (t + 1 == c.all.move(jump).ticks) == landing_tick)
+                        out += c.solver.possible({c.lister.with_hit(jump, h)}, {c.all.start, kFastest});
+        return out;
+    };
+    EXPECT_GT(possible("low", true), 0);
+    EXPECT_EQ(0, possible("goal", true));
+}
+
+TEST(BackwardWallHitTests, AMoveBackPastItsOwnFaceIsOnlyListedWithHits) {
+    // Off the start's far side, against the wall behind the gap and back to a goal under and before the start.
+    const Scene scene = course({{"start", {-1, 0, -1, 1, 1, 1}}, {"wall", {3, -20, -3, 4, 5, 3}}, {"goal", {-6, -20, -3, -2, -19, 3}}});
+    const auto backward = [&](bool every) {
+        Course c(scene, every);
+        int out = 0;
+        for (const PlaceMove& m : c.all.moves) {
+            const bool off_the_far_side = std::any_of(m.limits.begin(), m.limits.end(), [](const Limit& l) { return l.axis == 0 && l.low > 1.29 && l.low < 1.31; });
+            out += m.to == c.all.goal && off_the_far_side;
+        }
+        return out;
+    };
+    EXPECT_EQ(0, backward(false));
+    EXPECT_GT(backward(true), 0);
+}
+
+// Every single hit that makes a failing run work, each asked by itself: possible from some way to arrive, with a clear path.
+std::set<std::pair<std::size_t, int>> one_by_one(Course& c, const std::vector<int>& run, const Begin& begin) {
+    std::set<std::pair<std::size_t, int>> out;
+    for (std::size_t j = 0; j < run.size(); ++j)
+        for (std::int64_t t = 0; t < c.all.move(run[j]).ticks; ++t)
+            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run[j]), t)) {
+                std::vector<int> with = run;
+                with[j] = c.lister.with_hit(run[j], h);
+                if (!c.solver.possible(with, begin)) continue;
+                ListRepair wanted;
+                wanted.moves = with, wanted.begin = begin, wanted.unfinished = true;
+                if (repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict == Verdict::clear) out.insert({j, with[j]});
+            }
+    return out;
+}
+
+TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
+    // Rows of one and two moves that fail, from anywhere on their first place and from the player's own start. The small questions leave
+    // out no hit, and what comes back is possible at least: a repair that ends undecided counts as working.
+    int impossible = 0, always_hit = 0, made_to_work = 0;
+    for (const Scene& scene : {stopped_in_the_air(), into_the_wall_first(), round_the_corner()}) {
+        Course c(scene, false);
+        c.fastest = fastest_arrivals(c.all, {}, nothing);
+        std::vector<std::vector<int>> runs;
+        for (int id = 0; id < static_cast<int>(c.all.moves.size()); ++id) runs.push_back({id});
+        for (std::size_t i = 0; i < runs.size(); ++i)
+            if (runs[i].size() < 2)
+                for (const int next : c.all.out_of[static_cast<std::size_t>(c.all.move(runs[i].back()).to)]) runs.push_back(runs[i]), runs.back().push_back(next);
+        for (std::size_t i = 0; i < runs.size(); ++i)
+            for (const bool players : {false, true}) {
+                const std::vector<int>& run = runs[i];
+                const int place = c.all.move(run.front()).from;
+                if (players && place != c.all.start) continue;
+                const Begin begin = players ? players_begin(c.all) : Begin{place, c.fastest[static_cast<std::size_t>(place)]};
+                const bool possible = c.solver.possible(run, begin);
+                if (possible) {
+                    ListRepair wanted;
+                    wanted.moves = run, wanted.begin = begin, wanted.unfinished = true;
+                    if (repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict != Verdict::hits) continue;
+                }
+                ++(possible ? always_hit : impossible);
+                EXPECT_FALSE(c.hits.hopeless(run, begin));  // not asked yet
+                std::set<std::pair<std::size_t, int>> by;
+                for (const Rescue& r : c.hits.rescue(run, begin)) {
+                    by.insert({r.at, r.with});
+                    EXPECT_TRUE(c.solver.possible(rescued(run, r), begin));
+                }
+                const auto clear = one_by_one(c, run, begin);
+                EXPECT_TRUE(std::includes(by.begin(), by.end(), clear.begin(), clear.end())) << in_words(c.all, run);
+                EXPECT_EQ(by.empty(), c.hits.hopeless(run, begin));
+                made_to_work += !clear.empty();
+            }
+    }
+    EXPECT_GT(impossible, 20);
+    EXPECT_GT(always_hit, 5);
+    EXPECT_GE(made_to_work, 3);
+}
+
+TEST(BackwardWallHitTests, NoHitArrivesFasterThanTheRaisedLimit) {
+    // Every move onto each place with each hit in it, started as fast as the place before allows, in many directions.
+    Course c(stopped_in_the_air(), false);
+    c.fastest = fastest_arrivals(c.all, {}, nothing);
+    c.hits.raise(c.fastest, {}, {});
+    int faster_than_half = 0;
+    const std::size_t moves = c.all.moves.size();
+    for (std::size_t id = 0; id < moves; ++id) {
+        const int from = c.all.moves[id].from, to = c.all.moves[id].to;
+        if (to == c.all.goal) continue;
+        for (std::int64_t t = 0; t < c.all.move(static_cast<int>(id)).ticks; ++t)
+            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(static_cast<int>(id)), t)) {
+                const std::optional<ListEnd> end = c.solver.end_of({c.lister.with_hit(static_cast<int>(id), h)}, {from, c.fastest[static_cast<std::size_t>(from)]});
+                if (!end) continue;
+                const double speed = std::hypot(end->speed[0], end->speed[1]), limit = c.fastest[static_cast<std::size_t>(to)];
+                EXPECT_LE(speed, limit + 1e-9);
+                faster_than_half += speed > limit / 2;
+            }
+    }
+    EXPECT_GT(faster_than_half, 0);
+}
+
+BackwardResult search(const Scene& scene, bool wall_hits) {
+    BackwardOptions options;
+    options.wall_hits = wall_hits;
+    return search_backward(scene, ends(scene), options, {test::weakened(1.), nothing, nothing, {}});
+}
+
+TEST(BackwardWallHitTests, AHitSavesTicks) {
+    struct Case {
+        Scene scene;
+        std::int64_t without, with;
+    };
+    for (const Case& c : {Case{stopped_in_the_air(), 17, 16}, Case{into_the_wall_first(), 21, 17}, Case{round_the_corner(), 27, 26}}) {
+        const BackwardResult without = search(c.scene, false), with = search(c.scene, true);
+        ASSERT_TRUE(without.route);
+        ASSERT_TRUE(with.route);
+        EXPECT_EQ(c.without, without.route->ticks);
+        EXPECT_EQ(c.with, with.route->ticks);
+        EXPECT_EQ(0, without.wall_hits.runs);
+        const std::vector<int>& moves = with.route->moves;
+        EXPECT_TRUE(std::any_of(moves.begin(), moves.end(), [&](int id) { return !with.moves.move(id).hits.empty(); }));
+        EXPECT_TRUE(test::replays(c.scene, *with.route));
+    }
+}
+
+TEST(BackwardWallHitTests, WithoutAFailureNoHitIsPlanned) {
+    // Two faces and a wall beside the way: the plain route is as fast as any, and it is the answer.
+    const Scene scene = course({{"start", {-2, 0, -2, 1, 1, 2}}, {"goal", {3, 0, -2, 5, 1, 2}}, {"wall", {-2, 1, 2, 5, 4, 3}}});
+    const BackwardResult without = search(scene, false), with = search(scene, true);
+    ASSERT_TRUE(without.route);
+    ASSERT_TRUE(with.route);
+    EXPECT_EQ(without.route->ticks, with.route->ticks);
+    for (const int id : with.route->moves) EXPECT_TRUE(with.moves.move(id).hits.empty());
+}
+
+}  // namespace
+}  // namespace pkc::backward

@@ -102,7 +102,13 @@ public:
     ArrivalRepair(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list, const Arrival& arrival,
                   const std::function<void()>& check, int& tries, RepairedList& out)
         : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), solver_(solver), list_(list),
-          arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {}
+          arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {
+        std::int64_t state = arrival.lead();
+        for (const int id : list.moves) {
+            for (const PlaceMove::Hit& h : all.move(id).hits) planned_.push_back({state + h.tick + 1, &h});
+            state += all.move(id).ticks;
+        }
+    }
 
     // `way`: the rows to begin with (ListRepair::way), or none.
     void run(ListProgram program, const Path& first, const std::vector<ConstraintRow>& way) {
@@ -311,12 +317,22 @@ private:
             for (const bool below : {true, false}) {
                 std::vector<ConstraintRow> rows;
                 std::int64_t state = z ? z_from : x_from;
+                const double plane = box[(z ? 1 : 0) + (below ? 0 : 2)];
                 for (; state <= last; ++state)
-                    if (std::optional<ConstraintRow> row = beyond(face, z, below, box[(z ? 1 : 0) + (below ? 0 : 2)], state)) rows.push_back(std::move(*row));
+                    if (stands_against(z, below, plane, state)) continue;
+                    else if (std::optional<ConstraintRow> row = beyond(face, z, below, plane, state)) rows.push_back(std::move(*row));
                     else break;
-                if (state > last) out.push_back(std::move(rows));
+                if (state > last && !rows.empty()) out.push_back(std::move(rows));
             }
         return out;
+    }
+
+    // Whether a planned wall hit of the list ends in this state at that side: the player touches it, so they are on the side already,
+    // no 0.0001 away from it.
+    bool stands_against(bool z, bool below, double plane, std::int64_t state) const {
+        return std::any_of(planned_.begin(), planned_.end(), [&](const auto& hit) {
+            return hit.first == state && (hit.second->axis == 1) == z && in_front_of(*hit.second, plane, below);
+        });
     }
 
     // Below or above `plane` in x or z at `state`. None when the list can't be there by then.
@@ -413,6 +429,7 @@ private:
     int& tries_;  // left for the whole list
     RepairedList& out_;
     const std::string on_;  // the face the list begins on
+    std::vector<std::pair<std::int64_t, const PlaceMove::Hit*>> planned_;  // the list's planned wall hits, by the state they end in
 
     std::optional<ListProgram> program_;
     std::unique_ptr<ConstraintVariants> root_;

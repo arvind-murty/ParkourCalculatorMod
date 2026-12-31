@@ -102,7 +102,8 @@ ignores its own `seconds`). `pkc_report` prints a saved report as JSON.
 build/native/cpp/pkc_solve --input cases/real11/physical-anchors.json --output /path/to/report.json.gz \
   [--resume /path/to/earlier.json.gz] [--save-progress] [--seconds S] [--max-solver-calls N] \
   [--records /path/to/records.jsonl [--debug]]
-build/native/cpp/pkc_solve --search backward --input CASE.json --output /path/to/report.json.gz [--seconds S] [--max-solver-calls N]
+build/native/cpp/pkc_solve --search backward --input CASE.json --output /path/to/report.json.gz [--seconds S] [--max-solver-calls N] \
+  [--wall-hits]  # planned wall hits: docs/design/BACKWARD_SEARCH.md#planned-wall-hits
 build/native/cpp/pkc_report /path/to/report.json.gz [--output /path/to/report.json]
 ```
 

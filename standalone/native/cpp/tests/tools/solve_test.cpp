@@ -207,6 +207,9 @@ TEST(SolveToolTests, SearchBackwardSavesAReport) {
         arguments.insert(arguments.end(), more.begin(), more.end());
         EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, arguments).code) << more.front();
     }
+    const Value with_hits = solved({"--search", "backward", "--wall-hits", "--input", case_path, "--output", report}, report);
+    EXPECT_FALSE(is_null(key(key(with_hits, "result"), "best")));
+    EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, {"--wall-hits", "--input", case_path, "--output", report}).code);  // the forward search has none
 }
 
 }  // namespace

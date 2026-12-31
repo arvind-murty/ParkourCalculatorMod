@@ -73,12 +73,17 @@ struct PlaceMove {
     bool run = false;  // a run tick, or its step over a notch of the face
     std::vector<double> pushes, frictions;  // the strongest push and what each tick keeps of its movement
     std::vector<Limit> limits;
-    struct Hit {  // a planned wall hit on its tick `tick`, moving `direction` along `axis` (0: x, 1: z) into the wall at `plane`
+    // A planned wall hit on its tick `tick`, moving `direction` along `axis` (0: x, 1: z) into the wall at `plane`: that axis ends
+    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis.
+    struct Hit {
         std::int64_t tick = 0;
         int axis = 0, direction = 1;
-        double plane = 0;
+        double plane = 0, low = 0, high = 0;
+        std::string face;
+        bool operator<(const Hit& o) const { return std::tie(tick, axis, direction, plane, low) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low); }
     };
-    std::vector<Hit> hits;
+    std::vector<Hit> hits;  // by tick
+    int plain = -1;         // the same move without them; -1: it has none
     std::shared_ptr<const MovementChoice> choice;  // its rectangle rows hold the box
     std::vector<FaceVisit> visits;  // the faces it visits after the one it leaves, as AnchorScene counts them
     std::vector<int> anchors;       // by visit: which of the anchors its face is; -1: none
@@ -117,7 +122,9 @@ class MoveLister {
 public:
     // Only the start and the goal face are places yet. `map` is from the first anchor to the last; it and `scene`, which has its
     // face table, outlive this. `check` is asked all along and may throw to stop: nothing can be listed after that.
-    MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check);
+    // `every_backward`: also the moves that fall back past their own face where others leave the same rectangle, which planned
+    // wall hits make easier.
+    MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check, bool every_backward = false);
     ~MoveLister();
 
     // Numbers never change: new moves and places come behind the others.
@@ -125,6 +132,8 @@ public:
     bool listed(int place) const;  // whether its moves are made; the goal has none
     // Adds every move off `place`, and the places they end on. Returns the places that gained a way to arrive.
     std::set<int> list(int place);
+    // The move with one more planned wall hit, made the first time it is asked for. No place lists it (PlaceMoves::into, out_of).
+    int with_hit(int move, const PlaceMove::Hit& hit);
     PlaceMoves take();  // the moves listed; nothing can be listed any more
 
 private:

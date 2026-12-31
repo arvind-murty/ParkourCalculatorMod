@@ -53,10 +53,19 @@ struct Path {
     std::array<double, 2> carried() const { return {stepped[0] * keeps, stepped[1] * keeps}; }
 };
 
-// Where a solved list ends and how fast.
+// Where a solved list ends and how fast. `hits`: whether its last tick and the one before it end in a planned wall hit, which
+// leaves the next pushes weaker.
 struct ListEnd {
     std::array<double, 2> at{}, speed{};
+    std::array<bool, 2> hits{};
 };
+
+// On the state a planned hit ends in the player is on the wall, so no row holds that keeps them in front of it. One that keeps them
+// behind it does, as over the top of the step it is the side of. Takes the rows out of a route and its plan that have these moves
+// from state `first` on; list_problem leaves out the limits alike.
+void stand_on_the_walls(Route& route, Plan& plan, const PlaceMoves& all, const std::vector<int>& moves, std::int64_t first);
+// Whether a bound on the hit's axis there only says "in front of the wall". `upper`: the most, else the least.
+bool in_front_of(const PlaceMove::Hit& hit, double bound, bool upper);
 
 // The solver's own program for a list, with its arrival's tick in front, prepared for the scene check and the repair.
 struct ListProgram {

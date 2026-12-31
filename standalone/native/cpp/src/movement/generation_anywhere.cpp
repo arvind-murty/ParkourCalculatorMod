@@ -100,8 +100,8 @@ void add_built(std::optional<MovementChoice> choice, std::vector<MovementChoice>
 
 // The transfers through `start` that end in a landing (`landings`), or in a blip-family case. A walk-off leaves from the
 // rectangle its way borders; from each rectangle it is made by the ways forward and to the side, and by a backward one
-// only when there is none (the drop rule; the table lists only what is in reach).
-void add_flights(const From& from, const AirborneStart& start, bool landings, std::vector<MovementChoice>& out) {
+// only when there is none (the drop rule; the table lists only what is in reach) or with `every_backward`.
+void add_flights(const From& from, const AirborneStart& start, bool landings, bool every_backward, std::vector<MovementChoice>& out) {
     const StartParts parts = start_parts(from.geometry, from.state.position, start);
     Alike alike(parts.cases);
     std::vector<Taken> starts;      // by start variant
@@ -121,7 +121,7 @@ void add_flights(const From& from, const AirborneStart& start, bool landings, st
             for (const std::vector<std::size_t>* ways : {&variant.forward, &variant.side})
                 for (std::size_t i : *ways) add(i), ahead[left[i]] = true;
             for (std::size_t i : variant.backward)
-                if (!ahead[left[i]]) add(i);
+                if (every_backward || !ahead[left[i]]) add(i);
         }
         for (Rows& rows : alike.made())
             if (landings) {
@@ -154,7 +154,7 @@ void add_ground(const From& from, const GroundMove& move, std::vector<MovementCh
 }  // namespace
 
 std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Launch& launch, double fastest,
-                                                  const std::function<void()>& check) {
+                                                  const std::function<void()>& check, bool every_backward) {
     const SceneGeometry& geometry = scene_geometry(scene);
     const From from{geometry, geometry.face(launch.face), rest_state(launch.feet), check};
     check();
@@ -168,8 +168,8 @@ std::vector<MovementChoice> choices_from_anywhere(const Scene& scene, const Laun
     const TransferTable table = transfer_table(scene, geometry, launch, reach, [&](const AirborneStart& start) {
         const bool under = start.kind == StartKind::ceiling || start.kind == StartKind::grind;
         if (start.kind != StartKind::slab_boost)  // its plain landing is a ground move
-            add_flights(from, start, true, under ? off_ceilings : start.kind == StartKind::corner_jump_cancel ? corners : out);
-        add_flights(from, start, false, under ? blips_off_ceilings : blips);
+            add_flights(from, start, true, every_backward, under ? off_ceilings : start.kind == StartKind::corner_jump_cancel ? corners : out);
+        add_flights(from, start, false, every_backward, under ? blips_off_ceilings : blips);
     });
     if (table.run_tick) {
         const Face& face = geometry.face(launch.face);

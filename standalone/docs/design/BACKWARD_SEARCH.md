@@ -216,6 +216,55 @@ The result's counts are of the course's own lists, its seconds and solves of all
 This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
 many ways round each other have no such face.
 
+## Planned wall hits
+
+Running into a wall on purpose takes all speed on one axis for free, where braking costs ticks. With `BackwardOptions::wall_hits`
+(`pkc_solve --wall-hits`) the search plans such hits (`backward/wall_hits`). It is off by default, and off it changes nothing.
+No rule says where a hit is worth it: not by direction, distance or which block (owner, 2026-12-30).
+
+**A hit is only asked for where moves fail without one.** A route with a hit has as many ticks as the same moves without it. If those
+work, the hit isn't needed. If they don't, some run of them fails, and a hit outside that run can't help it. So every failing run the
+search meets is asked for the hits that make it work, and only those lists go on:
+
+- **Each total without hits first** (`Search::solve_to`), then once more with them, unless a route was found. Lists judged before keep
+  their verdict. There are two sets of [reasons](#the-search), one of lists without hits and one of all; the least tick the second
+  allows is the next total.
+- **A list that fails by its first moves** goes on with each hit that makes these work put in, one list for each. It is judged and
+  followed like any other. When it fails again further on, the longer run is asked for one more hit, so a route may have any number.
+  A reason counts at least the moves of the run whose hits it used, and what the lists with a hit needed.
+- **From the player's own start** a whole route is asked the same way, but not one that only fails at full strength.
+- **A move that hits alone** is a failing run of one move.
+
+**Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
+height the feet are at when the tick ends. Parts in one plane that touch there are one wall, a gap parts them. From the ground, on a
+landing tick and on one that steps, the player goes up over what is no more than 0.6 above where the tick starts, so there the wall has
+to stand at that height too. A tick can hit one wall on each axis.
+
+**A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
+
+- The tick ends on the wall's plane with no speed on that axis, starts in front of the wall and would go 0.0001 past it without the
+  wall. The [tick solver](../reference/NUMERICAL_SOLVER.md#tick-solver) takes that as a stop. On the other axis the player is
+  between the wall's two ends: at a wall facing x by the z before the tick, at one facing z by the x after it.
+- On the state the hit ends in, nothing holds that keeps the player in front of the wall, also of the move behind
+  (`stand_on_the_walls`). What keeps them behind it does: nobody hits a side and lands past it. The next tick may start touching the
+  wall, and there is floor right at a wall that stands on it.
+- A hit ends the sprint: the run tick or jump right behind it pushes less, and so does an air tick one later. That may be in the next
+  move, so a list's problem works it out (`list_problem`).
+
+**Asking is cheap because most questions are small** (`WallHits::rescue`). Each is more generous than the next, so none drops a hit
+that works: arithmetic on each axis alone, the move alone, from the hit's move on, up to it, the whole run from the box around all ways
+to arrive, then from single ones. After that the scene: a run that always hits something is repaired with the hit in short parts first,
+as many runs share those. Answers are kept until the place gains a way to arrive or a faster one.
+
+**What the limits need for it:**
+
+- **Fastest arrivals** (`WallHits::raise`): the same move can land faster in a direction with a hit than without. Where one does, the
+  place's limit goes up, and what follows from that is asked again until nothing changes. A move that hits alone counts with the hits
+  that save it.
+- **Earliest ticks:** a row that is impossible goes on with each hit that makes it possible.
+- **Moves that fall back past their own face** are all listed ([backward edges](#what-can-lose-a-route)): a hit makes such a flight
+  easier.
+
 ## What can lose a route
 
 Heuristics are kept to as few as possible, to be more sure the route found is optimal (owner, 2026-12-28). Every rule that
@@ -230,7 +279,10 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
   launch rectangle seldom gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost
   that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
-  is left out. Kept as it is (owner, 2026-12-28).
+  is left out. Kept as it is (owner, 2026-12-28), but for the search with [planned wall hits](#planned-wall-hits), which lists them all.
+- **Planned wall hits** find one hit per failing run: a run that needs two, neither enough alone, is lost
+  ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is a route that only a hit makes possible at full
+  strength ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
@@ -244,7 +296,7 @@ So the answer isn't a proof.
 
 Nothing else limits the inputs. Run ticks and jumps follow each other in any order and number, also hops on one face; every
 way onto a step is made; none of the forward search's rules on run-ups, hops, sides or landings apply. What the moves
-themselves don't cover is no route here: intentional wall hits, ladders, water, sneaking, a tick without W or sprint, two
+themselves don't cover is no route here: wall hits on purpose (unless [planned](#planned-wall-hits)), ladders, water, sneaking, a tick without W or sprint, two
 pretend faces in a row (owner, 2026-12-26), and going back to an anchor already left.
 
 ## In a solve

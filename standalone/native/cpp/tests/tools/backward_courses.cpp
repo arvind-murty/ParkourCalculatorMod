@@ -25,7 +25,8 @@ using namespace pkc::test;
 
 constexpr const char* kUsage =
     "usage: pkc_backward_courses ticks  COURSE... [--solves N] [--no-anchors]   the ticks found, as pkc_solve finds them\n"
-    "       pkc_backward_courses plain  SEEDS...  [--solves N] [--strength S]   the search against itself without its shortcuts\n"
+    "       pkc_backward_courses plain  SEEDS...  [--solves N] [--strength S] [--wall-hits]\n"
+    "                                                                          the search against itself without its shortcuts\n"
     "       pkc_backward_courses played SEEDS...  [--solves N] [--times N]      the search against N plays of random keys\n"
     "       pkc_backward_courses repair COURSE... [--times N] [--step N]        the repair against clear paths made from N other ones\n"
     "       pkc_backward_courses quick | full                                  a set of all four, the same for everybody\n"
@@ -60,7 +61,7 @@ struct Asked {
     int solves = 100000, step = 1;
     std::optional<int> times;
     std::optional<double> strength;
-    bool anchors = true;
+    bool anchors = true, wall_hits = false;
 };
 
 Asked read_arguments(const std::vector<std::string>& args) {
@@ -80,6 +81,7 @@ Asked read_arguments(const std::vector<std::string>& args) {
         else if (arg == "--step") out.step = std::max(1, std::stoi(next()));
         else if (arg == "--strength") out.strength = std::stod(next());
         else if (arg == "--no-anchors") out.anchors = false;
+        else if (arg == "--wall-hits" && out.check == "plain") out.wall_hits = true;
         else if (arg.find_first_not_of("0123456789-") == std::string::npos) {
             const std::size_t dash = arg.find('-');
             const int first = std::stoi(arg), last = dash == std::string::npos ? first : std::stoi(arg.substr(dash + 1));
@@ -128,9 +130,10 @@ void plain(const Asked& asked, Report& report) {
     for (const int seed : asked.seeds) {
         const RandomCourse course = random_course(seed);
         const double strength = asked.strength.value_or(course.strength);
-        const Compared compared = compare_with_plain(course, strength, asked.solves);
+        const Compared compared = compare_with_plain(course, strength, asked.solves, asked.wall_hits);
         faces += compared.faces, open += compared.open;
         std::string what = !compared.finished ? "out of solves" : compared.ticks ? std::to_string(*compared.ticks) + " ticks" : "no route";
+        if (compared.hits) what += ", " + std::to_string(compared.hits) + " wall hits";
         if (!compared.wrong.empty()) {
             what += ", WRONG";
             for (const std::string& wrong : compared.wrong) what += "\n    " + wrong;
