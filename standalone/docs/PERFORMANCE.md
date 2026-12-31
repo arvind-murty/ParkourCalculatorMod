@@ -36,9 +36,10 @@ python -m tools.profiling.instructions --anchors  # the cases that have some, wi
 ```
 
 Each takes about 6 minutes. While working, name a few: `cases/linkcraft2/*-to-*.json cases/real11/*-anchors.json` take a minute
-without anchors, most of it the whole map. The same solver repeats to about 1%, so more than that, or another number of solves,
-is the change's doing: say why in its pull request. When it stays, add `--record` and commit the new rows with it. `Solver` is the
-commit it was built from, with a `+` when its sources had changed since.
+without anchors, most of it the whole map. The solver is deterministic: ticks, solves and the route repeat exactly, so any
+difference there is the change's doing. The system's count of its instructions doesn't quite repeat: by 0.2% mostly, by up to 1%
+on a busy machine. Say in the pull request why a number changed by more. When it stays, add `--record` and commit the new rows
+with it. `Solver` is the commit it was built from, with a `+` when its sources had changed since.
 
 | Case | Anchors | Ticks | Solves | Billion instructions | Solver |
 | --- | --- | --- | --- | --- | --- |
