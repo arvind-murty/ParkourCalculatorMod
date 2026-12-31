@@ -11,6 +11,7 @@
 
 #include "angles.hpp"
 #include "pkc/numerics/disk.hpp"
+#include "schema.hpp"
 #include "support/random.hpp"
 
 namespace pkc {
@@ -31,8 +32,14 @@ TickProblem open_problem(std::size_t ticks, double radius, double friction = .54
 
 struct Path {
     std::array<std::vector<double>, 2> position;
-    std::array<double, 2> velocity;  // at the end
+    std::array<std::vector<double>, 2> reached;  // where each tick would have ended without its stop
+    std::array<double, 2> velocity;              // at the end
 };
+
+const TickProblem::Stop* stop_at(const TickProblem& p, int axis, int tick) {
+    const auto stop = std::find_if(p.stops.begin(), p.stops.end(), [&](const auto& s) { return s.axis == axis && s.tick == tick; });
+    return stop == p.stops.end() ? nullptr : &*stop;
+}
 
 Path replay(const TickProblem& p, const std::vector<std::array<double, 2>>& pushes) {
     Path out;
@@ -43,6 +50,8 @@ Path replay(const TickProblem& p, const std::vector<std::array<double, 2>>& push
             const double move = v + pushes[t][axis];
             at += move;
             v = p.friction[t] * move;
+            out.reached[axis].push_back(at);
+            if (const TickProblem::Stop* stop = stop_at(p, axis, static_cast<int>(t))) at = stop->plane, v = 0.;
             out.position[axis].push_back(at);
         }
         out.velocity[axis] = v;
@@ -79,6 +88,8 @@ void expect_answer_holds(const TickProblem& p, const TickAnswer& answer) {
     for (const TickProblem::Cut& cut : p.cuts)
         ASSERT_GE(cut.normal[0] * answer.pushes[cut.tick][0] + cut.normal[1] * answer.pushes[cut.tick][1],
                   cut.least - most);
+    for (const TickProblem::Stop& stop : p.stops)
+        ASSERT_GE(stop.direction * (path.reached[stop.axis][stop.tick] - stop.plane), stop.past - most) << "stop at tick " << stop.tick;
     if (p.level) ASSERT_GE(goal_value(p.level->goal, path), p.level->least - most);
     if (p.goal) ASSERT_NEAR(value_of(p, answer.pushes), answer.value, 1e-10);
 }
@@ -93,6 +104,15 @@ void expect_proof_holds(const TickProblem& p, const TickAnswer& answer) {
     std::array<std::vector<double>, 2> weights;  // of each state's position
     for (std::vector<double>& w : weights) w.assign(ticks + 1, 0.);
     std::vector<std::array<double, 2>> pull(ticks);  // the weighted sum's change per unit of each tick's push
+    // A weight on where tick `last` ends, from there back to the stop before it. With `reaches` it is on where the tick's own
+    // stop kept it from getting.
+    const auto put = [&](int axis, int last, double weight, bool reaches) {
+        double reach = 1.;  // the position per unit of push at t
+        for (int t = last; t >= 0 && (!stop_at(p, axis, t) || (reaches && t == last)); --t) {
+            pull[t][axis] += weight * reach;
+            if (t > 0) reach = 1. + p.friction[t - 1] * reach;
+        }
+    };
     for (const TickProofTerm& term : answer.proof) {
         ASSERT_GT(term.weight, 0.);
         switch (term.limit) {
@@ -110,6 +130,14 @@ void expect_proof_holds(const TickProblem& p, const TickAnswer& answer) {
             for (int axis = 0; axis < 2; ++axis) pull[cut->tick][axis] -= term.weight * cut->normal[axis];
             break;
         }
+        case TickLimit::stop: {
+            const TickProblem::Stop* stop = stop_at(p, term.axis, static_cast<int>(term.state));
+            ASSERT_TRUE(stop);
+            allowed -= term.weight * (stop->direction * stop->plane + stop->past);
+            least -= term.weight * stop->direction * unpushed.reached[term.axis][term.state];
+            put(term.axis, static_cast<int>(term.state), -term.weight * stop->direction, true);
+            break;
+        }
         case TickLimit::level:
             ASSERT_TRUE(p.level);
             allowed -= term.weight * p.level->least;
@@ -118,7 +146,7 @@ void expect_proof_holds(const TickProblem& p, const TickAnswer& answer) {
                 weights[axis][ticks] -= weight;
                 least -= weight * coast * unpushed.velocity[axis];
                 double kept = coast;  // the end velocity's share per unit of push at t, from the last tick back
-                for (int t = ticks - 1; t >= 0; --t) {
+                for (int t = ticks - 1; t >= 0 && !stop_at(p, axis, t); --t) {
                     kept *= p.friction[t];
                     pull[t][axis] -= weight * kept;
                 }
@@ -129,11 +157,7 @@ void expect_proof_holds(const TickProblem& p, const TickAnswer& answer) {
         for (int s = 0; s <= ticks; ++s) {
             if (weights[axis][s] == 0.) continue;
             least += weights[axis][s] * unpushed.position[axis][s];
-            double reach = 1.;  // position at s per unit of push at t, from the last tick back
-            for (int t = s - 1; t >= 0; --t) {
-                pull[t][axis] += weights[axis][s] * reach;
-                if (t > 0) reach = 1. + p.friction[t - 1] * reach;
-            }
+            put(axis, s - 1, weights[axis][s], false);
         }
     for (int t = 0; t < ticks; ++t) least -= p.radius[t] * std::hypot(pull[t][0], pull[t][1]);
     EXPECT_GT(least, allowed);
@@ -145,8 +169,9 @@ void expect_holds(const TickProblem& p, const TickAnswer& answer) {
 }
 
 // Limits around a random path the pushes can make: some open, some wide, some narrow, some a single value. Then, for
-// most problems, the last position's limit moves to about as far as it can go, just short of it or just past it.
-TickProblem random_problem(Random& random) {
+// most problems, the last position's limit moves to about as far as it can go, just short of it or just past it. `walls`:
+// one to three stops too, each where the path moves on its axis.
+TickProblem random_problem(Random& random, bool walls = false) {
     const int ticks = 1 + random.randbelow(100);
     TickProblem p = open_problem(ticks, 0.);
     std::vector<std::array<double, 2>> pushes;
@@ -159,8 +184,15 @@ TickProblem random_problem(Random& random) {
         pushes.push_back({size * std::cos(heading), size * std::sin(heading)});
     }
     p.velocity = {random.uniform(-.2, .2), random.uniform(-.2, .2)};
+    for (int left = walls ? 1 + static_cast<int>(random.randbelow(3)) : 0; left > 0; --left) {
+        const int tick = static_cast<int>(random.randbelow(ticks)), axis = static_cast<int>(random.randbelow(2));
+        const Path now = replay(p, pushes);
+        const double from = now.position[axis][tick], to = now.position[axis][tick + 1];
+        if (stop_at(p, axis, tick) || std::abs(to - from) < 1e-2) continue;
+        p.stops.push_back({tick, axis, from + (to - from) * random.uniform(.05, .9), to > from ? 1 : -1, kSolverMargin});
+    }
     const Path path = replay(p, pushes);
-    const bool fixed = random.randbelow(4) == 0;  // whether some limits fix a position
+    const bool fixed =random.randbelow(4) == 0;  // whether some limits fix a position
     for (int axis = 0; axis < 2; ++axis)
         for (int s = 1; s <= ticks; ++s) {
             const int kind = random.randbelow(12);
@@ -170,6 +202,11 @@ TickProblem random_problem(Random& random) {
             if (kind != 2) p.high[axis][s] = at + random.uniform(0., room);
             if (kind == 5 && fixed) p.low[axis][s] = p.high[axis][s] = at;
         }
+    for (const TickProblem::Stop& stop : p.stops) {  // the tick starts in front of its wall
+        double &low = p.low[stop.axis][stop.tick], &high = p.high[stop.axis][stop.tick];
+        if (stop.direction > 0) high = std::min(high, stop.plane);
+        else low = std::max(low, stop.plane);
+    }
     const double angle = random.uniform(-M_PI, M_PI);
     p.goal = TickProblem::Goal{{-std::sin(angle), std::cos(angle)}, random.randbelow(4) == 0 ? 0. : 1.};
     if (random.randbelow(4) != 0) {
@@ -210,6 +247,8 @@ bool keeps(const TickProblem& p, const std::vector<std::array<double, 2>>& pushe
     for (int axis = 0; axis < 2; ++axis)
         for (std::size_t s = 1; s <= p.radius.size(); ++s)
             if (path.position[axis][s] > p.high[axis][s] || path.position[axis][s] < p.low[axis][s]) return false;
+    for (const TickProblem::Stop& stop : p.stops)
+        if (stop.direction * (path.reached[stop.axis][stop.tick] - stop.plane) < stop.past) return false;
     for (const TickProblem::Cut& cut : p.cuts)
         if (cut.normal[0] * pushes[cut.tick][0] + cut.normal[1] * pushes[cut.tick][1] < cut.least) return false;
     return !p.level || goal_value(p.level->goal, path) >= p.level->least;
@@ -246,6 +285,7 @@ Reference clarabel(const TickProblem& p, double by) {
             if (high < kOpen)
                 spec.rows.emplace_back(mode, s, std::nullopt, RowOperation::plus, Comparison::less_equal, high + by);
         }
+    for (const TickProblem::Stop& stop : p.stops) spec.contacts.push_back({stop.tick + 1, stop.axis, stop.plane, double(stop.direction)});
     spec.objective = disk_objective(*p.goal, spec.ticks);
     std::vector<DiskCut> cuts;
     for (const TickProblem::Cut& cut : p.cuts) cuts.push_back({cut.tick, cut.normal[0], cut.normal[1], cut.least - by});
@@ -425,6 +465,52 @@ TEST(TickSolverTests, RandomAnswersWithCutsALevelAndPullsHoldAndLieBetweenClarab
     EXPECT_GT(infeasible, 1000);
     EXPECT_LT(undecided, 60);
     EXPECT_GT(compared, 250);
+}
+
+TEST(TickSolverTests, AStopEndsTheTickOnTheWallAtRest) {
+    TickProblem p = open_problem(2, .1, .5);
+    p.velocity = {.2, .2};
+    p.stops.push_back({0, 0, .15, 1, kSolverMargin});
+    p.high[0][0] = .15;
+    p.goal = TickProblem::Goal{{-1., 0.}, 0.};
+    const TickAnswer answer = solve_ticks(p);
+    ASSERT_EQ(TickVerdict::feasible, answer.verdict);
+    EXPECT_NEAR(-.05, answer.value, 1e-6);  // a push of .1 back from the wall at .15, with nothing left of the speed into it
+    expect_answer_holds(p, answer);
+    p.stops[0].plane = p.high[0][0] = .3 - kSolverMargin / 2;  // the hardest push gets less than the margin past it
+    const TickAnswer refused = solve_ticks(p);
+    ASSERT_EQ(TickVerdict::infeasible, refused.verdict);
+    expect_proof_holds(p, refused);
+}
+
+TEST(TickSolverTests, RandomAnswersWithStopsHoldAndLieBetweenClarabels) {
+    constexpr double kMoved = 1e-6;
+    Random random(20261230);
+    int feasible = 0, infeasible = 0, undecided = 0, stops = 0;
+    for (int i = 0; i < 1000; ++i) {
+        SCOPED_TRACE(i);
+        const TickProblem p = random_problem(random, true);
+        stops += static_cast<int>(p.stops.size());
+        TickProblem without_goal = p;
+        without_goal.goal.reset();
+        const Reference tighter = clarabel(p, -kMoved), looser = clarabel(p, kMoved);
+        for (const TickProblem& q : {p, without_goal}) {
+            const TickAnswer answer = solve_ticks(q);
+            ASSERT_NO_FATAL_FAILURE(expect_holds(q, answer));
+            if (tighter.feasible) EXPECT_EQ(TickVerdict::feasible, answer.verdict);
+            if (!looser.feasible) EXPECT_EQ(TickVerdict::infeasible, answer.verdict);
+            feasible += answer.verdict == TickVerdict::feasible;
+            infeasible += answer.verdict == TickVerdict::infeasible;
+            undecided += answer.verdict == TickVerdict::undecided;
+            if (!q.goal || !tighter.feasible || !looser.feasible || answer.verdict != TickVerdict::feasible) continue;
+            EXPECT_GE(answer.value, tighter.value - std::max(answer.gap, kTickGapWanted));
+            EXPECT_LE(answer.value, looser.value + kTickGapWanted);
+        }
+    }
+    EXPECT_GT(stops, 1000);
+    EXPECT_GT(feasible, 900);
+    EXPECT_GT(infeasible, 300);
+    EXPECT_LT(undecided, 40);
 }
 
 }  // namespace

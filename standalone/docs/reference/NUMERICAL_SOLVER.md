@@ -34,7 +34,7 @@ spec.
 
 `disk_solve` answers the interaction gate's program screens and every relaxed request on the [tick solver](#tick-solver).
 `Solved` gives a relaxed point; `PrimalInfeasible` excludes the full request (the disk contains the circle), and so does
-`Undecided`. It does not support wall contacts, a start given as ranges, rows linking two ticks, or an objective that is
+`Undecided`. It does not support a start given as ranges, rows linking two ticks, or an objective that is
 `MOTION` or before the last tick, and throws `std::invalid_argument` naming the shape. Nothing is cached: a candidate's node
 solve solves again what its screen solved.
 
@@ -103,6 +103,11 @@ forward pass over the ticks replace the general matrix factorization.
 
 The [post-alarm pipeline](#post-alarm-pipeline) adds three things to a problem: a pull on each push (`pull`, counted with the
 goal), a least push along a direction on some ticks (`cuts`, at most one per tick), and a least goal value (`level`).
+
+A planned wall hit is a **stop** (`stops`, at most one per tick and axis): the tick ends on the wall's plane and carries no
+speed on along that axis. It starts in front of the wall, and without the wall it would have gone at least `kSolverMargin` past
+it (`past`), as Clarabel's reach row has it. Behind a stop its axis starts over from a known place at rest, so both passes only
+forget what they hold for that axis there. What the ticks before it still have to do is reach the wall.
 
 - **With a goal or a pull** (node and repair solves, the pipeline's push steps): Clarabel's method, a homogeneous
   self-dual one.

@@ -1,5 +1,6 @@
 #include "pkc/numerics/full_strength_proof.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -100,6 +101,47 @@ TEST(FullStrengthProofTests, PathsFlownAtFullStrengthAreNeverImpossible) {
         ++found;
         EXPECT_TRUE(validate(p, proof.path->yaw).feasible) << "flight " << n;
     }
+    EXPECT_GT(found, flights * 9 / 10);
+}
+
+TEST(FullStrengthProofTests, FlightsIntoWallsAreNeverImpossible) {
+    test::Random random(20261231);
+    int found = 0, hits = 0, flights = 0;
+    for (int n = 0; n < 300; ++n) {
+        std::vector<double> magnitude, yaw;
+        const std::int64_t ticks = random.randint(2, 30);
+        double facing = random.uniform(-180., 180.);
+        for (std::int64_t t = 0; t < ticks; ++t) magnitude.push_back(random.uniform(.02, .3)), yaw.push_back(facing += random.uniform(-60., 60.));
+        Problem p = free_problem(magnitude);
+        // One to three walls the flight runs into, first to last, as each one changes what comes after it.
+        std::vector<std::int64_t> into;
+        for (std::int64_t k = random.randint(1, 3); k > 0; --k) into.push_back(random.randbelow(ticks));
+        std::sort(into.begin(), into.end());
+        into.erase(std::unique(into.begin(), into.end()), into.end());
+        for (const std::int64_t t : into) {
+            const Candidate now = validate(p, yaw);
+            const std::int64_t axis = random.randbelow(2);
+            const double from = now.positions[t][axis], to = now.positions[t + 1][axis];
+            if (std::abs(to - from) > 1e-3) p.contacts.push_back({t + 1, axis, from + (to - from) * random.uniform(.05, .85), to > from ? 1. : -1.});
+        }
+        const Candidate flown = validate(p, yaw);
+        if (!flown.feasible || p.contacts.empty()) continue;
+        ++flights, hits += static_cast<int>(p.contacts.size());
+        for (std::int64_t state = 1; state <= ticks; ++state)
+            for (std::int64_t axis = 0; axis < 2; ++axis) {
+                if (std::any_of(p.contacts.begin(), p.contacts.end(), [&](const HorizontalContact& c) { return c.state == state && c.axis == axis; })) continue;
+                const ConstraintMode mode = axis ? ConstraintMode::z : ConstraintMode::x;
+                const double at = flown.positions[state][axis];
+                if (random.random() < .3) limit(p, mode, state, Comparison::less_equal, at + random.uniform(0., 1e-3));
+                if (random.random() < .3) limit(p, mode, state, Comparison::greater_equal, at - random.uniform(0., 1e-3));
+            }
+        const FullStrengthProof proof = prove(p);
+        EXPECT_NE(Verdict::impossible, proof.verdict) << "flight " << n;
+        if (proof.verdict != Verdict::possible) continue;
+        ++found;
+        EXPECT_TRUE(validate(p, proof.path->yaw).feasible) << "flight " << n;
+    }
+    EXPECT_GT(hits, 300);
     EXPECT_GT(found, flights * 9 / 10);
 }
 

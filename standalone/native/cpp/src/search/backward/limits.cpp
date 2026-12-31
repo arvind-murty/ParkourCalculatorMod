@@ -103,10 +103,12 @@ void solve_try(const PlaceMoves& all, const Arrival& arrival, Try& t, double spe
     ListProblem problem = list_problem(all, {t.move}, arrival, speed);
     TickProblem& p = problem.ticks;
     p.pull.assign(p.radius.size(), {0., 0.});
-    double carry = 1.;
+    std::array<double, 2> carry{1., 1.};
     for (std::size_t k = p.radius.size(); k-- > 0;) {
-        carry *= p.friction[k];
-        p.pull[k] = {std::cos(t.angle) * carry, std::sin(t.angle) * carry};
+        for (const TickProblem::Stop& s : p.stops)  // nothing before a wall hit carries past it on its axis
+            if (s.tick == static_cast<std::int64_t>(k)) carry[static_cast<std::size_t>(s.axis)] = 0.;
+        for (double& c : carry) c *= p.friction[k];
+        p.pull[k] = {std::cos(t.angle) * carry[0], std::sin(t.angle) * carry[1]};
     }
     const TickAnswer answer = solve_list(problem, arrival);
     t.from = speed;

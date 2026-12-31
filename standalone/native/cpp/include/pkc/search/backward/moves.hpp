@@ -73,6 +73,12 @@ struct PlaceMove {
     bool run = false;  // a run tick, or its step over a notch of the face
     std::vector<double> pushes, frictions;  // the strongest push and what each tick keeps of its movement
     std::vector<Limit> limits;
+    struct Hit {  // a planned wall hit on its tick `tick`, moving `direction` along `axis` (0: x, 1: z) into the wall at `plane`
+        std::int64_t tick = 0;
+        int axis = 0, direction = 1;
+        double plane = 0;
+    };
+    std::vector<Hit> hits;
     std::shared_ptr<const MovementChoice> choice;  // its rectangle rows hold the box
     std::vector<FaceVisit> visits;  // the faces it visits after the one it leaves, as AnchorScene counts them
     std::vector<int> anchors;       // by visit: which of the anchors its face is; -1: none

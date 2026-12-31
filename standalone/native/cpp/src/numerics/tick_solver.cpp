@@ -21,9 +21,13 @@ constexpr int kMostRounds = 60;
 struct Task {
     explicit Task(const TickProblem& p)
         : n(static_cast<int>(p.radius.size())), velocity(p.velocity), radius(p.radius), friction(p.friction),
-          low(p.low), high(p.high), pull(p.pull), cuts(p.cuts), level(p.level), gap_wanted(p.gap_wanted) {
+          low(p.low), high(p.high), pull(p.pull), cuts(p.cuts), level(p.level), stops(p.stops), gap_wanted(p.gap_wanted) {
         if (p.goal) aim = p.goal->aim, coast = p.goal->coast;
+        if (stops.empty()) return;
+        for (std::vector<const TickProblem::Stop*>& at : stop_at) at.assign(p.radius.size(), nullptr);
+        for (const TickProblem::Stop& s : stops) stop_at[s.axis][s.tick] = &s;
     }
+    const TickProblem::Stop* stop(int axis, int tick) const { return stops.empty() ? nullptr : stop_at[axis][tick]; }
     bool maximizes() const { return aim[0] != 0. || aim[1] != 0. || !pull.empty(); }
     int n;
     const std::array<double, 2>& velocity;
@@ -32,9 +36,20 @@ struct Task {
     const std::vector<std::array<double, 2>>& pull;
     const std::vector<TickProblem::Cut>& cuts;
     const std::optional<TickProblem::Level>& level;
+    const std::vector<TickProblem::Stop>& stops;
     double gap_wanted;
     std::array<double, 2> aim{};
     double coast = 0.;
+    std::array<std::vector<const TickProblem::Stop*>, 2> stop_at;  // per axis and tick; empty without stops
+};
+
+// The stops' part of a sweep. Behind a stop its axis starts over from the wall at rest, so nothing after it depends on
+// what came before on that axis. What does is only the limit that the move reaches the wall, on the position it would
+// have had without it.
+struct Stops {
+    bool any = false;
+    std::array<std::vector<char>, 2> at;                 // per axis and tick
+    std::array<std::vector<double>, 2> weight, load;     // of that limit, quadratic and linear
 };
 
 // The shared sweeps: minimize sum of 1/2 a'Ha + g'a + 1/2 D p^2 + d p, plus a linear end term on [p, v].
@@ -50,12 +65,16 @@ public:
     // H: per tick xx, xz, zz (a tick with free[t] false keeps its push at zero); D: per axis and state.
     void factor(const std::vector<double>& f, const std::vector<std::array<double, 3>>& H,
                 const std::array<std::vector<double>, 2>& D, const std::vector<char>& free,
-                const std::array<double, 4>& E = {}) {  // E: the end term 1/2 (E . (px, vx, pz, vz))^2
+                const std::array<double, 4>& E, const Stops& stops) {  // E: the end term 1/2 (E . (px, vx, pz, vz))^2
         // The value's matrix: xx block (pp, pv, vv), zz block, and the xz block (pp, pv, vp, vv).
         double a = D[0][n_] + E[0] * E[0], b = E[0] * E[1], c = E[1] * E[1];
         double d = D[1][n_] + E[2] * E[2], e = E[2] * E[3], g = E[3] * E[3];
         double h = E[0] * E[2], i = E[0] * E[3], j = E[1] * E[2], k = E[1] * E[3];
         for (int t = n_ - 1; t >= 0; --t) {
+            if (stops.any) {
+                if (stops.at[0][t]) a = stops.weight[0][t], b = c = h = i = j = k = 0.;
+                if (stops.at[1][t]) d = stops.weight[1][t], e = g = h = i = j = k = 0.;
+            }
             const double q = f[t];
             const double b1 = a + q * b, c1 = a + 2 * q * b + q * q * c;
             const double e1 = d + q * e, g1 = d + 2 * q * e + q * q * g;
@@ -92,9 +111,13 @@ public:
     // The minimizing pushes from p[0] = v[0] = 0; `end` is the linear end term on (px, vx, pz, vz).
     void solve(const std::vector<double>& f, const std::vector<std::array<double, 2>>& g,
                const std::array<std::vector<double>, 2>& d, const std::array<double, 4>& end,
-               const std::vector<char>& free, std::vector<std::array<double, 2>>& push) {
+               const std::vector<char>& free, std::vector<std::array<double, 2>>& push, const Stops& stops) {
         double px = end[0] + d[0][n_], vx = end[1], pz = end[2] + d[1][n_], vz = end[3];
         for (int t = n_ - 1; t >= 0; --t) {
+            if (stops.any) {
+                if (stops.at[0][t]) px = stops.load[0][t], vx = 0.;
+                if (stops.at[1][t]) pz = stops.load[1][t], vz = 0.;
+            }
             vx = px + f[t] * vx;
             vz = pz + f[t] * vz;
             if (free[t]) {
@@ -124,6 +147,10 @@ public:
             z += mz;
             u = f[t] * mx;
             w = f[t] * mz;
+            if (stops.any) {
+                if (stops.at[0][t]) x = u = 0.;
+                if (stops.at[1][t]) z = w = 0.;
+            }
         }
     }
 
@@ -143,15 +170,20 @@ struct Limit {
     std::array<double, 4> along{};
 };
 
-// The positions without any push.
-std::array<std::vector<double>, 2> coast_path(const Task& task) {
+// The positions without any push. `reached`: per stop, where its move would have ended without the wall.
+std::array<std::vector<double>, 2> coast_path(const Task& task, std::array<std::vector<double>, 2>* reached = nullptr) {
     std::array<std::vector<double>, 2> out;
     for (int axis = 0; axis < 2; ++axis) {
         out[axis].assign(task.n + 1, 0.);
+        if (reached) (*reached)[axis].assign(task.n, 0.);
         double v = task.velocity[axis];
         for (int t = 0; t < task.n; ++t) {
             out[axis][t + 1] = out[axis][t] + v;
             v *= task.friction[t];
+            if (const TickProblem::Stop* s = task.stop(axis, t)) {
+                if (reached) (*reached)[axis][t] = out[axis][t + 1];
+                out[axis][t + 1] = s->plane, v = 0.;
+            }
         }
     }
     return out;
@@ -162,7 +194,7 @@ double coast_value(const Task& task, const TickProblem::Goal& goal, const std::a
     double out = 0;
     for (int axis = 0; axis < 2; ++axis) {
         double v = task.velocity[axis];
-        for (int t = 0; t < task.n; ++t) v *= task.friction[t];
+        for (int t = 0; t < task.n; ++t) v = task.stop(axis, t) ? 0. : v * task.friction[t];
         out += goal.aim[axis] * (path[axis][task.n] + goal.coast * v);
     }
     return out;
@@ -262,7 +294,7 @@ private:
                 return sum;
             };
             scale(task);
-            sweep_.factor(task.friction, H_, D_, free_, E_);
+            sweep_.factor(task.friction, H_, D_, free_, E_, stops_);
             // The pushes' response to one unit of r, which every direction uses.
             clear_loads();
             double steep = topz / top;
@@ -271,7 +303,7 @@ private:
                 load(limits_[i], q_[i]);
                 steep += q_[i];
             }
-            sweep_.solve(task.friction, on_push_, d_, on_end_, free_, x1_);
+            sweep_.solve(task.friction, on_push_, d_, on_end_, free_, x1_, stops_);
             positions(task, x1_, {});
             z1_ = gx_;
             for (int i = 0; i < m; ++i) steep += q_[i] * z1_[i];
@@ -305,7 +337,7 @@ private:
                     const Vec y = inverse_square(t, Q_[t]);
                     for (int k = 0; k < 2; ++k) on_push_[t][k] += y[1 + k] - Z_[t][1 + k];
                 }
-                sweep_.solve(task.friction, on_push_, d_, on_end_, free_, dx_);
+                sweep_.solve(task.friction, on_push_, d_, on_end_, free_, dx_, stops_);
                 positions(task, dx_, {});
                 for (int i = 0; i < m; ++i) lift -= q_[i] * gx_[i];
                 const double dr = lift / steep;
@@ -395,8 +427,20 @@ private:
     // The task's limits and buffers, or false with a refusal when the limits contradict each other or the start.
     bool gather(const Task& task, TickAnswer& out) {
         const int n = task.n;
-        const auto path = coast_path(task);
+        std::array<std::vector<double>, 2> reached;
+        const auto path = coast_path(task, &reached);
         limits_.clear();
+        stops_.any = !task.stops.empty();
+        if (stops_.any)
+            for (int axis = 0; axis < 2; ++axis) {
+                stops_.at[axis].assign(n, 0);
+                stops_.weight[axis].assign(n, 0.), stops_.load[axis].assign(n, 0.), unstopped_[axis].assign(n, 0.);
+            }
+        for (const TickProblem::Stop& s : task.stops) {
+            const int t = static_cast<int>(s.tick);
+            stops_.at[s.axis][t] = 1;
+            limits_.push_back({s.axis, t, -double(s.direction), s.direction * (reached[s.axis][t] - s.plane) - s.past, TickLimit::stop, {}});
+        }
         for (int axis = 0; axis < 2; ++axis)
             for (int t = 0; t <= n; ++t) {
                 const double lo = task.low[axis][t], hi = task.high[axis][t];
@@ -406,6 +450,11 @@ private:
                     continue;
                 }
                 if (lo > hi + kTickLimitTolerance) return refuse(out, {{axis, t, 1., 1.}, {axis, t, -1., 1.}}), false;
+                if (task.stop(axis, t - 1)) {  // the state is on the wall whatever the pushes
+                    if (path[axis][t] > hi + kTickLimitTolerance) return refuse(out, {{axis, t, 1., 1.}}), false;
+                    if (path[axis][t] < lo - kTickLimitTolerance) return refuse(out, {{axis, t, -1., 1.}}), false;
+                    continue;
+                }
                 if (hi < kOpen) limits_.push_back({axis, t, 1., hi - path[axis][t]});
                 if (lo > -kOpen) limits_.push_back({axis, t, -1., path[axis][t] - lo});
             }
@@ -492,7 +541,7 @@ private:
             if (!(mu > 0) || !std::isfinite(mu)) break;
 
             scale(task);
-            sweep_.factor(task.friction, H_, D_, free_, E_);
+            sweep_.factor(task.friction, H_, D_, free_, E_, stops_);
             // Both constant and affine right-hand sides, then the corrected one.
             for (int i = 0; i < m; ++i) q_[i] = limits_[i].bound;
             for (int t = 0; t < n; ++t) Q_[t] = {task.radius[t], 0, 0};
@@ -583,12 +632,17 @@ private:
             const double mx = u + push[t][0], mz = w + push[t][1], f = task.friction[t];
             x += mx, z += mz;
             u = f * mx, w = f * mz;
+            if (stops_.any) {
+                if (stops_.at[0][t]) unstopped_[0][t] = x, x = u = 0.;
+                if (stops_.at[1][t]) unstopped_[1][t] = z, z = w = 0.;
+            }
             place_[0][t + 1] = x, place_[1][t + 1] = z;
         }
         for (std::size_t i = 0; i < limits_.size(); ++i)
             switch (const Limit& l = limits_[i]; l.kind) {
             case TickLimit::position: gx_[i] = l.sign * place_[l.axis][l.state]; break;
             case TickLimit::cut: gx_[i] = l.along[0] * push[l.state][0] + l.along[1] * push[l.state][1]; break;
+            case TickLimit::stop: gx_[i] = l.sign * unstopped_[l.axis][l.state]; break;
             case TickLimit::level:
                 gx_[i] = l.along[0] * x + l.along[1] * u + l.along[2] * z + l.along[3] * w;
             }
@@ -601,12 +655,15 @@ private:
     // A linear term per limit, gathered on the states, the pushes and the end.
     void clear_loads() {
         for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
+        if (stops_.any)
+            for (std::vector<double>& l : stops_.load) std::fill(l.begin(), l.end(), 0.);
         for (auto& p : on_push_) p = {0, 0};
         on_end_ = {};
     }
     void load(const Limit& l, double by) {
         switch (l.kind) {
         case TickLimit::position: d_[l.axis][l.state] += l.sign * by; break;
+        case TickLimit::stop: stops_.load[l.axis][l.state] += l.sign * by; break;
         case TickLimit::cut:
             for (int k = 0; k < 2; ++k) on_push_[l.state][k] += l.along[k] * by;
             break;
@@ -625,6 +682,10 @@ private:
         double px = scale * cost[0] + on_end_[0] + d_[0][task.n], vx = scale * cost[1] + on_end_[1];
         double pz = scale * cost[2] + on_end_[2] + d_[1][task.n], vz = scale * cost[3] + on_end_[3];
         for (int t = task.n - 1; t >= 0; --t) {
+            if (stops_.any) {
+                if (stops_.at[0][t]) px = stops_.load[0][t], vx = 0.;
+                if (stops_.at[1][t]) pz = stops_.load[1][t], vz = 0.;
+            }
             vx = px + task.friction[t] * vx, vz = pz + task.friction[t] * vz;
             out[t] = {vx + on_push_[t][0] - (free_[t] ? Z[t][1] : 0.), vz + on_push_[t][1] - (free_[t] ? Z[t][2] : 0.)};
             px += d_[0][t], pz += d_[1][t];
@@ -638,6 +699,7 @@ private:
         for (std::size_t i = 0; i < limits_.size(); ++i) {
             const Limit& l = limits_[i];
             if (l.kind == TickLimit::position) D_[l.axis][l.state] += z_[i] / s_[i];
+            if (l.kind == TickLimit::stop) stops_.weight[l.axis][l.state] = z_[i] / s_[i];
             if (l.kind == TickLimit::level)
                 for (int k = 0; k < 4; ++k) E_[k] = std::sqrt(z_[i] / s_[i]) * l.along[k];
         }
@@ -737,7 +799,7 @@ private:
         }
         std::array<double, 4> end = on_end_;
         for (int k = 0; k < 4; ++k) end[k] += scale * cost[k];
-        sweep_.solve(task.friction, linear, d_, end, free_, x);
+        sweep_.solve(task.friction, linear, d_, end, free_, x, stops_);
         positions(task, x, cost);
         for (std::size_t i = 0; i < limits_.size(); ++i) z[i] = (gx_[i] - q_[i]) * z_[i] / s_[i];
         for (int t = 0; t < task.n; ++t)
@@ -788,6 +850,8 @@ private:
     std::vector<double> eta2_, s_minor_, z_minor_;
     std::vector<std::array<double, 3>> H_;
     std::array<std::vector<double>, 2> D_, d_, place_;
+    Stops stops_;
+    std::array<std::vector<double>, 2> unstopped_;  // per tick with a stop: the position its move would have reached
     std::vector<std::array<double, 2>> on_push_;
     std::array<double, 4> on_end_{}, E_{};
 };

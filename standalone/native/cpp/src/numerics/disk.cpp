@@ -485,7 +485,6 @@ double start_value(const TickProblem::Goal& goal, const DiskSpec& content) {
 
 TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cuts,
                          const std::optional<DiskLevel>& level) {
-    if (!content.contacts.empty()) reject("wall contacts");
     if (content.initial_intervals) reject("a start given as ranges");
     TickProblem out;
     out.velocity = content.velocity;
@@ -502,6 +501,14 @@ TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cu
         double &low = out.low[axis][state], &high = out.high[axis][state];
         if (cmp != Comparison::greater_equal) high = std::min(high, limit);
         if (cmp != Comparison::less_equal) low = std::max(low, limit);
+    }
+    for (const HorizontalContact& c : content.contacts) {  // as DiskProblem's: in front of the wall before, past it without it
+        const int axis = static_cast<int>(c.axis), direction = c.direction > 0 ? 1 : -1;
+        const double plane = c.plane - content.position[axis];
+        out.stops.push_back({c.state - 1, axis, plane, direction, kSolverMargin});
+        double &low = out.low[axis][c.state - 1], &high = out.high[axis][c.state - 1];
+        if (direction > 0) high = std::min(high, plane);
+        else low = std::max(low, plane);
     }
     for (const DiskCut& cut : cuts) out.cuts.push_back({cut.tick, {cut.nx, cut.nz}, cut.rhs});
     if (level) {

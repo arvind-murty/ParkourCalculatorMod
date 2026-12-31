@@ -520,6 +520,10 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
             for (std::size_t i = 0; i < diagnostics.size(); ++i) {
                 const Clip& c = diagnostics[i];
                 if (i != last[c.axis] || (hit.stepped && c.axis == 1)) continue;
+                // A planned wall hit is no obstacle, whatever else went wrong on its tick.
+                if (c.axis != 1 && found != contacts.end() &&
+                    std::any_of(found->second.begin(), found->second.end(), [&](const SceneContact* e) { return e->axis == c.axis && face_of(scene, *e) == c.face; }))
+                    continue;
                 if (c.axis == 1 && std::abs(position[1] - expected[1]) <= kReplayTolerance && !ground_differs) continue;
                 const std::size_t rectangle =
                     cover_rectangle(*c.face, c.at[kTangentAxes[c.axis][0]], c.at[kTangentAxes[c.axis][1]]);

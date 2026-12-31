@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "../../schema.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/validation/numerical.hpp"
@@ -27,6 +28,24 @@ void step(std::array<double, 2>& at, std::array<double, 2>& speed, const std::ar
     }
 }
 
+// A tick's planned wall hits: it ends on the wall and carries nothing on. `origin`: what the stops count from.
+void stop_at_walls(const std::vector<TickProblem::Stop>& stops, std::size_t tick, const std::array<double, 2>& origin,
+                   std::array<double, 2>& at, std::array<double, 2>& speed) {
+    for (const TickProblem::Stop& s : stops)
+        if (s.tick == static_cast<std::int64_t>(tick)) at[static_cast<std::size_t>(s.axis)] = origin[static_cast<std::size_t>(s.axis)] + s.plane, speed[static_cast<std::size_t>(s.axis)] = 0.;
+}
+
+// Adds a move's planned wall hits, its first tick being `from`; before a hit the player is in front of the wall.
+void add_hits(TickProblem& p, const PlaceMove& move, std::int64_t from, const std::array<double, 2>& origin) {
+    for (const PlaceMove::Hit& h : move.hits) {
+        const auto a = static_cast<std::size_t>(h.axis), before = static_cast<std::size_t>(from + h.tick);
+        const double plane = h.plane - origin[a];
+        p.stops.push_back({from + h.tick, h.axis, plane, h.direction, kSolverMargin});
+        if (h.direction > 0) p.high[a][before] = std::min(p.high[a][before], plane);
+        else p.low[a][before] = std::max(p.low[a][before], plane);
+    }
+}
+
 Path path_of(const ListProblem& problem, const TickAnswer& answer) {
     const std::vector<double>& friction = problem.ticks.friction;
     Path out;
@@ -36,6 +55,7 @@ Path path_of(const ListProblem& problem, const TickAnswer& answer) {
         if (t == 1) out.stood = at, out.stepped = answer.pushes[t];
         if (t >= kMadeUp) out.positions.push_back(at);
         step(at, speed, answer.pushes[t], friction[t]);
+        stop_at_walls(problem.ticks.stops, t, problem.origin, at, speed);
         if (t >= kMadeUp) out.pushes.push_back(answer.pushes[t]);
     }
     out.positions.push_back(at);
@@ -89,6 +109,7 @@ ListProblem list_problem(const PlaceMoves& all, const std::vector<int>& moves, c
     std::int64_t from = kMadeUp;
     for (const int id : moves) {
         for (const Limit& l : all.move(id).limits) add(l, from);
+        add_hits(p, all.move(id), from, out.origin);
         from += all.move(id).ticks;
     }
     for (const Limit& l : more) add(l, kMadeUp);
@@ -115,6 +136,11 @@ TickAnswer solve_list(const ListProblem& problem, const Arrival& arrival) {
             q.low[a].push_back(s == kMadeUp ? -kOpen : p.low[a][s] - at);
             q.high[a].push_back(s == kMadeUp ? kOpen : p.high[a][s] - at);
         }
+    }
+    for (TickProblem::Stop s : p.stops) {
+        const auto a = static_cast<std::size_t>(s.axis);
+        s.tick -= kMadeUp, s.plane -= begin[a] - problem.origin[a];
+        q.stops.push_back(s);
     }
     const auto pulls = [](const std::array<double, 2>& v) { return v[0] != 0. || v[1] != 0.; };
     if (p.pull.size() > kMadeUp && std::any_of(p.pull.begin() + kMadeUp, p.pull.end(), pulls))
@@ -161,11 +187,15 @@ std::optional<ListEnd> ListSolver::one_more(const ListEnd& from, const PlaceMove
         // The solver doesn't move the first state, so its limits are checked here.
         if (p.low[a][s] > p.high[a][s] || (s == 0 && (p.low[a][s] > 0. || p.high[a][s] < 0.))) return std::nullopt;
     }
+    add_hits(p, move, 0, from.at);
     ++solves_;
     const TickAnswer answer = solve_ticks(p);
     if (answer.verdict != TickVerdict::feasible) return std::nullopt;
     ListEnd out = from;
-    for (std::size_t t = 0; t < ticks; ++t) step(out.at, out.speed, answer.pushes[t], p.friction[t]);
+    for (std::size_t t = 0; t < ticks; ++t) {
+        step(out.at, out.speed, answer.pushes[t], p.friction[t]);
+        stop_at_walls(p.stops, t, from.at, out.at, out.speed);
+    }
     return out;
 }
 
