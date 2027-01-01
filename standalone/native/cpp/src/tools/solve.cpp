@@ -31,7 +31,7 @@ int usage(const std::string& message) {
     std::cerr << "usage: pkc_solve --input CASE.json --output REPORT.json.gz [--resume REPORT] [--save-progress] "
                  "[--seconds S] [--max-solver-calls N] [--records RECORDS.jsonl [--debug]]\n"
                  "       pkc_solve --search backward --input CASE.json --output REPORT.json.gz [--seconds S] "
-                 "[--max-solver-calls N] [--wall-hits] [--weaker-presses]\n"
+                 "[--max-solver-calls N] [--no-wall-hits] [--no-weaker-presses]\n"
               << message << "\n";
     return 2;
 }
@@ -56,10 +56,10 @@ int main(int argc, char** argv) {
             const std::string search = next().value_or("");
             if (search != "forward" && search != "backward") return usage("--search is forward or backward");
             options.search = search == "backward" ? pkc::SearchDirection::backward : pkc::SearchDirection::forward;
-        } else if (arg == "--wall-hits") {
-            options.wall_hits = true;
-        } else if (arg == "--weaker-presses") {
-            options.weaker_presses = true;
+        } else if (arg == "--no-wall-hits") {
+            options.wall_hits = false;
+        } else if (arg == "--no-weaker-presses") {
+            options.weaker_presses = false;
         } else if (arg == "--save-progress") {
             options.save_progress = true;
         } else if (arg == "--seconds") {
@@ -85,8 +85,8 @@ int main(int argc, char** argv) {
     if (!input || !output) return usage("--input and --output are required");
     if (options.search == pkc::SearchDirection::backward && (options.save_progress || resume || records || options.debug))
         return usage("--search backward takes no --resume, --save-progress, --records or --debug");
-    if (options.wall_hits && options.search != pkc::SearchDirection::backward) return usage("--wall-hits needs --search backward");
-    if (options.weaker_presses && options.search != pkc::SearchDirection::backward) return usage("--weaker-presses needs --search backward");
+    if (!options.wall_hits && options.search != pkc::SearchDirection::backward) return usage("--no-wall-hits needs --search backward");
+    if (!options.weaker_presses && options.search != pkc::SearchDirection::backward) return usage("--no-weaker-presses needs --search backward");
     if (options.debug && !records) return usage("--debug writes into the search records: it needs --records");
     std::ifstream in(*input, std::ios::binary);
     if (!in) return usage("cannot read " + *input);

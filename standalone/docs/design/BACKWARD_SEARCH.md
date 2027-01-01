@@ -245,8 +245,8 @@ many ways round each other have no such face.
 
 ## Planned wall hits
 
-Running into a wall on purpose takes all speed on one axis for free, where braking costs ticks. With `BackwardOptions::wall_hits`
-(`pkc_solve --wall-hits`) the search plans such hits (`backward/wall_hits`). It is off by default, and off it changes nothing.
+Running into a wall on purpose takes all speed on one axis for free, where braking costs ticks. The search plans such hits
+(`backward/wall_hits`, owner, 2027-01-01: by default). `pkc_solve --no-wall-hits` (`BackwardOptions::wall_hits`) leaves them out.
 No rule says where a hit is worth it: not by direction, distance or which block (owner, 2026-12-30).
 
 **A hit is only asked for where moves fail without one.** A route with a hit has as many ticks as the same moves without it. If those
@@ -260,8 +260,8 @@ search meets is asked for the hits that make it work, and only those lists go on
   followed like any other. When it fails again further on, the longer run is asked for one more hit, so a route may have any number.
   A reason counts at least the moves of the run whose hits it used, and what the lists with a hit needed.
 - **From the player's own start** a whole route is asked the same way.
-- **Moves that are impossible only at full strength** are asked for hits when [weaker presses](#weaker-presses) are on too. With hits
-  alone they aren't, and none is left out for them ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+- **Moves that are impossible only at full strength** are asked for hits too, but not with `--no-weaker-presses`: with hits alone
+  they aren't, and none is left out for them ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
 - **A move that hits alone** is a failing run of one move.
 
 **Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
@@ -336,8 +336,8 @@ a solve.
 ## Weaker presses
 
 A relaxed solve may push less than the game does, so some moves pass it and are impossible at full strength: a jump that has to go
-nowhere much, say. Less push on one tick makes most of them work. With `BackwardOptions::weaker_presses` (`pkc_solve
---weaker-presses`) the search tries that. It is off by default, has nothing to do with `wall_hits`, and both can be on.
+nowhere much, say. Less push on one tick makes most of them work, and the search tries that (owner, 2027-01-01: by default).
+`pkc_solve --no-weaker-presses` (`BackwardOptions::weaker_presses`) leaves it out, with or without wall hits.
 
 | Press (`WeakerPress`) | On | Push | Instead of |
 | --- | --- | --- | --- |
@@ -388,7 +388,7 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
   launch rectangle seldom gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost
   that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
-  is left out. Kept as it is (owner, 2026-12-28), but for the search with [planned wall hits](#planned-wall-hits), which lists them all.
+  is left out. That is so with `--no-wall-hits` only (owner, 2026-12-28): for [planned wall hits](#planned-wall-hits) all are listed.
 - **Planned wall hits** find one hit per failing run, or both walls of an inner corner: a run that needs two others, neither enough
   alone, is lost ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is, without weaker presses, a route that only a hit
   makes possible at full strength ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). A list that begins right
@@ -406,7 +406,8 @@ So the answer isn't a proof.
 
 Nothing else limits the inputs. Run ticks and jumps follow each other in any order and number, also hops on one face; every
 way onto a step is made; none of the forward search's rules on run-ups, hops, sides or landings apply. What the moves
-themselves don't cover is no route here: wall hits on purpose (unless [planned](#planned-wall-hits)), ladders, water, sneaking, a tick without W or sprint (but for [weaker presses](#weaker-presses), which leave out some too), two
+themselves don't cover is no route here: ladders, water, sneaking, a tick without W or sprint other than the
+[weaker presses](#weaker-presses), two
 pretend faces in a row (owner, 2026-12-26), and going back to an anchor already left.
 
 ## In a solve

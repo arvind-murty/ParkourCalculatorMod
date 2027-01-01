@@ -356,6 +356,7 @@ TEST(BackwardSearchTests, AWeakerPressSavesTicksWhereAFullPushIsTooMuch) {
                                   {.5389941351185723, .6977578832973552}, {.0004486216771275109, -.0018000268598831672});
     for (const Case& c : {Case{beside, {"start", "goal"}, 10, 9}, Case{over_one, {"start", "goal"}, 11, 10}}) {
         BackwardOptions options;
+        options.weaker_presses = options.wall_hits = false;
         const BackwardResult without = search_backward(c.scene, c.faces, options, at_full_strength());
         ASSERT_TRUE(without.route);
         EXPECT_EQ(c.without, without.route->ticks);
@@ -393,11 +394,15 @@ TEST(BackwardSearchTests, AWallHitSavesATickWhereNoPressDoes) {
                 EXPECT_TRUE(test::replays(scene, *result.route));
                 EXPECT_EQ(wall_hits && presses, result.counts.full_hits > 0);
             }
+    const BackwardResult by_default = search_backward(scene, {"start", "goal"}, {}, at_full_strength());  // both are on
+    ASSERT_TRUE(by_default.route);
+    EXPECT_EQ(27, by_default.route->ticks);
 }
 
 TEST(BackwardSearchTests, WithoutARouteTooStrongNothingIsPressed) {
     // Every route works at full strength or fails without it, so weaker keys change nothing, not even the work.
     BackwardOptions options;
+    options.weaker_presses = options.wall_hits = false;
     const BackwardResult without = search_backward(stairs(), {"start", "goal"}, options, at_full_strength());
     options.weaker_presses = true;
     const BackwardResult with = search_backward(stairs(), {"start", "goal"}, options, at_full_strength());

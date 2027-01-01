@@ -32,10 +32,11 @@ struct BackwardOptions {
     bool solve_to_faces = true;     // on the way, to learn how late a player can be there
     std::int64_t before_faces = 500;  // lists judged before that
     bool solve_inside_faces = true;   // on the way to a face too
-    bool wall_hits = false;         // planned wall hits (WallHits), where a list fails without one
     bool learn_full_strength = true;  // which of a route's moves are impossible at full strength, for the routes that share them
-    bool weaker_presses = false;      // weaker keys on single ticks (WeakerPress), where moves are impossible at full strength without
-    bool press_short_ticks = true;    // only those that lack push there, else every tick on the ground
+    bool press_short_ticks = true;    // weaker keys only on ticks that lack push, else on every tick on the ground
+    // What a route may have besides the plain moves. Off, routes that need one are lost.
+    bool wall_hits = true;       // planned wall hits (WallHits), where a list fails without one
+    bool weaker_presses = true;  // weaker keys on single ticks (WeakerPress), where moves are impossible at full strength without
 };
 
 struct BackwardServices {

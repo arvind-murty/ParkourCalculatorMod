@@ -63,8 +63,8 @@ struct SolveCaseOptions {
     // The backward search keeps no state to resume and writes no records: with it, saving progress, resuming, records and
     // debug events are invalid.
     SearchDirection search = SearchDirection::forward;
-    bool wall_hits = false;  // the backward search plans wall hits (BackwardOptions::wall_hits); invalid with the other
-    bool weaker_presses = false;  // the same of weaker keys on single ticks (BackwardOptions::weaker_presses)
+    // Only the backward search has these: planned wall hits and weaker keys on single ticks (BackwardOptions).
+    bool wall_hits = true, weaker_presses = true;
     std::optional<double> seconds;                 // settings.seconds override
     std::optional<std::int64_t> max_solver_calls;   // settings.max_solver_calls override
     std::string worker;                             // the pkc_numerics_worker executable

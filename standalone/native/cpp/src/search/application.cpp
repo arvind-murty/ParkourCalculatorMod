@@ -1171,10 +1171,6 @@ SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& option
     if (options.search == SearchDirection::backward &&
         (options.save_progress || options.load_resume_state || options.records || options.debug))
         throw std::invalid_argument("The backward search has no progress to save or resume, no records and no debug events");
-    if (options.wall_hits && options.search != SearchDirection::backward)
-        throw std::invalid_argument("Only the backward search plans wall hits");
-    if (options.weaker_presses && options.search != SearchDirection::backward)
-        throw std::invalid_argument("Only the backward search presses weaker keys");
     const SearchTask task = prepare_search_task(fixture_value);
     const CheckpointIdentity identity{task.caps.initial_jump_inputs};
     const Settings settings = prepare_search_settings(fixture_value, options, task);

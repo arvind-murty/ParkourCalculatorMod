@@ -931,7 +931,7 @@ TEST(BackwardWallHitTests, NoHitArrivesFasterThanTheRaisedLimit) {
 
 BackwardResult search(const Scene& scene, bool wall_hits) {
     BackwardOptions options;
-    options.wall_hits = wall_hits;
+    options.wall_hits = wall_hits, options.weaker_presses = false;
     return search_backward(scene, ends(scene), options, {test::weakened(1.), nothing, nothing, {}});
 }
 

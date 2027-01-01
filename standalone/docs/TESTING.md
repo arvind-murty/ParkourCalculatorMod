@@ -50,7 +50,7 @@ without failing a unit test: run a set after it.
 | Set | Processor time | When |
 | --- | --- | --- |
 | `BackwardCoursesTests` in the suite | about 10 seconds | with the suite |
-| `pkc_backward_courses quick` | about a minute | after such a change |
+| `pkc_backward_courses quick` | about a minute and a half | after such a change |
 | `pkc_backward_courses full` | 10 to 20 minutes | before such a change is merged or pushed |
 | either with `--anchors` | about the same | as well, when the change touches anchors |
 
@@ -67,9 +67,9 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 | `repair` | The repair with clear paths found from random other ones: a list that has one can't always hit, and past every hit one of the ways offered has to fit it (`ListRepair::observe_ways`), even when another way gives an answer | Anything outside the repair, and corners as rare as those `search/backward/list_repair_test.cpp` builds |
 | `ticks` | Nothing: the ticks as `pkc_solve` finds them, real full strength and final replay included. For comparing two versions line by line, and with the [ticks known from elsewhere](../cases/linkcraft2/README.md) | |
 
-- **`plain SEEDS... --wall-hits`** does the same check with [planned wall hits](design/BACKWARD_SEARCH.md#planned-wall-hits) in both
-  searches. It is in no set, as they are off by default. [Weaker
-  presses](design/BACKWARD_SEARCH.md#weaker-presses) are checked so by the suite alone, on scenes made for them
+- **`plain SEEDS... --no-wall-hits`** does the same check without [planned wall hits](design/BACKWARD_SEARCH.md#planned-wall-hits) in
+  both searches, in about a sixth of the work. A set has both, the one without on more courses. `plain` never presses [weaker
+  keys](design/BACKWARD_SEARCH.md#weaker-presses): that is checked so by the suite alone, on scenes made for it
   (`BackwardCoursesTests.SoItDoesWithWeakerPresses`): on none of seeds 0 to 59 and 100000 to 100059 does a route fail only at the game's full strength.
 - **Limits count solves, never seconds,** so a busy machine changes how long a run takes and not what it says. A course that
   ends `out of solves` says nothing; one that begins or stops doing so shows a change in cost.
