@@ -17,7 +17,7 @@ namespace pkc {
 namespace {
 
 struct SharedRow {
-    std::array<bool, 6> key;
+    std::array<bool, 7> key;
     std::array<double, 5> values;  // magnitude, friction, base, moveForward, moveStrafe
     std::optional<double> jump_velocity;  // unread: the plan's vertical setup carries the same jump speeds
 };
@@ -58,6 +58,9 @@ Coefficients shared(const CoefficientRequest& request) {
         if (contact.state <= 0 || contact.state > static_cast<std::int64_t>(n)) fail("Invalid prescribed wall state");
         hits[contact.state] = true;
     }
+    std::vector<std::optional<WeakerPress>> pressed(n);
+    if (request.pressed_ticks)
+        for (const PressedTick& p : *request.pressed_ticks) pressed.at(static_cast<std::size_t>(p.input)) = p.press;
     Coefficients out;
     CompiledMovement movement{kSharedProfileLabel, kSharedCompilerLabel, hits, grounded, {}, {}, {}, {}};
     bool previous = request.inputs.incoming_sprint;
@@ -67,11 +70,12 @@ Coefficients shared(const CoefficientRequest& request) {
         bool fires = jump[t] && grounded[t] && cooldown == 0;
         if (fires) cooldown = 10;
         if (!jump[t]) cooldown = 0;
-        bool diagonal = request.inputs.force45 && !(jump[t] && grounded[t]);
-        // With W always held, the double-tap path cannot start sprint after the first
-        // input and a held key reapplies sprint when its 600-tick timer expires.
-        bool current = (previous || request.inputs.sprint) && !sneak[t] && !hits[t];
-        std::array<bool, 6> key = {grounded[t], diagonal, sneak[t], current, previous, fires};
+        const bool back = pressed[t] == WeakerPress::no_sprint;
+        bool diagonal = pressed[t] || (request.inputs.force45 && !(jump[t] && grounded[t]));
+        // With W held (always but on `back` ticks, and then the sprint key is held right behind them), the double-tap path
+        // cannot start sprint after the first input and a held key reapplies sprint when its 600-tick timer expires.
+        bool current = (previous || request.inputs.sprint) && !sneak[t] && !hits[t] && !back;
+        std::array<bool, 7> key = {grounded[t], diagonal, sneak[t], current, previous, fires, back};
         const auto* row = std::find_if(std::begin(kSharedRows), std::end(kSharedRows),
                                        [&](const SharedRow& candidate) { return candidate.key == key; });
         if (row == std::end(kSharedRows)) missing_row(key);
@@ -123,6 +127,7 @@ CoefficientRequest coefficient_request(const Route& route, const Plan& plan) {
         request.shared_movement = true;
         for (const SceneContact& c : plan.scene_contacts) request.contacts.push_back({c.state, c.axis});
         request.sneak = plan.sneak;
+        request.pressed_ticks = plan.pressed_ticks;
         if (plan.vertical) request.previous_horizontal_collision = plan.vertical->previous_horizontal_collision;
     }
     return request;
@@ -148,6 +153,11 @@ std::pair<CoefficientRequest, std::int64_t> continued_request(const CoefficientR
     for (const ContactState& contact : request.contacts)
         if (contact.state > start) out.contacts.push_back({contact.state - start, contact.axis});
     if (request.sneak) out.sneak = from(*request.sneak);
+    if (request.pressed_ticks) {
+        out.pressed_ticks.emplace();
+        for (const PressedTick& p : *request.pressed_ticks)
+            if (p.input >= start) out.pressed_ticks->push_back({p.input - start, p.press});
+    }
     return {std::move(out), start};
 }
 

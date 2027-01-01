@@ -138,7 +138,7 @@ std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec
                                                                   const std::optional<DiskLevel>& level = std::nullopt);
 
 // `content` with the cuts and the level for the tick solver, positions as offsets from its start. Throws
-// std::invalid_argument naming the shape for what it does not support: wall contacts, a start given as ranges, rows
+// std::invalid_argument naming the shape for what it does not support: a start given as ranges, rows
 // linking two ticks, and an objective that is MOTION or before the last tick.
 TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
                          const std::optional<DiskLevel>& level = std::nullopt);
@@ -176,7 +176,8 @@ struct DiskDeficits {
     std::vector<double> values;
     std::optional<std::int64_t> tick;
 };
-DiskDeficits disk_deficits(const Model& model, const Controls& controls);
+DiskDeficits disk_deficits(const std::vector<double>& magnitude, const Controls& controls);
+inline DiskDeficits disk_deficits(const Model& model, const Controls& controls) { return disk_deficits(model.magnitude, controls); }
 
 std::vector<double> ipopt_seed(const std::vector<double>& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).

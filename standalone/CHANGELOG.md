@@ -7,6 +7,38 @@ and has the rules for them; the hashes are the commits to read for more.
 
 The backward search came with #32. Sections before that have the shared changes it still builds on, not ones replaced since.
 
+## 2027-01-01: wall hits on purpose and weaker key presses ([#38](https://github.com/arvind-murty/ParkourCalculatorMod/pull/38))
+
+Five of eight real courses get 1 or 2 ticks faster, for 24% more instructions over all eight. Without hits and presses they take
+28% fewer than before, with the same ticks.
+
+**Moves**
+- The player may run into a wall on purpose, which takes all speed on one axis at once. A hit is asked for only where moves fail
+  without one: every wall, on every tick, also both walls of an inner corner and low walls the game doesn't step over.
+  `--no-wall-hits` leaves them out. (a7aa5a417, c0924f179, 8cab22f95, 2b74e96a8)
+- Where moves are impossible because every key press pushes too far, one tick may be a strafe jump or S+A without sprint.
+  `--no-weaker-presses` leaves them out. (2e1790df0, 05e6b812e, 6c0400347)
+- A grind reaches a ceiling up to 1.1 blocks past the floor it leaves, not 0.7. Jumping into a tunnel a little higher than the
+  player behind a gap had no route. (257b48414)
+- The count of ticks to the goal knows steps and slab boosts over an edge that a lower block covers, as the list of moves does since
+  #36. Such a move could be left out. Both now ask one rule, and the search stops with an error if they ever disagree.
+  (c8fe7d4cb, 47d07adb2)
+
+**Search**
+- A route that is impossible at full strength teaches which few moves are to blame, and no other route with them is tried.
+  (dbc73a942, 1b32ada70, 4916074d4)
+- A search to a face on the way first solves to faces inside its own stretch. (41994e847)
+
+**Repair and replay**
+- A step up rises no farther than under any block over the way. The replay could step into a small gap where Minecraft 1.8.9 stops
+  the player. (cfbba694d)
+- A step up from a floor the player should have left no longer leaves the repair without an answer. (308cbfc6c)
+
+**Report and checks**
+- The report lists repairs that ended without an answer, the dearest first: why, which moves, and how much work followed from them.
+  (308cbfc6c, 8bb088697)
+- `pkc_backward_courses` checks courses with wall hits too; `plain --no-wall-hits` leaves them out. (a7aa5a417, 6c0400347)
+
 ## 2026-12-30: steps past a lower block ([#36](https://github.com/arvind-murty/ParkourCalculatorMod/pull/36))
 
 **Moves**

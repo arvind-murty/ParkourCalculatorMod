@@ -34,7 +34,7 @@ spec.
 
 `disk_solve` answers the interaction gate's program screens and every relaxed request on the [tick solver](#tick-solver).
 `Solved` gives a relaxed point; `PrimalInfeasible` excludes the full request (the disk contains the circle), and so does
-`Undecided`. It does not support wall contacts, a start given as ranges, rows linking two ticks, or an objective that is
+`Undecided`. It does not support a start given as ranges, rows linking two ticks, or an objective that is
 `MOTION` or before the last tick, and throws `std::invalid_argument` naming the shape. Nothing is cached: a candidate's node
 solve solves again what its screen solved.
 
@@ -104,6 +104,11 @@ forward pass over the ticks replace the general matrix factorization.
 The [post-alarm pipeline](#post-alarm-pipeline) adds three things to a problem: a pull on each push (`pull`, counted with the
 goal), a least push along a direction on some ticks (`cuts`, at most one per tick), and a least goal value (`level`).
 
+A planned wall hit is a **stop** (`stops`, at most one per tick and axis): the tick ends on the wall's plane and carries no
+speed on along that axis. It starts in front of the wall, and without the wall it would have gone at least `kSolverMargin` past
+it (`past`), and at most `most` if that is set, as Clarabel's reach rows have it. Behind a stop its axis starts over from a known place at rest, so both passes only
+forget what they hold for that axis there. What the ticks before it still have to do is reach the wall.
+
 - **With a goal or a pull** (node and repair solves, the pipeline's push steps): Clarabel's method, a homogeneous
   self-dual one.
 - **Without** (screens, the pipeline's starting points and sector check): it asks for the most room `r` that every limit
@@ -116,7 +121,8 @@ The answers:
 - **Feasible:** a point that breaks no limit or disk by more than 1e-9. With a goal it stops once weak duality proves the value
   within `gap_wanted` (1e-6) of the best; if rounding stalls it first, it returns the point with the smallest proven gap (`gap`).
 - **Infeasible:** only with a proof. The answer lists the limits and weights whose sum no pushes inside the disks can meet,
-  so a caller can recompute it.
+  so a caller can recompute it. Any weights that do are a proof, so one problem's may do for another: `proves_impossible` asks that
+  in one pass over the ticks. Its yes is sure, its no says nothing.
 - **Undecided:** neither. With a goal, after 60 rounds and a second solve with every linear solve refined; without one, once
   rounding ends the progress. It happens only to problems that become impossible when every limit and disk tightens by 1e-7
   blocks (and, with a goal, to some that fix a position exactly).
@@ -212,6 +218,10 @@ problem fingerprint; a cache hit reports 0 calls and 0 solves.
 `prove_full_strength` (`numerics/full_strength_proof.hpp`) says whether a problem can be met with every tick's push at full
 strength, whatever its objective, with the [tick solver](#tick-solver) alone. The [backward search](../design/BACKWARD_SEARCH.md#the-search)
 asks it about a whole route before the [full-strength solve](#frame-end-re-solves), which it still runs when the proof is undecided.
+It also asks about some of a route's moves, as bare ticks: each with its full push, or 0 where any push will do, as for the ticks in
+front that stand for every way to arrive. There a possible answer ends with step 3's first line, all ticks within 1e-5 of full, and an
+impossible one names the ticks that were over 0.1% short after step 2 of the whole problem, for the search's
+[weaker presses](../design/BACKWARD_SEARCH.md#weaker-presses).
 
 1. Solve the problem without its objective. Infeasible: nothing in this part of the directions, on to the next part.
    Undecided: the whole answer is `undecided`.

@@ -246,6 +246,36 @@ TEST(SharedContactTests, HiddenCoverEdgesCollideAndOuterEdgesTouch) {
                                      json(R"([{"state": 1, "axis": 1, "direction": -1, "plane": 1, "face": "s0+s1"}])"))));
 }
 
+// Two closed trapdoors X+ of the player, a block over the first with its underside 2 above the floor and a top trapdoor over the second
+// with its own at 1.8125, which lies inside the low one's box in player space. Under that one the game lifts the player by .0125 only,
+// from in front of the first too when the tick goes on under it, and not into the gap below the block. Where the ticks end is what
+// Entity.moveEntity of Minecraft 1.8.9 gives.
+TEST(SharedContactTests, AStepRisesNoFartherThanUnderABlockAnywhereOverTheWay) {
+    const std::vector<Box> low{{-1, 0, -1, 3, 1, 3}, {1, 1, 0, 2, 1.1875, 1}, {1, 1, 1, 2, 1.1875, 2}, {1, 3, 0, 2, 4, 1}}, top{{1, 2.8125, 1, 2, 3, 2}};
+    const auto moved = [&](bool ceiling, double x, double z) {
+        std::vector<Box> solids = low;
+        if (ceiling) solids.push_back(top.front());
+        std::vector<std::string> ids;
+        for (std::size_t s = 0; s < solids.size(); ++s) ids.push_back("s" + std::to_string(s));
+        const SceneGeometry geometry(solids, ids);
+        CollisionScene boxes;
+        boxes.profile = "minecraft-1.8.9", boxes.solids = solids, boxes.bounds = {-5, -5, -5, 5, 10, 5}, boxes.step_height = f32(.6);
+        const StaticScene scene(geometry, boxes);
+        return scene.move({.65, 1, .65}, {x, -.0784, z}, true, false, scene.every_face());
+    };
+    struct Tick {
+        bool ceiling;
+        double by_x, by_z, x, y, z;
+    };
+    for (const Tick& t : {Tick{false, .15, .1, .8, 1.1875, .75}, Tick{true, .15, .02, .8, 1.1875, .67}, Tick{true, .15, .1, .7, 1, .75}, Tick{true, .3, .2, .7, 1, .85}}) {
+        const Motion end = moved(t.ceiling, t.by_x, t.by_z);
+        EXPECT_NEAR(t.x, end.position[0], 1e-6) << t.by_x << " " << t.by_z;
+        EXPECT_NEAR(t.y, end.position[1], 1e-6) << t.by_x << " " << t.by_z;
+        EXPECT_NEAR(t.z, end.position[2], 1e-6) << t.by_x << " " << t.by_z;
+        EXPECT_EQ(t.y > 1, end.stepped) << t.by_x << " " << t.by_z;
+    }
+}
+
 // The start must be outside every obstacle: standing on a top or with the head at an underside is outside, a point
 // 0.01 into a block's expanded box is inside.
 TEST(SharedContactTests, AStartOnAFaceIsOutsideAndOneInsideIsRejected) {

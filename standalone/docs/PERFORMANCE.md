@@ -43,30 +43,30 @@ with it. `Solver` is the commit it was built from, with a `+` when its sources h
 
 | Case | Anchors | Ticks | Solves | Billion instructions | Solver |
 | --- | --- | --- | --- | --- | --- |
-| `linkcraft2/209-to-280.json` | none | 71 | 256 | 1.666 | 0e449e18e |
-| `linkcraft2/209-to-280.json` | its own | 71 | 268 | 2.337 | 0e449e18e |
-| `linkcraft2/449-to-534.json` | none | 82 | 6,971 | 12.118 | 0e449e18e |
-| `linkcraft2/449-to-534.json` | its own | 82 | 6,972 | 12.649 | 0e449e18e |
-| `linkcraft2/706-to-792.json` | none | 86 | 4,306 | 4.918 | 0e449e18e |
-| `linkcraft2/706-to-792.json` | its own | 86 | 1,439 | 2.531 | 0e449e18e |
-| `linkcraft2/joined/449+706+449.json` | none | 218 | 337,470 | 537.594 | 0e449e18e |
-| `linkcraft2/joined/449+706+449.json` | its own | 218 | 370,337 | 747.389 | 0e449e18e |
-| `linkcraft2/joined/449+706.json` | none | 154 | 88,529 | 111.465 | 0e449e18e |
-| `linkcraft2/joined/449+706.json` | its own | 154 | 67,165 | 113.009 | 0e449e18e |
-| `linkcraft2/joined/706+449+209.json` | none | 238 | 237,860 | 464.487 | 0e449e18e |
-| `linkcraft2/joined/706+449+209.json` | its own | 238 | 140,146 | 414.834 | 0e449e18e |
-| `linkcraft2/joined/706+449.json` | none | 159 | 63,741 | 85.439 | 0e449e18e |
-| `linkcraft2/joined/706+449.json` | its own | 159 | 57,665 | 99.118 | 0e449e18e |
-| `linkcraft2/joined/b22+706+449.json` | none | 245 | 604,928 | 1274.766 | 0e449e18e |
-| `linkcraft2/joined/b22+706+449.json` | its own | 245 | 551,106 | 1800.992 | 0e449e18e |
-| `linkcraft2/joined/ladder+706.json` | none | 214 | 168,718 | 434.321 | 0e449e18e |
-| `linkcraft2/joined/ladder+706.json` | its own | 214 | 98,161 | 495.732 | 0e449e18e |
-| `linkcraft2/map-to-b22.json` | none | 97 | 92,541 | 591.499 | 0e449e18e |
-| `linkcraft2/to-first-ladder.json` | none | 128 | 44,278 | 89.673 | 0e449e18e |
-| `real11/extended-anchors.json` | none | 97 | 14,166 | 22.895 | 0e449e18e |
-| `real11/extended-anchors.json` | its own | 97 | 14,111 | 38.754 | 0e449e18e |
-| `real11/physical-anchors.json` | none | 63 | 38 | 0.210 | 0e449e18e |
-| `real11/physical-anchors.json` | its own | 63 | 38 | 0.212 | 0e449e18e |
+| `linkcraft2/209-to-280.json` | none | 71 | 256 | 1.706 | 41994e847 |
+| `linkcraft2/209-to-280.json` | its own | 71 | 268 | 2.424 | 41994e847 |
+| `linkcraft2/449-to-534.json` | none | 82 | 6,971 | 12.372 | 41994e847 |
+| `linkcraft2/449-to-534.json` | its own | 82 | 6,972 | 12.938 | 41994e847 |
+| `linkcraft2/706-to-792.json` | none | 86 | 4,306 | 4.984 | 41994e847 |
+| `linkcraft2/706-to-792.json` | its own | 86 | 1,439 | 2.575 | 41994e847 |
+| `linkcraft2/joined/449+706+449.json` | none | 218 | 215,078 | 344.028 | 41994e847 |
+| `linkcraft2/joined/449+706+449.json` | its own | 218 | 234,899 | 485.542 | 41994e847 |
+| `linkcraft2/joined/449+706.json` | none | 154 | 85,424 | 109.327 | 41994e847 |
+| `linkcraft2/joined/449+706.json` | its own | 154 | 71,320 | 120.645 | 41994e847 |
+| `linkcraft2/joined/706+449+209.json` | none | 238 | 169,475 | 351.519 | 41994e847 |
+| `linkcraft2/joined/706+449+209.json` | its own | 238 | 140,998 | 424.085 | 41994e847 |
+| `linkcraft2/joined/706+449.json` | none | 159 | 52,531 | 72.822 | 41994e847 |
+| `linkcraft2/joined/706+449.json` | its own | 159 | 50,663 | 89.320 | 41994e847 |
+| `linkcraft2/joined/b22+706+449.json` | none | 245 | 312,792 | 726.418 | 41994e847 |
+| `linkcraft2/joined/b22+706+449.json` | its own | 245 | 305,815 | 1300.283 | 41994e847 |
+| `linkcraft2/joined/ladder+706.json` | none | 214 | 116,328 | 226.688 | 41994e847 |
+| `linkcraft2/joined/ladder+706.json` | its own | 214 | 83,139 | 484.552 | 41994e847 |
+| `linkcraft2/map-to-b22.json` | none | 97 | 92,550 | 598.697 | 41994e847 |
+| `linkcraft2/to-first-ladder.json` | none | 128 | 35,840 | 75.635 | 41994e847 |
+| `real11/extended-anchors.json` | none | 97 | 13,638 | 22.618 | 41994e847 |
+| `real11/extended-anchors.json` | its own | 97 | 14,122 | 40.021 | 41994e847 |
+| `real11/physical-anchors.json` | none | 63 | 38 | 0.212 | 41994e847 |
+| `real11/physical-anchors.json` | its own | 63 | 38 | 0.214 | 41994e847 |
 
 ## Current measurements
 

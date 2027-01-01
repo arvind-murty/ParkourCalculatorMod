@@ -20,6 +20,53 @@ using test::face_place;
 using test::moves_between;
 using test::stairs;
 
+TEST(BackwardListTests, SoIsARowWithWeakerKeys) {
+    // Each press on each tick on the ground of each move, and S+A on the first tick of the move behind it as well: the solver's own
+    // pushes, in both moves.
+    const Scene scene = stairs();
+    const PlaceMap map(scene, "start", "goal", [] {});
+    MoveLister lister(scene, {"start", "goal"}, map, [] {});
+    const PlaceMoves& all = lister.all();
+    for (std::size_t place = 0; place < all.places.size(); ++place) lister.list(static_cast<int>(place));
+    const ListSolver solver(scene, all);
+    int jumps = 0, runs = 0, weaker_air = 0;
+    const std::size_t moves = all.moves.size();
+    for (std::size_t first = 0; first < moves; ++first)
+        for (std::int64_t t = 0; t < all.moves[first].ticks; ++t) {
+            const std::vector<bool> grounded = all.moves[first].choice->profile.grounded, jump = all.moves[first].choice->profile.jump;
+            const auto at_tick = static_cast<std::size_t>(t);
+            if (!grounded[at_tick]) continue;
+            for (const WeakerPress press : {WeakerPress::strafe_jump, WeakerPress::no_sprint}) {
+                if (press == WeakerPress::strafe_jump && !jump[at_tick]) continue;
+                std::vector<int> row{lister.with_press(static_cast<int>(first), {t, press})};
+                EXPECT_EQ(row.front(), lister.with_press(static_cast<int>(first), {t, press}));  // made once
+                const std::vector<int>& next = all.out_of[static_cast<std::size_t>(all.move(row.front()).to)];
+                if (!next.empty()) row.push_back(lister.with_press(next[first % next.size()], {0, WeakerPress::no_sprint}));
+                const Arrival& arrival = all.place(all.move(row.front()).from).arrivals.front();
+                Path at;
+                at.stood = {(arrival.stood[0] + arrival.stood[2]) / 2, (arrival.stood[1] + arrival.stood[3]) / 2};
+                at.positions = {at.stood};
+                const std::optional<ListProgram> program = solver.program(row, arrival, at);
+                ASSERT_TRUE(program) << in_words(all, row);
+                const std::vector<double>& theirs = program->problem.magnitude;
+                const ListProblem ours = list_problem(all, row, arrival, .4), plain = list_problem(all, {static_cast<int>(first)}, arrival, .4);
+                const auto lead = static_cast<std::size_t>(arrival.lead()), skip = 2 - lead;
+                ASSERT_EQ(theirs.size() + skip, ours.ticks.radius.size());
+                for (std::size_t s = lead; s < theirs.size(); ++s)
+                    EXPECT_NEAR(theirs[s] + kDiskAllowance, ours.ticks.radius[s + skip], 1e-15) << in_words(all, row) << ", tick " << s - lead;
+                EXPECT_LT(ours.ticks.radius[2 + at_tick], plain.ticks.radius[2 + at_tick] - .02);
+                (jump[at_tick] ? jumps : runs)++;
+                if (press == WeakerPress::no_sprint && t + 1 < all.moves[first].ticks && !grounded[at_tick + 1]) {
+                    EXPECT_LT(ours.ticks.radius[3 + at_tick], plain.ticks.radius[3 + at_tick] - .005);
+                    ++weaker_air;
+                }
+            }
+        }
+    EXPECT_GT(jumps, 10);
+    EXPECT_GT(runs, 0);
+    EXPECT_GT(weaker_air, 10);
+}
+
 TEST(BackwardListTests, ARowOfMovesIsTheSolversOwnProblem) {
     // A list is glued from moves made once per place: its pushes, frictions and limits are those of the solver's problem for
     // the same moves as one program.

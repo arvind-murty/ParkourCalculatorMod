@@ -146,10 +146,12 @@ public final class GenerateCoefficientTables {
 
     private Map<List<Object>, List<Object>> sharedRows() throws Exception {
         Map<List<Object>, List<Object>> rows = new LinkedHashMap<>();
-        for (boolean[] state : product(7)) {
+        for (String press : new String[]{null, "strafe_jump", "no_sprint"}) for (boolean[] state : product(7)) {
             boolean force45 = state[0], ground = state[1], jump = state[2], sneak = state[3],
                     previousSprint = state[4], previousWall = state[5], fires = state[6];
             if (fires && !(ground && jump)) continue;
+            // Weaker keys are only pressed on the ground without sneaking, W+A with the jump only as it fires.
+            if (press != null && (sneak || !ground || !fires && (jump || press.equals("strafe_jump")))) continue;
             boolean blocked = ground && jump && !fires;
             JsonObject inputs = new JsonObject();
             inputs.addProperty("sprint", true);
@@ -174,6 +176,14 @@ public final class GenerateCoefficientTables {
             request.add("contacts", contacts);
             request.add("sneak", blocked ? booleans(!previousSprint, sneak) : booleans(sneak));
             request.add("vertical", vertical);
+            if (press != null) {
+                JsonObject pressed = new JsonObject();
+                pressed.addProperty("input", 0);
+                pressed.addProperty("press", press);
+                JsonArray ticks = new JsonArray();
+                ticks.add(pressed);
+                request.add("pressedTicks", ticks);
+            }
             JsonObject result = compile(request);
             JsonObject movement = result.getAsJsonObject("movement");
             JsonObject verticalResult = result.getAsJsonObject("vertical");
@@ -182,8 +192,8 @@ public final class GenerateCoefficientTables {
                     || bool(last(movement, "horizontalCollision", last)) != previousWall
                     || (last(verticalResult, "jumpVelocity", last) != null) != fires)
                 throw new IllegalStateException("Probe did not reach its intended input state");
-            List<Object> key = Arrays.<Object>asList(ground, force45 && !(ground && jump), sneak,
-                    bool(last(movement, "sprinting", last)), previousSprint, fires);
+            List<Object> key = Arrays.<Object>asList(ground, press != null || force45 && !(ground && jump), sneak,
+                    bool(last(movement, "sprinting", last)), previousSprint, fires, "no_sprint".equals(press));
             List<Object> row = Arrays.asList(last(result, "magnitude", last), last(result, "friction", last),
                     last(result, "base", last), last(movement, "moveForward", last),
                     last(movement, "moveStrafe", last), last(verticalResult, "jumpVelocity", last));
@@ -256,7 +266,7 @@ public final class GenerateCoefficientTables {
         for (Map.Entry<String, Object> label : sharedLabels.entrySet())
             lines.add("constexpr const char* kShared" + title(label.getKey()) + "Label = "
                     + jsonString((String) label.getValue()) + ";");
-        lines.add("// (grounded, authoredDiagonal, sneak, sprinting, previousSprint, jumpFires):");
+        lines.add("// (grounded, authoredDiagonal, sneak, sprinting, previousSprint, jumpFires, back):");
         lines.add("//     (magnitude, friction, base, moveForward, moveStrafe, jumpVelocity)");
         lines.add("const SharedRow kSharedRows[] = {");
         for (List<Object> key : sorted(shared)) {

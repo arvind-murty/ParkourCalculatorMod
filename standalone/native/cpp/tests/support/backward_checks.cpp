@@ -26,7 +26,11 @@ constexpr int kChecks = 400000;  // a search without anything left to solve may 
 
 BackwardResult run(const Scene& scene, const std::vector<std::string>& faces, const BackwardOptions& options, double strength, int solves) {
     BackwardServices services;
-    services.full_strength = weakened(strength);
+    services.full_strength = weakened(strength), services.pushes = weakened_pushes(strength);
+    if (options.weaker_presses) {
+        services.full_strength = [](const Problem& p) { return prove_full_strength(p, [] {}); };
+        services.pushes = [](const TickProblem& ticks, const std::vector<double>& full) { return prove_full_strength(ticks, full, [] {}); };
+    }
     services.check = [left = std::make_shared<int>(kChecks)] {
         if (!(*left)--) throw Timeout(Termination::deadline, "out of checks");
     };
@@ -39,14 +43,6 @@ BackwardResult run(const Scene& scene, const std::vector<std::string>& faces, co
 bool finished(const BackwardResult& result) { return result.ending.termination != Termination::deadline; }
 
 std::string ticks_of(const BackwardResult& result) { return result.route ? std::to_string(result.route->ticks) + " ticks" : "no route"; }
-
-bool replays(const Scene& scene, const BackwardRoute& route) {
-    RouteBest best;
-    best.candidate = route.candidate;
-    best.plan = route.plan;
-    best.route = route.route;
-    return replay_witness(scene, best).passed;
-}
 
 // The first tick the route stands on `face` with those anchors behind that its tick speaks of
 // (docs/design/BACKWARD_SEARCH.md#faces-on-the-way).
@@ -141,6 +137,14 @@ Value without_anchors(const Value& fixture) {
     return object(task);
 }
 
+bool replays(const Scene& scene, const BackwardRoute& route) {
+    RouteBest best;
+    best.candidate = route.candidate;
+    best.plan = route.plan;
+    best.route = route.route;
+    return replay_witness(scene, best).passed;
+}
+
 std::function<FullStrengthProof(const Problem&)> weakened(double strength) {
     return [strength](const Problem& problem) {
         RelaxedServices services;
@@ -150,14 +154,27 @@ std::function<FullStrengthProof(const Problem&)> weakened(double strength) {
         Problem weaker = problem;
         for (double& push : weaker.magnitude) push *= strength;
         NumericalResult result = relaxed_dispatch(weaker, INFINITY, false, DispatchMode::solve, {}, services);
-        if (!result.feasible || !result.candidate) return FullStrengthProof{};
-        return FullStrengthProof{FullStrengthVerdict::possible, std::move(result.candidate)};
+        if (result.feasible && result.candidate) return FullStrengthProof{FullStrengthVerdict::possible, std::move(result.candidate)};
+        const std::optional<DiskSpec> relaxed = disk_spec(weaker, {}, nullptr, true);
+        const bool impossible = relaxed && solve_ticks(tick_problem(*relaxed)).verdict == TickVerdict::infeasible;
+        return FullStrengthProof{impossible ? FullStrengthVerdict::impossible : FullStrengthVerdict::undecided, std::nullopt};
+    };
+}
+
+PushProof weakened_pushes(double strength) {
+    return [strength](const TickProblem& ticks, const std::vector<double>& full) {
+        TickProblem weaker = ticks;
+        for (std::size_t t = 0; t < full.size(); ++t)
+            if (full[t] > 0.) weaker.radius[t] = full[t] * strength + kDiskAllowance;
+        TickAnswer answer = solve_ticks(weaker);
+        if (answer.verdict == TickVerdict::undecided) return FullStrengthPushes{};
+        return FullStrengthPushes{answer.verdict == TickVerdict::feasible ? FullStrengthVerdict::possible : FullStrengthVerdict::impossible, std::move(answer.pushes)};
     };
 }
 
 BackwardOptions plain_search() {
     BackwardOptions out;
-    out.solve_to_faces = out.remember_reasons = out.learn_failing = false;
+    out.solve_to_faces = out.remember_reasons = out.learn_failing = out.learn_full_strength = false;
     return out;
 }
 
@@ -167,16 +184,22 @@ BackwardOptions eager_search() {
     return out;
 }
 
-Compared compare_with_plain(const RandomCourse& course, double strength, int solves) {
+Compared compare_with_plain(const RandomCourse& course, double strength, int solves, bool wall_hits, bool weaker_presses) {
     const Scene scene = course.scene();
     const std::vector<std::string> faces = course.faces(scene);
-    const BackwardResult plain = run(scene, faces, plain_search(), strength, solves);
-    const BackwardResult eager = run(scene, faces, eager_search(), strength, solves);
+    BackwardOptions without = plain_search(), with = eager_search();
+    without.wall_hits = with.wall_hits = wall_hits, without.weaker_presses = with.weaker_presses = weaker_presses;
+    without.press_short_ticks = false;
+    const BackwardResult plain = run(scene, faces, without, strength, solves);
+    const BackwardResult eager = run(scene, faces, with, strength, solves);
     Compared out;
     out.finished = finished(plain) && finished(eager);
     if (!out.finished) return out;
     if (plain.route) out.ticks = plain.route->ticks;
-    out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(eager.open.size());
+    if (plain.route)
+        for (const int id : plain.route->moves) out.hits += plain.moves.move(id).hits.size(), out.presses += plain.moves.move(id).presses.size();
+    out.faces = static_cast<std::int64_t>(eager.faces.size()), out.open = static_cast<std::int64_t>(plain.open.size()) + plain.counts.routes_impossible;
+    out.learned = eager.counts.runs_at_full_strength;
     if (ticks_of(plain) != ticks_of(eager)) out.wrong.push_back(ticks_of(eager) + ", the plain search " + ticks_of(plain));
     for (const BackwardResult* result : {&plain, &eager})
         if (result->route && !replays(scene, *result->route)) out.wrong.push_back("the replay fails: " + in_words(result->moves, result->route->moves));
@@ -190,7 +213,7 @@ Compared compare_with_plain(const RandomCourse& course, double strength, int sol
         there.goal_face = face.face;
         std::vector<std::string> before(faces.begin(), faces.begin() + face.behind + 1);
         before.push_back(face.face);
-        const BackwardResult alone = run(there, before, plain_search(), strength, solves);
+        const BackwardResult alone = run(there, before, without, strength, solves);
         // It may be later: with the face as its goal it leaves out who was there before.
         if (alone.route && alone.route->ticks < face.tick) out.wrong.push_back(known + "a search of its own gets there in " + ticks_of(alone));
     }

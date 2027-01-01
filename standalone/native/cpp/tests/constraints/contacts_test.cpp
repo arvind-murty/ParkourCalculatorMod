@@ -1182,6 +1182,14 @@ TEST(FaceTableTests, AnUndersideIsTestedAtTheJumpsHitOnIt) {
     EXPECT_TRUE(table.reach.count("wide under"));
 }
 
+TEST(FaceTableTests, AnUndersideMetOnTheJumpTickIsTestedAtAGrindsAirtime) {
+    // Undersides .2 above start's top 2. A grind is under one behind the jump tick (airtime 2, radius 1.1): `lid` 1 away is in the
+    // ceiling set, `wide` 1.2 away is not.
+    const Scene scene = box_scene(json("[[0, 1, 0, 1, 2, 1], [2.6, 4, 0, 3.6, 5, 1], [-2.8, 4, 0, -1.8, 5, 1]]"),
+                                  {{"start", integer_value(2)}, {"lid", integer_value(5)}, {"wide", integer_value(5)}});
+    EXPECT_EQ((std::set<std::string>{"lid under"}), scene_geometry(scene).reachable(std::string("start")).ceiling);
+}
+
 TEST(FaceTableTests, APretendFacesTableIsBuiltFromItsFeetAndAStandingOnesIsTheTopsOwn) {
     // `start` (top 1) and `far` (top 0, the lowest), far placed just inside a jump's reach from feet 2 over start (a
     // pretend face) at its landing airtime from there, which is later than from start's own top.

@@ -179,6 +179,8 @@ void describe(R& c, V& v, HorizontalContact*) {
     v.req("axis", c.axis);
     v.req("plane", c.plane);
     v.req("direction", c.direction);
+    v.opt("past", c.past);
+    v.opt("most", c.most);
 }
 
 template <class R, class V>
@@ -252,6 +254,7 @@ void describe(R& p, V& v, Plan*) {
     v.req("sceneContacts", p.scene_contacts);
     v.opt("ladderTicks", p.ladder_ticks);
     v.opt("sneak", p.sneak);
+    v.opt("pressedTicks", p.pressed_ticks);
     v.opt("verticalContacts", p.vertical_contacts);
     v.opt("vertical", p.vertical);
 }

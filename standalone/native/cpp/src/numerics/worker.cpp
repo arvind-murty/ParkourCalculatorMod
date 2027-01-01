@@ -67,7 +67,7 @@ CasadiInputs::CasadiInputs(const Problem& request)
       velocity(doubles_of(request.velocity)), magnitude(doubles_of(request.magnitude)),
       friction(doubles_of(request.friction)), base(doubles_of(request.base)), threshold(request.threshold),
       ladder(request.ladder_ticks.value_or(std::vector<bool>(n + 1, false))) {
-    for (const auto& c : request.contacts) contacts[{c.state, c.axis}] = Contact{c.plane, c.direction};
+    for (const auto& c : request.contacts) contacts[{c.state, c.axis}] = Contact{c.plane, c.direction, c.past.value_or(kSolverMargin), c.most.value_or(kInf)};
     for (bool active : ladder) has_ladders |= active;
 }
 
@@ -242,7 +242,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<double>&
                 const SX direction(contact->direction);
                 row(pn(a) - plane, 0, 0);
                 row(vn(a), 0, 0);
-                row(direction * (proposed(a) - plane), kSolverMargin, kInf);
+                row(direction * (proposed(a) - plane), contact->past, contact->most);
                 row(direction * (p[t](a) - plane), -kInf, 0);
             } else {
                 row(pn(a) - proposed(a), 0, 0);

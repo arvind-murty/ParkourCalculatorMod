@@ -4,11 +4,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
 #include "pkc/coefficients.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/numerics/full_strength_proof.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/numerics/tick_solver.hpp"
 #include "pkc/program.hpp"
@@ -33,6 +35,7 @@ Begin players_begin(const PlaceMoves& all);
 // A list's problem behind two made-up ticks: the first ends anywhere the arrival's tick may start, the second is that tick
 // and gives the list its speed. Positions are counted from `origin`. A move that may stand in several rectangles has the
 // box around them: too generous, so "impossible" is still sure.
+inline constexpr std::size_t kMadeUp = 2;  // those ticks
 struct ListProblem {
     TickProblem ticks;
     std::array<double, 2> origin{};
@@ -53,10 +56,30 @@ struct Path {
     std::array<double, 2> carried() const { return {stepped[0] * keeps, stepped[1] * keeps}; }
 };
 
-// Where a solved list ends and how fast.
+// Whether ticks can be done with every push at full strength (prove_full_strength): their problem, and each tick's full push, 0
+// where any will do.
+using PushProof = std::function<FullStrengthPushes(const TickProblem& ticks, const std::vector<double>& full)>;
+// The list at full strength, whatever it hits. The tick in front of it may be any the arrival allows.
+struct FullPath {
+    FullStrengthVerdict verdict;
+    std::optional<Path> path;  // when possible
+    std::vector<std::int64_t> short_ticks = {};  // FullStrengthPushes::short_ticks, by the list's ticks
+};
+FullPath list_at_full_strength(const ListProblem& problem, const Arrival& arrival, const PushProof& proof);
+
+// Where a solved list ends and how fast. `unsprinted`: whether its last tick and the one behind it have no sprint, by S+A or a planned
+// wall hit in the tick before, which leaves the next pushes weaker.
 struct ListEnd {
     std::array<double, 2> at{}, speed{};
+    std::array<bool, 2> unsprinted{};
 };
+
+// On the state a planned hit ends in the player is on the wall, so no row holds that keeps them in front of it. One that keeps them
+// behind it does, as over the top of the step it is the side of. Takes the rows out of a route and its plan that have these moves
+// from state `first` on; list_problem leaves out the limits alike.
+void stand_on_the_walls(Route& route, Plan& plan, const PlaceMoves& all, const std::vector<int>& moves, std::int64_t first);
+// Whether a bound on the hit's axis there only says "in front of the wall". `upper`: the most, else the least.
+bool in_front_of(const PlaceMove::Hit& hit, double bound, bool upper);
 
 // The solver's own program for a list, with its arrival's tick in front, prepared for the scene check and the repair.
 struct ListProgram {
@@ -83,6 +106,14 @@ public:
     std::optional<ListEnd> end_of(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths = nullptr);
     // The end after one more move. Only a yes is sure: the list may have other ways to end.
     std::optional<ListEnd> one_more(const ListEnd& from, const PlaceMove& move);
+
+    // For hits on walls the game may step over (PlaceMove::Hit::may_step): a path on which it doesn't, from `path`, which `solve` gave for
+    // the same. `none`: proven that there is none; without either nobody knows. A list without such hits keeps its path.
+    struct Unstepped {
+        std::optional<Path> path;
+        bool none = false;
+    };
+    Unstepped unstepped(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more, const Path& path);
 
     // None when the moves don't compose.
     std::optional<ListProgram> program(const std::vector<int>& moves, const Arrival& arrival, const Path& path) const;

@@ -10,64 +10,16 @@
 #include <queue>
 #include <tuple>
 
+#include "arrival_groups.hpp"
+#include "pkc/search/backward/wall_hits.hpp"
+
 namespace pkc::backward {
 namespace {
 
-constexpr double kPi = 3.14159265358979;
-// The fastest arrivals are looked for in this many directions, and lowered in at most this many rounds or until none falls
-// by more than the last.
-constexpr int kDirections = 16, kRounds = 12;
+// The fastest arrivals are lowered in at most this many rounds or until none falls by more than the last.
+constexpr int kRounds = 12;
 constexpr double kSpeedSettled = 1e-3;
 constexpr std::size_t kLongestEnding = 8;  // of a row, looked for as an impossible run
-
-// The ways to arrive on a place in groups, each split in two halves down to the single ways. A solve only knows an arrival by
-// where its tick starts, where it ends and what it keeps. So no way of a group leads to more than the boxes around all their
-// starts and ends do.
-struct Groups {
-    struct Group {
-        Arrival around;  // for a single way the arrival's own boxes
-        std::optional<std::array<int, 2>> halves;
-    };
-    std::vector<Group> groups;
-    std::vector<int> whole;  // those that are no half of another
-
-    explicit Groups(const std::vector<Arrival>& arrivals) {
-        std::map<double, std::vector<Arrival>> alike;  // by what the tick keeps
-        for (const Arrival& a : arrivals) {
-            Arrival boxes;
-            boxes.stood = a.stood, boxes.begin = a.begin, boxes.keeps = a.keeps;
-            if (one_place(a))
-                whole.push_back(add({boxes, {}}));  // its solve isn't the one of a box
-            else
-                alike[a.keeps].push_back(boxes);
-        }
-        for (auto& [keeps, ways] : alike) whole.push_back(group(ways.begin(), ways.end()));
-    }
-
-private:
-    using Ways = std::vector<Arrival>::iterator;
-
-    int add(Group g) {
-        groups.push_back(std::move(g));
-        return static_cast<int>(groups.size()) - 1;
-    }
-
-    int group(Ways first, Ways last) {
-        Group out{*first, {}};
-        if (last - first == 1) return add(out);
-        const auto widen = [](Rect& box, const Rect& by) {
-            for (std::size_t a = 0; a < 2; ++a) box[a] = std::min(box[a], by[a]), box[a + 2] = std::max(box[a + 2], by[a + 2]);
-        };
-        for (Ways w = first; w != last; ++w) widen(out.around.stood, w->stood), widen(out.around.begin, w->begin);
-        const Rect& box = out.around.begin;
-        const std::size_t axis = box[2] - box[0] >= box[3] - box[1] ? 0 : 1;  // halved along its longer side
-        std::stable_sort(first, last, [&](const Arrival& a, const Arrival& b) { return a.begin[axis] + a.begin[axis + 2] < b.begin[axis] + b.begin[axis + 2]; });
-        const Ways middle = first + (last - first) / 2;
-        const int left = group(first, middle), right = group(middle, last);
-        out.halves = {left, right};
-        return add(out);
-    }
-};
 
 // The most speed the last tick of a move leaves in one direction, from any of a group of ways to arrive.
 struct Try {
@@ -84,7 +36,7 @@ std::vector<std::vector<Try>> tries_onto(const PlaceMoves& all, const std::set<i
     std::vector<std::vector<Try>> out(all.places.size());
     for (std::size_t i = 0; i < all.moves.size(); ++i) {
         const int id = static_cast<int>(i);
-        if (without.count(id)) continue;
+        if (without.count(id) || all.moves[i].plain >= 0) continue;  // what a planned hit gives comes later (WallHits::raise)
         std::optional<Groups>& of = groups[static_cast<std::size_t>(all.moves[i].from)];
         if (!of) of.emplace(all.place(all.moves[i].from).arrivals);
         for (const int group : of->whole) {
@@ -100,19 +52,9 @@ std::vector<std::vector<Try>> tries_onto(const PlaceMoves& all, const std::set<i
 
 // The most speed the try's move leaves in its direction, started with at most `speed`; -1: impossible; none: undecided.
 std::optional<double> most_left(const PlaceMoves& all, const Arrival& arrival, const Try& t, double speed) {
-    ListProblem problem = list_problem(all, {t.move}, arrival, speed);
-    TickProblem& p = problem.ticks;
-    p.pull.assign(p.radius.size(), {0., 0.});
-    double carry = 1.;
-    for (std::size_t k = p.radius.size(); k-- > 0;) {
-        carry *= p.friction[k];
-        p.pull[k] = {std::cos(t.angle) * carry, std::sin(t.angle) * carry};
-    }
-    const TickAnswer answer = solve_list(problem, arrival);
-    if (answer.verdict == TickVerdict::undecided) return std::nullopt;
-    double most = answer.verdict == TickVerdict::feasible ? 0. : -1.;
-    for (std::size_t k = 0; k < answer.pushes.size(); ++k) most += p.pull[k][0] * answer.pushes[k][0] + p.pull[k][1] * answer.pushes[k][1];
-    return most;
+    const MostSpeed most = most_speed(all, t.move, arrival, speed, t.angle);
+    if (most.verdict == TickVerdict::undecided) return std::nullopt;
+    return most.verdict == TickVerdict::feasible ? most.speed : -1.;
 }
 
 // Solves a try from the start speed `speed`, unless it was before. Undecided it promises what it did before.
@@ -125,8 +67,30 @@ void solve_try(const PlaceMoves& all, const Arrival& arrival, Try& t, double spe
 
 }  // namespace
 
+MostSpeed most_speed(const PlaceMoves& all, int move, const Arrival& arrival, double speed, double angle) {
+    ListProblem problem = list_problem(all, {move}, arrival, speed);
+    TickProblem& p = problem.ticks;
+    p.pull.assign(p.radius.size(), {0., 0.});
+    std::array<double, 2> carry{1., 1.};
+    for (std::size_t k = p.radius.size(); k-- > 0;) {
+        for (const TickProblem::Stop& s : p.stops)  // nothing before a wall hit carries past it on its axis
+            if (s.tick == static_cast<std::int64_t>(k)) carry[static_cast<std::size_t>(s.axis)] = 0.;
+        for (double& c : carry) c *= p.friction[k];
+        p.pull[k] = {std::cos(angle) * carry[0], std::sin(angle) * carry[1]};
+    }
+    const TickAnswer answer = solve_list(problem, arrival);
+    MostSpeed out{answer.verdict, 0.};
+    if (answer.verdict != TickVerdict::feasible) return out;
+    for (std::size_t k = 0; k < answer.pushes.size(); ++k) out.speed += p.pull[k][0] * answer.pushes[k][0] + p.pull[k][1] * answer.pushes[k][1];
+    return out;
+}
+
 MoveListPtr longer(int move, const MoveListPtr& rest, std::int64_t ticks) {
     return std::make_shared<const MoveList>(MoveList{move, rest, ticks});
+}
+
+MoveListPtr replaced(const MoveListPtr& list, std::size_t at, int with) {
+    return at ? longer(list->move, replaced(list->rest, at - 1, with), list->ticks) : longer(with, list->rest, list->ticks);
 }
 
 std::vector<int> moves_of(const MoveListPtr& list) {
@@ -152,6 +116,7 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
             alone.tries = tried.tries_left(id);
             const RepairedList repaired = repair_list(scene, all, solver, alone, check);
             tried.add(id, arrivals[i], repaired.verdict, repaired.tries);
+            tried.undecided.add(all, alone.moves, repaired);
             hits = repaired.verdict == Verdict::hits;
         }
         if (hits) out.insert(id);
@@ -319,8 +284,8 @@ using LeastFirst = std::priority_queue<Next, std::vector<Next>, std::greater<Nex
 }  // namespace
 
 EarliestTicks::EarliestTicks(const PlaceMoves& all, ListSolver& solver, FailingRuns& impossible, std::function<void()> check,
-                             std::function<bool(int)> hits_alone)
-    : all_(all), solver_(solver), failing_(impossible), check_(std::move(check)), hits_alone_(std::move(hits_alone)),
+                             std::function<bool(int)> hits_alone, WallHits* hits)
+    : all_(all), solver_(solver), failing_(impossible), check_(std::move(check)), hits_alone_(std::move(hits_alone)), hits_(hits),
       sources_(all.anchors.size() - 1), anchors_(all.anchors.size(), 0) {
     number({all_.start, 0});
     for (std::size_t place = 0; place < all_.places.size(); ++place)
@@ -433,17 +398,10 @@ void EarliestTicks::begin_on(int anchor) {
         const Passing& p = passing[i];
         const PlaceMove& m = all_.move(p.move);
         const int state = number_of({m.to, p.after});
-        if (state < 0 || failing_.known(p.move) || !source.passed.insert(i).second || failing_.ends_failing(p.move, nullptr)) continue;
+        if (state < 0 || failing_.known(p.move) || !source.passed.insert(i).second) continue;
         check_();
-        ++solved_;
-        const std::int64_t left = m.ticks - p.tick;
-        const std::optional<ListEnd> end = solver_.end_of({p.move}, {m.from, failing_.fastest(m.from)});
-        if (!end)
-            failing_.learn_ending({p.move});
-        else if (ruled_out_now(p.move))
-            source.passed.erase(i);  // for when the move is judged again
-        else
-            source.rows[static_cast<std::size_t>(state)][left].push_back({longer(p.move, nullptr, left), end});
+        add_row(source, anchor, state, longer(p.move, nullptr, m.ticks - p.tick), std::nullopt);
+        if (failing_.known(p.move)) source.passed.erase(i);  // for when the move is judged again
     }
 }
 
@@ -527,27 +485,46 @@ bool EarliestTicks::try_step(Source& source, int anchor, int id, std::int64_t ti
     if (failing_.known(step.move)) return false;  // ruled out since the step was queued
     std::size_t& tried = source.tried[static_cast<std::size_t>(id)][tick];
     const Row before = source.rows[static_cast<std::size_t>(step.from)][tick][tried++];
-    if (failing_.ends_failing(step.move, before.moves.get())) return false;
-    ++solved_;
-    const MoveListPtr list = longer(step.move, before.moves, tick + step.ticks);
-    std::vector<int> moves = moves_of(list);
-    std::reverse(moves.begin(), moves.end());
-    const int from = all_.move(moves.front()).from;
-    std::optional<ListEnd> end;  // its last move alone first; only the whole row's solve may say no
-    if (before.end) end = solver_.one_more(*before.end, all_.move(step.move));
-    if (!end) end = solver_.end_of(moves, anchor ? Begin{from, failing_.fastest(from)} : players_begin(all_));
-    if (!end) {
-        failing_.learn_ending(moves);
-        return false;
-    }
-    if (ruled_out_now(step.move)) {
-        --tried;  // the row still waits for this step, for when the move is judged again
-        return false;
-    }
+    const bool possible = add_row(source, anchor, step.to, longer(step.move, before.moves, tick + step.ticks), before.end);
+    if (failing_.known(step.move)) --tried;  // the row still waits for this step, for when the move is judged again
+    if (!possible) return false;
     std::int64_t& begun = source.begun[static_cast<std::size_t>(id)];
     begun = std::min(begun, tick);
-    source.rows[static_cast<std::size_t>(step.to)][list->ticks].push_back({list, end});
     return true;
+}
+
+bool EarliestTicks::add_row(Source& source, int anchor, int state, const MoveListPtr& row, const std::optional<ListEnd>& before) {
+    std::size_t fail = failing_.ends_failing(row->move, row->rest.get());
+    std::vector<int> moves;
+    const auto begin_of = [&](const std::vector<int>& run, bool whole) {
+        const int from = all_.move(run.front()).from;
+        return whole && !anchor ? players_begin(all_) : Begin{from, failing_.fastest(from)};
+    };
+    if (!fail) {
+        ++solved_;
+        moves = moves_of(row);
+        std::reverse(moves.begin(), moves.end());
+        std::optional<ListEnd> end;  // its last move alone first; only the whole row's solve may say no
+        if (before) end = solver_.one_more(*before, all_.move(row->move));
+        if (!end) end = solver_.end_of(moves, begin_of(moves, true));
+        if (end) {
+            const int plain = all_.move(row->move).plain;
+            if (ruled_out_now(plain < 0 ? row->move : plain)) return false;
+            source.rows[static_cast<std::size_t>(state)][row->ticks].push_back({row, end});
+            return true;
+        }
+        failing_.learn_ending(moves);
+        if (hits_) fail = failing_.ends_failing(row->move, row->rest.get());
+    }
+    if (!hits_) return false;
+    // The failing run it ends with, or the whole row where none is short enough to be known.
+    std::vector<int> run = moves_of(row);
+    if (fail) run.resize(fail);
+    std::reverse(run.begin(), run.end());
+    bool any = false;
+    for (const Rescue& by : hits_->in_open_air(run, begin_of(run, !fail)))
+        any = add_row(source, anchor, state, replaced(row, run.size() - 1 - by.at, by.with), std::nullopt) || any;
+    return any;
 }
 
 // Past where the rows stopped: from those a step wasn't put behind yet, every further move takes at least its own ticks.
@@ -654,6 +631,7 @@ std::vector<bool> EarliestTicks::moves_within() const {
 }
 
 std::int64_t EarliestTicks::begins(PlaceState state, int move) const {
+    if (const int plain = all_.move(move).plain; plain >= 0) move = plain;  // a step is begun with a hit in its move as well
     const int s = number_of(state);
     if (s < 0) return kNever;
     const std::vector<int>& leaving = leaving_[static_cast<std::size_t>(s)];

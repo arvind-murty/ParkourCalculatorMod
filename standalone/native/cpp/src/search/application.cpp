@@ -938,6 +938,7 @@ BackwardSearchResult search_backward_routes(Run& run, const SearchTask& task, co
     services.check = [&] { unless_cancelled(), work.check(); };
     services.before_solve = [&] { unless_cancelled(), work.before_solve(); };
     services.allowed = [&task](const Program& program) { return within_caps(task.caps, program); };
+    services.pushes = [&](const TickProblem& ticks, const std::vector<double>& full) { return prove_full_strength(ticks, full, services.check); };
     services.full_strength = [&](const Problem& problem) {
         FullStrengthProof known = prove_full_strength(problem, services.check);
         bool launched = false;
@@ -955,7 +956,9 @@ BackwardSearchResult search_backward_routes(Run& run, const SearchTask& task, co
     };
     const std::vector<std::string> anchors = build_guides(task.scene, task.goal, settings.anchor_policy).anchors;
     BackwardSearchResult out;
-    out.search = backward::search_backward(task.scene, anchors, {}, services);
+    backward::BackwardOptions options;
+    options.wall_hits = run.options.wall_hits, options.weaker_presses = run.options.weaker_presses;
+    out.search = backward::search_backward(task.scene, anchors, options, services);
     if (const auto& route = out.search.route) {
         RouteBest best;
         best.candidate = route->candidate;

@@ -558,22 +558,9 @@ bool low_corner(const VariantProfile& profile, std::int64_t tick, double feet, d
            });
 }
 
-const NumBox* no_room_to_step_up(const SceneGeometry& geometry, double feet, double top, const std::array<double, 2>& from,
-                                 const std::array<double, 2>& to) {
-    // The game rises from everywhere the tick passes over at once. An underside over the block itself counts, which the face
-    // table leaves out: it is inside the block's own box.
-    const auto over = [&](const NumBox& b, std::size_t axis, std::size_t at) {
-        return b[axis] < std::max(from[at], to[at]) && std::min(from[at], to[at]) < b[axis + 3];
-    };
-    const auto low = std::find_if(geometry.boxes().begin(), geometry.boxes().end(), [&](const NumBox& b) {
-        return feet <= b[1] && b[1] < top && over(b, 0, 0) && over(b, 2, 1);
-    });
-    return low == geometry.boxes().end() ? nullptr : &*low;
-}
-
 bool walks_past(const SceneGeometry& geometry, const VariantProfile& profile, std::int64_t tick, double feet, double top,
                 const std::array<double, 2>& from, const std::array<double, 2>& to) {
-    return low_corner(profile, tick, feet, top) && !no_room_to_step_up(geometry, feet, top, from, to);
+    return low_corner(profile, tick, feet, top) && !geometry.lowest_over(feet, top, from, to);
 }
 
 VariantProfile variant_profile(const Profile& profile) {

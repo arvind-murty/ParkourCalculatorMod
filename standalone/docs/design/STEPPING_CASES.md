@@ -74,7 +74,7 @@ The position before the jump tick is on the lower level. The jump tick is on the
 
 ### Blip
 
-The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, and stays deferred with intentional wall hits.
+The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, which only the backward search [plans](BACKWARD_SEARCH.md#planned-wall-hits).
 
 The ordinary air schedule lands on the lower level, and the resulting grounded tick steps to the higher level. Require 0 <= b-yL <= 0.6. The landing tick satisfies the lower landing constraint; the grounded tick additionally satisfies the higher block's X/Z condition and yG=b. The movement producing G is still air movement. Normal grounded movement/jumping follows from the higher level.
 
@@ -119,8 +119,8 @@ one is a corner jump cancel and the Z-facing one an ordinary jump. The collision
 the floor like any other (`forget_walked_past`, `scene/static_collision`).
 
 Room to step up means no underside between the feet and the block's top anywhere over the rectangle from the tick's start to
-its end: over the start, over the way, or over the block alone. With one there the block is a wall: the X side stops the
-player unless they are past its end in z before the tick starts.
+its end: over the start, over the way, or over the block alone (`SceneGeometry::lowest_over`). With one there the
+block is a wall: the X side stops the player unless they are past its end in z before the tick starts.
 
 A run tick that ends over a low block is an unplanned step, so the repair goes round the block. With room to step up its
 way past an X side holds the player beyond the end only where the tick ends, else where it starts too (`walks_past`,

@@ -128,18 +128,19 @@ TransferOutline outline_transfers(const SceneGeometry& geometry, const Launch& l
     out.starts.push_back(std::move(walk_off));
 
     for (const Face* underside : near.ceiling) {
-        // The jump meets the underside on its hit input (a grind's is the jump input), within reach then.
+        // The jump meets the underside on its hit input, within reach then.
         const std::optional<std::int64_t> hit = first_rise(*jump, underside->plane);
-        if (!hit || !near.within(*underside, Takeoff::jump, *hit + 1)) continue;
-        VerticalContact contact;
-        contact.state = *hit + 1;
-        contact.plane = underside->plane;
-        contact.direction = 1;
-        StartOutline ceiling{StartKind::ceiling, underside, hit, {contact}, {}};
-        land(ceiling, near.landing, traces.bounced(top, contact));
-        out.starts.push_back(std::move(ceiling));
+        if (hit && near.within(*underside, Takeoff::jump, *hit + 1)) {
+            VerticalContact contact;
+            contact.state = *hit + 1;
+            contact.plane = underside->plane;
+            contact.direction = 1;
+            StartOutline ceiling{StartKind::ceiling, underside, hit, {contact}, {}};
+            land(ceiling, near.landing, traces.bounced(top, contact));
+            out.starts.push_back(std::move(ceiling));
+        }
         const double clearance = underside->plane - top;
-        if (!(0 <= clearance && clearance < f32(.42))) continue;
+        if (!(0 <= clearance && clearance < f32(.42)) || !near.within(*underside, Takeoff::jump, kGrindAirtime)) continue;
         VerticalContact grind = case_contact(MovementCase::grind, top);
         grind.clearance = clearance;
         add_case(StartKind::grind, underside, grind);

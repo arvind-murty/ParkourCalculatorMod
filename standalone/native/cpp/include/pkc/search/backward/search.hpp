@@ -14,6 +14,7 @@
 #include "pkc/search/backward/limits.hpp"
 #include "pkc/search/backward/list_repair.hpp"
 #include "pkc/search/backward/moves.hpp"
+#include "pkc/search/backward/wall_hits.hpp"
 #include "pkc/value.hpp"
 #include "pkc/work.hpp"
 
@@ -30,6 +31,12 @@ struct BackwardOptions {
     std::int64_t rows = 312;        // EarliestTicks::make
     bool solve_to_faces = true;     // on the way, to learn how late a player can be there
     std::int64_t before_faces = 500;  // lists judged before that
+    bool solve_inside_faces = true;   // on the way to a face too
+    bool learn_full_strength = true;  // which of a route's moves are impossible at full strength, for the routes that share them
+    bool press_short_ticks = true;    // weaker keys only on ticks that lack push, else on every tick on the ground
+    // What a route may have besides the plain moves. Off, routes that need one are lost.
+    bool wall_hits = true;       // planned wall hits (WallHits), where a list fails without one
+    bool weaker_presses = true;  // weaker keys on single ticks (WeakerPress), where moves are impossible at full strength without
 };
 
 struct BackwardServices {
@@ -39,6 +46,8 @@ struct BackwardServices {
     // solve a list's repair asks for, or a whole route's at full strength.
     std::function<void()> check, before_solve;
     std::function<bool(const Program&)> allowed;  // whether the case allows a whole route (within_caps); empty: every one
+    // The same as `full_strength` of some of a route's moves, by the proof alone; empty: nothing is learned from a route that can't.
+    PushProof pushes;
 };
 
 // A whole route solved at full strength.
@@ -64,6 +73,9 @@ struct BackwardCounts {
     std::int64_t taken = 0, impossible = 0, hits = 0, undecided = 0;  // unfinished lists judged
     // Whole routes. Impossible: every way past the walls was, at full strength.
     std::int64_t routes_that_hit = 0, routes_impossible = 0, routes_not_allowed = 0;
+    std::int64_t runs_at_full_strength = 0;  // learned from those impossible: moves in a row that are from anywhere
+    std::int64_t runs_pressed = 0, presses = 0;  // moves asked for weaker presses, and the presses that work
+    std::int64_t full_hits = 0;                  // wall hits that work on the same moves
     std::int64_t moves_that_hit_alone = 0;
     std::int64_t solves = 0, checks = 0, waited = 0;  // of lists; scene checks; hits left to an earlier move
 };
@@ -94,6 +106,8 @@ struct BackwardResult {
     std::vector<PlaceCounts> by_place;
     std::vector<std::int64_t> earliest;  // the earliest tick of each anchor (EarliestTicks::anchors); empty: stopped before
     std::vector<SearchedFace> faces;     // by name; the counts above are the course's own search's
+    WallHits::Counts wall_hits;          // of all searches
+    UndecidedRepairs undecided;          // repairs of any kind, of all searches
     double setup_seconds = 0, repair_seconds = 0, full_strength_seconds = 0;  // of all searches; `repair` without its full-strength solves
 };
 

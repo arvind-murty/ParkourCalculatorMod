@@ -45,14 +45,23 @@ struct TickProblem {
         double least = 0.;
     };
     std::optional<Level> level;
+    struct Stop {  // the tick's move runs into a wall: it ends at `plane` on that axis and carries no speed on
+        std::int64_t tick = 0;
+        int axis = 0;
+        double plane = 0.;
+        int direction = 1;  // of the move into the wall: 1 up, -1 down
+        double past = 0.;   // without the wall it would have gone at least this far past the plane
+        double most = kOpen;  // and at most this far
+    };
+    std::vector<Stop> stops;  // at most one per tick and axis
 };
 
 enum class TickVerdict { feasible, infeasible, undecided };
 
-enum class TickLimit { position, cut, level };
+enum class TickLimit { position, cut, level, stop };
 
 // One limit's share in the proof that no pushes meet the limits. A position limit is sign * position[axis][state] <=
-// sign * limit; a cut is the one on tick `state`.
+// sign * limit; a cut or a stop is the one on tick `state`.
 struct TickProofTerm {
     int axis = 0;
     std::int64_t state = 0;
@@ -72,5 +81,10 @@ struct TickAnswer {
 
 // Reads no clock, so an answer never depends on the machine's load.
 TickAnswer solve_ticks(const TickProblem& problem);
+
+// Whether a proof, of another problem over as many ticks, shows that no pushes meet this one's limits either: a cheap question
+// before a solve of one much alike. Any weights that do are a proof, so a yes is sure. A no says nothing. Weights on what this
+// problem doesn't have are left out, and so are those on cuts and levels.
+bool proves_impossible(const TickProblem& problem, const std::vector<TickProofTerm>& proof);
 
 }  // namespace pkc

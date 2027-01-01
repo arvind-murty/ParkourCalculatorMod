@@ -91,10 +91,12 @@ Value to_value(const VerticalSetup& setup);
 enum class SupportKind { initial, landing };
 using SupportCheck = std::tuple<std::int64_t, std::int64_t, SupportKind>;  // (state, route face index, support kind)
 
-// At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1).
+// At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1). Without the wall they would
+// go at least `past` and at most `most` farther (ContactEvent::past).
 struct HorizontalContact {
     std::int64_t state = 0, axis = 0;
     double plane{}, direction{};
+    std::optional<double> past{}, most{};
 };
 
 // A face the scene check expects the player against at `state`: `axis` 0/1/2 is X/Y/Z, the face table's `face` and
@@ -128,6 +130,7 @@ struct Plan {
     std::vector<HorizontalContact> contacts;
     std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
+    std::optional<std::vector<PressedTick>> pressed_ticks;  // Profile::pressed_ticks
     std::optional<std::vector<VerticalContact>> vertical_contacts;
     std::optional<VerticalSetup> vertical;  // set once the schedule is checked
 };

@@ -4,10 +4,12 @@
 #include <cmath>
 #include <functional>
 #include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 
 #include "../schema.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
 
 namespace pkc {
@@ -115,6 +117,13 @@ std::vector<JudgedVariant> contact_rectangles(const Face& face, std::int64_t sta
     return distinct(out);
 }
 
+// The pieces the four below choose from.
+namespace {
+
+// Each way into each rectangle of `face` in reach (entries at feet height `y` on `state`, named `name`), then the
+// rectangle's rows at the next state under `after`'s name (a case's position after), as the stepping and grind cases
+// write them. Its crossing: the entry's edge, moving into the face; the rectangle is the one judged, the entry's rows its
+// span.
 std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t state, const std::string& name, After after,
                                    const Reach& reach) {
     std::vector<JudgedVariant> out;
@@ -130,6 +139,13 @@ std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t stat
     return distinct(out);
 }
 
+// The ways onto a top from beside it with one variant per edge, asked from anywhere: outside the edge at `state`, then in the
+// box around the parts of the top's rectangles in reach that lie within a tick's move of it (kJumpTick). Edges that touch on one
+// line are one, a gap or a wall parts them. The player meets the edge's side between its two ends, or would without a lower block
+// in front, whose side makes Minecraft step as well: X moves before Z, so one facing x at the z of `state`, one facing z at the x
+// of the next. `own_side_at`: the feet height at which the edge's own side has to be open, for a move the replay wants to meet it;
+// none when any block's side will do, so a lower block that covers the edge's side closes nothing. What stands beside the edge and
+// where the top has no floor is left to the repair.
 std::vector<JudgedVariant> entered_by_edge(const Face& face, std::optional<double> own_side_at, std::int64_t state, const std::string& name,
                                            const Reach& reach) {
     std::vector<Region> rectangles;
@@ -160,8 +176,11 @@ std::vector<JudgedVariant> entered_by_edge(const Face& face, std::optional<doubl
     return out;
 }
 
-std::vector<JudgedVariant> ways_off_launch(const Face& face, bool supported) {
-    if (!supported) return {JudgedVariant{}};
+// Each way a walk-off leaves `face` at the walk-off input's state: from a rectangle of it by a way off the face that
+// rectangle borders, at any landing height, crossing only the edges between them: the face edges the way touches
+// (way_class's, never a bound cut back at a wall) on the rectangle's side, so on a concave face one way is forward from
+// one arm and backward from the other.
+std::vector<JudgedVariant> ways_off_launch(const Face& face) {
     std::vector<JudgedVariant> out;
     for (const Region& rectangle : face.regions)
         for (const FaceSide& way : face.ways) {
@@ -177,8 +196,13 @@ std::vector<JudgedVariant> ways_off_launch(const Face& face, bool supported) {
     return distinct(out);
 }
 
-std::vector<JudgedVariant> ways_off_by_edge(const Face& face, bool supported) {
-    if (!supported) return {JudgedVariant{}};
+// The same asked from anywhere, by edge as in entered_by_edge: past the edge's line at the walk-off input's state, in a free
+// area along the edge (Face::ways) as far as a tick moves from it. The areas differ mostly farther off, so that is one for most
+// edges; where another part of the face is that near, there may be more, and none holds any of its floor. A walk-off meets no
+// side, so wherever the player ends off the face they walked off it, also around the edge's end, but not past a wall that ends
+// it. Each rectangle the edge borders has its own variant with the same rows: which landings lie behind the player is judged by
+// the rectangle they leave.
+std::vector<JudgedVariant> ways_off_by_edge(const Face& face) {
     std::vector<JudgedVariant> out;
     for (const Stretch& s : open_stretches(face, [](const Edge&) { return true; })) {
         const Edge* edge = s.edge;
@@ -212,6 +236,83 @@ std::vector<JudgedVariant> ways_off_by_edge(const Face& face, bool supported) {
         }
     }
     return out;
+}
+
+// Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
+// next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
+// row is its span.
+std::vector<JudgedVariant> cornered_rows(const Face& face, double y, std::int64_t first) {
+    std::vector<JudgedVariant> out;
+    for (std::int64_t xdir : {-1, 1})
+        for (std::int64_t zdir : {-1, 1})
+            for (const Corner& corner : convex_corners(face, xdir, zdir, y)) {
+                Rows rows = with_part(corner_rows(corner, first, first + 1, xdir), RowPart::variant);
+                const std::size_t n = rows.size();
+                out.push_back(JudgedVariant{{std::move(rows), std::nullopt, 0, n, std::nullopt, std::nullopt},
+                                            {SideBound{Axis::x, xdir, corner.x.coordinate}}, std::nullopt});
+            }
+    return distinct(out);
+}
+
+// Onto a top from beside it. `own_side`: whether the move has to meet the side of the edge it crosses.
+std::vector<JudgedVariant> onto_top(const Face& top, double y, std::int64_t state, const std::string& name, bool own_side, const Reach& reach) {
+    if (!reach.anywhere) return entered(top, y, state, name, After::top, reach);
+    return entered_by_edge(top, own_side ? std::optional<double>(y) : std::nullopt, state, name, reach);
+}
+
+}  // namespace
+
+std::vector<JudgedVariant> ways_off(const Face& face, bool supported, const Reach& reach) {
+    if (!supported) return {JudgedVariant{}};
+    return reach.anywhere ? ways_off_by_edge(face) : ways_off_launch(face);
+}
+
+std::vector<JudgedVariant> ways_onto(GroundKind kind, const Face& onto, double y, const Reach& reach) {
+    switch (kind) {
+        // Any block's side starts these.
+        case GroundKind::slab_boost:
+        case GroundKind::step:
+        case GroundKind::level_step: return onto_top(onto, y, 0, "case:outside", false, reach);
+        // The replay knows this one by the side it meets (contact_mismatch).
+        case GroundKind::step_over: return onto_top(onto, y, 0, "case:outside", true, reach);
+    }
+    fail("Unknown ground move");
+}
+
+bool leaves_the_launch(GroundKind kind) {
+    switch (kind) {
+        case GroundKind::slab_boost:
+        case GroundKind::step: return false;
+        case GroundKind::level_step:
+        case GroundKind::step_over: return true;
+    }
+    fail("Unknown ground move");
+}
+
+std::vector<JudgedVariant> start_ways(StartKind kind, const Face& face, double y, std::int64_t state, bool supported, const Reach& reach) {
+    switch (kind) {
+        case StartKind::jump: return {JudgedVariant{}};
+        case StartKind::walk_off: return ways_off(face, supported, reach);
+        // Each rectangle of the underside, held on the hit's tick (no crossing).
+        case StartKind::ceiling: return contact_rectangles(face, state, reach);
+        // Each way into each underside rectangle on the jump input, then that rectangle on the next state.
+        case StartKind::grind: return entered(face, face.plane, 0, "grind:outside", After::underside, reach);
+        case StartKind::slab_boost: return ways_onto(GroundKind::slab_boost, face, y, reach);
+        // Each corner, crossed over the jump input and the next state.
+        case StartKind::corner_jump_cancel: return cornered_rows(face, y, 0);
+    }
+    fail("Unknown start of a transfer");
+}
+
+std::vector<JudgedVariant> blip_ways(EndingKind kind, const Face& higher, double y, std::int64_t landing, const Reach& reach) {
+    switch (kind) {
+        case EndingKind::land: return {};
+        case EndingKind::blip: return onto_top(higher, y, landing, "blip:wall_avoid", true, reach);
+        case EndingKind::blip_up: return onto_top(higher, y, landing, "blip_up:outside", true, reach);
+        case EndingKind::corner_blip:
+        case EndingKind::corner_blip_up: return cornered_rows(higher, y, landing);
+    }
+    fail("Unknown ending of a transfer");
 }
 
 std::vector<JudgedVariant> off_and_entered(const std::vector<JudgedVariant>& ways, const std::vector<JudgedVariant>& entries) {
@@ -248,19 +349,6 @@ std::vector<JudgedVariant> over_notches(const Face& face) {
                 out.push_back(JudgedVariant{{joined(outside, after), onto, 0, outside.size(), way, left}, {}, std::nullopt});
             }
     }
-    return distinct(out);
-}
-
-std::vector<JudgedVariant> cornered_rows(const Face& face, double y, std::int64_t first) {
-    std::vector<JudgedVariant> out;
-    for (std::int64_t xdir : {-1, 1})
-        for (std::int64_t zdir : {-1, 1})
-            for (const Corner& corner : convex_corners(face, xdir, zdir, y)) {
-                Rows rows = with_part(corner_rows(corner, first, first + 1, xdir), RowPart::variant);
-                const std::size_t n = rows.size();
-                out.push_back(JudgedVariant{{std::move(rows), std::nullopt, 0, n, std::nullopt, std::nullopt},
-                                            {SideBound{Axis::x, xdir, corner.x.coordinate}}, std::nullopt});
-            }
     return distinct(out);
 }
 

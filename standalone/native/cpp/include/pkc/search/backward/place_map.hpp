@@ -26,10 +26,17 @@ public:
 
     bool has(const Launch& place) const { return to_go_.count(place); }
     // No route from there is shorter: its transfers take this many ticks, or the distance does. kNever when there is none.
-    std::int64_t to_go(const Launch& place) const { return to_go_.at(place); }
+    std::int64_t to_go(const Launch& place) const { return to_go_.at(place).least; }
+    // Why a move `from` one place `to` another in `ticks` can't be on this map: it leads to a place the map doesn't have, or gets to
+    // the goal in fewer ticks than the map says any move does. Empty: it fits. A move that doesn't shows that the lister knows a way the
+    // map's lookup doesn't, and then the map may leave out a route.
+    std::string contradicts(const Launch& from, const Launch& to, std::int64_t ticks) const;
 
 private:
-    std::map<Launch, std::int64_t> to_go_;
+    struct Ticks {
+        std::int64_t by_moves, least;  // the transfers' alone; those or the distance's
+    };
+    std::map<Launch, Ticks> to_go_;
 };
 
 // The most speed a player leaves `launch` with: kFastest, but for their own start on `start`.

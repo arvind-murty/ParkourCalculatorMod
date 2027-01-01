@@ -41,10 +41,17 @@ public final class CompileRunTicksPhysics {
         boolean sharedMovement;
         PlannedContact[] contacts;
         boolean[] sneak;
+        PressedTick[] pressedTicks;
         boolean[] ladderTicks;
         double[][] velocities;
         double[] friction;
         JsonObject vertical;
+    }
+
+    /** Keys that push less on one tick: "strafe_jump" is W+A with the jump, "no_sprint" S+A. */
+    public static final class PressedTick {
+        int input;
+        String press;
     }
 
     public static final class PlannedContact {
@@ -289,6 +296,12 @@ public final class CompileRunTicksPhysics {
         return result;
     }
 
+    private static String pressAt(Request request, int tick) {
+        if (request.pressedTicks != null)
+            for (PressedTick pressed : request.pressedTicks) if (pressed.input == tick) return pressed.press;
+        return null;
+    }
+
     private static Map<String, Object> compileShared(Request request) {
         int n = request.jump.length;
         SaveFile file = new SaveFile();
@@ -306,11 +319,13 @@ public final class CompileRunTicksPhysics {
         file.angleSolver.defaultSlipperiness = "AIR";
         for (int t = 0; t < n; t++) {
             SaveFile.Row row = new SaveFile.Row();
-            row.keys.add("W");
-            if (request.inputs.sprint) row.keys.add("SPRINT");
+            String press = pressAt(request, t);
+            boolean back = "no_sprint".equals(press);
+            row.keys.add(back ? "S" : "W");
+            if (request.inputs.sprint && !back) row.keys.add("SPRINT");
             if (request.jump[t]) row.keys.add("JUMP");
             if (request.sneak != null && request.sneak[t]) row.keys.add("SNEAK");
-            if (request.inputs.force45 && !(request.jump[t] && request.grounded[t])) row.keys.add("A");
+            if (press != null || request.inputs.force45 && !(request.jump[t] && request.grounded[t])) row.keys.add("A");
             file.rows.add(row);
             if (request.grounded[t] || request.ladderTicks != null && request.ladderTicks[t]) {
                 SaveFile.Tick tick = new SaveFile.Tick();

@@ -247,10 +247,10 @@ Motion StaticScene::move(const Vector& point, const Vector& velocity, bool groun
         check_bounds(sweep(original, ex, step_height_, ez));
         std::vector<Clip> clips_a, clips_b;
         // A rises from the region of the whole horizontal move, B from the start point.
-        Aabb swept = sweep(original, ex, 0., ez);
-        double rise_a = clip(swept, step_height_, 1, faces, nullptr);
+        const NumBox* over = geometry_.lowest_over(original[1], original[1] + step_height_, {original[0], original[2]}, {original[0] + ex, original[2] + ez});
         Aabb a = original;
-        a[1] = a[4] = swept[1];
+        a[1] = a[4] = over ? (*over)[1] : original[1] + step_height_;
+        const double rise_a = a[1] - original[1];
         double ax = clip(a, ex, 0, faces, &clips_a);
         double az = clip(a, ez, 2, faces, &clips_a);
         Aabb b = original;
@@ -522,12 +522,23 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
             for (std::size_t i = 0; i < diagnostics.size(); ++i) {
                 const Clip& c = diagnostics[i];
                 if (i != last[c.axis] || (hit.stepped && c.axis == 1)) continue;
+                // A planned wall hit is no obstacle, whatever else went wrong on its tick.
+                if (c.axis != 1 && found != contacts.end() &&
+                    std::any_of(found->second.begin(), found->second.end(), [&](const SceneContact* e) { return e->axis == c.axis && face_of(scene, *e) == c.face; }))
+                    continue;
                 if (c.axis == 1 && std::abs(position[1] - expected[1]) <= kReplayTolerance && !ground_differs) continue;
                 const std::size_t rectangle =
                     cover_rectangle(*c.face, c.at[kTangentAxes[c.axis][0]], c.at[kTangentAxes[c.axis][1]]);
                 clips.push_back({c.face->name, static_cast<std::int64_t>(rectangle), c.axis,
                                  c.requested > 0 ? 1 : -1, c.at});
             }
+            // Up from a floor the player was to have left, over the planned wall: that floor is what is in the way.
+            if (hit.stepped && clips.empty() && !expected_ground[t + 1])
+                if (const auto floor = last.find(1); floor != last.end() && diagnostics[floor->second].requested < 0) {
+                    const Clip& c = diagnostics[floor->second];
+                    const std::size_t rectangle = cover_rectangle(*c.face, c.at[kTangentAxes[1][0]], c.at[kTangentAxes[1][1]]);
+                    clips.push_back({c.face->name, static_cast<std::int64_t>(rectangle), 1, -1, c.at});
+                }
             out.position_error = error;
             out.contact_mismatch = mismatch;
             out.occupancy_mismatch = occupancy;

@@ -1,5 +1,6 @@
 // The backward search on whole courses, as pkc_backward_courses checks many of them: these are the quick ones that have found
 // something, and the real ones with an answer from elsewhere (docs/TESTING.md#many-courses).
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "support/backward.hpp"
 #include "support/backward_checks.hpp"
 #include "support/numerics.hpp"
 #include "support/random_courses.hpp"
@@ -49,17 +51,101 @@ TEST(BackwardCoursesTests, ASeedKeepsItsCourse) {
 }
 
 TEST(BackwardCoursesTests, TheSearchAgreesWithItselfWithoutItsShortcuts) {
-    std::int64_t faces = 0, open = 0;
+    std::int64_t faces = 0, open = 0, learned = 0;
     for (const int seed : {95, 175, 215, 100025, 100390}) {  // the last four were wrong once
         const RandomCourse course = random_course(seed);
         const Compared compared = compare_with_plain(course, course.strength, kSolves);
         EXPECT_TRUE(compared.finished) << seed;
         EXPECT_TRUE(compared.wrong.empty()) << seed << in_lines(compared.wrong);
-        faces += compared.faces, open += compared.open;
+        faces += compared.faces, open += compared.open, learned += compared.learned;
     }
-    // Faces on the way were solved to, and whole routes failed at full strength.
+    // Faces on the way were solved to, and whole routes failed at full strength, of which the search learned something.
     EXPECT_GT(faces, 0);
     EXPECT_GT(open, 0);
+    EXPECT_GT(learned, 0);
+}
+
+TEST(BackwardCoursesTests, SoItDoesWithPlannedWallHits) {
+    std::vector<RandomCourse> courses;
+    for (const int seed : {0, 6, 9, 95, 100002, 100017}) courses.push_back(random_course(seed));
+    // Hits are asked for on those, but no route of theirs has one. On these each does: in the air, on the first tick, past a corner and
+    // into an inner corner (the scenes of BackwardWallHitTests.AHitSavesTicks).
+    const std::size_t random = courses.size();
+    courses.push_back({{{"start", {0, -2, 0, 1, 1, 1}}, {"aside", {-4, .5, 0, -3, 1.5, 1}}, {"up", {-1, 1.5, 1, 0, 2, 2}}, {"goal", {-2, 1, 3, -1, 1.5, 4}},
+                        {"wall", {-2, 3, 1, -1, 6, 2}}, {"tall", {0, 1.5, 1, 1, 4.5, 2}}},
+                       {"start", "goal"}, {.6587841469990847, .41351302922153355}});
+    courses.push_back({{{"start", {0, 0, 0, 1, 1, 1}}, {"beside", {1, .5, 0, 2, 1, 1}}, {"step", {2, -1.5, 4, 3, 1.5, 5}}, {"goal", {3, -1, 4, 4, 2, 5}},
+                        {"behind", {0, 1, -1, 1, 3, 0}}, {"over", {4, 3, 4, 5, 3.5, 5}}, {"before", {4, .5, 3, 5, 2, 4}}},
+                       {"start", "goal"}, {.4033176462900448, .3247586274768112}, 1., {-.08651217288803363, -.180525189695055}});
+    courses.push_back({{{"start", {0, -2, 0, 1, 1, 1}}, {"up", {-4, 1, -1, -3, 2, 0}}, {"goal", {-3, 2.5, 2, -2, 3, 3}}, {"taller", {-4, 1.5, 2, -3, 3.5, 3}}, {"over", {-3, 3, 0, -2, 5, 1}}},
+                       {"start", "goal"}, {.7426135784713424, .6127518950587711}, 1., {-.10023550545650294, -.01613672894676892}});
+    courses.push_back({{{"start", {0, 0, 0, 1, 1, 1}}, {"wallx", {1, 1, -1, 2, 4, 2}}, {"wallz", {-1, 1, 1, 1, 4, 2}}, {"goal", {-3, 0, -3, -2, 1, -2}}}, {"start", "goal"}, {.65, .65}, 1., {.3, .2}});
+    for (std::size_t n = 0; n < courses.size(); ++n) {
+        const RandomCourse& course = courses[n];
+        const std::optional<std::int64_t> without = compare_with_plain(course, course.strength, kSolves).ticks;
+        const Compared compared = compare_with_plain(course, course.strength, kSolves, true);
+        EXPECT_TRUE(compared.finished) << n;
+        EXPECT_TRUE(compared.wrong.empty()) << n << in_lines(compared.wrong);
+        if (without) EXPECT_LE(compared.ticks.value(), *without) << n;
+        if (n >= random) EXPECT_GT(compared.hits, 0u) << n;
+    }
+}
+
+TEST(BackwardCoursesTests, SoItDoesWithWeakerPresses) {
+    // Random courses hardly ever need one, so these are small scenes that do, each begun from several places. The plain search asks
+    // every tick on the ground, not only those that lack push.
+    struct Tight {
+        std::vector<std::pair<std::string, std::array<double, 6>>> blocks;
+        std::vector<std::array<double, 2>> starts;
+        std::array<double, 2> speed;
+    };
+    const std::vector<Tight> scenes{
+        {{{"start", {0, -2, 0, 1, 1, 1}}, {"goal", {-1, -.5, 0, 0, 2.5, 1}}, {"b1", {-1, -1, -4, 0, 2, -3}}, {"b3", {0, 1.5, -1, 1, 2, 0}}}, {{.365, .434}, {.445, .334}}, {.19804, -.01958}},
+        {{{"start", {0, -2, 0, 1, 1, 1}}, {"b2", {-1, -1, 0, 0, 2, 1}}, {"goal", {-1, 2, 2, 0, 2.5, 3}}, {"b1", {3, 1.5, 2, 4, 2, 3}}}, {{.539, .698}, {.419, .848}, {.739, .648}}, {0., 0.}},
+        {{{"start", {0, -2, 0, 1, 1, 1}}, {"b1", {1, -1.5, -4, 2, 1.5, -3}}, {"b2", {0, -1, -1, 1, 2, 0}}, {"goal", {1, 1, 3, 2, 1.5, 4}}, {"b4", {1, 1.5, 2, 2, 3, 3}}, {"b5", {0, 1.5, 2, 1, 4, 3}}},
+         {{.746, .567}, {.706, .317}}, {0., 0.}}};
+    int with_press = 0;
+    for (std::size_t n = 0; n < scenes.size(); ++n)
+        for (const std::array<double, 2>& at : scenes[n].starts) {
+            const RandomCourse course{scenes[n].blocks, {"start", "goal"}, at, 1., scenes[n].speed};
+            const Compared compared = compare_with_plain(course, 1., kSolves, false, true);
+            const std::string name = std::to_string(n) + " from " + std::to_string(at[0]) + " " + std::to_string(at[1]);
+            EXPECT_TRUE(compared.finished) << name;
+            EXPECT_TRUE(compared.wrong.empty()) << name << in_lines(compared.wrong);
+            with_press += compared.presses > 0;
+            const Compared both = compare_with_plain(course, 1., kSolves, true, true);
+            EXPECT_TRUE(both.finished) << name;
+            EXPECT_TRUE(both.wrong.empty()) << name << " with wall hits" << in_lines(both.wrong);
+        }
+    EXPECT_GE(with_press, 5);
+}
+
+TEST(BackwardCoursesTests, MovesImpossibleAtFullStrengthFromAnywhereAreLearnedAndPressed) {
+    // Eleven blocks of Real11, b18 to b21. With wall hits the search is a tick faster, and on the way it learns moves in a row that are
+    // impossible at full strength from anywhere, which a press makes work.
+    const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{
+        {"b8", {-1, 2.5, -4, 0, 5, -3}},  {"b9a", {-1, 3, -3, 0, 4.5, -2}}, {"b9b", {-1, 3, -2, 0, 3.5, -1}}, {"b10", {-1, 3, -1, 0, 4, 0}},     {"b14", {-1, -5, 0, 0, 12, 1}},  {"b15", {0, 4, 0, 2, 5, 1}},
+        {"start", {0, .5, 0, 1, 1, 1}},   {"b19", {1, .5, 0, 2, 1.5, 1}},   {"b20", {2, 1.5, 0, 3, 2, 2}},    {"goal", {1.875, 5, -3, 3, 6, -2}}, {"b22", {0, 2.5, -5, 3, 3, -4}}};
+    const Scene scene = course(blocks, {.3425671960482, .480783404218}, {-.008785441498787922, -.015006912528884414});
+    for (const auto& [hits, ticks] : std::vector<std::pair<bool, std::int64_t>>{{false, 53}, {true, 52}}) {
+        backward::BackwardOptions options;
+        options.weaker_presses = true, options.wall_hits = hits;
+        options.solve_to_faces = false;  // else a search on the way learns it, whose counts aren't the result's
+        int left = kSolves;
+        backward::BackwardServices services;
+        services.full_strength = [](const Problem& p) { return prove_full_strength(p, [] {}); };
+        services.pushes = [](const TickProblem& p, const std::vector<double>& full) { return prove_full_strength(p, full, [] {}); };
+        services.check = [] {};
+        services.before_solve = [&] {
+            if (--left < 0) throw Timeout(Termination::deadline, "out of solves");
+        };
+        const backward::BackwardResult out = backward::search_backward(scene, {scene_geometry(scene).start_face(scene).name, "goal"}, options, services);
+        ASSERT_TRUE(out.route) << hits;
+        EXPECT_EQ(ticks, out.route->ticks);
+        EXPECT_EQ(hits, out.counts.runs_at_full_strength > 0);  // without hits no route of 53 ticks or fewer needs those moves
+        EXPECT_EQ(hits, out.counts.presses > 0);
+        EXPECT_TRUE(replays(scene, *out.route));
+    }
 }
 
 TEST(BackwardCoursesTests, NoPlayOfRandomKeysIsFasterThanTheSearch) {

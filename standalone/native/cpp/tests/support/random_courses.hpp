@@ -20,6 +20,7 @@ struct RandomCourse {
     // The share of a push the stand-in for the full-strength solve has (test::weakened). Below 1 some whole routes fail, as they
     // do at real full strength on courses too long for a test.
     double strength = 1.;
+    std::array<double, 2> speed{0., 0.};  // the player's at the start
 
     Scene scene() const;
     std::vector<std::string> faces(const Scene& scene) const;  // of the anchors: a merged face has another name than its block

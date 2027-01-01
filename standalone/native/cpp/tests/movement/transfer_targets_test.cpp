@@ -2,7 +2,9 @@
 #include "pkc/movement/transfer_targets.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -61,6 +63,9 @@ TEST(TransferTargetsTests, TheTargetsAreTheTablesOwn) {
                 {"lid", {-2, 3.2, -2, 0, 4, 0}}, {"lowlid", {2, 3, 1, 4, 4, 3}}, {"tall", {5, 0, 0, 6, 2, 3}}, {"goal", {8, 0, 0, 10, 2, 2}}}),
         course({{"start", {-2, 0, -2, 2, 1, 2}}, {"under", {-6, -1, -6, 8, 0, 6}}, {"slab", {2, 0, -2, 4, 1.5, 0}}, {"level", {2.7, 0, .7, 4, 1, 2}},
                 {"sunk", {-2, 0, 2.6, 0, .95, 4}}, {"post", {4.5, 0, -1, 5, 3, 1}}, {"goal", {6, 0, -2, 8, 1.2, 2}}}),
+        // Lower blocks that cover the side a step or a slab boost goes over, in front of it and beside it: theirs starts it as well.
+        course({{"start", {-3, 0, -4, 1.875, 1, 4}}, {"stair", {1.875, 0, -4, 2, 1.25, 0}}, {"half", {2, 0, -4, 4, 1.5, 0}}, {"third", {2, 0, 1, 3, 1.375, 2}},
+                {"beside", {2, 0, 2, 3, 1.0625, 4}}, {"low", {-5, 0, -4, -3, .5625, 4}}, {"edge", {2, 1.5, -5, 4, 2, -4}}, {"goal", {6, 0, -4, 8, 2, 0}}}),
         // Corners to clip, from a tenth of a block to more than a jump above the floor beside them.
         course({{"start", {-2, 0, -2, 1, 1, 2}}, {"floor", {1, 0, -4, 9, .5, 4}}, {"tenth", {3, 0, 2, 4, .6, 3}}, {"half", {5, 0, 2, 6, 1, 3}},
                 {"one", {3, 0, -2, 4, 1.5, -1}}, {"most", {5, 0, -2, 6, 1.7, -1}}, {"more", {7, 0, -2, 8, 2, -1}}, {"goal", {7, 0, 2, 8, 1.25, 3}}}),
@@ -89,6 +94,46 @@ TEST(TransferTargetsTests, TheTargetsAreTheTablesOwn) {
     for (const std::string kind : {"start 0", "start 1", "start 2", "start 3", "start 4", "start 5", "ending 0", "ending 1", "ending 2",
                                    "ending 3", "ending 4", "ground 0", "ground 1", "ground 2", "ground 3"})
         EXPECT_TRUE(kinds.count(kind)) << kind;
+}
+
+TEST(TransferTargetsTests, NoPlaceIsMissingOrTooFarOnAnyOfManyCourses) {
+    // The search checks each move it lists against the map, but a place the map puts too far away may never get its moves listed. So here
+    // every place is asked. Blocks beside each other that cover parts of each other's sides, on a quarter block grid: for each kind of
+    // move there are edges that are open, covered by a lower block, or closed.
+    std::mt19937 random(1);
+    const auto pick = [&](std::initializer_list<double> of) { return *(of.begin() + static_cast<std::ptrdiff_t>(random() % of.size())); };
+    std::map<std::string, int> kinds;
+    int launches = 0;
+    for (int n = 0; n < 400; ++n) {
+        std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {0, 0, 0, 1, 1, 1}}, {"goal", {-8, 0, -8, -7, 1, -7}}};
+        for (std::size_t k = 0, many = 2 + random() % 4; k < many; ++k) {
+            const double x = pick({-.75, -.25, 0., .25, .75, 1., 1.25, 1.5, 2.}), z = pick({-1., -.5, -.25, 0., .25, .5, .75, 1.}), w = pick({.25, .25, .5, 1.}), d = pick({.25, .5, 1., 1.});
+            const double low = pick({0., 0., 0., 0., 0., 2.8, 3.}), top = low > 0 ? low + .5 : pick({.5, .75, .9375, .9375, 1., 1., 1.1875, 1.25, 1.5, 1.5, 1.5625, 2., 4.});
+            if (low == 0. && x < 1 && x + w > 0 && z < 1 && z + d > 0) continue;  // in the start
+            blocks.push_back({"b" + std::to_string(k), {x, low, z, x + w, top, z + d}});
+        }
+        const Scene scene = course(blocks);
+        const SceneGeometry& geometry = scene_geometry(scene);
+        TransferTargets targets(scene);
+        std::vector<Launch> known;
+        for (const Face* top : geometry.contact_faces(1, 1)) known.push_back(geometry.launch_on(top->name));
+        for (std::size_t i = 0; i < known.size() && i < 20; ++i, ++launches) {
+            const Launch from = known[i];
+            std::set<std::string> met;
+            const auto expected = by_the_table(scene, from, kFastest, met), found = targets.of(from, kFastest);
+            for (const std::string& kind : met) ++kinds[kind];
+            for (const auto& [to, ticks] : expected) {
+                const auto there = found.find(to);
+                ASSERT_TRUE(there != found.end()) << "course " << n << ": no " << to.face << " at " << to.feet << " from " << from.face << " at " << from.feet;
+                ASSERT_LE(there->second, ticks) << "course " << n << ": " << to.face << " at " << to.feet << " from " << from.face << " at " << from.feet;
+                if (std::find(known.begin(), known.end(), to) == known.end()) known.push_back(to);
+            }
+        }
+    }
+    EXPECT_GT(launches, 4000);
+    for (const std::string kind : {"start 0", "start 1", "start 2", "start 3", "start 4", "start 5", "ending 0", "ending 1", "ending 2",
+                                   "ending 3", "ending 4", "ground 0", "ground 1", "ground 2", "ground 3"})
+        EXPECT_GT(kinds[kind], 20) << kind;
 }
 
 }  // namespace

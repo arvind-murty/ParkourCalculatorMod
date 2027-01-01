@@ -69,13 +69,23 @@ PlaceMap::PlaceMap(const Scene& scene, const std::string& start, const std::stri
     const double own = (fastest_off(scene, start, first) - kFastest) / (1. - kAirKeeps);
     const std::vector<Region>& there = geometry.face(goal).regions;
     for (std::size_t i = 0; i < places.size(); ++i) {
+        Ticks ticks{to_go[i], to_go[i]};
         if (to_go[i] < kNever) {
             const double far = gap(geometry.face(places[i].face).regions, there) - kSpare - own;
-            to_go[i] = std::max(to_go[i], static_cast<std::int64_t>(std::max(0., far) / kMostATick));
+            ticks.least = std::max(to_go[i], static_cast<std::int64_t>(std::max(0., far) / kMostATick));
         }
-        to_go_.emplace(places[i], to_go[i]);
+        to_go_.emplace(places[i], ticks);
     }
-    to_go_.emplace(last, 0);
+    to_go_.emplace(last, Ticks{0, 0});
+}
+
+std::string PlaceMap::contradicts(const Launch& from, const Launch& to, std::int64_t ticks) const {
+    const auto a = to_go_.find(from), b = to_go_.find(to);
+    if (a == to_go_.end()) return "the map has no place to start from";
+    if (b == to_go_.end()) return "the map has no place to end on";
+    if (b->second.by_moves >= kNever || ticks + b->second.by_moves >= a->second.by_moves) return "";
+    return "the map says " + std::to_string(a->second.by_moves) + " ticks to go, the move and the rest take " + std::to_string(ticks) + " and " +
+           std::to_string(b->second.by_moves);
 }
 
 }  // namespace pkc::backward

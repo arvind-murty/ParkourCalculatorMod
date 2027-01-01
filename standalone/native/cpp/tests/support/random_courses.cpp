@@ -28,7 +28,7 @@ private:
 
 }  // namespace
 
-Scene RandomCourse::scene() const { return course(blocks, at); }
+Scene RandomCourse::scene() const { return course(blocks, at, speed); }
 
 std::vector<std::string> RandomCourse::faces(const Scene& scene) const {
     const SceneGeometry& geometry = scene_geometry(scene);
@@ -40,7 +40,7 @@ std::vector<std::string> RandomCourse::faces(const Scene& scene) const {
 Value RandomCourse::fixture() const {
     Array between;
     for (std::size_t i = 1; i + 1 < anchors.size(); ++i) between.push_back(text(anchors[i]));
-    return object({{"request", course_request(blocks, at)}, {"anchorSearch", object({{"anchors", array(between)}})}, {"settings", json(R"({"work_only": true})")}});
+    return object({{"request", course_request(blocks, at, speed)}, {"anchorSearch", object({{"anchors", array(between)}})}, {"settings", json(R"({"work_only": true})")}});
 }
 
 RandomCourse random_course(int seed) {

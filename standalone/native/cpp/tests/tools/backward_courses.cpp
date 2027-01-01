@@ -25,14 +25,15 @@ using namespace pkc::test;
 
 constexpr const char* kUsage =
     "usage: pkc_backward_courses ticks  COURSE... [--solves N]                  the ticks found, as pkc_solve finds them\n"
-    "       pkc_backward_courses plain  SEEDS...  [--solves N] [--strength S]   the search against itself without its shortcuts\n"
+    "       pkc_backward_courses plain  SEEDS...  [--solves N] [--strength S] [--no-wall-hits]\n"
+    "                                                                          the search against itself without its shortcuts\n"
     "       pkc_backward_courses played SEEDS...  [--solves N] [--times N]      the search against N plays of random keys\n"
     "       pkc_backward_courses repair COURSE... [--times N] [--step N]        the repair against clear paths made from N other ones\n"
     "       pkc_backward_courses quick | full                                  a set of all four, the same for everybody\n"
     "--anchors, with any of them: the route has to visit the courses' anchors; else they are left out\n"
     "COURSE: a case file, or SEEDS: FIRST-LAST or one seed. For repair, seeds below 100000 are jumps past posts\n";
 
-// What `quick` (about a minute of processor time) and `full` (10 to 20) run, one check after another.
+// What `quick` (about a minute and a half of processor time) and `full` (10 to 20) run, one check after another.
 std::vector<std::vector<std::string>> set_of_all(bool full) {
     const std::string linkcraft = PKC_CASES "/linkcraft2/", real11 = PKC_CASES "/real11/extended-anchors.json";
     const std::vector<std::string> stretches{linkcraft + "209-to-280.json", linkcraft + "706-to-792.json", linkcraft + "449-to-534.json"};
@@ -42,13 +43,16 @@ std::vector<std::vector<std::string>> set_of_all(bool full) {
     };
     // Single seeds: 175, 215 and 100390 were wrong once, with their anchors. Whole routes fail on 95, 110, 175 and 100295 either way,
     // on 215 and 100390 only with them. Of the stretches, 706 is the one whose low blocks and ceilings show a repair without its ways
-    // past those. On 100157 a path of a list begins where no player can be.
+    // past those. On 100157 a path of a list begins where no player can be. With wall hits `plain` takes about six times the work, so
+    // more courses are checked without. It runs out of solves on 100006 and 100007 then, `played` on the first.
     if (!full)
-        return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"},
-                {"played", "0-9", "100000-100009"},
+        return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100005", "100008", "100009"},
+                {"plain", "--no-wall-hits", "95", "110", "175", "215", "100305", "100390", "0-9", "100000-100009"},
+                {"played", "0-9", "100000-100005", "100007-100009"},
                 {"repair", "0-99", "100000-100019", "100157", linkcraft + "706-to-792.json"},
                 with({"ticks", real11})};
-    return {{"plain", "110", "175", "215", "100135", "100295", "100305", "100390", "0-99", "100000-100099"},
+    return {{"plain", "95", "110", "175", "215", "100305", "100390", "0-59", "100000-100029"},
+            {"plain", "--no-wall-hits", "110", "175", "215", "100135", "100295", "100305", "100390", "0-99", "100000-100099"},
             {"played", "0-99", "100000-100099"},
             with({"repair", "0-999", "100000-100199"}),
             with({"ticks", real11, linkcraft + "to-first-ladder.json"})};
@@ -61,7 +65,7 @@ struct Asked {
     int solves = 100000, step = 1;
     std::optional<int> times;
     std::optional<double> strength;
-    bool anchors = false;
+    bool anchors = false, wall_hits = true;
 };
 
 Asked read_arguments(const std::vector<std::string>& args) {
@@ -81,6 +85,7 @@ Asked read_arguments(const std::vector<std::string>& args) {
         else if (arg == "--step") out.step = std::max(1, std::stoi(next()));
         else if (arg == "--strength") out.strength = std::stod(next());
         else if (arg == "--anchors") out.anchors = true;
+        else if (arg == "--no-wall-hits" && out.check == "plain") out.wall_hits = false;
         else if (arg.find_first_not_of("0123456789-") == std::string::npos) {
             const std::size_t dash = arg.find('-');
             const int first = std::stoi(arg), last = dash == std::string::npos ? first : std::stoi(arg.substr(dash + 1));
@@ -128,13 +133,14 @@ void ticks(const Asked& asked, Report& report) {
 }
 
 void plain(const Asked& asked, Report& report) {
-    long faces = 0, open = 0;
+    long faces = 0, open = 0, learned = 0;
     for (const int seed : asked.seeds) {
         const RandomCourse course = seeded(seed, asked.anchors);
         const double strength = asked.strength.value_or(course.strength);
-        const Compared compared = compare_with_plain(course, strength, asked.solves);
-        faces += compared.faces, open += compared.open;
+        const Compared compared = compare_with_plain(course, strength, asked.solves, asked.wall_hits);
+        faces += compared.faces, open += compared.open, learned += compared.learned;
         std::string what = !compared.finished ? "out of solves" : compared.ticks ? std::to_string(*compared.ticks) + " ticks" : "no route";
+        if (compared.hits) what += ", " + std::to_string(compared.hits) + " wall hits";
         if (!compared.wrong.empty()) {
             what += ", WRONG";
             for (const std::string& wrong : compared.wrong) what += "\n    " + wrong;
@@ -142,7 +148,7 @@ void plain(const Asked& asked, Report& report) {
         report.wrong += !compared.wrong.empty(), report.unfinished += !compared.finished;
         report.line(std::to_string(seed), what);
     }
-    std::printf("%ld faces on the way solved to, %ld whole routes failed\n", faces, open);
+    std::printf("%ld faces on the way solved to, %ld whole routes failed, %ld times it learned which moves\n", faces, open, learned);
 }
 
 void played(const Asked& asked, Report& report) {
@@ -211,7 +217,7 @@ int main(int argc, char** argv) {
     Report report;
     try {
         for (const Asked& asked : all) {
-            if (all.size() > 1) std::printf("== %s\n", asked.check.c_str());
+            if (all.size() > 1) std::printf("== %s%s\n", asked.check.c_str(), asked.wall_hits ? "" : " --no-wall-hits");
             if (asked.check == "ticks") ticks(asked, report);
             else if (asked.check == "plain") plain(asked, report);
             else if (asked.check == "played") played(asked, report);

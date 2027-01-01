@@ -22,7 +22,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
-| The [backward search](design/BACKWARD_SEARCH.md) | `search/backward/`, on courses of two to six faces (`support/backward.hpp`, whose `every_move` lists a whole course): the map of places against the moves (`place_map_test.cpp`), what each limit lists against every route within it (`limits_test.cpp`), the ticks found on the way to a goal against searches to each face alone (`search_test.cpp`); as a case's search `search/application_test.cpp` (`BackwardSolveTests`); on whole courses `integration/backward_courses_test.cpp`, and [many more](#many-courses) after a change to what it lists, repairs, rules out or skips; its report page: `python -B -m unittest tools.tests.test_backward` |
+| The [backward search](design/BACKWARD_SEARCH.md) | `search/backward/`, on courses of two to six faces (`support/backward.hpp`, whose `every_move` lists a whole course): the map of places against the moves (`place_map_test.cpp`), what each limit lists against every route within it (`limits_test.cpp`), the ticks found on the way to a goal against searches to each face alone (`search_test.cpp`), the wall hits that make a failing run work against each asked by itself (`wall_hits_test.cpp`); as a case's search `search/application_test.cpp` (`BackwardSolveTests`); on whole courses `integration/backward_courses_test.cpp`, and [many more](#many-courses) after a change to what it lists, repairs, rules out or skips; its report page: `python -B -m unittest tools.tests.test_backward` |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Unplanned contacts: the replay or the take-off check finds a contact the program does not plan and the repair tree avoids it | `search/application_test.cpp` (`UnplannedContactTests`); the take-off check: `search/repair_test.cpp` (`TakeoffCeilingTests`); a take-off's repair ways and the sort toward a case's position after: `constraints/encounters_test.cpp` (`EncounterTests`); grounded moves held over their top, so no unplanned walk-off: `movement/generation_test.cpp` (`GroundedStateTests`) |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
@@ -50,8 +50,8 @@ without failing a unit test: run a set after it.
 | Set | Processor time | When |
 | --- | --- | --- |
 | `BackwardCoursesTests` in the suite | about 10 seconds | with the suite |
-| `pkc_backward_courses quick` | about a minute | after such a change |
-| `pkc_backward_courses full` | 10 to 20 minutes | before such a change is merged or pushed |
+| `pkc_backward_courses quick` | about a minute and a half | after such a change |
+| `pkc_backward_courses full` | about 25 minutes | before such a change is merged or pushed |
 | either with `--anchors` | about the same | as well, when the change touches anchors |
 
 **Without anchors is what counts** (owner, 2026-12-30): anchors aren't of much use, so the sets and checks leave out those of
@@ -67,12 +67,16 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
 | `repair` | The repair with clear paths found from random other ones: a list that has one can't always hit, and past every hit one of the ways offered has to fit it (`ListRepair::observe_ways`), even when another way gives an answer | Anything outside the repair, and corners as rare as those `search/backward/list_repair_test.cpp` builds |
 | `ticks` | Nothing: the ticks as `pkc_solve` finds them, real full strength and final replay included. For comparing two versions line by line, and with the [ticks known from elsewhere](../cases/linkcraft2/README.md) | |
 
+- **`plain SEEDS... --no-wall-hits`** does the same check without [planned wall hits](design/BACKWARD_SEARCH.md#planned-wall-hits) in
+  both searches, in about a sixth of the work. A set has both, the one without on more courses. `plain` never presses [weaker
+  keys](design/BACKWARD_SEARCH.md#weaker-presses): that is checked so by the suite alone, on scenes made for it
+  (`BackwardCoursesTests.SoItDoesWithWeakerPresses`): on none of seeds 0 to 59 and 100000 to 100059 does a route fail only at the game's full strength.
 - **Limits count solves, never seconds,** so a busy machine changes how long a run takes and not what it says. A course that
   ends `out of solves` says nothing; one that begins or stops doing so shows a change in cost.
 - **Random courses** (`support/random_courses.hpp`) are named by their seed, and a seed's course never changes. From 100000 on
   they have ceilings.
-- **`plain` and `played` put a relaxed solve in place of the one at full strength,** and `plain` gives it less push on every
-  fifth seed so that some whole routes fail.
+- **`plain` puts a relaxed solve in place of the one at full strength,** with less push on every fifth seed so that some whole
+  routes fail. `played` has the proof at full strength, as weaker presses need it.
 - **Speed:** compare instructions, not seconds, with the [ledger](PERFORMANCE.md#instructions-per-solve).
 
 ## Writing tests

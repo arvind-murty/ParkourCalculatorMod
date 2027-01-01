@@ -1,5 +1,6 @@
 // What the backward search says about itself in a report: the answer's moves, the routes left open and what was tried.
 #include <algorithm>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,6 +71,24 @@ Value to_value(const BackwardResult& result) {
         open.push_back(object({{"ticks", integer_value(route.ticks)},
                                {"reason", text(route.undecided ? "undecided" : "not_proven")},
                                {"moves", text(in_words(all, route.moves, route.moves.size()))}}));
+    std::map<std::pair<std::string, std::string>, UndecidedRepairs::Cost> by_words;  // moves over different edges can read the same
+    for (const auto& [by, cost] : result.undecided.all()) {
+        const auto [known, fresh] = by_words.try_emplace({by.first, in_words(all, by.second, by.second.size())}, cost);
+        if (!fresh) known->second.add(cost);
+    }
+    std::vector<std::pair<std::pair<std::string, std::string>, UndecidedRepairs::Cost>> dearest(by_words.begin(), by_words.end());
+    std::stable_sort(dearest.begin(), dearest.end(),
+                     [](const auto& a, const auto& b) { return a.second.solves + a.second.list_solves > b.second.solves + b.second.list_solves; });
+    Array undecided;
+    for (const auto& [by, cost] : dearest) {
+        undecided.push_back(object({{"why", text(by.first)},
+                                    {"moves", text(by.second)},
+                                    {"repairs", integer_value(cost.repairs)},
+                                    {"solves", integer_value(cost.solves)},
+                                    {"lists", integer_value(cost.lists)},
+                                    {"listSolves", integer_value(cost.list_solves)},
+                                    {"firstTick", cost.tick ? integer_value(*cost.tick) : kNull}}));
+    }
     const auto n = [](std::int64_t count) { return integer_value(count); };
     return object({{"totalTicks", n(result.total)},
                    {"anchors", array(std::move(anchors))},
@@ -88,6 +107,7 @@ Value to_value(const BackwardResult& result) {
                                            {"hit", n(c.routes_that_hit)},
                                            {"notAllowed", n(c.routes_not_allowed)}})},
                    {"byFace", by_face(result)},
+                   {"undecidedRepairs", array(std::move(undecided))},
                    {"solves", n(c.solves)},
                    {"sceneChecks", n(c.checks)},
                    {"seconds", object({{"setup", real(result.setup_seconds)},

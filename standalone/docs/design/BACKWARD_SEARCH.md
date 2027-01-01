@@ -16,7 +16,11 @@ places get theirs.
 - **The map** (`backward/place_map`) comes first: every place there is, and the fewest ticks from it to the goal, without a
   move. `TransferTargets` (`movement/transfer_targets`) gives the targets of a place's transfer table with their fewest
   ticks, asking only whether the rectangles a move would stand in are in reach of one another. No move the table gives is
-  missing there or takes fewer ticks. Where the distance to the goal takes longer, at a jump tick and an air tick in turn
+  missing there or takes fewer ticks: a place the map lacks, or puts too far away, loses every route over it. So both ask the same
+  four functions which edges a kind of move may cross (`ways_off`, `ways_onto`, `start_ways` and `blip_ways`,
+  `movement/transfer_variants`), and the lister holds each move it makes against the map (`PlaceMap::contradicts`): one the map
+  doesn't know stops the search with an error. What a new kind of move has to touch is in
+  [development](../DEVELOPMENT.md#a-new-kind-of-move). Where the distance to the goal takes longer, at a jump tick and an air tick in turn
   (0.5525 blocks a tick, with a block to spare), that counts: running across a face takes no tick by the moves alone.
 - **A place** is a face, or a pretend face at one height (`Launch`). The height counts to every bit, since a move only goes
   on from the exact height it was made at. A pretend face is left on the next input, and at most one comes in a row
@@ -88,8 +92,11 @@ missing floor are hits alike. Three verdicts:
 - **Clear:** one arrival gives a path that gets past the scene.
 - **Always hits:** the loop ended without one. The ways past a hit leave none out, so nobody gets past the scene with these
   moves, but for [what is left to the generator](#what-can-lose-a-route).
-- **Undecided:** the tries ran out (5,000 solves, 400 for a whole route at full strength), a check failed for another reason
-  than a hit, or the moves don't compose. An undecided list is kept.
+- **Undecided:** the tries ran out (5,000 solves, 2,000 when asking whether a [wall hit](#planned-wall-hits) helps, 400 for a whole
+  route at full strength), a check failed for another reason than a hit, or the moves don't compose. An undecided list is kept. `RepairedList::undecided_by` says which of these it was, and
+  a report counts all such repairs by it and by their moves without hits and presses (`undecidedRepairs`), the dearest first: the
+  solves they took, and the lists judged later that have those moves in them, with theirs. That is no more than following them cost,
+  as some of those lists would have been judged anyway. Where it is a large part of a run's solves, settle them sooner.
 
 **The sides of what was hit, at that tick:** a way past a hit says on which of its four sides the player is on the hit's tick,
 and nothing of any other tick (`ArrivalRepair::sides`). Every path that doesn't meet it on that tick is on one of the four, so
@@ -199,6 +206,14 @@ total, judges the longer list, and goes on from it before it takes the next one.
   route out on that way past the walls. Only where it is undecided does the local solve run, whose "no" proves nothing. The
   search goes on after either "no". A route is settled when every way past its walls was ruled out; the result names the others
   (`BackwardResult::open`).
+- **A route ruled out so teaches which moves it fails by** (`Search::learn_at_full_strength`). Halving finds how few of its first
+  moves are impossible at full strength from the player's own start: the reason in front of the route needs no more. Then, of the
+  last of those, the fewest that are impossible from every way to arrive on their first place at any speed a player has there. No
+  list that begins with them is followed any longer, nor any the search is in (`Search::doomed`). A route may have a
+  [hit or press](#weaker-presses) among them that a list the search is in doesn't have: that one goes on. To find the fewest, rows
+  are tried from short to long, as a long row past many walls can take all its tries without an answer. Each is repaired like a list, with the proof at every step
+  (`ListRepair::proof`), so every way past the walls has to be impossible; undecided teaches nothing. They hold until their place
+  gains a way to arrive or a faster one, like [failing beginnings](#limits). The rows for the earliest ticks don't use them.
 
 ### Faces on the way
 
@@ -215,14 +230,148 @@ solves to the faces its routes go through, to learn when a player can really be 
 - **What it tells is a reason like any other** ([above](#the-search)), one that needs none of a list's moves: nobody stands
   there before this tick, whatever comes behind. It speaks of standing on that face with those anchors behind, not of touching
   it, so it holds for every route that does. A face that was a bad choice costs time, never a route.
-- **How much work:** all such faces together may take three times the lists the course's own have taken (`kFaceLists`). One that
-  runs out leaves the reasons it has and goes on before a later total.
+- **Faces inside:** a search to a face solves to others in the same way (`BackwardOptions::solve_inside_faces`), by its own lists and
+  after 100 of them (`kBeforeInside`). One face behind a hard stretch takes most of this work, each tick of its gap about 1.7 to 2
+  times the one before. Faces that most ways through the stretch share leave two short gaps in place of a long one, and the course's own
+  lists never reach back to them, so nobody else asks. A face is never asked for inside a search that is on the way to it.
+- **How much work:** all such faces together, those inside too, may take three times the lists the course's own have taken
+  (`kFaceLists`). One that runs out leaves the reasons it has and goes on before a later total. More pays on some long courses and costs
+  on short ones.
 - **A whole route there whose repair ends undecided** may work, so the search to that face ends with it and the tick stays.
 
-The result's counts are of the course's own lists, its seconds and solves of all.
+The result's counts are of the course's own lists, its seconds, solves and undecided repairs of all.
 
 This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
 many ways round each other have no such face.
+
+## Planned wall hits
+
+Running into a wall on purpose takes all speed on one axis for free, where braking costs ticks. The search plans such hits
+(`backward/wall_hits`, owner, 2027-01-01: by default). `pkc_solve --no-wall-hits` (`BackwardOptions::wall_hits`) leaves them out.
+No rule says where a hit is worth it: not by direction, distance or which block (owner, 2026-12-30).
+
+**A hit is only asked for where moves fail without one.** A route with a hit has as many ticks as the same moves without it. If those
+work, the hit isn't needed. If they don't, some run of them fails, and a hit outside that run can't help it. So every failing run the
+search meets is asked for the hits that make it work, and only those lists go on:
+
+- **Each total without hits first** (`Search::solve_to`), then once more with them, unless a route was found. Lists judged before keep
+  their verdict. There are two sets of [reasons](#the-search), one of lists without hits and one of all; the least tick the second
+  allows is the next total.
+- **A list that fails by its first moves** goes on with each hit that makes these work put in, one list for each. It is judged and
+  followed like any other. When it fails again further on, the longer run is asked for one more hit, so a route may have any number.
+  A reason counts at least the moves of the run whose hits it used, and what the lists with a hit needed.
+- **From the player's own start** a whole route is asked the same way.
+- **Moves that are impossible only at full strength** are asked for hits too, but not with `--no-weaker-presses`: with hits alone
+  they aren't, and none is left out for them ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+- **A move that hits alone** is a failing run of one move.
+
+**Which walls** (`WallHits::on_tick`): on every tick of a move, on the ground, in the air or on the landing tick, each wall at the
+height the feet are at when the tick ends. Parts in one plane that touch there are one wall, a gap parts them. A tick can hit one wall
+on each axis.
+
+From the ground and on a landing tick the game also tries the way from two heights above where the tick starts (`StaticScene::move`),
+and takes one that goes farther. The first is 0.6 higher, or as far as there is room under a ceiling over the start. The second is as
+far as there is room over the whole way, also under the upper part of the wall itself. So the wall has to stop the player at those
+heights as well: else they go over a low one, under one that begins above their head, or into a gap between two parts. On a tick that
+steps only those heights count.
+
+A wall that stands at every height the game may lift the player to stops them from anywhere. For the others it depends on the tick: on
+ceilings over its start and over its way, and on what the lifted player meets. All of that is asked as the game does it, cell by cell
+(`ticks_stopped_at`, `backward/stopped_ticks`):
+
+- **The cells.** At given heights the game's answer depends on four numbers: where the tick starts and where it would end without
+  walls, in x and in z. Cut wherever a block near begins or ends, they make cells in which the two lifts are the same everywhere, and so
+  is what stops the plain move and each lifted one.
+- **The answer of a cell.** Lifted no farther on either axis than the plain move: the tick ends at the wall. Farther on one and at
+  least as far on the other: it steps, and there is no hit. Farther on one and less far on the other: it depends on the path, see
+  the low walls below.
+- **The hits.** Cells with one answer are put together to boxes, and each box is a hit: the tick starts within `Hit::starts` and would
+  end within `Hit::ends`. On the wall's own axis that end is how far past the wall the tick has to go, at least and at most, which the
+  contact takes along to every solver.
+
+So a half block under a ceiling 0.2 above the head is a hit for ticks that start or end under that ceiling, and two ceilings that only
+together keep the player down need no rule of their own.
+
+**In an inner corner** both walls can stop the player in one tick, and often only both together save anything: a player who slides into
+it and has to go back the other way on both axes. So two walls that meet are asked for as one more hit, besides each alone. X moves
+first, so the player comes to the wall facing z where the other one has its plane. From then on they are at rest on both axes. Its
+cells are those of both walls, as the lifted player can get past either.
+
+**A low wall the game steps over** stops the player after all where the step would get them less far: lifted they get past it, but a
+taller wall or a ceiling's side then stops them on the other axis. That depends on the path, so such a hit says what the lifted player
+meets (`Hit::lifted`, one for each of the two heights that gets past the wall), and each path is settled by it
+(`ListSolver::unstepped`, `low_walls.hpp` has the rule). The game compares x² + z² of both ways, which is no limit a solve can take. For
+a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that ratio either find a path
+on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with
+such a hit: no path means that way is closed. What isn't settled after 40 solves, or is stepped up on all the same, is dropped, not
+followed like other undecided lists: two small scenes never ended by those.
+
+**A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
+
+- The tick ends on the wall's plane with no speed on that axis, starts in front of the wall and would go 0.0001 past it without the
+  wall. The [tick solver](../reference/NUMERICAL_SOLVER.md#tick-solver) takes that as a stop. On the other axis the player is
+  between the wall's two ends: at a wall facing x by the z before the tick, at one facing z by the x after it.
+- On the state the hit ends in, nothing holds that keeps the player in front of the wall, also of the move behind
+  (`stand_on_the_walls`). What keeps them behind it does: nobody hits a side and lands past it. The next tick may start touching the
+  wall, and there is floor right at a wall that stands on it.
+- A hit ends the sprint: the run tick or jump right behind it pushes less, and so does an air tick one later. That may be in the next
+  move, so a list's problem works it out (`list_problem`).
+
+**Asking is cheap because most questions are small** (`WallHits::rescue`). Each is more generous than the next, so none drops a hit
+that works: arithmetic on each axis alone, the move alone, from the hit's move on, up to it, the whole run from the box around all ways
+to arrive, then from single ones. After that the scene: a run that always hits something is repaired with the hit in short parts first,
+as many runs share those. Answers are kept until the place gains a way to arrive or a faster one. The
+[proof](../reference/NUMERICAL_SOLVER.md#tick-solver) of the last hit found impossible in the same moves is tried on the next one before
+a solve.
+
+**What the limits need for it:**
+
+- **Fastest arrivals** (`WallHits::raise`): the same move can land faster in a direction with a hit than without. Where one does, the
+  place's limit goes up, and what follows from that is asked again until nothing changes. A move that hits alone counts with the hits
+  that save it.
+- **Earliest ticks:** a row that is impossible goes on with each hit that makes it possible in open air (`WallHits::in_open_air`). The
+  rows never look at the walls, so a repair here would cost much and could only make a tick later.
+- **Moves that fall back past their own face** are all listed ([backward edges](#what-can-lose-a-route)): a hit makes such a flight
+  easier.
+
+## Weaker presses
+
+A relaxed solve may push less than the game does, so some moves pass it and are impossible at full strength: a jump that has to go
+nowhere much, say. Less push on one tick makes most of them work, and the search tries that (owner, 2027-01-01: by default).
+`pkc_solve --no-weaker-presses` (`BackwardOptions::weaker_presses`) leaves it out, with or without wall hits.
+
+| Press (`WeakerPress`) | On | Push | Instead of |
+| --- | --- | --- | --- |
+| `strafe_jump`: W+A, sprint and jump | a jump tick | 0.30605, 17.5 degrees off the facing | 0.3274 |
+| `no_sprint`: S+A, with jump | a jump tick | 0.1, and 0.02 on the air tick right behind | 0.3274, and 0.026 |
+| `no_sprint`: S+A | a run tick | 0.1, and 0.02 on an air tick right behind (a walk-off) | 0.13, and 0.026 |
+
+Letting go of the sprint key doesn't end a sprint while W is held, so W goes. The pushes and facings are the game's, from the
+[generated tables](../RUNBOOK.md#java-movement-compiler-only-for-table-regeneration-and-replayexport). Every press left out is in [S47](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups).
+
+- **Only asked for where moves are impossible at full strength without one.** A route with a press has as many ticks as the same moves
+  without it, so each total is searched without first, then once more with [hits](#planned-wall-hits) and presses, whichever are on.
+  With presses alone the second search is left out until some route has failed at full strength: it would find the same.
+- **What is asked** (`Search::fixed_at_full_strength`): the moves the search [learned](#the-search) are impossible at full strength
+  from anywhere, once for all routes with them, and else the first moves of a route that are from the player's own start.
+- **Which ticks:** those on the ground that lack over 0.1% of their push when every push is pulled as far out as the limits let it
+  (`FullStrengthPushes::short_ticks`), on any way past the walls. Nearly always it is one or two. That was enough on every one of the
+  2,055 whole routes past their walls on B1 to B22+706 and 455 on the ladder+449 that a press on any tick helped.
+- **Which presses stay:** those with which the moves aren't proven impossible any more. The list with each goes on in place of the one
+  without, is judged, repaired and followed like any other, and may be asked again for another run of moves that fails.
+- **With wall hits on as well** the same moves are asked for a hit on every tick, after the presses: a wall can take a push that no
+  press makes small enough. The arithmetic and the hit's move alone come first (`WallHits::in_reach`), then the proof with the hit in,
+  which has the scene in it. The other questions for hits solve relaxed, so they would pass nearly all.
+- **Behind a wall hit** the sprint has ended, so moves that are impossible from every way to arrive may work there after all. S+A on
+  their first tick leaves the same push: a run tick has 0.1 either way and the air tick behind it 0.02, a jump 0.1 for 0.098. So with
+  hits on that press is always tried, also where the tick doesn't lack push, and the list with it stands for the one behind a hit. Moves
+  that only work with 0.098 would be lost ([S47](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+- **One press or hit per run of moves that fails:** a run that needs two, neither enough alone, is lost. So short runs matter: without
+  `learn_full_strength` the whole route is one, and B1 to B22+706 takes 181 ticks instead of 180, whose route has two presses.
+- **A move with a press** (`MoveLister::with_press`) is the same move but for its keys (`Profile::pressed_ticks`), so the pushes of the
+  list, the program, the final replay and the facings all come from one place. The first tick of a move is always on the ground,
+  so S+A never weakens the next move.
+- **The [limits](#limits) hold as they are:** a press gives less push than the relaxed solve allows, so nobody arrives sooner or faster.
 
 ## What can lose a route
 
@@ -233,12 +382,18 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   closer is lost. A step that only works by meeting a solid this path misses, other than the one it steps onto, isn't offered. A
   hit that fits none of the rules gets the generator's ways, which can leave some out. So "always hits" is no proof, and one wrong
   verdict leaves out every list that begins the same way ([failing beginnings](#limits)).
+- **Moves that only work because the game drops very small speeds.** The [proof](../reference/NUMERICAL_SOLVER.md#full-strength-proof)
+  doesn't know that rule, so they are impossible to it, and so is every route with them. Known: one of Real11 in 97 ticks, by 0.00011.
 - **Backward edges.** For each landing rectangle the generator sorts the edges a move can cross into forward, side and
   backward (`leave_class`: the landing lies wholly past the launch face's far side), and makes the backward ones only when
   none of the others is in reach. Here in reach means a player could get there from anywhere on the face at any speed, so a
   launch rectangle seldom gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost
   that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
-  is left out. Kept as it is (owner, 2026-12-28).
+  is left out. That is so with `--no-wall-hits` only (owner, 2026-12-28): for [planned wall hits](#planned-wall-hits) all are listed.
+- **Planned wall hits** find one hit per failing run, or both walls of an inner corner: a run that needs two others, neither enough
+  alone, is lost ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is, without weaker presses, a route that only a hit
+  makes possible at full strength ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). A list that begins right
+  behind a hit on a landing tick is judged from where plain moves land, which ends 0.0001 before the wall.
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
   tick). On ordinary ground the most is 0.698, 0.5004 and 0.407 (owner, 2026-12-28), so the rule is up to 0.012 short for
   jumps of 2 to 4 ticks and walk-offs of 2, and generous for longer ones. It doesn't hold on ice or slime.
@@ -252,7 +407,8 @@ So the answer isn't a proof.
 
 Nothing else limits the inputs. Run ticks and jumps follow each other in any order and number, also hops on one face; every
 way onto a step is made; none of the forward search's rules on run-ups, hops, sides or landings apply. What the moves
-themselves don't cover is no route here: intentional wall hits, ladders, water, sneaking, a tick without W or sprint, two
+themselves don't cover is no route here: ladders, water, sneaking, a tick without W or sprint other than the
+[weaker presses](#weaker-presses), two
 pretend faces in a row (owner, 2026-12-26), and going back to an anchor already left.
 
 ## In a solve

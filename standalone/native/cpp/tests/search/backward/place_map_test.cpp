@@ -47,6 +47,20 @@ TEST(PlaceMapTests, ThePlacesAndTheirTicksAreTheMovesOwn) {
     EXPECT_GT(pretend, 0);
 }
 
+TEST(PlaceMapTests, AMoveTheMapDoesntKnowContradictsIt) {
+    // What the lister asks of every move, and stops at: one to a place that isn't there, or with fewer ticks than any the map has. The distance
+    // of a long floor is no contradiction: by the moves alone a run across it takes no tick.
+    const Scene scene = course({{"start", {-19, 0, -1, -18, 1, 1}}, {"floor", {-17, -3, -2, 30, -2, 2}}, {"goal", {31, -3, -1, 33, -1.5, 1}}}, {-18.5, 0.});
+    const PlaceMap map = map_of(scene);
+    const PlaceMoves all = test::every_move(scene, {"start", "goal"});
+    EXPECT_FALSE(all.moves.empty());
+    for (const PlaceMove& m : all.moves) EXPECT_EQ("", map.contradicts(all.place(m.from).launch, all.place(m.to).launch, m.ticks)) << m.name;
+    const Launch start{"start", 1., true}, goal{"goal", -1.5, true};
+    EXPECT_NE("", map.contradicts(start, goal, 1));
+    EXPECT_NE("", map.contradicts(start, {"floor", 40., false}, 5));
+    EXPECT_NE("", map.contradicts({"floor", 40., false}, goal, 5));
+}
+
 TEST(PlaceMapTests, ADistanceTakesItsTicks) {
     // The drop onto the long floor and the jump off it take few ticks, but nobody crosses the floor in so few.
     const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{

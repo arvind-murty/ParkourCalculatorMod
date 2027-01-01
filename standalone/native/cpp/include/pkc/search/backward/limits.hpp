@@ -21,6 +21,8 @@
 
 namespace pkc::backward {
 
+class WallHits;
+
 // A list as a move put to a shorter one, which many share.
 struct MoveList {
     int move = -1;  // -1: the empty list
@@ -30,6 +32,8 @@ struct MoveList {
 using MoveListPtr = std::shared_ptr<const MoveList>;
 MoveListPtr longer(int move, const MoveListPtr& rest, std::int64_t ticks);
 std::vector<int> moves_of(const MoveListPtr& list);
+// The list with its move number `at` put in for another of as many ticks.
+MoveListPtr replaced(const MoveListPtr& list, std::size_t at, int with);
 // Of trees of lists by their moves: the way on from a node by a move.
 inline std::uint64_t tree_key(int node, int move) { return static_cast<std::uint64_t>(node) << 32 | static_cast<std::uint32_t>(move); }
 
@@ -40,6 +44,7 @@ public:
     std::optional<Verdict> of(int move, const Arrival& arrival) const;
     void add(int move, const Arrival& arrival, Verdict verdict, int tries);
     int tries_left(int move) const;  // ListRepair::tries for all of its ways to arrive together
+    UndecidedRepairs undecided;      // of those repairs
 
 private:
     struct Tried {
@@ -134,9 +139,10 @@ class EarliestTicks {
 public:
     // The moves in `all` so far are known. `impossible` may change between two calls of `make`. `hits_alone` is asked about a
     // move each time a possible row would go through it. One that hits is ruled out in `impossible`, and the row isn't kept: it
-    // would make ticks too early. Without it no move is asked about.
+    // would make ticks too early. Without it no move is asked about. `hits`: a row that is impossible goes on with each planned wall
+    // hit that makes it possible, so ticks hold for routes with such hits too.
     EarliestTicks(const PlaceMoves& all, ListSolver& solver, FailingRuns& impossible, std::function<void()> check,
-                  std::function<bool(int move)> hits_alone = {});
+                  std::function<bool(int move)> hits_alone = {}, WallHits* hits = nullptr);
 
     void limit(std::int64_t ticks);  // kNever - 1 at first: every route
     // The moves off `place` are listed now.
@@ -183,6 +189,9 @@ private:
     void begin_on(int anchor);
     void aim(Source& source, int anchor, int target, std::int64_t most);
     bool try_step(Source& source, int anchor, int step, std::int64_t tick);
+    // Whether a row from an anchor is possible, its last move first, `before` where the row without that one ends, if known. It is
+    // added to the rows of `state`, an impossible one with each hit that makes it possible.
+    bool add_row(Source& source, int anchor, int state, const MoveListPtr& row, const std::optional<ListEnd>& before);
     bool ruled_out_now(int move);  // asks `hits_alone_`
     // The least ticks of a row the step wasn't put behind yet; kNever past the limit.
     std::int64_t waiting(const Source& source, int anchor, int step) const;
@@ -197,6 +206,7 @@ private:
     FailingRuns& failing_;
     std::function<void()> check_;
     std::function<bool(int)> hits_alone_;
+    WallHits* hits_;
     std::vector<PlaceState> states_;  // each one the moves lead to
     std::map<PlaceState, int> numbers_;
     std::vector<std::vector<int>> states_on_;       // by place

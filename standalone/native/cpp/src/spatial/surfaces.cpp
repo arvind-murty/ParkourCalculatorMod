@@ -629,6 +629,15 @@ void SceneGeometry::build_properties() {
             }
 }
 
+const NumBox* SceneGeometry::lowest_over(double feet, double top, const std::array<double, 2>& from, const std::array<double, 2>& to) const {
+    const NumBox* lowest = nullptr;
+    for (const NumBox& b : boxes_)
+        if (feet <= b[1] && b[1] < (lowest ? (*lowest)[1] : top) && b[0] < std::max(from[0], to[0]) && std::min(from[0], to[0]) < b[3] &&
+            b[2] < std::max(from[1], to[1]) && std::min(from[1], to[1]) < b[5])
+            lowest = &b;
+    return lowest;
+}
+
 const std::vector<Face>& SceneGeometry::faces(int axis, std::int64_t sign) const {
     if (!table_) fail("This scene geometry has no face table");
     return faces_[direction(axis, sign)];

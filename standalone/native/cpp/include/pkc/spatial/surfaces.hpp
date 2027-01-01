@@ -117,6 +117,9 @@ enum class Takeoff { jump, walk_off };
 // air tick it stands for is the landing that ended the prefix. Airtime counts every input from the jump input or the
 // walk-off input (grounded, so it moves as a run tick, but already falling) through the landing input.
 double reach_radius(Takeoff takeoff, std::int64_t airtime);
+// The airtime a grind's underside has to be within reach by. The player is under it behind the jump tick's X/Z moves, where a
+// ceiling hit on that tick needs them under it before, in its Y phase.
+inline constexpr std::int64_t kGrindAirtime = 2;
 // The horizontal distance between two horizontal rectangles [x0, z0, x1, z1], 0 when they meet, and the least between two
 // sets of them (infinite when either is empty): the face table's measure of reach between faces.
 double apart(const Region& a, const Region& b);
@@ -127,7 +130,7 @@ bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::in
 
 // The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. Each face of `landing`,
 // `walk_off` and `ceiling` is within reach_radius at its own airtime: a plain jump's landing on it, a walk-off's, or a
-// plain jump's hit on it, plus one.
+// plain jump's hit on it, plus one, and for an underside met on the jump tick itself kGrindAirtime.
 struct FaceTable {
     std::set<std::string> reach, landing, ceiling, walk_off;
     std::array<std::vector<const Face*>, 6> reach_faces;  // `reach` by direction (2 * axis + (sign > 0)), table order
@@ -219,6 +222,10 @@ public:
     SceneGeometry& operator=(SceneGeometry&&) = default;
 
     const std::vector<NumBox>& boxes() const { return boxes_; }  // the solids' expanded boxes, by solid (Face::members)
+    // What keeps the game from lifting the player to `top` for a step up on a tick wanted from `from` to `to`: the box with the
+    // lowest underside, `feet` or higher, over the rectangle between the two; null when there is room. It rises over all of that at
+    // once, so an underside inside another box counts, which the face table leaves out as no player gets there.
+    const NumBox* lowest_over(double feet, double top, const std::array<double, 2>& from, const std::array<double, 2>& to) const;
     // The face table (requires block ids): every face of a direction, and those with regions to stand or press on.
     const std::vector<Face>& faces(int axis, std::int64_t sign) const;
     const std::vector<const Face*>& contact_faces(int axis, std::int64_t sign) const;

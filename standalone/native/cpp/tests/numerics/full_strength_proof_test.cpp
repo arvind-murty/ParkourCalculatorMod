@@ -1,5 +1,6 @@
 #include "pkc/numerics/full_strength_proof.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -55,6 +56,28 @@ bool relaxed_feasible(const Problem& p) {
     return solve_ticks(tick_problem(disk_spec(p, {}, nullptr, true).value())).verdict == TickVerdict::feasible;
 }
 
+TEST(FullStrengthProofTests, TicksOfSomeMovesAreProvenLikeAWholeRoute) {
+    // The same problems as bare ticks. One that needs no full push may stay short, as those in front of a list may.
+    const auto ticks_of = [](const Problem& p) { return tick_problem(disk_spec(p, {}, nullptr, true).value()); };
+    const TickProblem only_shorter = ticks_of(half_sideways(.7, .8));
+    const FullStrengthPushes none = prove_full_strength(only_shorter, {1., 1.}, [] {});
+    EXPECT_EQ(Verdict::impossible, none.verdict);
+    EXPECT_FALSE(none.short_ticks.empty());
+    TickProblem out_of_reach = only_shorter;
+    out_of_reach.low[0].back() = 3.;  // two pushes of 1 don't get there
+    out_of_reach.high[0].back() = 4.;
+    const FullStrengthPushes never = prove_full_strength(out_of_reach, {1., 1.}, [] {});
+    EXPECT_EQ(Verdict::impossible, never.verdict);
+    EXPECT_TRUE(never.short_ticks.empty());  // no weaker push would help
+    const FullStrengthPushes free = prove_full_strength(only_shorter, {0., 1.}, [] {});
+    ASSERT_EQ(Verdict::possible, free.verdict);
+    EXPECT_TRUE(free.short_ticks.empty());
+    EXPECT_LT(std::hypot(free.pushes[0][0], free.pushes[0][1]), .98);
+    EXPECT_GT(std::hypot(free.pushes[1][0], free.pushes[1][1]), 1. - 1e-5);
+    EXPECT_EQ(Verdict::possible, prove_full_strength(ticks_of(half_sideways(.8, .9)), {1., 1.}, [] {}).verdict);
+    EXPECT_EQ(Verdict::undecided, prove_full_strength(only_shorter, {1., 1.}, [] {}, 1).verdict);
+}
+
 TEST(FullStrengthProofTests, WhatOnlyShorterPushesMeetIsImpossible) {
     const Problem p = half_sideways(.7, .8);
     EXPECT_TRUE(relaxed_feasible(p));
@@ -100,6 +123,47 @@ TEST(FullStrengthProofTests, PathsFlownAtFullStrengthAreNeverImpossible) {
         ++found;
         EXPECT_TRUE(validate(p, proof.path->yaw).feasible) << "flight " << n;
     }
+    EXPECT_GT(found, flights * 9 / 10);
+}
+
+TEST(FullStrengthProofTests, FlightsIntoWallsAreNeverImpossible) {
+    test::Random random(20261231);
+    int found = 0, hits = 0, flights = 0;
+    for (int n = 0; n < 300; ++n) {
+        std::vector<double> magnitude, yaw;
+        const std::int64_t ticks = random.randint(2, 30);
+        double facing = random.uniform(-180., 180.);
+        for (std::int64_t t = 0; t < ticks; ++t) magnitude.push_back(random.uniform(.02, .3)), yaw.push_back(facing += random.uniform(-60., 60.));
+        Problem p = free_problem(magnitude);
+        // One to three walls the flight runs into, first to last, as each one changes what comes after it.
+        std::vector<std::int64_t> into;
+        for (std::int64_t k = random.randint(1, 3); k > 0; --k) into.push_back(random.randbelow(ticks));
+        std::sort(into.begin(), into.end());
+        into.erase(std::unique(into.begin(), into.end()), into.end());
+        for (const std::int64_t t : into) {
+            const Candidate now = validate(p, yaw);
+            const std::int64_t axis = random.randbelow(2);
+            const double from = now.positions[t][axis], to = now.positions[t + 1][axis];
+            if (std::abs(to - from) > 1e-3) p.contacts.push_back({t + 1, axis, from + (to - from) * random.uniform(.05, .85), to > from ? 1. : -1.});
+        }
+        const Candidate flown = validate(p, yaw);
+        if (!flown.feasible || p.contacts.empty()) continue;
+        ++flights, hits += static_cast<int>(p.contacts.size());
+        for (std::int64_t state = 1; state <= ticks; ++state)
+            for (std::int64_t axis = 0; axis < 2; ++axis) {
+                if (std::any_of(p.contacts.begin(), p.contacts.end(), [&](const HorizontalContact& c) { return c.state == state && c.axis == axis; })) continue;
+                const ConstraintMode mode = axis ? ConstraintMode::z : ConstraintMode::x;
+                const double at = flown.positions[state][axis];
+                if (random.random() < .3) limit(p, mode, state, Comparison::less_equal, at + random.uniform(0., 1e-3));
+                if (random.random() < .3) limit(p, mode, state, Comparison::greater_equal, at - random.uniform(0., 1e-3));
+            }
+        const FullStrengthProof proof = prove(p);
+        EXPECT_NE(Verdict::impossible, proof.verdict) << "flight " << n;
+        if (proof.verdict != Verdict::possible) continue;
+        ++found;
+        EXPECT_TRUE(validate(p, proof.path->yaw).feasible) << "flight " << n;
+    }
+    EXPECT_GT(hits, 300);
     EXPECT_GT(found, flights * 9 / 10);
 }
 

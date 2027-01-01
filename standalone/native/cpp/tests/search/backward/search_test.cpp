@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/numerics/disk.hpp"
 #include "pkc/work.hpp"
 #include "support/backward.hpp"
 #include "support/backward_checks.hpp"
@@ -32,6 +33,13 @@ BackwardServices services() { return {relaxed, [] {}, [] {}, {}}; }
 // From `start` past a post that is too wide to jump round, over `aside` to `goal`.
 Scene detour() {
     return course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 2.5}}, {"aside", {2.5, 0, 3.5, 4, 1, 6}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
+}
+
+// Three of them in a row, by turns on either side.
+Scene detours() {
+    return course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 2.5}}, {"aside", {2.5, 0, 3.5, 4, 1, 6}}, {"middle", {4.5, 0, -2, 7, 1, 2}},
+                   {"post2", {8, 0, -2.5, 8.5, 5, 12}}, {"aside2", {7.5, 0, -6, 9, 1, -3.5}}, {"next", {9.5, 0, -2, 12, 1, 2}},
+                   {"post3", {13, 0, -12, 13.5, 5, 2.5}}, {"aside3", {12.5, 0, 3.5, 14, 1, 6}}, {"goal", {14.5, 0, -2, 17, 1, 2}}});
 }
 
 BackwardResult search(const Scene& scene, const BackwardOptions& options = {}, const BackwardEvents& events = {},
@@ -207,7 +215,9 @@ TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
                                                                                                 {detour(), {"start", "goal"}},
                                                                                                 {hops(), {"start", "goal"}},
                                                                                                 {hops(), {"start", "b", "goal"}},
-                                                                                                {hops(), {"start", "a", "b", "c", "goal"}}}) {
+                                                                                                {hops(), {"start", "a", "b", "c", "goal"}},
+                                                                                                {detours(), {"start", "goal"}},
+                                                                                                {detours(), {"start", "middle", "goal"}}}) {
         const BackwardResult without = search_backward(scene, anchors, with_faces(false), services());
         const BackwardResult with = search_backward(scene, anchors, with_faces(true), services());
         EXPECT_TRUE(without.faces.empty());
@@ -227,6 +237,23 @@ TEST(BackwardSearchTests, SolvingToFacesOnTheWayLosesNoRoute) {
         }
     }
     EXPECT_GT(reached, 0);
+}
+
+TEST(BackwardSearchTests, ASearchToAFaceSolvesToThoseInsideItsStretch) {
+    // The first face is on every way to the later ones, so their searches ask for it too, and then need fewer lists of their own.
+    std::array<std::map<std::string, std::int64_t>, 2> lists;
+    std::array<std::int64_t, 2> ticks{};
+    for (const bool inside : {false, true}) {
+        BackwardOptions options = with_faces(true);
+        options.before_faces = 10, options.solve_inside_faces = inside;
+        const BackwardResult result = search_backward(detours(), {"start", "goal"}, options, services());
+        ASSERT_TRUE(result.route);
+        ticks[inside] = result.route->ticks;
+        for (const SearchedFace& face : result.faces) lists[inside][face.face] = face.lists;
+    }
+    EXPECT_EQ(ticks[0], ticks[1]);
+    EXPECT_GT(lists[1].at("aside"), lists[0].at("aside"));
+    EXPECT_LT(lists[1].at("aside2"), lists[0].at("aside2"));
 }
 
 TEST(BackwardSearchTests, SolvingToFacesSharesTheRunsWork) {
@@ -267,8 +294,159 @@ TEST(BackwardSearchTests, RoutesThatFailAtFullStrengthDontHideOneThatWorks) {
     const BackwardResult result = search_backward(scene, {"start", "p1", "p2", "goal"}, {}, weaker);
     const BackwardResult plain = search_backward(scene, {"start", "p1", "p2", "goal"}, test::plain_search(), weaker);
     ASSERT_TRUE(result.route && plain.route);
-    EXPECT_FALSE(result.open.empty());
+    EXPECT_GT(result.counts.routes_impossible, 0);
     EXPECT_EQ(plain.route->ticks, result.route->ticks);
+
+    // The moves they fail by are learned, and spare the routes that share them.
+    weaker.pushes = test::weakened_pushes(.97);
+    const BackwardResult learned = search_backward(scene, {"start", "p1", "p2", "goal"}, {}, weaker);
+    ASSERT_TRUE(learned.route);
+    EXPECT_EQ(plain.route->ticks, learned.route->ticks);
+    EXPECT_LT(learned.counts.routes_impossible, result.counts.routes_impossible);
+}
+
+TEST(BackwardSearchTests, MovesImpossibleAtFullStrengthSpareTheOtherRoutesWithThem) {
+    // With a little less than the game's push the jump over the wide gap needs more room to run up than `near` has, though the lists
+    // pass. Many routes come to it, by other moves in front, and only the way over `aside` works.
+    const Scene scene = course({{"start", {-3, 0, -1, 1, 1, 1}}, {"near", {3.5, 0, -1, 4.5, 1, 1}}, {"aside", {3.5, 0, 3, 8, 1, 4}},
+                                {"far", {9.5, 0, -1, 10.5, 1, 1}}, {"goal", {12.5, 0, -1, 13.5, 1, 1}}});
+    BackwardServices weaker = services();
+    weaker.full_strength = test::weakened(.97), weaker.pushes = test::weakened_pushes(.97);
+    std::array<BackwardResult, 2> results;
+    std::array<std::vector<std::vector<int>>, 2> failed;  // whole routes
+    for (const bool learn : {false, true}) {
+        BackwardOptions options;
+        options.learn_full_strength = learn;
+        BackwardEvents events;
+        events.judged = [&](PlaceState, std::int64_t, std::int64_t, const std::vector<int>& moves, const std::string& verdict, const RepairedList*) {
+            if (verdict.rfind("whole", 0) == 0) failed[learn].push_back(moves);
+        };
+        results[learn] = search(scene, options, events, weaker);
+        ASSERT_TRUE(results[learn].route);
+    }
+    EXPECT_EQ(results[0].route->ticks, results[1].route->ticks);
+    EXPECT_EQ(0, results[0].counts.runs_at_full_strength);
+    EXPECT_GT(results[1].counts.runs_at_full_strength, 0);
+    EXPECT_LT(4 * results[1].counts.routes_impossible, results[0].counts.routes_impossible);
+    // It asks about no route the other one doesn't.
+    for (const std::vector<int>& moves : failed[1]) {
+        const std::string words = in_words(results[1].moves, moves);
+        EXPECT_TRUE(std::any_of(failed[0].begin(), failed[0].end(), [&](const auto& other) { return in_words(results[0].moves, other) == words; })) << words;
+    }
+}
+
+// The game's own full strength.
+BackwardServices at_full_strength() {
+    BackwardServices out = services();
+    out.full_strength = [](const Problem& p) { return prove_full_strength(p, [] {}); };
+    out.pushes = [](const TickProblem& ticks, const std::vector<double>& full) { return prove_full_strength(ticks, full, [] {}); };
+    return out;
+}
+
+TEST(BackwardSearchTests, AWeakerPressSavesTicksWhereAFullPushIsTooMuch) {
+    // Up onto a block right beside the start, and up over one to a goal a little on: a sprint jump goes too far, so without weaker
+    // keys the player runs up the other way first. Upstream's search takes 9 and 10 ticks too, by a wall hit. From small random scenes.
+    struct Case {
+        Scene scene;
+        std::vector<std::string> faces;
+        std::int64_t without, with;
+    };
+    const Scene beside = course({{"start", {0, -2, 0, 1, 1, 1}}, {"goal", {-1, -.5, 0, 0, 2.5, 1}}, {"other", {-1, -1, -4, 0, 2, -3}}, {"step", {0, 1.5, -1, 1, 2, 0}}},
+                                {.32536951298168415, .48429899102778623}, {.19803891603646862, -.019575997392025535});
+    const Scene over_one = course({{"start", {0, -2, 0, 1, 1, 1}}, {"up", {-1, -1, 0, 0, 2, 1}}, {"goal", {-1, 2, 2, 0, 2.5, 3}}, {"other", {3, 1.5, 2, 4, 2, 3}}},
+                                  {.5389941351185723, .6977578832973552}, {.0004486216771275109, -.0018000268598831672});
+    for (const Case& c : {Case{beside, {"start", "goal"}, 10, 9}, Case{over_one, {"start", "goal"}, 11, 10}}) {
+        BackwardOptions options;
+        options.weaker_presses = options.wall_hits = false;
+        const BackwardResult without = search_backward(c.scene, c.faces, options, at_full_strength());
+        ASSERT_TRUE(without.route);
+        EXPECT_EQ(c.without, without.route->ticks);
+        EXPECT_EQ(0, without.counts.runs_pressed);
+        options.weaker_presses = true;
+        for (const bool all_ticks : {false, true})
+            for (const bool learn : {false, true})
+                for (const bool wall_hits : {false, true}) {
+                    options.press_short_ticks = !all_ticks, options.learn_full_strength = learn, options.wall_hits = wall_hits;
+                    const BackwardResult with = search_backward(c.scene, c.faces, options, at_full_strength());
+                    ASSERT_TRUE(with.route);
+                    EXPECT_EQ(c.with, with.route->ticks) << all_ticks << learn << wall_hits;
+                    EXPECT_TRUE(test::replays(c.scene, *with.route));
+                    if (wall_hits) continue;
+                    const std::vector<int>& moves = with.route->moves;
+                    EXPECT_TRUE(std::any_of(moves.begin(), moves.end(), [&](int id) { return !with.moves.move(id).presses.empty(); }));
+                }
+    }
+}
+
+TEST(BackwardSearchTests, AWallHitSavesATickWhereNoPressDoes) {
+    // The first jump goes too far, and no weaker keys make up for it: the player jumps against the side of `up` at once. The relaxed
+    // solve passes the same moves without the hit, so only full strength tells. Upstream's search takes 27 ticks too. From a small
+    // random scene.
+    const Scene scene = course({{"start", {0, .5, 0, 1, 1, 1}}, {"up", {-1, 1.5, -1, 0, 2, 0}}, {"post", {-1, 0, 3, 0, 3, 4}}, {"goal", {-1, 3, 5, 0, 4, 6}}},
+                               {.37895709083340556, .2097405621869166}, {.15415975626610223, -.03703329234935535});
+    for (const bool wall_hits : {false, true})
+        for (const bool presses : {false, true})
+            for (const bool learn : {false, true}) {
+                BackwardOptions options;
+                options.wall_hits = wall_hits, options.weaker_presses = presses, options.learn_full_strength = learn;
+                const BackwardResult result = search_backward(scene, {"start", "goal"}, options, at_full_strength());
+                ASSERT_TRUE(result.route);
+                EXPECT_EQ(wall_hits && presses ? 27 : 28, result.route->ticks) << wall_hits << presses << learn;
+                EXPECT_TRUE(test::replays(scene, *result.route));
+                EXPECT_EQ(wall_hits && presses, result.counts.full_hits > 0);
+            }
+    const BackwardResult by_default = search_backward(scene, {"start", "goal"}, {}, at_full_strength());  // both are on
+    ASSERT_TRUE(by_default.route);
+    EXPECT_EQ(27, by_default.route->ticks);
+}
+
+TEST(BackwardSearchTests, MovesThatFailWithAHitSayNothingOfThoseWithout) {
+    // Full strength is stood in for by one that lets nobody hit a wall on their Z+ side with more than 13 ticks to come, so the search
+    // learns moves with such a hit that are impossible from anywhere. Lists of the same moves without it go on, and one with it somewhere
+    // behind its first move is dropped at once. When that was only seen on whole routes this took more than 10,000 solves.
+    const auto forbidden = [](const TickProblem& ticks) {
+        return std::any_of(ticks.stops.begin(), ticks.stops.end(),
+                           [&](const TickProblem::Stop& s) { return s.axis == 1 && s.direction == 1 && static_cast<std::int64_t>(ticks.radius.size()) - s.tick > 13; });
+    };
+    int routes = 0, solves = 0;
+    BackwardServices with = services();
+    with.full_strength = [&](const Problem& problem) {
+        const std::optional<DiskSpec> ticks = disk_spec(problem, {}, nullptr, true);
+        if (!ticks || !forbidden(tick_problem(*ticks))) return relaxed(problem);
+        ++routes;
+        return FullStrengthProof{FullStrengthVerdict::impossible, std::nullopt};
+    };
+    with.pushes = [&](const TickProblem& ticks, const std::vector<double>& full) {
+        return forbidden(ticks) ? FullStrengthPushes{FullStrengthVerdict::impossible, {}, {}} : test::weakened_pushes(1.)(ticks, full);
+    };
+    with.before_solve = [&] { ++solves; };
+    const Scene scene = course({{"start", {0, 0, 0, 1, 1, 1}}, {"b1", {-3, 1.5, 2, -2, 2, 3}}, {"b2", {-2, 2, 6, -1, 3, 7}}, {"goal", {-2, 0, 3, -1, 3, 4}}, {"b4", {-1, 2, 4, 0, 3.5, 5}},
+                                {"b5", {-2, 1, 1, -1, 3, 2}}, {"b6", {-1, 2, 3, 0, 5, 4}}, {"more", {-1, 1, -4, 0, 2, -3}}},
+                               {.30000937329479926, .64625249627632742});
+    const BackwardResult result = search(scene, {}, {}, with);
+    ASSERT_TRUE(result.route);
+    EXPECT_GT(routes, 0);
+    EXPECT_GT(result.counts.runs_at_full_strength, 0);
+    EXPECT_LT(solves, 5000);
+    const BackwardResult unlearned = search(scene, test::plain_search(), {}, with);
+    ASSERT_TRUE(unlearned.route);
+    EXPECT_EQ(unlearned.route->ticks, result.route->ticks);
+}
+
+TEST(BackwardSearchTests, WithoutARouteTooStrongNothingIsPressed) {
+    // Every route works at full strength or fails without it, so weaker keys change nothing, not even the work.
+    BackwardOptions options;
+    options.weaker_presses = options.wall_hits = false;
+    const BackwardResult without = search_backward(stairs(), {"start", "goal"}, options, at_full_strength());
+    options.weaker_presses = true;
+    const BackwardResult with = search_backward(stairs(), {"start", "goal"}, options, at_full_strength());
+    ASSERT_TRUE(without.route);
+    ASSERT_TRUE(with.route);
+    EXPECT_EQ(0, without.counts.routes_impossible);
+    EXPECT_EQ(without.route->ticks, with.route->ticks);
+    EXPECT_EQ(without.counts.taken, with.counts.taken);
+    EXPECT_EQ(without.counts.solves, with.counts.solves);
+    EXPECT_EQ(0, with.counts.runs_pressed);
 }
 
 TEST(BackwardSearchTests, WhatFailsIsRememberedForListsThatBeginAlike) {
@@ -468,6 +646,23 @@ TEST(BackwardSearchTests, AWallInLineWithTheGoalsOwnSideIsPassed) {
     ASSERT_TRUE(first.route && second.route);
     EXPECT_EQ(29, first.route->ticks);
     EXPECT_EQ(25, second.route->ticks);
+}
+
+TEST(BackwardSearchTests, AGrindGetsUnderACeilingBehindAGap) {
+    // A tunnel .1 higher than the player, whose floor and ceiling begin .75 or more past the floor in front of it. The jump starts past
+    // the edge, where the tick before it ended, and its own tick ends under the ceiling. Nothing but a grind gets in.
+    for (const double away : {.75, .875})
+        for (const bool turned : {false, true}) {
+            const double in = .6 + away;
+            std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-8, 0, 0, 0, 1, 1}}, {"goal", {in, 0, 0, in + 3, 1, 1}}, {"roof", {in, 2.9, 0, in + 3, 4, 1}}};
+            if (turned)
+                for (auto& [name, b] : blocks) b = {b[2], b[1], -b[3], b[5], b[4], -b[0]};
+            const Scene scene = turned ? course(blocks, {.5, 4.}) : course(blocks, {-4., .5});
+            const BackwardResult result = search(scene);
+            ASSERT_TRUE(result.route) << away << turned;
+            EXPECT_EQ("grind", result.moves.move(result.route->moves.back()).name) << away << turned;
+            EXPECT_TRUE(test::replays(scene, *result.route)) << away << turned;
+        }
 }
 
 TEST(BackwardSearchTests, AGoalReachedByAStepIsStoodOn) {

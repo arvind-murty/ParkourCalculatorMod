@@ -7,6 +7,7 @@
 #include <map>
 #include <utility>
 
+#include "../../schema.hpp"
 #include "../application_internal.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/gate.hpp"
@@ -85,8 +86,8 @@ Program standing(const Scene& scene, const std::string& face) {
 
 class MoveLister::Lister {
 public:
-    Lister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
-        : scene_(scene), geometry_(scene_geometry(scene)), map_(map), check_(std::move(check)) {
+    Lister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check, bool every_backward)
+        : scene_(scene), geometry_(scene_geometry(scene)), map_(map), check_(std::move(check)), every_backward_(every_backward) {
         out_.anchors = anchors;
         out_.passing.resize(anchors.size());
         for (std::size_t i = 0; i < anchors.size(); ++i) anchor_[anchors[i]] = static_cast<int>(i);
@@ -111,14 +112,17 @@ public:
         const Rect& r = regions.front();
         const Scene scene = scene_from(scene_, here.launched, {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2});
         const AnchorScene anchors(scene);
-        for (MovementChoice& choice : choices_from_anywhere(scene, launch, fastest_off(scene_, out_.anchors.front(), launch), check_)) {
+        for (MovementChoice& choice : choices_from_anywhere(scene, launch, fastest_off(scene_, out_.anchors.front(), launch), check_, every_backward_)) {
             const std::optional<Program> program = append_choice(*here.program, choice);
             if (!program || !program->profile.grounded.back()) continue;
             const Launch end = end_of(anchors, *program);
             const bool onto_goal = end.face == out_.anchors.back();  // also on a pretend face over it
-            // A second pretend face in a row: the map has no place for it.
-            if (!onto_goal && !end.supported && !map_.has(end)) continue;
+            // A second pretend face in a row that no real one leads to: the map leaves it out (PlaceMap).
+            if (!onto_goal && !launch.supported && !end.supported && !map_.has(end)) continue;
             PlaceMove m = move_of(scene, anchors, *program, std::move(choice), here, launch, end);
+            if (const std::string why = map_.contradicts(launch, onto_goal ? out_.place(out_.goal).launch : end, m.ticks); !why.empty())
+                fail("the map of places doesn't know a move there is: " + m.name + " from " + launch.face + " at " + std::to_string(launch.feet) + " to " + end.face + " at " +
+                     std::to_string(end.feet) + ", " + why);
             m.from = place;
             m.to = onto_goal ? out_.goal : place_of(end);
             if (!onto_goal) {
@@ -131,6 +135,37 @@ public:
             add_move(std::move(m));
         }
         return gained;
+    }
+
+    int with_hit(int move, const PlaceMove::Hit& hit) {
+        std::vector<PlaceMove::Hit> hits = out_.move(move).hits;
+        hits.insert(std::upper_bound(hits.begin(), hits.end(), hit), hit);
+        return planned(move, std::move(hits), out_.move(move).presses);
+    }
+    int with_press(int move, const PressedTick& press) {
+        std::vector<PressedTick> presses = out_.move(move).presses;
+        presses.insert(std::upper_bound(presses.begin(), presses.end(), press), press);
+        return planned(move, out_.move(move).hits, std::move(presses));
+    }
+    int planned(int move, std::vector<PlaceMove::Hit> hits, std::vector<PressedTick> presses) {
+        const int plain = out_.move(move).plain < 0 ? move : out_.move(move).plain;
+        const auto [known, fresh] = planned_.try_emplace({plain, hits, presses}, static_cast<int>(out_.moves.size()));
+        if (!fresh) return known->second;
+        PlaceMove m = out_.move(plain);
+        auto choice = std::make_shared<MovementChoice>(*m.choice);
+        for (const PlaceMove::Hit& h : hits) add_hit(m, *choice, h);
+        if (!hits.empty()) m.name += "+hit";
+        for (const PressedTick& p : presses)
+            m.name += p.press == WeakerPress::strafe_jump                                    ? "+strafejump"
+                      : choice->profile.jump.at(static_cast<std::size_t>(p.input)) ? "+nosprintjump"
+                                                                                             : "+nosprint";
+        if (!presses.empty()) choice->profile.pressed_ticks = presses;
+        m.choice = std::move(choice);
+        m.hits = std::move(hits);
+        m.presses = std::move(presses);
+        m.plain = plain;
+        out_.moves.push_back(std::move(m));
+        return known->second;
     }
 
 private:
@@ -166,6 +201,44 @@ private:
         out_.out_of[static_cast<std::size_t>(m.from)].push_back(id);
         out_.moves.push_back(std::move(m));
         add_passing(id);
+    }
+
+    // The contact, and between the wall's two ends when the tick meets it: X moves before Z, so at a wall facing x it is the z
+    // before the tick that counts, at one facing z the x after it. And where the tick has to start and end for the game to stop it there.
+    // The repair reads the move's rows, so they say the same as its limits.
+    static void add_hit(PlaceMove& m, MovementChoice& choice, const PlaceMove::Hit& h) {
+        ContactEvent contact;
+        contact.axis = h.axis == 0 ? Axis::x : Axis::z;
+        contact.direction = h.direction, contact.offset = h.tick, contact.plane = h.plane;
+        if (h.least() > kSolverMargin) contact.past = h.least();
+        if (!std::isinf(h.most())) contact.most = h.most();
+        contact.role = ContactRole::contact;
+        contact.face = h.face;
+        std::vector<ContactEvent>& contacts = choice.profile.contact_events;
+        contacts.insert(std::upper_bound(contacts.begin(), contacts.end(), contact, [](const ContactEvent& a, const ContactEvent& b) { return a.offset < b.offset; }), contact);
+        const auto within = [&](const char* name, int axis, std::int64_t state, double from, double to) {
+            Limit limit;
+            limit.axis = axis, limit.state = state;
+            limit.low = from + kSolverMargin, limit.high = to - kSolverMargin;
+            m.limits.push_back(limit);
+            for (const bool low : {true, false}) {
+                if (std::isinf(low ? limit.low : limit.high)) continue;
+                ConstraintRow row;
+                row.name = name + h.face;
+                row.mode = axis == 0 ? ConstraintMode::x : ConstraintMode::z;
+                row.cmp = low ? Comparison::greater_equal : Comparison::less_equal;
+                row.rhs = low ? limit.low : limit.high;
+                row.t1 = state;
+                choice.profile.position_constraints.push_back(std::move(row));
+            }
+        };
+        within("beside:", 1 - h.axis, h.axis == 0 ? h.tick : h.tick + 1, h.low, h.high);
+        const auto inside = [&](const char* name, int axis, std::int64_t state, const Region& r) {
+            const auto a = static_cast<std::size_t>(axis);
+            if (!std::isinf(r[a]) || !std::isinf(r[a + 2])) within(name, axis, state, r[a], r[a + 2]);
+        };
+        for (const int axis : {0, 1}) inside("starts:", axis, h.tick, h.starts);
+        inside("ends:", 1 - h.axis, h.tick + 1, h.ends);  // on the other axis it is how far past the wall
     }
 
     // Where a grounded program ends.
@@ -314,6 +387,8 @@ private:
     const SceneGeometry& geometry_;
     const PlaceMap& map_;
     const std::function<void()> check_;
+    const bool every_backward_;
+    std::map<std::tuple<int, std::vector<PlaceMove::Hit>, std::vector<PressedTick>>, int> planned_;  // moves with hits and presses, by the plain one
     std::map<std::string, int> anchor_;
     std::map<Launch, int> ids_;       // of the places
     std::vector<bool> listed_;        // by place
@@ -322,13 +397,25 @@ private:
     PlaceMoves out_;
 };
 
-MoveLister::MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check)
-    : lister_(std::make_unique<Lister>(scene, anchors, map, std::move(check))) {}
+MoveLister::MoveLister(const Scene& scene, const std::vector<std::string>& anchors, const PlaceMap& map, std::function<void()> check,
+                       bool every_backward)
+    : lister_(std::make_unique<Lister>(scene, anchors, map, std::move(check), every_backward)) {}
 MoveLister::~MoveLister() = default;
 const PlaceMoves& MoveLister::all() const { return lister_->all(); }
 bool MoveLister::listed(int place) const { return lister_->listed(place); }
 std::set<int> MoveLister::list(int place) { return lister_->list(place); }
+int MoveLister::with_hit(int move, const PlaceMove::Hit& hit) { return lister_->with_hit(move, hit); }
+int MoveLister::with_press(int move, const PressedTick& press) { return lister_->with_press(move, press); }
 PlaceMoves MoveLister::take() { return lister_->take(); }
+
+double PlaceMove::Hit::least() const {
+    const auto a = static_cast<std::size_t>(axis);
+    return std::max(0., direction > 0 ? ends[a] - plane : plane - ends[a + 2]) + kSolverMargin;
+}
+double PlaceMove::Hit::most() const {
+    const auto a = static_cast<std::size_t>(axis);
+    return (direction > 0 ? ends[a + 2] - plane : plane - ends[a]) - kSolverMargin;
+}
 
 std::string Place::name() const {
     if (!pretend()) return launch.face;

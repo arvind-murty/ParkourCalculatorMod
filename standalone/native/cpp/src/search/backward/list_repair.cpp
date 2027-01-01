@@ -12,7 +12,9 @@
 #include <variant>
 
 #include "../../constraints/variant_state.hpp"
+#include "../../scene/records.hpp"
 #include "../../schema.hpp"
+#include "../result_records.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -101,8 +103,14 @@ class ArrivalRepair {
 public:
     ArrivalRepair(const Scene& scene, const PlaceMoves& all, ListSolver& solver, const ListRepair& list, const Arrival& arrival,
                   const std::function<void()>& check, int& tries, RepairedList& out)
-        : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), solver_(solver), list_(list),
-          arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {}
+        : geometry_(scene_geometry(scene)), collision_(scene.collision_scene.value()), all_(all), solver_(solver), list_(list),
+          arrival_(arrival), check_(check), tries_(tries), out_(out), on_(all.place(list.begin.place).launch.face) {
+        std::int64_t state = arrival.lead();
+        for (const int id : list.moves) {
+            for (const PlaceMove::Hit& h : all.move(id).hits) planned_.push_back({state + h.tick + 1, &h});
+            state += all.move(id).ticks;
+        }
+    }
 
     // `way`: the rows to begin with (ListRepair::way), or none. The program gets each path's start as it is checked, nothing else,
     // so another repair can use it after.
@@ -167,11 +175,15 @@ public:
         }
         if (result.status == NumericalStatus::error) fail("the repair of a list failed: " + result.error.value_or("?"));
         // A check that failed for another reason than a hit says nothing about the list.
-        const bool failed = result.contact_attempts &&
-                            std::any_of(result.contact_attempts->begin(), result.contact_attempts->end(), [](const ContactAttempt& a) {
-                                return a.reason && !std::holds_alternative<RepairCheckReason>(*a.reason);
-                            });
-        if (tries_ <= 0 || failed) out_.verdict = Verdict::undecided;
+        if (tries_ <= 0) out_.verdict = Verdict::undecided, out_.undecided_by = "out_of_tries", out_.undecided_at.reset();
+        if (!result.contact_attempts || !out_.undecided_by.empty()) return;
+        for (const ContactAttempt& a : *result.contact_attempts) {
+            if (!a.reason || std::holds_alternative<RepairCheckReason>(*a.reason)) continue;
+            out_.verdict = Verdict::undecided;
+            out_.undecided_by = std::visit([](auto reason) { return std::string(codec::enum_name(reason)); }, *a.reason);
+            if (a.geometry_check && a.geometry_check->tick) out_.undecided_at = *a.geometry_check->tick - arrival_.lead();
+            return;
+        }
     }
 
 private:
@@ -223,7 +235,7 @@ private:
         const auto t = static_cast<std::size_t>(before);
         const double feet = root_->envelopes().states.at(t).y[0];
         const bool low = low_corner(root_->profile(), before, feet, box[4]);
-        const NumBox* under = low ? no_room_to_step_up(geometry_, feet, box[4], hit.positions.at(t), hit.positions.at(t + 1)) : nullptr;
+        const NumBox* under = low ? geometry_.lowest_over(feet, box[4],hit.positions.at(t), hit.positions.at(t + 1)) : nullptr;
         Ways ways = round(face, {box[0], box[2], box[3], box[5]}, after, low && !under ? after : before, after);
         if (under)
             for (std::vector<ConstraintRow>& way : round(face, {(*under)[0], (*under)[2], (*under)[3], (*under)[5]}, before, before, after))
@@ -313,12 +325,22 @@ private:
             for (const bool below : {true, false}) {
                 std::vector<ConstraintRow> rows;
                 std::int64_t state = z ? z_from : x_from;
+                const double plane = box[(z ? 1 : 0) + (below ? 0 : 2)];
                 for (; state <= last; ++state)
-                    if (std::optional<ConstraintRow> row = beyond(face, z, below, box[(z ? 1 : 0) + (below ? 0 : 2)], state)) rows.push_back(std::move(*row));
+                    if (stands_against(z, below, plane, state)) continue;
+                    else if (std::optional<ConstraintRow> row = beyond(face, z, below, plane, state)) rows.push_back(std::move(*row));
                     else break;
-                if (state > last) out.push_back(std::move(rows));
+                if (state > last && !rows.empty()) out.push_back(std::move(rows));
             }
         return out;
+    }
+
+    // Whether a planned wall hit of the list ends in this state at that side: the player touches it, so they are on the side already,
+    // no 0.0001 away from it.
+    bool stands_against(bool z, bool below, double plane, std::int64_t state) const {
+        return std::any_of(planned_.begin(), planned_.end(), [&](const auto& hit) {
+            return hit.first == state && (hit.second->axis == 1) == z && in_front_of(*hit.second, plane, below);
+        });
     }
 
     // Below or above `plane` in x or z at `state`. None when the list can't be there by then.
@@ -357,8 +379,23 @@ private:
         --tries_;
         const std::vector<ConstraintRow> rows(branch.constraints.begin() + static_cast<std::ptrdiff_t>(own_rows_), branch.constraints.end());
         SolveResult out;
+        FullPath full{FullStrengthVerdict::undecided, std::nullopt};
+        if (list_.proof) {
+            full = list_at_full_strength(list_problem(all_, list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead())), arrival_, list_.proof);
+            out_.short_ticks.insert(full.short_ticks.begin(), full.short_ticks.end());
+            if (full.verdict == FullStrengthVerdict::impossible) return out;
+        }
         // Without rows it is the first path's own problem.
-        std::optional<Path> path = rows.empty() ? *first_ : solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
+        std::optional<Path> path = full.path          ? std::move(full.path)
+                                   : rows.empty()     ? *first_
+                                                      : solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
+        // At a low wall the path may be one the game steps up on. One that isn't settled, or at full strength, stays as it is: the scene
+        // check then finds the step, and nobody knows whether another path is clear.
+        if (path) {
+            ListSolver::Unstepped kept = solver_.unstepped(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()), *path);
+            if (kept.none) return out;
+            if (kept.path && full.verdict != FullStrengthVerdict::possible) path = std::move(kept.path);
+        }
         // A clear path at full strength is the answer, for the loop to check and go on repairing like any other.
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
         if (!path) return out;
@@ -409,6 +446,7 @@ private:
 
     const SceneGeometry& geometry_;
     const CollisionScene& collision_;
+    const PlaceMoves& all_;
     ListSolver& solver_;
     const ListRepair& list_;
     const Arrival& arrival_;
@@ -416,6 +454,7 @@ private:
     int& tries_;  // left for the whole list
     RepairedList& out_;
     const std::string on_;  // the face the list begins on
+    std::vector<std::pair<std::int64_t, const PlaceMove::Hit*>> planned_;  // the list's planned wall hits, by the state they end in
 
     ListProgram* program_ = nullptr;
     std::unique_ptr<ConstraintVariants> root_;
@@ -449,7 +488,7 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         }
         if (!start.path) return false;
         if (!start.program) {
-            out.verdict = Verdict::undecided;
+            out.verdict = Verdict::undecided, out.undecided_by = "moves_dont_compose", out.undecided_at.reset();
             return true;
         }
         ArrivalRepair(scene, all, solver, list, arrival, check, tries, out).run(*start.program, *start.path, way);
@@ -465,6 +504,7 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
             int tries = list.way_tries;
             if (settles(*arrival, list.way, tries)) return out;
             out.verdict = Verdict::hits;  // not clear this way says nothing about the list
+            out.undecided_by.clear(), out.undecided_at.reset();
         }
     int tries = list.tries;
     for (const Arrival* arrival : arrivals) {
@@ -472,7 +512,39 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
         out.tries = list.tries - tries;
         if (settled || tries <= 0) break;
     }
+    if (out.verdict != Verdict::undecided) out.undecided_by.clear(), out.undecided_at.reset();
     return out;
+}
+
+void UndecidedRepairs::add(const PlaceMoves& all, const std::vector<int>& moves, const RepairedList& repaired) {
+    if (repaired.verdict != Verdict::undecided) return;
+    By by{repaired.undecided_by, moves};
+    for (int& id : by.second)
+        if (const int plain = all.move(id).plain; plain >= 0) id = plain;
+    Cost& cost = all_[by];
+    if (!cost.repairs++) cost.tick = repaired.undecided_at;
+    cost.solves += repaired.tries;
+    runs_[moves.front()][moves].insert(std::move(by));
+}
+
+void UndecidedRepairs::Cost::add(const Cost& o) {
+    if (!repairs) tick = o.tick;
+    repairs += o.repairs, solves += o.solves, lists += o.lists, list_solves += o.list_solves;
+}
+void UndecidedRepairs::add(const UndecidedRepairs& others) {
+    for (const auto& [by, cost] : others.all_) all_[by].add(cost);
+}
+
+std::vector<UndecidedRepairs::Cost*> UndecidedRepairs::in(const std::vector<int>& list) {
+    std::set<Cost*> found;
+    for (auto at = list.begin(); at != list.end(); ++at) {
+        const auto runs = runs_.find(*at);
+        if (runs == runs_.end()) continue;
+        for (const auto& [run, by] : runs->second)
+            if (static_cast<std::size_t>(list.end() - at) >= run.size() && std::equal(run.begin(), run.end(), at))
+                for (const By& one : by) found.insert(&all_.at(one));
+    }
+    return {found.begin(), found.end()};
 }
 
 }  // namespace pkc::backward

@@ -140,6 +140,8 @@ FaceTable SceneGeometry::table_at(const Face& launch, double feet, const Trace& 
         return airtime && gap(from, p.cover) <= reach_radius(takeoff, *airtime);
     };
     auto plus_one = [](std::optional<std::int64_t> t) { return t ? std::optional<std::int64_t>(*t + 1) : t; };
+    // A hit's airtime is over 1 but for a hit on the jump tick, whose underside may be a grind's too.
+    auto for_a_ceiling = [](std::optional<std::int64_t> airtime) { return airtime ? std::max(airtime, std::optional(kGrindAirtime)) : airtime; };
     for (const Projected& p : projected_) {
         const Face& f = *p.face;
         // Each top and underside at its own airtime: a walk-off's or a plain jump's landing on it (its first descent
@@ -156,7 +158,7 @@ FaceTable SceneGeometry::table_at(const Face& launch, double feet, const Trace& 
             reached(p, Takeoff::jump, plus_one(first_descent(jump, f.plane))))
             table.landing.insert(f.name);
         if (f.axis == 1 && f.sign < 0 && feet <= f.plane &&
-            reached(p, Takeoff::jump, plus_one(first_rise(jump, f.plane))))
+            reached(p, Takeoff::jump, for_a_ceiling(plus_one(first_rise(jump, f.plane)))))
             table.ceiling.insert(f.name);
     }
     return table;

@@ -188,6 +188,13 @@ PKC_RECORD(ConstraintRow);
 PKC_RECORD(VerticalContact);
 PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
+PKC_RECORD(PressedTick);
+
+template <>
+struct EnumNames<WeakerPress> {
+    inline static constexpr std::array<std::pair<WeakerPress, std::string_view>, 2> values{{
+        {WeakerPress::strafe_jump, "strafe_jump"}, {WeakerPress::no_sprint, "no_sprint"}}};
+};
 PKC_RECORD(MovementUnit);
 PKC_RECORD(TurnedSide);
 PKC_RECORD(ChainAnchor);
@@ -320,6 +327,8 @@ void describe(R& e, V& v, ContactEvent*) {
     v.opt("state", e.state);
     v.opt("solidIndex", e.solid_index);
     v.opt("plane", e.plane);
+    v.opt("past", e.past);
+    v.opt("most", e.most);
     v.opt("box", e.box);
     v.opt("boxes", e.boxes);
     v.opt("regions", e.regions);
@@ -380,6 +389,12 @@ void describe(R& t, V& v, TurnedSide*) {
 }
 
 template <class R, class V>
+void describe(R& p, V& v, PressedTick*) {
+    v.req("input", p.input);
+    v.req("press", p.press);
+}
+
+template <class R, class V>
 void describe(R& p, V& v, Profile*) {
     v.req("duration", p.duration);
     v.req("position", p.position);
@@ -391,6 +406,7 @@ void describe(R& p, V& v, Profile*) {
     v.req("contacts", p.contacts);
     v.req("contactEvents", p.contact_events);
     v.req("caseEvents", p.case_events);
+    v.opt("pressedTicks", p.pressed_ticks);
     v.req("positionConstraints", p.position_constraints);
     v.opt("constraintOwners", p.constraint_owners);
     v.req("generatedUnits", p.generated_units);

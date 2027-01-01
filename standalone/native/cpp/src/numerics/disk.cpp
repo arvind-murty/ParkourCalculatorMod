@@ -151,7 +151,8 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
                 equalities.row({{pos(axis, t + 1), 1.}}, plane);
                 equalities.row({{vel(axis, t + 1), 1.}}, 0.);
                 inequalities.row({{pos(axis, t), d}}, d * plane);
-                inequalities.row({{pos(axis, t), -d}, {vel(axis, t), -d}, {control(axis, t), -d}}, -d * plane - kSolverMargin);
+                inequalities.row({{pos(axis, t), -d}, {vel(axis, t), -d}, {control(axis, t), -d}}, -d * plane - contact.past.value_or(kSolverMargin));
+                if (contact.most) inequalities.row({{pos(axis, t), d}, {vel(axis, t), d}, {control(axis, t), d}}, d * plane + *contact.most);
             }
         }
     }
@@ -381,12 +382,11 @@ Controls controls_of(const std::vector<std::array<double, 2>>& points) {
     return out;
 }
 
-DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
-    const std::vector<double>& magnitudes = model.magnitude;
+DiskDeficits disk_deficits(const std::vector<double>& magnitude, const Controls& controls) {
     DiskDeficits out;
-    const std::size_t count = std::min(magnitudes.size(), controls.size());
+    const std::size_t count = std::min(magnitude.size(), controls.size());
     for (std::size_t t = 0; t < count; ++t) {
-        const double m = magnitudes[t];
+        const double m = magnitude[t];
         double value = 0.;
         if (m > 0) {
             const double gap = m - std::hypot(controls[t][0], controls[t][1]);
@@ -485,7 +485,6 @@ double start_value(const TickProblem::Goal& goal, const DiskSpec& content) {
 
 TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cuts,
                          const std::optional<DiskLevel>& level) {
-    if (!content.contacts.empty()) reject("wall contacts");
     if (content.initial_intervals) reject("a start given as ranges");
     TickProblem out;
     out.velocity = content.velocity;
@@ -502,6 +501,14 @@ TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cu
         double &low = out.low[axis][state], &high = out.high[axis][state];
         if (cmp != Comparison::greater_equal) high = std::min(high, limit);
         if (cmp != Comparison::less_equal) low = std::max(low, limit);
+    }
+    for (const HorizontalContact& c : content.contacts) {  // as DiskProblem's: in front of the wall before, past it without it
+        const int axis = static_cast<int>(c.axis), direction = c.direction > 0 ? 1 : -1;
+        const double plane = c.plane - content.position[axis];
+        out.stops.push_back({c.state - 1, axis, plane, direction, c.past.value_or(kSolverMargin), c.most.value_or(TickProblem::kOpen)});
+        double &low = out.low[axis][c.state - 1], &high = out.high[axis][c.state - 1];
+        if (direction > 0) high = std::min(high, plane);
+        else low = std::max(low, plane);
     }
     for (const DiskCut& cut : cuts) out.cuts.push_back({cut.tick, {cut.nx, cut.nz}, cut.rhs});
     if (level) {

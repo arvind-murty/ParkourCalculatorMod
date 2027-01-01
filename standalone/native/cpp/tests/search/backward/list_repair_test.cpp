@@ -14,6 +14,7 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
 #include "support/backward.hpp"
+#include "support/backward_checks.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -51,6 +52,44 @@ TEST(BackwardRepairTests, AListThatAlwaysHitsIsDropped) {
     EXPECT_EQ(Verdict::hits, repaired.verdict);
     EXPECT_FALSE(repaired.path);
     EXPECT_GT(repaired.checks, 0);
+}
+
+TEST(BackwardRepairTests, UndecidedRepairsAreCountedWithTheListsThatHaveThem) {
+    const Scene scene = course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 12}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
+    const PlaceMap map(scene, "start", "goal", [] {});
+    MoveLister lister(scene, {"start", "goal"}, map, [] {});
+    const PlaceMoves& all = lister.all();
+    lister.list(all.start);
+    const int run = test::run_tick(all, all.start);
+    int jump = -1;
+    for (const int id : moves_between(all, all.start, all.goal))
+        if (all.move(id).name == "jump") jump = id;
+    ASSERT_GE(jump, 0);
+    const int with_hit = lister.with_hit(jump, PlaceMove::Hit{3, 0, 1, 2.7, -12.3, 12.3, "post"}), other = lister.with_hit(jump, PlaceMove::Hit{4, 0, 1, 2.7, -12.3, 12.3, "post"});
+    RepairedList open;
+    open.verdict = Verdict::undecided, open.undecided_by = "out_of_tries", open.tries = 7;
+    UndecidedRepairs undecided;
+    undecided.add(all, {run, with_hit}, open);
+    undecided.add(all, {run, other}, open);  // the same moves, another hit
+    undecided.add(all, {jump}, open);
+    RepairedList clear;
+    clear.verdict = Verdict::clear;
+    undecided.add(all, {run}, clear);
+    ASSERT_EQ(2u, undecided.all().size());
+    const UndecidedRepairs::Cost& both = undecided.all().at({"out_of_tries", {run, jump}});
+    EXPECT_EQ(2, both.repairs);
+    EXPECT_EQ(14, both.solves);
+    // In a list its moves are there in a row, with that hit.
+    EXPECT_EQ(std::vector<UndecidedRepairs::Cost*>{const_cast<UndecidedRepairs::Cost*>(&both)}, undecided.in({run, run, with_hit}));
+    EXPECT_EQ(1u, undecided.in({run, with_hit, run, other}).size());  // once for both
+    EXPECT_TRUE(undecided.in({with_hit, run}).empty());
+    EXPECT_TRUE(undecided.in({run}).empty());
+    EXPECT_EQ(7, undecided.in({run, jump}).at(0)->solves);
+    undecided.in({run, run, with_hit}).at(0)->lists = 3;
+    UndecidedRepairs sum;
+    sum.add(undecided), sum.add(undecided);
+    EXPECT_EQ(4, sum.all().at({"out_of_tries", {run, jump}}).repairs);
+    EXPECT_EQ(6, sum.all().at({"out_of_tries", {run, jump}}).lists);
 }
 
 TEST(BackwardRepairTests, AListThatGetsRoundAWallIsClear) {
@@ -411,6 +450,25 @@ TEST(BackwardRepairTests, AStepUpMeetsWhatItStepsOntoInTime) {
     EXPECT_GT(pairs, 0);
 }
 
+TEST(BackwardRepairTests, AStepStartsClearOfABlockThatLeavesNoRoomToRise) {
+    // Up onto a low trapdoor under a block, beside another one with a top trapdoor over it, from x 1.3 back in player space. That
+    // one's underside is .0125 above the head: a step that starts under it, or beside it and passes it, isn't lifted far enough
+    // (Minecraft 1.8.9 stops the first tick here on the floor, at z .7).
+    Course c(course({{"start", {-1, 0, -1, 3, 1, 1}}, {"low", {0, 1, 1, 2, 1.1875, 2}}, {"top", {0, 2.8125, 1, 1, 3, 2}}, {"over", {1, 3, 1, 2, 4, 2}}, {"goal", {5, 0, 0, 7, 1, 2}}},
+                    {1.25, .65}, {.1, .05}));
+    int found = 0;
+    for (const int step : moves_between(c.all, c.all.start, face_place(c.all, "low"))) {
+        const Begin begin = players_begin(c.all);
+        if (c.all.move(step).name != "step" || !c.solver.possible({step}, begin)) continue;
+        ++found;
+        EXPECT_EQ(Verdict::hits, c.repair({{step}, begin}).verdict);
+        const RepairedList behind = c.repair({{test::run_tick(c.all, c.all.start), step}, begin});
+        ASSERT_EQ(Verdict::clear, behind.verdict) << behind.undecided_by;
+        EXPECT_GE(behind.path->positions.at(1)[0], 1.3);
+    }
+    EXPECT_GT(found, 0);
+}
+
 TEST(BackwardRepairTests, ATickThatStepsMayStartPastASideItIsOutsideOf) {
     // A grind off the start face lands on the part of `low` behind the wall. On its first tick the path starts in front of the wall's
     // X- side, or past its Z+ one: a way past the hit starts that tick on the other side of either. No verdict shows when these are
@@ -645,6 +703,36 @@ TEST(BackwardRepairTests, AWholeRouteIsClearOnlyAtFullStrength) {
     EXPECT_GT(asked, 0);
     list.at_full_strength = [&](const Path& relaxed, const std::vector<ConstraintRow>&) { return std::optional<Path>(relaxed); };
     EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
+}
+
+TEST(BackwardRepairTests, MovesAlwaysHitWhenEveryWayPastIsProvenImpossible) {
+    // From the player's own start, and from anywhere, where the tick in front may push as it likes.
+    Course c = gap_with_post(.5);
+    const int run = test::run_tick(c.all, c.all.start), jump = c.jump(c.all.start, c.all.goal);
+    for (const bool players : {true, false}) {
+        ListRepair list{std::vector<int>(players ? 6 : 1, run), players ? players_begin(c.all) : Begin{c.all.start, kFastest}};
+        list.moves.push_back(jump);
+        list.unfinished = !players;
+        const RepairedList plain = c.repair(list);
+        ASSERT_EQ(Verdict::clear, plain.verdict);
+        // The path without limits hits the post, and each question after it is of a way past. One ruled out leaves the others.
+        for (const std::pair<int, int> ruled_out : {std::pair{0, 0}, std::pair{1, 2}, std::pair{1, 1000}}) {
+            int asked = 0;
+            list.proof = [&](const TickProblem& ticks, const std::vector<double>& full) {
+                EXPECT_EQ(ticks.radius.size(), full.size());
+                EXPECT_EQ(players, full.front() > 0.);
+                EXPECT_GT(full.back(), 0.);
+                const int nth = asked++;
+                if (nth < ruled_out.first || nth >= ruled_out.second) return test::weakened_pushes(1.)(ticks, full);
+                return FullStrengthPushes{FullStrengthVerdict::impossible, {}};
+            };
+            const RepairedList repaired = c.repair(list);
+            EXPECT_EQ(ruled_out.second == 1000 ? Verdict::hits : Verdict::clear, repaired.verdict) << ruled_out.second;
+            EXPECT_GT(asked, ruled_out.second == 2 ? 2 : 1);
+        }
+        list.proof = [](const TickProblem&, const std::vector<double>&) { return FullStrengthPushes{}; };  // undecided: any path will do
+        EXPECT_EQ(Verdict::clear, c.repair(list).verdict);
+    }
 }
 
 }  // namespace

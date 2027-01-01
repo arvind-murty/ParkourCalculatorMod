@@ -24,7 +24,7 @@ may still not have the fewest. The mod's own route search ran on the whole map, 
 
 The competition route touches the ladder at (734, 14, -1096) from tick 136 of the course on.
 
-The backward search finds `b15` at tick 128 in `to-first-ladder.json`, without anchors
+The backward search finds `b15` at tick 126 in `to-first-ladder.json`, without anchors
 (`--search backward`, [faces on the way](../../docs/design/BACKWARD_SEARCH.md#faces-on-the-way)). The replay passes.
 
 **Not modelled:** a ladder is a thin solid box, ice and slime are ordinary floor, water and cobwebs are empty air. A route

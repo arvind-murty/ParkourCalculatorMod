@@ -3,10 +3,10 @@
 A version 1 block route could carry three kinds of selected events that the route level itself evaluated: wall hits
 (`hitEvents`), ladder events (`ladderEvents`) and authored passages (`passages`). No production solve reached that
 evaluation: the anchor search refuses requests with `maxWallHits`, prepares scenes with `maxWallHits=0` and refuses
-ladder scenes (`find_checkpoint_route`, `native/cpp/src/search/application.cpp`), so it was deleted. Ladders and
-intentional wall hits will be designed fresh for the search
-([M2, M6](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)); this note records the old design as
-inspiration, not as a target to restore.
+ladder scenes (`find_checkpoint_route`, `native/cpp/src/search/application.cpp`), so it was deleted. The backward
+search [plans wall hits](BACKWARD_SEARCH.md#planned-wall-hits) its own way; ladders and wall hits in the forward search
+will be designed fresh ([M2, M6](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). This note records the
+old design as inspiration, not as a target to restore.
 
 `prepare_route` refuses non-empty `passages`, `hitEvents` and `ladderEvents`; `schedule` also refuses typed ladder
 events, and `compile_program` and the gate's preparation refuse ladder programs, all throwing `Unsupported` with
@@ -101,5 +101,5 @@ passages carry their switch phases (`Passage::switch_phases`). Ladder compositio
 ## What a reimplementation needs
 
 - Ladders: M6's list in the [deferred-work register](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups).
-- Wall hits: M2's search-domain definition and coverage tests, in the same register.
+- Wall hits: M2 in the same register, and how the [backward search](BACKWARD_SEARCH.md#planned-wall-hits) asks for them.
 - Then remove the guards above and the search's `maxWallHits` and ladder-scene refusals.

@@ -392,8 +392,6 @@ TEST(StartAndStatusTests, TheRelaxedSolveRejectsTheShapesItDoesNotSupportByName)
         test::expect_invalid([&] { disk_solve(content, "candidate"); }, shape);
         EXPECT_EQ("feasible", as_text(key(clarabel_solve(content), "outcome"))) << shape;
     };
-    rejects(spec(request(3, .2, {{"contacts", json(R"([{"state": 2, "axis": 0, "plane": 0.35, "direction": 1}])")}})),
-            "wall contacts");
     rejects(spec(request(3, .2,
                          {{"walls", json(R"([{"mode": "X", "t1": 2, "t2": 1, "op": "MINUS", "cmp": "LE", "rhs": 0.15}])")}})),
             "rows linking two ticks");
