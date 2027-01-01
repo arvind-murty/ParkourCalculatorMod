@@ -291,7 +291,7 @@ taller wall or a ceiling's side then stops them on the other axis. That depends 
   solve can take. For a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that
   ratio either find a path on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with such a hit: no path means that way is closed.
   What isn't settled after 40 solves is dropped, not followed like other undecided lists: two small scenes never ended by those, and on
-  real courses they are a handful (8 on six of them, all of one jump, 2026-12-31).
+  real courses they are a handful (11 repairs on eight of them, 2026-12-31).
 
 **Two low ceilings** can make a wall a hit that neither does alone, when the higher one begins in front of the wall: the lower one holds
 the lift over the whole way down, so that it meets the wall, and the lift over the start runs into the higher one's side before it comes
