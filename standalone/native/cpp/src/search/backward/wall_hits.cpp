@@ -215,55 +215,115 @@ public:
         }
     }
 
-    // Whether the game may leave the player down at `low`, as `tall` stops them at the height `lift`. Lower than .6 that takes a ceiling
-    // near both walls. And a taller wall that hangs above the feet is a ceiling itself: the game tries the way under it too, or under a
-    // lower one near, where the low wall has to stop the player.
-    bool may_keep_down(const Hit& low, const Hit& tall, double from, double lift) {
-        const auto a = static_cast<std::size_t>(low.axis), b = 1 - a;
-        const auto near = [&](const Rect& r) {
-            const double tick = reach_radius(Takeoff::jump, 1);
-            return r[a] < low.plane + tick && low.plane - tick < r[a + 2] && r[b] < tall.plane + tick && tall.plane - tick < r[b + 2];
-        };
-        const auto of_the_tall_one = [&](const Rect& r) { return r[tall.direction > 0 ? b : b + 2] == tall.plane && r[a] < tall.high && tall.low < r[a + 2]; };
-        if (lift < from + kStepHeight && std::none_of(ceilings_.at(lift).begin(), ceilings_.at(lift).end(), near)) return false;
-        bool stops = false;  // the low wall, at a ceiling so far
-        for (auto under = ceilings_.lower_bound(from); under != ceilings_.end() && under->first < lift; ++under) {
-            const std::vector<Hit>& there = lines_at(under->first);
-            const bool low_stands = std::any_of(there.begin(), there.end(), [&](const Hit& h) {
-                return h.axis == low.axis && h.direction == low.direction && h.plane == low.plane && h.low < low.high && low.low < h.high;
-            });
-            stops = stops || (low_stands && std::any_of(under->second.begin(), under->second.end(), near));
-            if (!stops && std::any_of(under->second.begin(), under->second.end(), of_the_tall_one)) return false;
-        }
-        return true;
+    // The hits on `low`, which the game lifts the player past from `from`: for each wall that can take more from them on the other axis
+    // then. X moves before Z, so one facing z is met at the x past the low wall, one facing x at the z the tick starts with. The tick
+    // starts in front of that wall too and would go past it.
+    void beside_a_taller_wall(const Hit& low, double from, double to, std::vector<Hit>& out) {
+        std::set<std::pair<double, int>> asked;  // planes and directions: a wall stands at more than one height
+        std::vector<double> lifts{from + kStepHeight};
+        for (auto over = ceilings_.lower_bound(from); over != ceilings_.end() && over->first < from + kStepHeight; ++over) lifts.push_back(over->first);
+        const double tick = reach_radius(Takeoff::jump, 1);
+        for (const double lift : lifts)
+            for (const Hit& tall : lines_at(lift))
+                if (tall.axis != low.axis && low.low - tick < tall.plane && tall.plane < low.high + tick && asked.insert({tall.plane, tall.direction}).second)
+                    beside(low, tall.plane, tall.direction, from, to, out);
     }
 
-    // The hits on `low`, which the game lifts the player past from `from`: one for each wall at the height `lift` that can take more from
-    // them on the other axis then. X moves before Z, so one facing z is met at the x past the low wall, one facing x at the z the tick
-    // starts with. The tick starts in front of that wall too and would go past it.
-    void beside_a_taller_wall(const Hit& low, double from, double lift, std::vector<Hit>& out) {
+    // The same for the walls in one plane. Parts of both walls that touch can have other heights and hang, and the game does something else
+    // at each. So both are cut wherever a block near begins or ends, and each pair of pieces is asked for itself: something has to stop the
+    // player at a height the game may lift them to over the start, and at one it may over the whole way. If the taller piece hangs, the
+    // way goes under it, so that second height is no more than where it begins.
+    void beside(const Hit& low, double plane, int direction, double from, double to, std::vector<Hit>& out) {
         const auto a = static_cast<std::size_t>(low.axis), b = 1 - a;
-        const double tick = reach_radius(Takeoff::jump, 1);
-        const double across = low.plane + (a == 0 ? low.direction : -low.direction) * tick;  // as far as it can be from the low wall there
-        for (const Hit& tall : lines_at(lift)) {
-            if (tall.axis == low.axis || tall.low >= std::max(low.plane, across) || tall.high <= std::min(low.plane, across)) continue;
-            if (tall.plane <= low.low - tick || low.high + tick <= tall.plane) continue;
-            if (!may_keep_down(low, tall, from, lift)) continue;
-            Hit h = low;
-            Region under{-kOpen, -kOpen, kOpen, kOpen};
-            under[tall.direction > 0 ? b : b + 2] = tall.plane;
-            if (a == 0) {
-                const double begins = low.direction > 0 ? tall.low - low.plane : low.plane - tall.high;
-                if (begins > 0) h.past = begins + kSolverMargin;
-                if (tall.direction > 0) h.high = std::min(h.high, tall.plane);
-                else h.low = std::max(h.low, tall.plane);
-                if (h.low >= h.high) continue;
-            } else {
-                under[a] = tall.low, under[a + 2] = tall.high;
-            }
-            h.under = under, h.ends_under = h.may_step = true;
-            out.push_back(std::move(h));
+        const double tick = reach_radius(Takeoff::jump, 1), top = from + kStepHeight;
+        // Where the tick is along each wall when it meets it.
+        const double beside_low = a == 0 ? plane - direction * tick : plane + direction * tick, beside_tall = a == 0 ? low.plane + low.direction * tick : low.plane - low.direction * tick;
+        const Span along_low{std::max(low.low, std::min(plane, beside_low)), std::min(low.high, std::max(plane, beside_low))};
+        const Span along_tall{std::min(low.plane, beside_tall), std::max(low.plane, beside_tall)};
+        if (along_low.low >= along_low.high) return;
+        std::vector<const NumBox*> blocks;
+        for (const NumBox& box : scene_geometry(scene_).boxes()) {
+            const auto touches = [&](std::size_t axis, double at) { return box[axis ? 2 : 0] <= at + tick && at - tick <= box[axis ? 5 : 3]; };
+            if (box[1] < top && box[4] > std::min(from, to) && touches(a, low.plane) && touches(b, plane)) blocks.push_back(&box);
         }
+        std::vector<double> lifts{top}, cuts_low{along_low.low, along_low.high}, cuts_tall{along_tall.low, along_tall.high};
+        for (const NumBox* box : blocks) {
+            if ((*box)[1] >= from) lifts.push_back((*box)[1]);
+            for (const std::size_t end : {0, 3}) {
+                if (const double at = (*box)[end + (b ? 2 : 0)]; at > along_low.low && at < along_low.high) cuts_low.push_back(at);
+                if (const double at = (*box)[end + (a ? 2 : 0)]; at > along_tall.low && at < along_tall.high) cuts_tall.push_back(at);
+            }
+        }
+        for (std::vector<double>* sorted : {&lifts, &cuts_low, &cuts_tall}) {
+            std::sort(sorted->begin(), sorted->end());
+            sorted->erase(std::unique(sorted->begin(), sorted->end()), sorted->end());
+        }
+        // A stretch of a wall with the same sides at the same heights all along: those in the wall's plane and up to a tick in front of it,
+        // and the ceilings over it.
+        struct Side {
+            double in_front, begins, ends;  // heights of the feet
+            bool operator==(const Side& o) const { return in_front == o.in_front && begins == o.begins && ends == o.ends; }
+            bool operator<(const Side& o) const { return std::tie(in_front, begins, ends) < std::tie(o.in_front, o.begins, o.ends); }
+            bool stops(double feet) const { return begins < feet && feet < ends; }
+        };
+        struct Piece {
+            double low, high;
+            std::set<Side> sides;
+        };
+        const auto pieces = [&](const std::vector<double>& cuts, std::size_t axis, int way, double wall) {
+            const std::size_t side = (axis ? 2 : 0) + (way > 0 ? 0 : 3), other = axis ? 0 : 2;
+            std::vector<Piece> found;
+            for (std::size_t i = 1; i < cuts.size(); ++i) {
+                const double at = (cuts[i - 1] + cuts[i]) / 2;
+                Piece piece{cuts[i - 1], cuts[i], {}};
+                for (const NumBox* box : blocks) {
+                    if (at <= (*box)[other] || (*box)[other + 3] <= at) continue;
+                    const double in_front = way * (wall - (*box)[side]);
+                    if (in_front >= 0 && in_front <= tick) piece.sides.insert({in_front, (*box)[1], (*box)[4]});
+                    else if ((*box)[1] >= from) piece.sides.insert({kOpen, (*box)[1], (*box)[4]});
+                }
+                if (!found.empty() && found.back().sides == piece.sides) found.back().high = piece.high;
+                else found.push_back(std::move(piece));
+            }
+            return found;
+        };
+        const std::vector<Piece> talls = pieces(cuts_tall, b, direction, plane);
+        for (const Piece& part : pieces(cuts_low, a, low.direction, low.plane))
+            for (const Piece& tall : talls) {
+                // The plain move has to get past the taller wall: at the low one where that faces x, and right from the start else.
+                const double x_or_z = a == 0 ? low.plane : (tall.low + tall.high) / 2;
+                const std::size_t side = (b ? 2 : 0) + (direction > 0 ? 0 : 3), other = b ? 0 : 2;
+                if (std::any_of(blocks.begin(), blocks.end(), [&](const NumBox* box) {
+                        return (*box)[side] == plane && (*box)[1] < to && to < (*box)[4] && (*box)[other] < x_or_z && x_or_z < (*box)[other + 3];
+                    }))
+                    continue;
+                // One in front of the taller wall counts when the tick starts before it. At a low wall facing x that is known.
+                const double starts = a == 0 ? direction * (plane - (direction > 0 ? part.high : part.low)) : kOpen;
+                double hangs = kOpen;
+                for (const Side& s : tall.sides)
+                    if (s.in_front == 0 && s.begins >= from) hangs = std::min(hangs, s.begins);
+                bool itself = false, over_the_way = false;
+                for (const double lift : lifts) {
+                    const auto stops = [&](const Side& s) { return s.in_front <= tick && s.stops(lift); };
+                    const bool there = std::any_of(tall.sides.begin(), tall.sides.end(), [&](const Side& s) { return s.in_front == 0 && s.stops(lift); });
+                    itself = itself || there;
+                    over_the_way = over_the_way || (lift <= hangs && (there || std::any_of(part.sides.begin(), part.sides.end(), stops) ||
+                                                                      std::any_of(tall.sides.begin(), tall.sides.end(), [&](const Side& s) { return s.in_front <= starts && stops(s); })));
+                }
+                if (!itself || !over_the_way) continue;
+                Hit h = low;
+                h.low = part.low, h.high = part.high;
+                Region under{-kOpen, -kOpen, kOpen, kOpen};
+                under[direction > 0 ? b : b + 2] = plane;
+                if (a == 0) {
+                    const double begins = low.direction > 0 ? tall.low - low.plane : low.plane - tall.high;
+                    if (begins > 0) h.past = begins + kSolverMargin;
+                } else {
+                    under[a] = tall.low, under[a + 2] = tall.high;
+                }
+                h.under = under, h.ends_under = h.may_step = true;
+                out.push_back(std::move(h));
+            }
     }
 
     // The hits on `wall`, which only two ceilings together make one: the one over `r` holds the lift over the whole way down, so that it
@@ -340,16 +400,10 @@ public:
                 }
             }
             if (!steps) {
-                // A ceiling may hold the lift down, and another wall stands at that height.
-                std::vector<double> lifts{from + kStepHeight};
-                for (auto over = ceilings_.lower_bound(from); over != ceilings_.end() && over->first < from + kStepHeight; ++over) lifts.push_back(over->first);
                 std::vector<Hit> low;
                 for (const Hit& wall : lines_at(to))
-                    if (!stops_anyway(wall))
-                        for (const double lift : lifts) beside_a_taller_wall(wall, from, lift, low);
-                std::sort(low.begin(), low.end());
-                const auto same = [](const Hit& h, const Hit& o) { return !(h < o) && !(o < h); };
-                out.insert(out.end(), low.begin(), std::unique(low.begin(), low.end(), same));
+                    if (!stops_anyway(wall)) beside_a_taller_wall(wall, from, to, low);
+                out.insert(out.end(), low.begin(), low.end());
             }
         }
         for (Hit& h : out) h.tick = tick;

@@ -284,10 +284,13 @@ first, so the player comes to the wall facing z where the other one has its plan
 **A low wall the game steps over** stops the player after all where the step would get them less far: lifted they get past it, but a
 taller wall or a ceiling's side then stops them on the other axis. That depends on the path, so it is settled in two parts:
 
-- **The hit** (`WallHits::Asking::beside_a_taller_wall`) is offered once for each taller wall that can stop the lifted tick on the other
+- **The hit** (`WallHits::Asking::beside_a_taller_wall`) is offered for each taller wall that can stop the lifted tick on the other
   axis, 0.6 up or at the height of a ceiling near both walls, which may hold the lift down. It says so (`Hit::may_step`). The tick
-  starts in front of that wall and would go past it, and goes as far past the low one as the taller one begins. A taller wall that hangs
-  above the feet is a ceiling itself: the game tries the way under it too, so the low wall has to reach that high.
+  starts in front of that wall and would go past it, and goes as far past the low one as the taller one begins.
+- **Piece by piece:** touching parts of a wall can have other heights, or hang, and the game does something else at each. So both walls
+  are cut wherever a block near begins or ends, and each pair of pieces is asked for itself. Where the taller piece hangs, the game tries
+  the way under it too, so the low piece has to reach that high. Asked as one, a path along a part where the game steps could hide one
+  along a part where it doesn't.
 - **The path** (`ListSolver::unstepped`, `low_walls.hpp` has the rule): the game compares x² + z² of both ways, which is no limit a
   solve can take. For a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that
   ratio either find a path on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with such a hit: no path means that way is closed.
