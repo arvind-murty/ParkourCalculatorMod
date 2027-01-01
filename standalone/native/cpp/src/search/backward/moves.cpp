@@ -117,9 +117,12 @@ public:
             if (!program || !program->profile.grounded.back()) continue;
             const Launch end = end_of(anchors, *program);
             const bool onto_goal = end.face == out_.anchors.back();  // also on a pretend face over it
-            // A second pretend face in a row: the map has no place for it.
-            if (!onto_goal && !end.supported && !map_.has(end)) continue;
+            // A second pretend face in a row that no real one leads to: the map leaves it out (PlaceMap).
+            if (!onto_goal && !launch.supported && !end.supported && !map_.has(end)) continue;
             PlaceMove m = move_of(scene, anchors, *program, std::move(choice), here, launch, end);
+            if (const std::string why = map_.contradicts(launch, onto_goal ? out_.place(out_.goal).launch : end, m.ticks); !why.empty())
+                fail("the map of places doesn't know a move there is: " + m.name + " from " + launch.face + " at " + std::to_string(launch.feet) + " to " + end.face + " at " +
+                     std::to_string(end.feet) + ", " + why);
             m.from = place;
             m.to = onto_goal ? out_.goal : place_of(end);
             if (!onto_goal) {

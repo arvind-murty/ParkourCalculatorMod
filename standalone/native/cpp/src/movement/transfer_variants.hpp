@@ -4,11 +4,9 @@
 
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
-#include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/transfer_table.hpp"
 #include "pkc/program.hpp"
 #include "pkc/spatial/surfaces.hpp"
@@ -28,6 +26,9 @@ struct JudgedVariant : TransferVariant {
 struct Reach {
     const TransferReach* limits = nullptr;
     bool jumping = true;
+    // Asked from anywhere on the launch face (choices_from_anywhere, and the map before it): one way for each edge a move crosses,
+    // not for each way in and rectangle.
+    bool anywhere = false;
     // An ending's: what each variant of its start holds. A start under a small ceiling gets to little of what is in reach
     // of a big launch face, so an ending none of them gets to is out before it is worked out.
     const std::vector<HeldRegions>* starts = nullptr;
@@ -50,39 +51,29 @@ void keep_in_reach(std::vector<JudgedVariant>& variants, const Reach& reach);
 // writes them (generation's finite rows at the contact's region tick).
 std::vector<JudgedVariant> contact_rectangles(const Face& face, std::int64_t state, const Reach& reach);
 
-// Each way into each rectangle of `face` in reach (entries at feet height `y` on `state`, named `name`), then the
-// rectangle's rows at the next state under `after`'s name (a case's position after), as the stepping and grind cases
-// write them. Its crossing: the entry's edge, moving into the face; the rectangle is the one judged, the entry's rows its
-// span.
-std::vector<JudgedVariant> entered(const Face& face, double y, std::int64_t state, const std::string& name, After after,
-                                   const Reach& reach);
+// Which edges and corners each kind of move may cross, and how. These four alone decide it, by the kind: the table lists the
+// moves by them (transfer_table.cpp) and the map asks them where moves lead before there are any (transfer_targets.cpp). What one
+// of the two knows and the other doesn't loses routes, so the pieces they choose from are the .cpp's own.
 
-// The ways onto a top from beside it with one variant per edge, for a table that asks from anywhere
-// (choices_from_anywhere): outside the edge at `state`, then in the box around the parts of the top's rectangles in reach
-// that lie within a tick's move of it (kJumpTick). Edges that touch on one line are one, a gap or a wall parts them. The
-// player meets the edge's side between its two ends, or would without a lower block in front, whose side makes Minecraft step
-// as well: X moves before Z, so one facing x at the z of `state`, one facing z at the x of the next. `own_side_at`: the feet
-// height at which the edge's own side has to be open, for a move the replay wants to meet it; none when any block's side will
-// do, so a lower block that covers the edge's side closes nothing. What stands beside the edge and where the top has no floor
-// is left to the repair.
-std::vector<JudgedVariant> entered_by_edge(const Face& face, std::optional<double> own_side_at, std::int64_t state,
-                                           const std::string& name, const Reach& reach);
+// The ways off `face` at the state of the first input off it, for a walk-off and a ground move that leaves_the_launch. A pretend
+// face has no support to leave: one variant without rows.
+std::vector<JudgedVariant> ways_off(const Face& face, bool supported, const Reach& reach);
 
-// Each way a walk-off leaves `face` at the walk-off input's state: from a rectangle of it by a way off the face that
-// rectangle borders, at any landing height, crossing only the edges between them: the face edges the way touches
-// (way_class's, never a bound cut back at a wall) on the rectangle's side, so on a concave face one way is forward from
-// one arm and backward from the other. A pretend face has no support to leave: one variant without rows.
-std::vector<JudgedVariant> ways_off_launch(const Face& face, bool supported);
+// The ways of a ground move onto `onto` from beside it, at the feet height `y`: outside on its first input's state, over the top on
+// the next. Without those off the launch.
+std::vector<JudgedVariant> ways_onto(GroundKind kind, const Face& onto, double y, const Reach& reach);
+// Whether that state is off the launch face too: a move that doesn't rise.
+bool leaves_the_launch(GroundKind kind);
 
-// The same for a table that asks from anywhere, by edge as in entered_by_edge: past the edge's line at the walk-off input's
-// state, in a free area along the edge (Face::ways) as far as a tick moves from it. The areas differ mostly farther off, so
-// that is one for most edges; where another part of the face is that near, there may be more, and none holds any of its floor.
-// A walk-off meets no side, so wherever the player ends off the face they walked off it, also around the edge's end, but not
-// past a wall that ends it. Each rectangle the edge borders has its own variant with the same rows: which landings lie behind
-// the player is judged by the rectangle they leave.
-std::vector<JudgedVariant> ways_off_by_edge(const Face& face, bool supported);
+// A start's ways: past `face`, its `via`, or for a walk-off off the launch face itself. `y` is the launch's feet height, `state` the
+// tick of a ceiling hit, and a walk-off's `supported` the launch's.
+std::vector<JudgedVariant> start_ways(StartKind kind, const Face& face, double y, std::int64_t state, bool supported, const Reach& reach);
 
-// Each variant of `entries` (entered) with each way off the launch (`ways`, a walk-off's) on the same state, when the
+// A blip-family ending's ways onto the `higher` face, or past a corner of it, at the feet height `y` of the landing tick `landing`. Without
+// those of the lower face. None for a plain landing.
+std::vector<JudgedVariant> blip_ways(EndingKind kind, const Face& higher, double y, std::int64_t landing, const Reach& reach);
+
+// Each variant of `entries` (ways_onto) with each way off the launch (`ways`, ways_off) on the same state, when the
 // two hold together: the player is over neither face. The way in's rows stay first, so its span and judged rectangle do.
 std::vector<JudgedVariant> off_and_entered(const std::vector<JudgedVariant>& ways, const std::vector<JudgedVariant>& entries);
 
@@ -90,11 +81,6 @@ std::vector<JudgedVariant> off_and_entered(const std::vector<JudgedVariant>& way
 // way off the face that both border by edges of their own, near enough for the two ticks. Out and back over one straight
 // edge is none, though two overlapping rectangles share it: the player is back where they left.
 std::vector<JudgedVariant> over_notches(const Face& face);
-
-// Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
-// next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
-// row is its span.
-std::vector<JudgedVariant> cornered_rows(const Face& face, double y, std::int64_t first);
 
 // A blip-family ending's lower part: each rectangle of the face landed on in reach at the landing tick.
 std::vector<JudgedVariant> blip_landings(const Face& lower, std::int64_t landing, const Reach& reach);

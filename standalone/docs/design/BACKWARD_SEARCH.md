@@ -16,7 +16,11 @@ places get theirs.
 - **The map** (`backward/place_map`) comes first: every place there is, and the fewest ticks from it to the goal, without a
   move. `TransferTargets` (`movement/transfer_targets`) gives the targets of a place's transfer table with their fewest
   ticks, asking only whether the rectangles a move would stand in are in reach of one another. No move the table gives is
-  missing there or takes fewer ticks. Where the distance to the goal takes longer, at a jump tick and an air tick in turn
+  missing there or takes fewer ticks: a place the map lacks, or puts too far away, loses every route over it. So both ask the same
+  four functions which edges a kind of move may cross (`ways_off`, `ways_onto`, `start_ways` and `blip_ways`,
+  `movement/transfer_variants`), and the lister holds each move it makes against the map (`PlaceMap::contradicts`): one the map
+  doesn't know stops the search with an error. What a new kind of move has to touch is in
+  [development](../DEVELOPMENT.md#a-new-kind-of-move). Where the distance to the goal takes longer, at a jump tick and an air tick in turn
   (0.5525 blocks a tick, with a block to spare), that counts: running across a face takes no tick by the moves alone.
 - **A place** is a face, or a pretend face at one height (`Launch`). The height counts to every bit, since a move only goes
   on from the exact height it was made at. A pretend face is left on the next input, and at most one comes in a row

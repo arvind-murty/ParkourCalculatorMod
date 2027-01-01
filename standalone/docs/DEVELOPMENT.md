@@ -13,6 +13,22 @@ Read [AGENTS](../AGENTS.md), [current state](CURRENT_STATE.md), [architecture](A
 - One-off reproduction/measurement: a clearly named script in an experiment directory, with settings, source/provenance and a result note. Extract shared logic into production modules when genuinely reused.
 - Mod physics inspiration and lifting: [mod references](MOD_REFERENCES.md); compile/reuse current checked-in classes rather than materializing historical copies or importing MC loader classes into core.
 
+## A new kind of move
+
+The moves are listed from the transfer table, and the backward search's map asks where they lead before any is made
+([places and moves](design/BACKWARD_SEARCH.md#places-and-moves)). Does the change add a place, a way between two places, or one with
+fewer ticks? Then both have to know it, or routes are lost:
+
+1. Its heights and ticks go into `outline_transfers` or `outline_blips` (`movement/transfer_outline.cpp`), which both call.
+2. Which edges and corners it may cross goes into the function for its kind in `movement/transfer_variants.cpp`, which both call. A
+   kind without a case there doesn't build.
+3. If it gets farther or is faster than any other, the speed limits have to allow it: `Travel`, and `kFastest` for what it leaves the
+   player with.
+4. `TransferTargetsTests` gets courses with it, on both sides of each condition it has.
+5. What it still leaves out is listed in [what can lose a route](design/BACKWARD_SEARCH.md#what-can-lose-a-route).
+
+The tests compare the two with each other. Whether the rule itself is the game's is for the tests against its own movement.
+
 ## Keeping the codebase clean
 
 Apply this workflow to each feature, including small fixes. Cleanup belongs in

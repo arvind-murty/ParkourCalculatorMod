@@ -65,9 +65,9 @@ class Builder {
 public:
     // Within `limits` (null: everything), each airborne start given to `take`.
     Builder(const Scene& scene, const SceneGeometry& geometry, const Launch& launch, const TransferReach* limits)
-        : geometry_(geometry), launch_(launch), top_(launch.feet), from_(geometry.face(launch.face)), jumps_{limits, true},
-          walks_{limits, false}, outline_(outline_transfers(geometry, launch, near_faces(scene, geometry, launch), traces_)),
-          ways_(limits ? ways_off_by_edge(from_, launch.supported) : ways_off_launch(from_, launch.supported)) {}
+        : geometry_(geometry), launch_(launch), top_(launch.feet), from_(geometry.face(launch.face)), jumps_{limits, true, limits != nullptr},
+          walks_{limits, false, limits != nullptr}, outline_(outline_transfers(geometry, launch, near_faces(scene, geometry, launch), traces_)),
+          ways_(ways_off(from_, launch.supported, walks_)) {}
 
     TransferTable build(const std::function<void(AirborneStart&&)>& take) {
         TransferTable out;
@@ -103,22 +103,10 @@ public:
 private:
     Launch on_top(const Face& face) const { return Launch{face.name, face.plane, true}; }
 
-    // The ways onto `top` from beside it at the feet height `y`: asked from anywhere (a table within a reach) one per edge, and
-    // then `own_side` says whether the move has to meet that edge's own side.
-    static std::vector<JudgedVariant> onto_top(const Face& top, double y, std::int64_t state, const std::string& name, const Reach& reach,
-                                               bool own_side = true) {
-        if (!reach.limits) return entered(top, y, state, name, After::top, reach);
-        return entered_by_edge(top, own_side ? std::optional<double>(y) : std::nullopt, state, name, reach);
-    }
-
-    // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the next
-    // state; a level step and a step over leave the launch by a way off it too. Any block's side starts them, but for a step
-    // over, which the replay knows by the side it meets (contact_mismatch).
+    // A ground move's ways onto the top, with those off the launch where it leaves it.
     std::vector<JudgedVariant> step_variants(GroundKind kind, const Face& onto) const {
-        const bool own_side = kind == GroundKind::step_over;
-        if (kind == GroundKind::level_step || kind == GroundKind::step_over)
-            return off_and_entered(ways_, onto_top(onto, top_, 0, "case:outside", walks_, own_side));
-        return onto_top(onto, top_, 0, "case:outside", jumps_, own_side);
+        if (leaves_the_launch(kind)) return off_and_entered(ways_, ways_onto(kind, onto, top_, walks_));
+        return ways_onto(kind, onto, top_, jumps_);
     }
 
     // A ground move onto `onto` with its contacts and trace: its case on the first input's state at the top's plane
@@ -144,28 +132,13 @@ private:
         return move;
     }
 
-    // A start's own variants.
-    std::vector<JudgedVariant> start_variants(const StartOutline& start) const {
-        switch (start.kind) {
-            case StartKind::jump: return {JudgedVariant{}};
-            case StartKind::walk_off: return ways_;
-            // Each rectangle of the underside, held on the hit's tick (no crossing).
-            case StartKind::ceiling: return contact_rectangles(*start.via, start.hit.value(), jumps_);
-            // Each way into each underside rectangle on the jump input, then that rectangle on the next state.
-            case StartKind::grind: return entered(*start.via, start.via->plane, 0, "grind:outside", After::underside, jumps_);
-            case StartKind::slab_boost: return step_variants(GroundKind::slab_boost, *start.via);
-            // Each corner, crossed over the jump input and the next state.
-            case StartKind::corner_jump_cancel: return cornered_rows(*start.via, top_, 0);
-        }
-        fail("Unknown start of a transfer");
-    }
-
     // None when every combination contradicts or is out of reach, a grind's underside has no way in, a walk-off's face no
     // way off, or a slab boost has nothing to step onto: generation never builds it.
     std::optional<AirborneStart> airborne(const StartOutline& outline) {
         if (outline.landings.empty()) return std::nullopt;
-        std::vector<JudgedVariant> variants = start_variants(outline);
         Reach reach = outline.kind == StartKind::walk_off ? walks_ : jumps_;
+        std::vector<JudgedVariant> variants =
+            start_ways(outline.kind, outline.via ? *outline.via : from_, top_, outline.hit.value_or(0), launch_.supported, reach);
         keep_in_reach(variants, reach);
         if (variants.empty()) return std::nullopt;
         const std::vector<HeldRegions> held = held_by(variants);
@@ -217,12 +190,8 @@ private:
         const TopsAbove above = tops_above(lower);
         for (const BlipOutline& blip : outline_blips(lower, above, landed, traces_))
             for (const Face* higher : *blip.higher) {
-                const std::vector<JudgedVariant> onto =
-                    blip.kind == EndingKind::blip      ? onto_top(*higher, y, landing, "blip:wall_avoid", reach)
-                    : blip.kind == EndingKind::blip_up ? onto_top(*higher, y, landing, "blip_up:outside", reach)
-                                                       : cornered_rows(*higher, y, landing);
                 std::vector<EndingVariant> variants;
-                for (const JudgedVariant& v : off_landings(landings, onto, reach))
+                for (const JudgedVariant& v : off_landings(landings, blip_ways(blip.kind, *higher, y, landing, reach), reach))
                     if (std::optional<EndingVariant> e = paired(from_, starts, start_held, v, reach))
                         variants.push_back(std::move(*e));
                 if (!variants.empty())

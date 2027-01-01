@@ -11,7 +11,8 @@ endif()
 
 # Keep IEEE results as written (no FMA contraction or fast-math), so a solve and the expected-output fixtures do not
 # depend on what the optimizer chooses to fuse.
-add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra)
+# A switch over a kind without a case for a new one doesn't build: that is how each rule about kinds of moves hears of it.
+add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra -Werror=switch)
 # Trap mode needs no sanitizer runtime; any undefined behavior aborts the process.
 option(PKC_SANITIZE "Build with the undefined-behavior sanitizer in trap mode" OFF)
 if(PKC_SANITIZE)
