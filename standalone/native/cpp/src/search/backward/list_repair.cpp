@@ -389,6 +389,13 @@ private:
         std::optional<Path> path = full.path          ? std::move(full.path)
                                    : rows.empty()     ? *first_
                                                       : solver_.solve(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()));
+        // At a low wall the path may be one the game steps up on. One that isn't settled, or at full strength, stays as it is: the scene
+        // check then finds the step, and nobody knows whether another path is clear.
+        if (path) {
+            ListSolver::Unstepped kept = solver_.unstepped(list_.moves, arrival_, list_.begin.speed, as_limits(rows, arrival_.lead()), *path);
+            if (kept.none) return out;
+            if (kept.path && full.verdict != FullStrengthVerdict::possible) path = std::move(kept.path);
+        }
         // A clear path at full strength is the answer, for the loop to check and go on repairing like any other.
         if (path && list_.at_full_strength && clears(*path, hooks)) path = list_.at_full_strength(*path, rows);
         if (!path) return out;

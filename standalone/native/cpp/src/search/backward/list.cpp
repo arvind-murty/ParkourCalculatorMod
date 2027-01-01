@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../../schema.hpp"
+#include "low_walls.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/validation/numerical.hpp"
@@ -13,8 +14,7 @@
 namespace pkc::backward {
 namespace {
 
-// The made-up ticks in front of a list, and the first one's reach: farther than any place is wide.
-constexpr std::size_t kMadeUp = 2;
+// The reach of the first made-up tick: farther than any place is wide.
 constexpr double kFirstReach = 60.;
 // Room for the player's own speed against rounding.
 constexpr double kSpeedRoom = 1e-9;
@@ -301,6 +301,23 @@ std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arriv
     const TickAnswer answer = solve_list(problem, arrival);
     if (answer.verdict != TickVerdict::feasible) return std::nullopt;
     return path_of(problem, answer);
+}
+
+ListSolver::Unstepped ListSolver::unstepped(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more, const Path& path) {
+    const auto may_step = [&](int id) {
+        const std::vector<PlaceMove::Hit>& hits = all_.move(id).hits;
+        return std::any_of(hits.begin(), hits.end(), [](const PlaceMove::Hit& h) { return h.may_step; });
+    };
+    if (std::none_of(moves.begin(), moves.end(), may_step)) return {path};
+    const ListProblem problem = list_problem(all_, moves, arrival, speed, more);
+    Pushes pushes{{path.stood[0] - problem.origin[0], path.stood[1] - problem.origin[1]}, path.stepped};
+    pushes.insert(pushes.end(), path.pushes.begin(), path.pushes.end());
+    backward::Unstepped found = backward::unstepped(all_, moves, problem, arrival, std::move(pushes));
+    solves_ += found.solves;
+    if (!found.pushes) return {std::nullopt, found.none};
+    TickAnswer answer;
+    answer.pushes = std::move(*found.pushes);
+    return {path_of(problem, answer)};
 }
 
 std::optional<ListEnd> ListSolver::end_of(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths) {

@@ -35,6 +35,7 @@ Begin players_begin(const PlaceMoves& all);
 // A list's problem behind two made-up ticks: the first ends anywhere the arrival's tick may start, the second is that tick
 // and gives the list its speed. Positions are counted from `origin`. A move that may stand in several rectangles has the
 // box around them: too generous, so "impossible" is still sure.
+inline constexpr std::size_t kMadeUp = 2;  // those ticks
 struct ListProblem {
     TickProblem ticks;
     std::array<double, 2> origin{};
@@ -105,6 +106,14 @@ public:
     std::optional<ListEnd> end_of(const std::vector<int>& moves, const Begin& begin, std::vector<std::optional<Path>>* paths = nullptr);
     // The end after one more move. Only a yes is sure: the list may have other ways to end.
     std::optional<ListEnd> one_more(const ListEnd& from, const PlaceMove& move);
+
+    // For hits on walls the game may step over (PlaceMove::Hit::may_step): a path on which it doesn't, from `path`, which `solve` gave for
+    // the same. `none`: proven that there is none; without either nobody knows. A list without such hits keeps its path.
+    struct Unstepped {
+        std::optional<Path> path;
+        bool none = false;
+    };
+    Unstepped unstepped(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more, const Path& path);
 
     // None when the moves don't compose.
     std::optional<ListProgram> program(const std::vector<int>& moves, const Arrival& arrival, const Path& path) const;

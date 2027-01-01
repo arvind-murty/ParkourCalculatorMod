@@ -281,10 +281,20 @@ each block whose underside is that low (`WallHits::Asking::under_a_ceiling`), un
 it and has to go back the other way on both axes. So two walls that meet are asked for as one more hit, besides each alone. X moves
 first, so the player comes to the wall facing z where the other one has its plane. From then on they are at rest on both axes.
 
-Two kinds are left out:
+**A low wall the game steps over** stops the player after all where the step would get them less far: lifted they get past it, but a
+taller wall or a ceiling's side then stops them on the other axis. That depends on the path, so it is settled in two parts:
 
-- **A step that loses more sideways:** lifted, the player gets past the wall, but a taller wall or a ceiling's side then stops them on
-  the other axis. They get less far in all, so the game keeps the plain move and the wall does stop them.
+- **The hit** (`WallHits::Asking::beside_a_taller_wall`) is offered once for each taller wall that can stop the lifted tick on the other
+  axis, at 0.6 up or at any ceiling's height below that, which may hold the lift down, and says so (`Hit::may_step`). The tick starts in front of that wall and would go past it, and goes as far past the low one as
+  the taller one begins.
+- **The path** (`ListSolver::unstepped`, `low_walls.hpp` has the rule): the game compares x² + z² of both ways, which is no limit a
+  solve can take. For a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that
+  ratio either find a path on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with such a hit: no path means that way is closed.
+  What isn't settled after 40 solves is dropped, not followed like other undecided lists: two small scenes never ended by those, and on
+  real courses they are a handful (8 on six of them, all of one jump, 2026-12-31).
+
+One kind is left out:
+
 - **Two low ceilings, one of them in front of the wall:** the lower one holds the first lift down, so it meets the wall, and the second
   lift runs into the other's side before it comes to the wall. Neither ceiling does that alone. Where that side is level with the wall
   the two are one wall, and the hit is planned.

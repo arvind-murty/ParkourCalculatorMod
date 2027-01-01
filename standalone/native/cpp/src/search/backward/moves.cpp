@@ -229,8 +229,10 @@ private:
             }
         };
         within("beside:", 1 - h.axis, h.axis == 0 ? h.tick : h.tick + 1, h.low, h.high);
+        // The taller wall beside a low one has to be in front of the player; at a low one that faces x `low` and `high` say so already.
+        if (h.may_step && h.axis == 1) within("before:", 0, h.tick, h.beside_direction() > 0 ? -kOpen : h.beside_plane(), h.beside_direction() > 0 ? h.beside_plane() : kOpen);
         if (h.under)
-            for (const int axis : {0, 1}) within("under a ceiling:", axis, h.under_at(axis),(*h.under)[static_cast<std::size_t>(axis)], (*h.under)[static_cast<std::size_t>(axis) + 2]);
+            for (const int axis : {0, 1}) within(h.may_step ? "past a taller wall:" : "under a ceiling:", axis, h.under_at(axis), (*h.under)[static_cast<std::size_t>(axis)], (*h.under)[static_cast<std::size_t>(axis) + 2]);
     }
 
     // Where a grounded program ends.

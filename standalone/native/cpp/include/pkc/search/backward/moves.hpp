@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -85,11 +86,16 @@ struct PlaceMove {
         std::optional<Region> under;
         bool ends_under = false;
         std::optional<double> past;  // unset: the solver's margin
+        // A low wall, which the game steps over unless a taller one beside it then takes more from the player. Only a path on which it
+        // doesn't counts (ListSolver::unstepped). The tick ends past that one's plane, so `under` begins there on the axis along the wall.
+        bool may_step = false;
+        int beside_direction() const { return std::isinf(under->at(static_cast<std::size_t>(1 - axis))) ? -1 : 1; }
+        double beside_plane() const { return under->at(static_cast<std::size_t>(beside_direction() > 0 ? 1 - axis : 3 - axis)); }
         // The state in which the limit of `under` on axis `a` holds.
         std::int64_t under_at(int a) const { return tick + (ends_under && a != axis ? 1 : 0); }
         bool operator<(const Hit& o) const {
-            return std::tie(tick, axis, direction, plane, low, under, ends_under, past) <
-                   std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.under, o.ends_under, o.past);
+            return std::tie(tick, axis, direction, plane, low, under, ends_under, past, may_step) <
+                   std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.under, o.ends_under, o.past, o.may_step);
         }
     };
     std::vector<Hit> hits;             // by tick
