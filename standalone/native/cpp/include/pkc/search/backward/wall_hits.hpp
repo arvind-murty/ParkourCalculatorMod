@@ -46,7 +46,10 @@ public:
     // undecided repair counts as working. Small questions come first, each more generous than the next, and their answers are kept
     // until the place gains a way to arrive or a faster one.
     std::vector<Rescue> rescue(const std::vector<int>& run, const Begin& begin);
-    // Whether that is known already and there is none.
+    // The hits that alone make the run possible in open air: all of `rescue`'s and maybe more, without any repair. Enough for a limit,
+    // which more hits only make weaker.
+    std::vector<Rescue> in_open_air(const std::vector<int>& run, const Begin& begin);
+    // Whether `rescue`'s answer is known already and there is none.
     bool hopeless(const std::vector<int>& run, const Begin& begin) const;
     // Each hit that may, by the smallest of those questions only. For a run that fails at full strength alone: the others solve
     // relaxed, so they would pass nearly all.

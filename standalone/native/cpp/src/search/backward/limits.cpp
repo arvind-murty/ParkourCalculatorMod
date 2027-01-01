@@ -522,7 +522,7 @@ bool EarliestTicks::add_row(Source& source, int anchor, int state, const MoveLis
     if (fail) run.resize(fail);
     std::reverse(run.begin(), run.end());
     bool any = false;
-    for (const Rescue& by : hits_->rescue(run, begin_of(run, !fail)))
+    for (const Rescue& by : hits_->in_open_air(run, begin_of(run, !fail)))
         any = add_row(source, anchor, state, replaced(row, run.size() - 1 - by.at, by.with), std::nullopt) || any;
     return any;
 }

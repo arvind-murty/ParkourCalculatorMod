@@ -449,7 +449,7 @@ std::set<std::pair<std::size_t, int>> one_by_one(Course& c, const std::vector<in
 TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
     // Rows of one and two moves that fail, from anywhere on their first place and from the player's own start. The small questions leave
     // out no hit, and what comes back is possible at least: a repair that ends undecided counts as working.
-    int impossible = 0, always_hit = 0, made_to_work = 0;
+    int impossible = 0, always_hit = 0, made_to_work = 0, only_in_the_open = 0;
     std::int64_t proven = 0;
     for (const Scene& scene : {stopped_in_the_air(), into_the_wall_first(), round_the_corner()}) {
         Course c(scene, false);
@@ -481,6 +481,11 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
                 const auto clear = one_by_one(c, run, begin);
                 EXPECT_TRUE(std::includes(by.begin(), by.end(), clear.begin(), clear.end())) << in_words(c.all, run);
                 EXPECT_EQ(by.empty(), c.hits.hopeless(run, begin));
+                // Without the walls no hit is left out either, and more may work.
+                std::set<std::pair<std::size_t, int>> open;
+                for (const Rescue& r : c.hits.in_open_air(run, begin)) open.insert({r.at, r.with});
+                EXPECT_TRUE(std::includes(open.begin(), open.end(), by.begin(), by.end())) << in_words(c.all, run);
+                only_in_the_open += open.size() > by.size();
                 made_to_work += !clear.empty();
             }
         proven += c.hits.counts().proven;
@@ -489,6 +494,7 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
     EXPECT_GT(impossible, 20);
     EXPECT_GT(always_hit, 5);
     EXPECT_GE(made_to_work, 3);
+    EXPECT_GT(only_in_the_open, 0);
 }
 
 TEST(BackwardWallHitTests, NoHitArrivesFasterThanTheRaisedLimit) {

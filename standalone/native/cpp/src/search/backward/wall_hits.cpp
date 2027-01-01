@@ -270,6 +270,15 @@ public:
         known = {begin.speed, newest, out};
         return out;
     }
+    std::vector<Rescue> in_open_air(const std::vector<int>& run, const Begin& begin) {
+        Answer& known = open_answers_[{begin.players_start, run}];
+        const int newest = newest_arrival(begin);
+        if (known.speed == begin.speed && known.newest == newest) return known.by;
+        const double began = seconds_now();
+        known = {begin.speed, newest, in_the_open(run, begin)};
+        counts_.seconds += seconds_now() - began;
+        return known.by;
+    }
     bool hopeless(const std::vector<int>& run, const Begin& begin) const {
         const auto known = answers_.find({begin.players_start, run});
         return known != answers_.end() && known->second.speed == begin.speed && known->second.newest == newest_arrival(begin) && known->second.by.empty();
@@ -530,7 +539,7 @@ private:
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
     std::map<std::vector<int>, std::vector<TickProofTerm>> proofs_;  // by the moves without hits: of the last found impossible with one
     std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits
-    std::map<Key, Answer> answers_;                          // of failing runs
+    std::map<Key, Answer> answers_, open_answers_;           // of failing runs: rescue's and in_open_air's
     struct Raised {
         double start = -1., limit = INFINITY;
         int newest = 0;
@@ -609,6 +618,7 @@ WallHits::WallHits(const Scene& scene, MoveLister& lister, ListSolver& solver, s
 WallHits::~WallHits() = default;
 std::vector<PlaceMove::Hit> WallHits::on_tick(const PlaceMove& move, std::int64_t tick) { return asking_->on_tick(move, tick); }
 std::vector<Rescue> WallHits::rescue(const std::vector<int>& run, const Begin& begin) { return asking_->rescue(run, begin); }
+std::vector<Rescue> WallHits::in_open_air(const std::vector<int>& run, const Begin& begin) { return asking_->in_open_air(run, begin); }
 std::vector<Rescue> WallHits::in_reach(const std::vector<int>& run, const Begin& begin) { return asking_->in_reach(run, begin); }
 bool WallHits::hopeless(const std::vector<int>& run, const Begin& begin) const { return asking_->hopeless(run, begin); }
 void WallHits::raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone) { asking_->raise(fastest, without, alone); }

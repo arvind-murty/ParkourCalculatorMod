@@ -310,7 +310,8 @@ a solve.
 - **Fastest arrivals** (`WallHits::raise`): the same move can land faster in a direction with a hit than without. Where one does, the
   place's limit goes up, and what follows from that is asked again until nothing changes. A move that hits alone counts with the hits
   that save it.
-- **Earliest ticks:** a row that is impossible goes on with each hit that makes it possible.
+- **Earliest ticks:** a row that is impossible goes on with each hit that makes it possible in open air (`WallHits::in_open_air`). The
+  rows never look at the walls, so a repair here would cost much and could only make a tick later.
 - **Moves that fall back past their own face** are all listed ([backward edges](#what-can-lose-a-route)): a hit makes such a flight
   easier.
 
