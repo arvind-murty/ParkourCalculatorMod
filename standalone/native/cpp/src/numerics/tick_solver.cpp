@@ -441,6 +441,7 @@ private:
             const int t = static_cast<int>(s.tick);
             stops_.at[s.axis][t] = 1;
             limits_.push_back({s.axis, t, -double(s.direction), s.direction * (reached[s.axis][t] - s.plane) - s.past, TickLimit::stop, {}});
+            if (s.most < kOpen) limits_.push_back({s.axis, t, double(s.direction), s.most - s.direction * (reached[s.axis][t] - s.plane), TickLimit::stop, {}});
         }
         for (int axis = 0; axis < 2; ++axis)
             for (int t = 0; t <= n; ++t) {
@@ -695,10 +696,12 @@ private:
     void scale(const Task& task) {
         for (int axis = 0; axis < 2; ++axis) std::fill(D_[axis].begin(), D_[axis].end(), 0.);
         E_ = {};
+        if (stops_.any)
+            for (std::vector<double>& w : stops_.weight) std::fill(w.begin(), w.end(), 0.);
         for (std::size_t i = 0; i < limits_.size(); ++i) {
             const Limit& l = limits_[i];
             if (l.kind == TickLimit::position) D_[l.axis][l.state] += z_[i] / s_[i];
-            if (l.kind == TickLimit::stop) stops_.weight[l.axis][l.state] = z_[i] / s_[i];
+            if (l.kind == TickLimit::stop) stops_.weight[l.axis][l.state] += z_[i] / s_[i];
             if (l.kind == TickLimit::level)
                 for (int k = 0; k < 4; ++k) E_[k] = std::sqrt(z_[i] / s_[i]) * l.along[k];
         }
@@ -879,9 +882,11 @@ bool proves_impossible(const TickProblem& problem, const std::vector<TickProofTe
             add(-term.weight * term.sign * limit);
         } else if (term.limit == TickLimit::stop && s < n) {
             const TickProblem::Stop* stop = task.stop(term.axis, static_cast<int>(s));
-            if (!stop || (stop->direction > 0) != (term.sign < 0)) continue;
-            on_reach[a][s] -= term.weight * stop->direction;
-            add(term.weight * (stop->direction * stop->plane + stop->past));
+            if (!stop) continue;
+            const bool least = (stop->direction > 0) == (term.sign < 0);
+            if (!least && std::isinf(stop->most)) continue;
+            on_reach[a][s] += term.weight * term.sign;
+            add(-term.weight * term.sign * (stop->plane + stop->direction * (least ? stop->past : stop->most)));
         }
     }
     // Backward over the ticks: what a unit of position and of speed there is worth to the sum.

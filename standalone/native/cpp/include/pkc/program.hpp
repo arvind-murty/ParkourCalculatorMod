@@ -124,6 +124,7 @@ struct ContactEvent {  // profile contactEvents
     std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts
     std::optional<double> plane;
     std::optional<double> past;  // a wall's: how far past it the tick would go without it, at least; unset: the solver's margin
+    std::optional<double> most;  // and at most; unset: any
     std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
     std::optional<std::vector<Box>> boxes;  // ladder geometry only (it has no face table)
     std::optional<std::vector<Region>> regions;

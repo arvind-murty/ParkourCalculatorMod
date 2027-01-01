@@ -180,6 +180,7 @@ void describe(R& c, V& v, HorizontalContact*) {
     v.req("plane", c.plane);
     v.req("direction", c.direction);
     v.opt("past", c.past);
+    v.opt("most", c.most);
 }
 
 template <class R, class V>

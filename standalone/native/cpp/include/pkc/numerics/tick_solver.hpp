@@ -51,6 +51,7 @@ struct TickProblem {
         double plane = 0.;
         int direction = 1;  // of the move into the wall: 1 up, -1 down
         double past = 0.;   // without the wall it would have gone at least this far past the plane
+        double most = kOpen;  // and at most this far
     };
     std::vector<Stop> stops;  // at most one per tick and axis
 };

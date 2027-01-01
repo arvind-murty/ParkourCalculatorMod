@@ -204,7 +204,7 @@ CompiledContacts compile_contact_events(const Route& route) {
             if (step) vertical.step = true;
             out.vertical.push_back(std::move(vertical));
         } else {
-            out.horizontal.push_back({tick + 1, axis / 2, plane, static_cast<double>(direction), event.past});
+            out.horizontal.push_back({tick + 1, axis / 2, plane, static_cast<double>(direction), event.past, event.most});
         }
         // A generated contact's rectangle rows are its program's own: this compiles only ladder and authored regions.
         for (auto& row : contact_region_rows(event)) out.rows.push_back(std::move(row));

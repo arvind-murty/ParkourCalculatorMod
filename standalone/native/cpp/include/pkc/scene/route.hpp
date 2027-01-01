@@ -92,11 +92,11 @@ enum class SupportKind { initial, landing };
 using SupportCheck = std::tuple<std::int64_t, std::int64_t, SupportKind>;  // (state, route face index, support kind)
 
 // At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1). Without the wall they would
-// go at least `past` farther (ContactEvent::past).
+// go at least `past` and at most `most` farther (ContactEvent::past).
 struct HorizontalContact {
     std::int64_t state = 0, axis = 0;
     double plane{}, direction{};
-    std::optional<double> past{};
+    std::optional<double> past{}, most{};
 };
 
 // A face the scene check expects the player against at `state`: `axis` 0/1/2 is X/Y/Z, the face table's `face` and

@@ -106,7 +106,7 @@ goal), a least push along a direction on some ticks (`cuts`, at most one per tic
 
 A planned wall hit is a **stop** (`stops`, at most one per tick and axis): the tick ends on the wall's plane and carries no
 speed on along that axis. It starts in front of the wall, and without the wall it would have gone at least `kSolverMargin` past
-it (`past`), as Clarabel's reach row has it. Behind a stop its axis starts over from a known place at rest, so both passes only
+it (`past`), and at most `most` if that is set, as Clarabel's reach rows have it. Behind a stop its axis starts over from a known place at rest, so both passes only
 forget what they hold for that axis there. What the ticks before it still have to do is reach the wall.
 
 - **With a goal or a pull** (node and repair solves, the pipeline's push steps): Clarabel's method, a homogeneous

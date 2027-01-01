@@ -24,7 +24,7 @@ using Rows = std::vector<Branches>;
 struct Contact {
     double plane;  // world coordinate
     double direction{};
-    double past{};
+    double past{}, most = std::numeric_limits<double>::infinity();
 };
 
 // A problem's numbers as casadi takes them: doubles, contacts by (state, axis) and a ladder flag per state.
