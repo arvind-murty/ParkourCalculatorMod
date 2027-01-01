@@ -209,8 +209,9 @@ total, judges the longer list, and goes on from it before it takes the next one.
 - **A route ruled out so teaches which moves it fails by** (`Search::learn_at_full_strength`). Halving finds how few of its first
   moves are impossible at full strength from the player's own start: the reason in front of the route needs no more. Then, of the
   last of those, the fewest that are impossible from every way to arrive on their first place at any speed a player has there. No
-  list that begins with them is followed any longer, nor any the search is in. They are tried from few to many, as a long row past
-  many walls can take all its tries without an answer. Each is repaired like a list, with the proof at every step
+  list that begins with them is followed any longer, nor any the search is in (`Search::doomed`). A route may have a
+  [hit or press](#weaker-presses) among them that a list the search is in doesn't have: that one goes on. To find the fewest, rows
+  are tried from short to long, as a long row past many walls can take all its tries without an answer. Each is repaired like a list, with the proof at every step
   (`ListRepair::proof`), so every way past the walls has to be impossible; undecided teaches nothing. They hold until their place
   gains a way to arrive or a faster one, like [failing beginnings](#limits). The rows for the earliest ticks don't use them.
 
@@ -238,7 +239,7 @@ solves to the faces its routes go through, to learn when a player can really be 
   on short ones.
 - **A whole route there whose repair ends undecided** may work, so the search to that face ends with it and the tick stays.
 
-The result's counts are of the course's own lists, its seconds and solves of all.
+The result's counts are of the course's own lists, its seconds, solves and undecided repairs of all.
 
 This helps where routes meet: a fast route that passes the last such face late still costs its last ticks in full. Places with
 many ways round each other have no such face.
@@ -303,7 +304,7 @@ meets (`Hit::lifted`, one for each of the two heights that gets past the wall), 
 a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that ratio either find a path
 on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with
 such a hit: no path means that way is closed. What isn't settled after 40 solves, or is stepped up on all the same, is dropped, not
-followed like other undecided lists: two small scenes never ended by those. On eight real courses there is none (2026-12-31).
+followed like other undecided lists: two small scenes never ended by those.
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 
@@ -355,7 +356,7 @@ Letting go of the sprint key doesn't end a sprint while W is held, so W goes. Th
   from anywhere, once for all routes with them, and else the first moves of a route that are from the player's own start.
 - **Which ticks:** those on the ground that lack over 0.1% of their push when every push is pulled as far out as the limits let it
   (`FullStrengthPushes::short_ticks`), on any way past the walls. Nearly always it is one or two. That was enough on every one of the
-  2,055 whole routes past their walls on B1 to B22+706 and 455 on the ladder+449 that a press on any tick helped (2026-12-30).
+  2,055 whole routes past their walls on B1 to B22+706 and 455 on the ladder+449 that a press on any tick helped.
 - **Which presses stay:** those with which the moves aren't proven impossible any more. The list with each goes on in place of the one
   without, is judged, repaired and followed like any other, and may be asked again for another run of moves that fails.
 - **With wall hits on as well** the same moves are asked for a hit on every tick, after the presses: a wall can take a push that no

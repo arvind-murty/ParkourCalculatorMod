@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/numerics/disk.hpp"
 #include "pkc/work.hpp"
 #include "support/backward.hpp"
 #include "support/backward_checks.hpp"
@@ -397,6 +398,39 @@ TEST(BackwardSearchTests, AWallHitSavesATickWhereNoPressDoes) {
     const BackwardResult by_default = search_backward(scene, {"start", "goal"}, {}, at_full_strength());  // both are on
     ASSERT_TRUE(by_default.route);
     EXPECT_EQ(27, by_default.route->ticks);
+}
+
+TEST(BackwardSearchTests, MovesThatFailWithAHitSayNothingOfThoseWithout) {
+    // Full strength is stood in for by one that lets nobody hit a wall on their Z+ side with more than 13 ticks to come, so the search
+    // learns moves with such a hit that are impossible from anywhere. Lists of the same moves without it go on, and one with it somewhere
+    // behind its first move is dropped at once. When that was only seen on whole routes this took more than 10,000 solves.
+    const auto forbidden = [](const TickProblem& ticks) {
+        return std::any_of(ticks.stops.begin(), ticks.stops.end(),
+                           [&](const TickProblem::Stop& s) { return s.axis == 1 && s.direction == 1 && static_cast<std::int64_t>(ticks.radius.size()) - s.tick > 13; });
+    };
+    int routes = 0, solves = 0;
+    BackwardServices with = services();
+    with.full_strength = [&](const Problem& problem) {
+        const std::optional<DiskSpec> ticks = disk_spec(problem, {}, nullptr, true);
+        if (!ticks || !forbidden(tick_problem(*ticks))) return relaxed(problem);
+        ++routes;
+        return FullStrengthProof{FullStrengthVerdict::impossible, std::nullopt};
+    };
+    with.pushes = [&](const TickProblem& ticks, const std::vector<double>& full) {
+        return forbidden(ticks) ? FullStrengthPushes{FullStrengthVerdict::impossible, {}, {}} : test::weakened_pushes(1.)(ticks, full);
+    };
+    with.before_solve = [&] { ++solves; };
+    const Scene scene = course({{"start", {0, 0, 0, 1, 1, 1}}, {"b1", {-3, 1.5, 2, -2, 2, 3}}, {"b2", {-2, 2, 6, -1, 3, 7}}, {"goal", {-2, 0, 3, -1, 3, 4}}, {"b4", {-1, 2, 4, 0, 3.5, 5}},
+                                {"b5", {-2, 1, 1, -1, 3, 2}}, {"b6", {-1, 2, 3, 0, 5, 4}}, {"more", {-1, 1, -4, 0, 2, -3}}},
+                               {.30000937329479926, .64625249627632742});
+    const BackwardResult result = search(scene, {}, {}, with);
+    ASSERT_TRUE(result.route);
+    EXPECT_GT(routes, 0);
+    EXPECT_GT(result.counts.runs_at_full_strength, 0);
+    EXPECT_LT(solves, 5000);
+    const BackwardResult unlearned = search(scene, test::plain_search(), {}, with);
+    ASSERT_TRUE(unlearned.route);
+    EXPECT_EQ(unlearned.route->ticks, result.route->ticks);
 }
 
 TEST(BackwardSearchTests, WithoutARouteTooStrongNothingIsPressed) {

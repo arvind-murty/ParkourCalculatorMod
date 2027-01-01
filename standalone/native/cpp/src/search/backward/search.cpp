@@ -263,6 +263,7 @@ private:
             if (face_lists_ >= most_face_lists_) break;
             const Place& place = all_.place(state.place);
             OnTheWay to{faces_.try_emplace(state).first->second};
+            if (to.done) continue;  // on the way to one before
             {
                 const Aside aside(*this);
                 solve_to(state);
@@ -328,7 +329,7 @@ private:
             const std::size_t fail = as_routes(list);
             if (!fail) return std::nullopt;
             count(kNever, fail, false);
-            if (doomed_) return no_use(state, list);
+            if (taught_) return no_use(state, list);
         }
         // What is known of a list one move longer, as far as it says something about this one.
         const auto known_of = [&](PlaceState before, int move, const MoveList* rest) {
@@ -372,39 +373,55 @@ private:
             }
             const std::int64_t own = all_.move(move).ticks;
             const MoveListPtr longer_list = longer(move, rest, rest->ticks + own);
+            // The moves that fail may begin behind a hit or press in front of them, where no list on the way here began.
+            std::size_t from = 0;
+            const auto fails_behind = [&] {
+                const auto run = with_fixes_ ? learned_in(longer_list) : std::nullopt;
+                if (run) from = run->first, fail = {run->second, true};
+            };
+            if (!fail.moves) fails_behind();
             if (!fail.moves) fail.moves = judged(before, longer_list);
             if (!fail.moves) {
                 const std::optional<Reasons::Known> behind = follow(before, longer_list);
                 if (!behind) return false;
                 count(std::min(kNever, behind->tick + own), behind->moves - (behind->moves > 0), behind->later);
-                // A route may have taught that its first moves are impossible at full strength.
-                if (with_fixes_) fail = fails(move, rest);
+                // A route may have taught that some of its moves are impossible at full strength.
+                if (doomed(list)) return true;
+                fails_behind();
                 if (!fail.at_full_strength) return true;
             }
-            count(kNever, fail.moves - 1, false);
+            count(kNever, from + fail.moves - 1, false);
             if (!with_fixes_) return true;
-            for (const Rescue& by : rescues(longer_list, fail)) {
-                const MoveListPtr with = replaced(longer_list, by.at, by.with);
+            MoveListPtr failing = longer_list;
+            for (std::size_t i = 0; i < from; ++i) failing = failing->rest;
+            for (const Rescue& by : rescues(failing, fail)) {
+                const MoveListPtr with = replaced(longer_list, from + by.at, by.with);
                 if (!go_on(before, with->move, with->rest)) return false;
+                if (doomed(list)) return true;
             }
             return true;
         };
         for (const Longer& next : open) {
             if (!go_on(next.state, next.move, list)) return std::nullopt;
-            if (doomed_) return no_use(state, list);
+            if (doomed(list)) return no_use(state, list);
         }
         if (!options_.remember_reasons) why.moves = length(list);
         remember(state, list, why);
         return why;
     }
-    // A route just taught that some of the list's moves are impossible at full strength from anywhere: nothing in front of it works.
+    // Whether some of this list's moves are impossible at full strength from anywhere, as a route just taught. That route may have had
+    // a hit or press among them that this list doesn't have: then it isn't.
+    bool doomed(const MoveListPtr& list) {
+        if (taught_ || with_fixes_) taught_ = learned_in(list).has_value();
+        return taught_;
+    }
+    // Nothing in front of a doomed list works.
     Reasons::Known no_use(PlaceState state, const MoveListPtr& list) {
-        const auto [moves, run] = doomed_.value();
-        const std::size_t own = length(list);
-        const Reasons::Known why{kNever, options_.remember_reasons ? own - moves + run : own, false};
-        if (own == moves) doomed_.reset();  // the list that begins with them
+        const auto [before, run] = learned_in(list).value();
+        const Reasons::Known why{kNever, options_.remember_reasons ? before + run : length(list), false};
+        if (!before) taught_ = false;  // the list that begins with them
         // With weaker presses that list goes on, so it is no reason against itself.
-        if (own != moves || !with_fixes_) reasons().add(state, list.get(), why);
+        if (before || !with_fixes_) reasons().add(state, list.get(), why);
         return why;
     }
     // How many moves a list with `move` in front fails by, as far as that is known; 0: it isn't known to.
@@ -460,7 +477,6 @@ private:
                 for (const WeakerPress press : {WeakerPress::strafe_jump, WeakerPress::no_sprint}) {
                     if (press == WeakerPress::strafe_jump && !(lacks && choice->profile.jump.at(at))) continue;
                     const Rescue by{j, lister_.with_press(run[j], {t, press})};
-                    ++out_.counts.press_tries;
                     if (!works(by)) continue;
                     ++out_.counts.presses;
                     out.push_back(by);
@@ -469,7 +485,6 @@ private:
         }
         if (!options_.wall_hits) return out;
         for (const Rescue& by : wall_hits_.in_reach(run, begin)) {
-            ++out_.counts.full_hit_tries;
             if (!works(by)) continue;
             ++out_.counts.full_hits;
             out.push_back(by);
@@ -556,7 +571,7 @@ private:
         if (failed.end == Finish::impossible) {
             if (!run) run = learned_in(list);  // now
             if (run && followed) {
-                doomed_ = {length(list) - run->first, run->second};
+                taught_ = true;
                 return most;
             }
             if (with_fixes_ && options_.weaker_presses) {
@@ -824,8 +839,7 @@ private:
     using RunKey = std::pair<bool, std::vector<int>>;                // from the player's own start; the moves
     std::map<RunKey, AtFullStrength> tried_at_full_strength_;
     std::map<RunKey, std::vector<Rescue>> fixed_;                    // fixed_at_full_strength's
-    // Moves of the list followed now that at_full_strength_ knows: how many the list has that begins with them, and they.
-    std::optional<std::pair<std::size_t, std::size_t>> doomed_;
+    bool taught_ = false;  // the route followed last has moves that at_full_strength_ knows (doomed)
     std::map<std::vector<int>, std::vector<ConstraintRow>> ways_;  // of the clear lists that met something (RepairedList::way)
 };
 
