@@ -75,27 +75,31 @@ struct PlaceMove {
     std::vector<double> pushes, frictions;  // the strongest push and what each tick keeps of its movement
     std::vector<Limit> limits;
     // A planned wall hit on its tick `tick`, moving `direction` along `axis` (0: x, 1: z) into the wall at `plane`: that axis ends
-    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis. Without it the tick would go at least
-    // `past` farther. With `under` it is one only on a tick that begins within [x0, z0, x1, z1], or on the axis along the wall ends
-    // there (`ends_under`): a ceiling then keeps the game from lifting the player past the wall.
+    // the tick there and at rest. The wall reaches from `low` to `high` on the other axis.
     struct Hit {
         std::int64_t tick = 0;
         int axis = 0, direction = 1;
         double plane = 0, low = 0, high = 0;
         std::string face;
-        std::optional<Region> under;
-        bool ends_under = false;
-        std::optional<double> past;  // unset: the solver's margin
-        // A low wall, which the game steps over unless a taller one beside it then takes more from the player. Only a path on which it
-        // doesn't counts (ListSolver::unstepped). The tick ends past that one's plane, so `under` begins there on the axis along the wall.
-        bool may_step = false;
-        int beside_direction() const { return std::isinf(under->at(static_cast<std::size_t>(1 - axis))) ? -1 : 1; }
-        double beside_plane() const { return under->at(static_cast<std::size_t>(beside_direction() > 0 ? 1 - axis : 3 - axis)); }
-        // The state in which the limit of `under` on axis `a` holds.
-        std::int64_t under_at(int a) const { return tick + (ends_under && a != axis ? 1 : 0); }
+        // Of the ticks that come to the wall, those the game ends there (ticks_stopped_at): they start within `starts` and would end
+        // within `ends` without walls, both [x0, z0, x1, z1], infinite on open sides.
+        Region starts = kAnywhere, ends = kAnywhere;
+        // Lifted to step up, the tick goes past the wall, no farther than the plane `behind` if there is one, and on the other axis is
+        // stopped at the plane `beside`, moving `direction`. Then only a path counts on which that gets it no farther in all
+        // (ListSolver::unstepped). One for each height the game lifts it to, at most two.
+        struct Lifted {
+            double beside = 0;
+            int direction = 1;
+            std::optional<double> behind;
+            bool operator<(const Lifted& o) const { return std::tie(beside, direction, behind) < std::tie(o.beside, o.direction, o.behind); }
+        };
+        std::vector<Lifted> lifted = {};
+        bool may_step() const { return !lifted.empty(); }
+        // How far past the wall the tick would go, at least and at most.
+        double least() const;
+        double most() const;  // infinite: any
         bool operator<(const Hit& o) const {
-            return std::tie(tick, axis, direction, plane, low, under, ends_under, past, may_step) <
-                   std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.under, o.ends_under, o.past, o.may_step);
+            return std::tie(tick, axis, direction, plane, low, starts, ends, lifted) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.starts, o.ends, o.lifted);
         }
     };
     std::vector<Hit> hits;             // by tick

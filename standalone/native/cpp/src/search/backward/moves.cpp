@@ -201,13 +201,14 @@ private:
     }
 
     // The contact, and between the wall's two ends when the tick meets it: X moves before Z, so at a wall facing x it is the z
-    // before the tick that counts, at one facing z the x after it. And under the ceiling the hit needs. The repair reads the move's
-    // rows, so they say the same as its limits.
+    // before the tick that counts, at one facing z the x after it. And where the tick has to start and end for the game to stop it there.
+    // The repair reads the move's rows, so they say the same as its limits.
     static void add_hit(PlaceMove& m, MovementChoice& choice, const PlaceMove::Hit& h) {
         ContactEvent contact;
         contact.axis = h.axis == 0 ? Axis::x : Axis::z;
         contact.direction = h.direction, contact.offset = h.tick, contact.plane = h.plane;
-        contact.past = h.past;
+        if (h.least() > kSolverMargin) contact.past = h.least();
+        if (!std::isinf(h.most())) contact.most = h.most();
         contact.role = ContactRole::contact;
         contact.face = h.face;
         std::vector<ContactEvent>& contacts = choice.profile.contact_events;
@@ -229,10 +230,12 @@ private:
             }
         };
         within("beside:", 1 - h.axis, h.axis == 0 ? h.tick : h.tick + 1, h.low, h.high);
-        // The taller wall beside a low one has to be in front of the player; at a low one that faces x `low` and `high` say so already.
-        if (h.may_step && h.axis == 1) within("before:", 0, h.tick, h.beside_direction() > 0 ? -kOpen : h.beside_plane(), h.beside_direction() > 0 ? h.beside_plane() : kOpen);
-        if (h.under)
-            for (const int axis : {0, 1}) within(h.may_step ? "past a taller wall:" : "under a ceiling:", axis, h.under_at(axis), (*h.under)[static_cast<std::size_t>(axis)], (*h.under)[static_cast<std::size_t>(axis) + 2]);
+        const auto inside = [&](const char* name, int axis, std::int64_t state, const Region& r) {
+            const auto a = static_cast<std::size_t>(axis);
+            if (!std::isinf(r[a]) || !std::isinf(r[a + 2])) within(name, axis, state, r[a], r[a + 2]);
+        };
+        for (const int axis : {0, 1}) inside("starts:", axis, h.tick, h.starts);
+        inside("ends:", 1 - h.axis, h.tick + 1, h.ends);  // on the other axis it is how far past the wall
     }
 
     // Where a grounded program ends.
@@ -401,6 +404,15 @@ std::set<int> MoveLister::list(int place) { return lister_->list(place); }
 int MoveLister::with_hit(int move, const PlaceMove::Hit& hit) { return lister_->with_hit(move, hit); }
 int MoveLister::with_press(int move, const PressedTick& press) { return lister_->with_press(move, press); }
 PlaceMoves MoveLister::take() { return lister_->take(); }
+
+double PlaceMove::Hit::least() const {
+    const auto a = static_cast<std::size_t>(axis);
+    return std::max(0., direction > 0 ? ends[a] - plane : plane - ends[a + 2]) + kSolverMargin;
+}
+double PlaceMove::Hit::most() const {
+    const auto a = static_cast<std::size_t>(axis);
+    return (direction > 0 ? ends[a + 2] - plane : plane - ends[a]) - kSolverMargin;
+}
 
 std::string Place::name() const {
     if (!pretend()) return launch.face;

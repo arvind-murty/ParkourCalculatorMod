@@ -47,7 +47,7 @@ struct RowHits {
         for (const auto& [tick, h] : all) {
             const auto a = static_cast<std::size_t>(h->axis), t = from + static_cast<std::size_t>(tick);
             const double plane = h->plane - origin[a];
-            p.stops.push_back({static_cast<std::int64_t>(t), h->axis, plane, h->direction, h->past.value_or(kSolverMargin)});
+            p.stops.push_back({static_cast<std::int64_t>(t), h->axis, plane, h->direction, h->least(), h->most()});
             if (h->direction > 0) p.high[a][t] = std::min(p.high[a][t], plane);
             else p.low[a][t] = std::max(p.low[a][t], plane);
         }
@@ -306,7 +306,7 @@ std::optional<Path> ListSolver::solve(const std::vector<int>& moves, const Arriv
 ListSolver::Unstepped ListSolver::unstepped(const std::vector<int>& moves, const Arrival& arrival, double speed, const std::vector<Limit>& more, const Path& path) {
     const auto may_step = [&](int id) {
         const std::vector<PlaceMove::Hit>& hits = all_.move(id).hits;
-        return std::any_of(hits.begin(), hits.end(), [](const PlaceMove::Hit& h) { return h.may_step; });
+        return std::any_of(hits.begin(), hits.end(), [](const PlaceMove::Hit& h) { return h.may_step(); });
     };
     if (std::none_of(moves.begin(), moves.end(), may_step)) return {path};
     const ListProblem problem = list_problem(all_, moves, arrival, speed, more);

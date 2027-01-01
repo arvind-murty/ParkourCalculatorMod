@@ -10,10 +10,11 @@
 //     past_tall   how far past the taller wall the tick ends          sum_z   its way in z and the way to the taller wall
 //     past_low    how far past the low wall it wants to go            sum_x   its way in x without the wall and the way to the low wall
 //
-// All four are linear in the pushes and positive. So with r = past_tall / past_low it is past_tall = r past_low and r sum_z >= sum_x. For
-// every r from a to b that asks for past_tall >= a past_low and b sum_z >= sum_x. Both are linear: when some mix of the two can't be
-// brought to 0, which is one solve with TickProblem::pull, no such r works. Ranges of r that aren't ruled out are cut in two, where the
-// path in hand fails in both halves.
+// Where another wall behind the low one stops the lifted player, past_low and sum_x go to that one instead. The game lifts the tick to up to
+// two heights, each with a rule of its own (PlaceMove::Hit::lifted), and all of them have to hold. All four are linear in the pushes and
+// positive. So with r = past_tall / past_low it is past_tall = r past_low and r sum_z >= sum_x. For every r from a to b that asks for
+// past_tall >= a past_low and b sum_z >= sum_x. Both are linear: when some mix of the two can't be brought to 0, which is one solve with
+// TickProblem::pull, no such r works. Ranges of r that aren't ruled out are cut in two, where the path in hand fails in both halves.
 #pragma once
 
 #include <array>

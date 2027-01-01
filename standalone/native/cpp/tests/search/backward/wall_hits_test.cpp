@@ -215,26 +215,33 @@ TEST(BackwardWallHitTests, NoWallWithAGapThatThePlayerStepsInto) {
     EXPECT_EQ(std::optional<std::int64_t>(0), stepped.undecided_at);
 }
 
-// Whether a hit is for a tick from `at` to `end` that would go `past` its wall.
+std::string in_words(const PlaceMove::Hit& h) {
+    const auto region = [](const Region& r) { return std::to_string(r[0]) + ".." + std::to_string(r[2]) + " " + std::to_string(r[1]) + ".." + std::to_string(r[3]); };
+    std::string out = std::string(h.axis ? "z" : "x") + (h.direction > 0 ? "+" : "-") + " at " + std::to_string(h.plane) + " from " + std::to_string(h.low) + " to " + std::to_string(h.high) + ", starts " +
+                      region(h.starts) + ", ends " + region(h.ends);
+    for (const PlaceMove::Hit::Lifted& l : h.lifted) out += ", lifted to " + std::to_string(l.beside) + (l.direction > 0 ? "+" : "-") + (l.behind ? " behind " + std::to_string(*l.behind) : "");
+    return out;
+}
+
+// Whether a hit is for a tick from `at` to `end` that would go `past` its wall. In an inner corner the wall facing z is met right at its end,
+// where the other one has stopped x.
 bool takes(const PlaceMove::Hit& h, const Vector& at, const Vector& end, double past) {
     const double along = h.axis == 0 ? at[2] : end[0];
-    if (along <= h.low || h.high <= along || past < h.past.value_or(0.)) return false;
-    for (int k = 0; h.under && k < 2; ++k) {
-        const double is = (h.under_at(k) == h.tick ? at : end)[static_cast<std::size_t>(2 * k)];
-        if (is <= (*h.under)[static_cast<std::size_t>(k)] || (*h.under)[static_cast<std::size_t>(k) + 2] <= is) return false;
+    if (along < h.low - 1e-9 || h.high + 1e-9 < along) return false;
+    for (std::size_t k = 0; k < 2; ++k) {
+        const double starts = at[2 * k], ends = static_cast<int>(k) == h.axis ? h.plane + h.direction * past : end[2 * k];
+        if (starts <= h.starts[k] || h.starts[k + 2] <= starts || ends <= h.ends[k] || h.ends[k + 2] <= ends) return false;
     }
-    // At a low wall facing z the tick starts in front of the taller one; at one facing x `low` and `high` say so.
-    return !h.may_step || h.axis == 0 || h.beside_direction() * (h.beside_plane() - at[0]) >= 0;
+    return true;
 }
 
 TEST(BackwardWallHitTests, AWallIsWhatTheGameStopsAt) {
     // One wall X+ of the start, or turned Z+ of it, up to `low` above the floor and again from where the feet are `high` above it, and a
     // ceiling with `room` over the head, over one half of the way along the wall: over the whole start, up to in front of the wall's
     // plane, from in front of it on, from right at it or from behind it. The wall goes on past the ceiling or ends with it. From many
-    // places and speeds: on_tick has a hit exactly where the player is stopped by the wall at the tick's own height and at both heights
-    // the game lifts them to. Straight at the wall that is where the game's own move ends on it.
+    // places and speeds: on_tick has a hit exactly where the game's own move ends on it.
     int stopped = 0, passed = 0, landing = 0, only_kept = 0;
-    std::array<int, 2> starts{}, ends{}, behind{};  // stopped only by a hit under a ceiling, by the wall's axis
+    std::array<int, 2> starts{}, ends{}, behind{};  // by a hit that says where the tick starts, or ends, or goes at least, by the wall's axis
     for (const auto& [turned, until] : std::vector<std::pair<bool, double>>{{false, 2.}, {true, 2.}, {false, 1.}, {true, 1.}})
     for (const double low : {0., .3, .5, 1., 3.})
         for (const double high : {9., .2, .4, .55})
@@ -264,53 +271,36 @@ TEST(BackwardWallHitTests, AWallIsWhatTheGameStopsAt) {
                                     for (const double slides : {0., .15, -.15})
                                         for (const double past : {.01, .2}) {
                                             const std::size_t a = turned ? 2 : 0, b = 2 - a;
-                                            Vector at{0., from, 0.}, by{0., falls, 0.}, level{};
-                                            at[a] = .7 - before, at[b] = beside, by[a] = before + past, by[b] = slides, level = by, level[1] = 0.;
+                                            Vector at{0., from, 0.}, by{0., falls, 0.};
+                                            at[a] = .7 - before, at[b] = beside, by[a] = before + past, by[b] = slides;
                                             if (game.inside(at, game.every_face())) continue;
                                             if (game.move(at, {0., falls, 0.}, p.grounded.at(s), false, game.every_face()).position[1] != to) continue;  // no tick of this move
-                                            // From one height, without a step: where the way ends.
-                                            const auto from_height = [&](double height) {
-                                                Vector lifted = at;
-                                                lifted[1] = height;
-                                                return game.move(lifted, level, false, false, game.every_face()).position;
-                                            };
-                                            const std::array<double, 2> begin{at[0], at[2]}, wanted{at[0] + by[0], at[2] + by[2]};
-                                            const auto lift = [&](const std::array<double, 2>& way) {
-                                                const NumBox* over = scene_geometry(c.scene).lowest_over(from, from + kStepHeight, begin, way);
-                                                return over ? (*over)[1] : from + kStepHeight;
-                                            };
-                                            const Vector end = from_height(to);
-                                            if (std::abs(end[b] - at[b] - slides) > 1e-9) continue;  // against the ceiling's side as well: two hits
-                                            const double wall = .7 + 1e-6;
-                                            const Vector room_over = from_height(lift(begin)), way_over = from_height(lift(wanted));
-                                            const bool stops = std::abs(end[a] - .7) < 1e-6 && room_over[a] < wall && way_over[a] < wall;
-                                            // Lifted, the ceiling's side may hold them beside the end of a wall that stops them otherwise. Any wall is
-                                            // offered there, but none for the ceiling.
-                                            const bool held = !stops && (std::abs(room_over[b] - end[b]) > 1e-9 || std::abs(way_over[b] - end[b]) > 1e-9);
+                                            const Motion moved = game.move(at, by, p.grounded.at(s), false, game.every_face());
+                                            Vector end = at, level = by, own = at;
+                                            end[b] += slides, level[1] = 0., own[1] = to;
+                                            // Against the ceiling's side as well, at the tick's own height: two hits.
+                                            if (std::abs(game.move(own, level, false, false, game.every_face()).position[b] - end[b]) > 1e-9) continue;
+                                            const bool stops = !moved.stepped && std::abs(moved.position[a] - .7) < 1e-6 && std::abs(moved.position[b] - end[b]) < 1e-9;
                                             const auto here = [&](const PlaceMove::Hit& h) {
                                                 return h.axis == (a == 0 ? 0 : 1) && h.direction == 1 && std::abs(h.plane - .7) < 1e-6 && takes(h, at, end, past);
                                             };
-                                            const auto hit = std::find_if(hits.begin(), hits.end(), [&](const PlaceMove::Hit& h) { return !h.may_step && (!held || h.under) && here(h); });
+                                            const auto hit = std::find_if(hits.begin(), hits.end(), [&](const PlaceMove::Hit& h) { return !h.may_step() && here(h); });
+                                            const bool may_step = std::any_of(hits.begin(), hits.end(), [&](const PlaceMove::Hit& h) { return h.may_step() && here(h); });
                                             const auto where = [&] {
                                                 return move.name + " tick " + std::to_string(t) + (turned ? ", turned" : "") + ", wall to " + std::to_string(low) + " and from " + std::to_string(high) + ", room " +
                                                        std::to_string(room) + " from " + std::to_string(along[0]) + " to " + std::to_string(along[1]) + ", " + std::to_string(before) + " before, beside " +
                                                        std::to_string(beside) + " by " + std::to_string(slides) + ", " + std::to_string(past) + " past";
                                             };
-                                            EXPECT_EQ(stops, hit != hits.end()) << where();
-                                            // Past the wall but held back by a ceiling's side, the game may keep the plain move: a hit it may step over.
-                                            const Motion moved = game.move(at, by, p.grounded.at(s), false, game.every_face());
-                                            const bool kept = !moved.stepped && (a == 0 ? moved.blocked_x : moved.blocked_z) && std::abs(moved.position[a] - .7) < 1e-6;
-                                            if (slides == 0.) {
-                                                EXPECT_EQ(stops, kept) << where();
-                                            } else if (kept) {
-                                                EXPECT_TRUE(std::any_of(hits.begin(), hits.end(), here)) << where();
-                                            }
-                                            only_kept += kept && !stops;
+                                            // A sure one is always right. Past the wall but held back by a ceiling's side it depends on the tick.
+                                            if (may_step) EXPECT_TRUE(hit == hits.end() || stops) << where();
+                                            else EXPECT_EQ(stops, hit != hits.end()) << where();
+                                            only_kept += stops && may_step;
                                             ++(stops ? stopped : passed);
                                             landing += stops && to < from;
-                                            if (!stops || hit == hits.end() || !hit->under) continue;
-                                            ++(hit->ends_under ? ends : starts)[turned];
-                                            behind[turned] += hit->past.has_value();
+                                            if (!stops || hit == hits.end()) continue;
+                                            const auto held = [](const Region& r) { return std::any_of(r.begin(), r.end(), [](double v) { return std::isfinite(v); }); };
+                                            starts[turned] += held(hit->starts), ends[turned] += held(hit->ends);
+                                            behind[turned] += hit->least() > kSolverMargin;
                                         }
                         }
                     }
@@ -336,13 +326,12 @@ TEST(BackwardWallHitTests, AHitUnderACeilingStartsUnderIt) {
         for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run), 0)) {
             if (h.axis != 0 || std::abs(h.plane - .7) > 1e-6) continue;
             ++found;
-            ASSERT_TRUE(h.under);
             const int with = c.lister.with_hit(run, h);
             ListRepair wanted;
             wanted.moves = {with}, wanted.begin = {c.all.start, kFastest};
             const RepairedList repaired = repair_list(c.scene, c.all, c.solver, wanted, nothing);
             ASSERT_EQ(Verdict::clear, repaired.verdict) << repaired.undecided_by;
-            EXPECT_LT(repaired.path->positions.at(0)[0], (*h.under)[2]);
+            EXPECT_LT(repaired.path->positions.at(0)[0], h.starts[2]);
             EXPECT_NEAR(.7, repaired.path->positions.at(1)[0], 1e-6);
         }
         EXPECT_EQ(1, found) << "a wall of " << wall << ", ceiling up to x " << ends;
@@ -367,9 +356,8 @@ TEST(BackwardWallHitTests, AHitMayNeedTheTickToEndUnderACeiling) {
             const int run = test::run_tick(c.all, c.all.start);
             int found = 0;
             for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run), 0)) {
-                if (h.axis != static_cast<int>(a) || std::abs(h.plane - .7) > 1e-6 || !h.under || h.ends_under == turned || h.may_step) continue;
-                EXPECT_EQ(back > 0, h.past.has_value());
-                if (h.past) EXPECT_NEAR(back + kSolverMargin, *h.past, 1e-6);
+                if (h.axis != static_cast<int>(a) || std::abs(h.plane - .7) > 1e-6 || (turned ? h.starts : h.ends)[b] < .69 || h.may_step()) continue;
+                EXPECT_NEAR(back + kSolverMargin, h.least(), 1e-6);
                 ListRepair wanted;
                 wanted.moves = {c.lister.with_hit(run, h)}, wanted.begin = players_begin(c.all);
                 const RepairedList repaired = repair_list(c.scene, c.all, c.solver, wanted, nothing);
@@ -455,7 +443,7 @@ TEST(BackwardWallHitTests, NoHitAtALowWallThatTheGameLiftsThePlayerPast) {
             const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
             const std::size_t a = turned ? 2 : 0, b = 2 - a;
             int kept = 0, offered = 0;
-            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(test::run_tick(c.all, c.all.start)), 0)) offered += h.may_step;
+            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(test::run_tick(c.all, c.all.start)), 0)) offered += h.may_step();
             for (const double before : {.01, .1, .3})
                 for (const double past : {.005, .05, .15, .3})
                     for (const double in_front : {.01, .1, .3})
@@ -472,12 +460,13 @@ TEST(BackwardWallHitTests, NoHitAtALowWallThatTheGameLiftsThePlayerPast) {
 
 TEST(BackwardWallHitTests, WallsOfPartsThatStandAndHangLoseNoHit) {
     // A row of low parts X+ of the start and a row of taller ones along the next side, each part of its own height, standing or hanging and a
-    // quarter block wide; also turned. Run ticks from many places: wherever the game stops the player at one wall there is a hit for it. And
-    // each hit at a low wall that some of them show to be real gets a clear path, so no path of a part where the game steps hides it.
+    // quarter block wide; also turned. Run ticks from many places: wherever the game stops the player at one wall or at both of a corner
+    // there is a hit for it, and where there is a sure one it does. And each hit that some of them show to be real gets a clear path, so no
+    // path of a part where the game steps hides it.
     std::mt19937 random(5);
     const auto pick = [&](std::initializer_list<double> of) { return *(of.begin() + static_cast<std::ptrdiff_t>(random() % of.size())); };
     const auto any = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
-    int stopped = 0, only_low = 0, real = 0;
+    int stopped = 0, only_low = 0, in_corners = 0, real = 0;
     for (int n = 0; n < 250; ++n) {
         std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {0, 0, 0, 1, 1, 1}}, {"goal", {-8, 0, -8, -7, 1, -7}}};
         std::string layout;
@@ -492,34 +481,49 @@ TEST(BackwardWallHitTests, WallsOfPartsThatStandAndHangLoseNoHit) {
         const int run = test::run_tick(c.all, c.all.start);
         const std::vector<PlaceMove::Hit> hits = c.hits.on_tick(c.all.move(run), 0);
         std::vector<int> shown(hits.size());
+        std::vector<std::vector<PlaceMove::Hit>> corners;
+        for (const Rescue& r : c.hits.in_reach({run}, {c.all.start, kFastest}))
+            if (c.all.move(r.with).hits.size() == 2) corners.push_back(c.all.move(r.with).hits);
         for (int sample = 0; sample < 3000; ++sample) {
-            const Vector at{any(-.3, 1.3), 1., any(-.3, 1.3)}, by{any(-.6, .6), -.0784, any(-.6, .6)};
+            const double from = sample % 2 ? .6 : -.3, far = sample % 2 ? .3 : .6;  // every other one between the two rows, where the corners are
+            const Vector at{any(from, 1.3), 1., any(from, 1.3)}, by{any(-far, far), -.0784, any(-far, far)};
             if (std::hypot(by[0], by[2]) > .65 || game.inside(at, game.every_face()) || !game.move(at, {0., -.0784, 0.}, true, false, game.every_face()).on_ground) continue;
-            const Motion moved = game.move(at, by, true, false, game.every_face());
-            if (moved.stepped || moved.blocked_x == moved.blocked_z) continue;
-            const std::size_t a = moved.blocked_x ? 0 : 2;
-            const double past = std::abs(at[a] + by[a] - moved.position[a]);
-            if (past < 1e-3) continue;
+            // At its own height, without a step: where the plain move ends, and by how much less than without walls.
+            const Motion plain = game.move(at, {by[0], 0., by[2]}, false, false, game.every_face()), moved = game.move(at, by, true, false, game.every_face());
+            const double past_x = std::abs(at[0] + by[0] - plain.position[0]), past_z = std::abs(at[2] + by[2] - plain.position[2]);
+            if ((!plain.blocked_x && !plain.blocked_z) || (plain.blocked_x && past_x < 1e-3) || (plain.blocked_z && past_z < 1e-3)) continue;
+            const auto fits = [&](const PlaceMove::Hit& h) {
+                const std::size_t a = h.axis == 0 ? 0 : 2;
+                return h.direction * by[a] > 0 && std::abs(h.plane - plain.position[a]) < 1e-6 && takes(h, at, plain.position, h.axis == 0 ? past_x : past_z);
+            };
+            const bool slow = std::hypot(by[0], by[2]) < .36;  // within what a run tick can move
             bool sure = false, low = false;
-            for (std::size_t i = 0; i < hits.size(); ++i) {
-                const PlaceMove::Hit& h = hits[i];
-                if (h.axis != (a == 0 ? 0 : 1) || h.direction * by[a] <= 0 || std::abs(h.plane - moved.position[a]) > 1e-6 || !takes(h, at, moved.position, past + 2 * kSolverMargin)) continue;
-                (h.may_step ? low : sure) = true;
-                shown[i] += std::hypot(by[0], by[2]) < .36;  // within what a run tick can move
+            if (plain.blocked_x && plain.blocked_z) {
+                if (!slow) continue;  // in_reach may leave it out
+                for (const std::vector<PlaceMove::Hit>& both : corners)
+                    if (fits(both[0]) && fits(both[1])) (both[0].may_step() || both[1].may_step() ? low : sure) = true;
+                in_corners += !moved.stepped;
+            } else {
+                for (std::size_t i = 0; i < hits.size(); ++i) {
+                    if (hits[i].axis != (plain.blocked_x ? 0 : 1) || !fits(hits[i])) continue;
+                    (hits[i].may_step() ? low : sure) = true;
+                    shown[i] += !moved.stepped && slow;
+                }
+                stopped += !moved.stepped, only_low += !moved.stepped && low && !sure;
             }
-            ++stopped, only_low += low && !sure;
-            EXPECT_TRUE(sure || low) << (n % 2 ? "turned" : "") << layout << ": from " << at[0] << " " << at[2] << " by " << by[0] << " " << by[2];
+            EXPECT_TRUE(moved.stepped ? !sure : sure || low) << (moved.stepped ? "steps, " : "stays, ") << (n % 2 ? "turned" : "") << layout << ": from " << at[0] << " " << at[2] << " by " << by[0] << " " << by[2];
         }
         for (std::size_t i = 0; i < hits.size(); ++i) {
-            if (!hits[i].may_step || shown[i] < 3) continue;
+            if (shown[i] < 3) continue;
             ListRepair wanted;
             wanted.moves = {c.lister.with_hit(run, hits[i])}, wanted.begin = {c.all.start, kFastest}, wanted.unfinished = true;
-            EXPECT_EQ(Verdict::clear, repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict) << (n % 2 ? "turned" : "") << layout << ": plane " << hits[i].plane << " from " << hits[i].low << " to " << hits[i].high;
+            EXPECT_EQ(Verdict::clear, repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict) << (n % 2 ? "turned" : "") << layout << ": " << in_words(hits[i]);
             ++real;
         }
     }
     EXPECT_GT(stopped, 10000);
     EXPECT_GT(only_low, 200);
+    EXPECT_GT(in_corners, 200);
     EXPECT_GT(real, 10);
 }
 
@@ -558,7 +562,7 @@ TEST(BackwardWallHitTests, TwoCeilingsMakeAWallAHitThatNeitherDoesAlone) {
                                         const Motion moved = game.move(at, by, true, false, game.every_face());
                                         const bool stops = !moved.stepped && std::abs(moved.position[a] - .7) < 1e-6 && std::abs(moved.position[b] - beside - slides) < 1e-9;
                                         EXPECT_EQ(stops, std::any_of(hits.begin(), hits.end(), [&](const PlaceMove::Hit& h) {
-                                            return (stops || !h.may_step) && h.axis == (a == 0 ? 0 : 1) && h.direction == 1 && std::abs(h.plane - .7) < 1e-6 && takes(h, at, moved.position, to - .7);
+                                            return (stops || !h.may_step()) && h.axis == (a == 0 ? 0 : 1) && h.direction == 1 && std::abs(h.plane - .7) < 1e-6 && takes(h, at, moved.position, to - .7);
                                         })) << (low ? "low " : "") << (high ? "high " : "") << (turned ? "turned " : "") << (over_the_start ? "over the start, " : "") << side << ": from " << from << " to " << to
                                             << " beside " << beside << " by " << slides;
                                         kept[low][high] += stops, stepped += moved.stepped;
@@ -589,7 +593,7 @@ TEST(BackwardWallHitTests, WhatIsSettledAtALowWallIsWhatTheGameDoes) {
         const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
         const int run = test::run_tick(c.all, c.all.start);
         for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run), 0)) {
-            if (!h.may_step) continue;
+            if (!h.may_step()) continue;
             const auto a = static_cast<std::size_t>(h.axis), b = 1 - a;
             for (const bool second : {false, true})
                 for (const bool rushed : {false, true})  // fast and close to the half block
@@ -603,7 +607,7 @@ TEST(BackwardWallHitTests, WhatIsSettledAtALowWallIsWhatTheGameDoes) {
                             Limit &at = more[axis], &before = more[2 + axis];
                             at.axis = before.axis = static_cast<int>(axis), before.state = -1;
                             const bool close = rushed && axis == a;
-                            at.high = (axis == a ? h.plane : h.beside_plane()) - any(0., close ? .05 : .3), at.low = at.high - .01;
+                            at.high = (axis == a ? h.plane : h.lifted.front().beside) - any(0., close ? .05 : .3), at.low = at.high - .01;
                             before.high = at.high - any(close ? .4 : 0., close ? .49 : .4), before.low = before.high - .01;
                         }
                         const std::optional<Path> path = c.solver.solve(moves, arrival, speed, more);
@@ -622,7 +626,7 @@ TEST(BackwardWallHitTests, WhatIsSettledAtALowWallIsWhatTheGameDoes) {
                             }
                             if (at[b] + moved[b] < p.low[b][T + 1] - room || at[b] + moved[b] > p.high[b][T + 1] + room) return std::nullopt;
                             const TickProblem::Stop& s = p.stops.at(0);
-                            if (s.direction * (at[a] + moved[a] - s.plane) < s.past - room) return std::nullopt;
+                            if (const double past = s.direction * (at[a] + moved[a] - s.plane); past < s.past - room || past > s.most + room) return std::nullopt;
                             const Vector from{at[0] + problem.origin[0], 1., at[1] + problem.origin[1]};
                             const Motion end = game.move(from, {moved[0], -.0784, moved[1]}, true, false, game.every_face());
                             return !end.stepped && std::abs(end.position[2 * a] - h.plane) < 1e-6 && std::abs(end.position[2 * b] - from[2 * b] - moved[b]) < 1e-9;
@@ -655,6 +659,63 @@ TEST(BackwardWallHitTests, WhatIsSettledAtALowWallIsWhatTheGameDoes) {
     EXPECT_GT(none, 50);
     EXPECT_LT(open * 20, paths + none);
     EXPECT_GT(kept_at_random, 1000);
+}
+
+TEST(BackwardWallHitTests, ARealTickAtALowWallIsNeverSaidToBeNone) {
+    // A low wall X+ of the start with a taller one beside it, and something that changes what the lifted player meets on a part of the way.
+    // `half`: the taller wall is half a block high, and a ceiling .3 over the head covers the start up to x = .4. From under it the lift is too
+    // low for that wall, from in front of it it is over both. `behind`: .1 behind the low wall stands a tall one, which ends the lifted
+    // player's x. Ticks from many places and speeds that the game ends at the low wall: held close to each, some hit has a path that the
+    // game ends there too. Asked from anywhere, as the search does, every hit gets a clear path.
+    const std::vector<std::pair<std::string, std::array<double, 6>>> half{{"start", {0, 0, -3, 1, 1, 2}}, {"low", {1, 1, -3, 2, 1.1875, 0}}, {"half", {1, 1, 0, 2, 1.5, 2}}, {"ceiling", {-2, 3.1, -3, .1, 4, 2}}, {"goal", {-6, 0, -2, -4, 1, 2}}},
+        behind{{"start", {0, 0, -3, 1, 1, 2}}, {"low", {1, 1, -3, 1.1, 1.1875, 0}}, {"tall", {1, 1, 0, 2, 4, 2}}, {"behind", {1.1, 1, -3, 2, 4, 0}}, {"goal", {-6, 0, -2, -4, 1, 2}}};
+    for (const auto& blocks : {half, behind}) {
+        std::mt19937 random(3);
+        const auto any = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+        Course c(course(blocks));
+        const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
+        const int run = test::run_tick(c.all, c.all.start);
+        const Arrival& arrival = c.all.place(c.all.start).arrivals.front();
+        std::vector<PlaceMove::Hit> hits;
+        for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run), 0))
+            if (h.axis == 0 && h.direction == 1 && std::abs(h.plane - .7) < 1e-6) hits.push_back(h);
+        int real = 0;
+        for (int n = 0; n < 60000 && real < 200; ++n) {
+            // A tick after one by `before`, of which .546 is left, with a push within a run tick's.
+            const std::array<double, 2> at{.7 - any(.001, .45), -.3 - any(.001, .3)}, before{any(.2, .49), any(0., .45)};
+            if (std::hypot(before[0], before[1]) > .5) continue;
+            const double angle = any(0., 6.283), push = .1273 * std::sqrt(any(0., 1.));
+            const Vector from{at[0], 1., at[1]}, by{before[0] * .546 + push * std::cos(angle), -.0784, before[1] * .546 + push * std::sin(angle)};
+            const Motion moved = game.move(from, by, true, false, game.every_face());
+            // Only ticks that get past the taller wall's plane: there the lifted player loses z.
+            if (game.inside(from, game.every_face()) || moved.stepped || !moved.blocked_x || moved.blocked_z || std::abs(moved.position[0] - .7) > 1e-6 || at[0] + by[0] < .702 || at[1] + by[2] < -.298) continue;
+            ++real;
+            std::vector<Limit> close(4);
+            for (const int axis : {0, 1}) {
+                const auto a = static_cast<std::size_t>(axis);
+                close[a].axis = close[2 + a].axis = axis, close[2 + a].state = -1;
+                close[a].low = at[a] - .002, close[a].high = at[a] + .002;
+                close[2 + a].low = at[a] - before[a] - .002, close[2 + a].high = at[a] - before[a] + .002;
+            }
+            EXPECT_TRUE(std::any_of(hits.begin(), hits.end(), [&](const PlaceMove::Hit& h) {
+                const std::vector<int> moves{c.lister.with_hit(run, h)};
+                const std::optional<Path> any_path = c.solver.solve(moves, arrival, .5, close);
+                if (!any_path) return false;
+                const std::optional<Path> path = c.solver.unstepped(moves, arrival, .5, close, *any_path).path;
+                if (!path) return false;
+                const auto& p = path->positions.at(0);
+                const auto carried = path->carried();
+                const Motion is = game.move({p[0], 1., p[1]}, {carried[0] + path->pushes[0][0], -.0784, carried[1] + path->pushes[0][1]}, true, false, game.every_face());
+                return !is.stepped && is.blocked_x;
+            })) << blocks.at(3).first << ": from " << at[0] << " " << at[1] << " by " << by[0] << " " << by[2];
+        }
+        EXPECT_GT(real, 10) << blocks.at(3).first;
+        for (const PlaceMove::Hit& h : hits) {
+            ListRepair wanted;
+            wanted.moves = {c.lister.with_hit(run, h)}, wanted.begin = {c.all.start, kFastest}, wanted.unfinished = true;
+            EXPECT_EQ(Verdict::clear, repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict) << blocks.at(3).first << ": " << in_words(h);
+        }
+    }
 }
 
 TEST(BackwardWallHitTests, AHitBelowAFloorIsPastTheEndOfIt) {

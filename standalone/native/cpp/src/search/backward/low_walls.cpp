@@ -62,11 +62,12 @@ struct Rule {
     Linear up(const At& f) const { return mix(mix(past_tall, f.sum_z, sum_z, f.past_tall), 1., mix(past_low, f.sum_x, sum_x, f.past_low), -1.); }
 };
 
-Rule rule_of(const TickProblem& p, const std::array<double, 2>& origin, const PlaceMove::Hit& h, std::size_t tick) {
+Rule rule_of(const TickProblem& p, const std::array<double, 2>& origin, const PlaceMove::Hit& h, const PlaceMove::Hit::Lifted& lifted, std::size_t tick) {
     const auto a = static_cast<std::size_t>(h.axis), b = 1 - a;
-    const double way = h.direction, along = h.beside_direction();
-    const double low = h.plane - origin[a], tall = h.beside_plane() - origin[b];
-    const Linear before = place_at(p, a, tick, false), wanted = place_at(p, a, tick + 1, true);
+    const double way = h.direction, along = lifted.direction;
+    const double low = h.plane - origin[a], tall = lifted.beside - origin[b];
+    const Linear before = place_at(p, a, tick, false);
+    const Linear wanted = lifted.behind ? Linear{Pushes(p.radius.size(), {0., 0.}), *lifted.behind - origin[a]} : place_at(p, a, tick + 1, true);
     const Linear beside = place_at(p, b, tick, false), ends = place_at(p, b, tick + 1, false);
     Rule out;
     out.past_tall = past(ends, tall, along);
@@ -195,7 +196,7 @@ Unstepped unstepped(const PlaceMoves& all, const std::vector<int>& moves, ListPr
     std::size_t start = kMadeUp;
     for (const int id : moves) {
         for (const PlaceMove::Hit& h : all.move(id).hits)
-            if (h.may_step) rules.push_back(rule_of(problem.ticks, problem.origin, h, start + static_cast<std::size_t>(h.tick)));
+            for (const PlaceMove::Hit::Lifted& lifted : h.lifted) rules.push_back(rule_of(problem.ticks, problem.origin, h, lifted, start + static_cast<std::size_t>(h.tick)));
         start += static_cast<std::size_t>(all.move(id).ticks);
     }
     if (rules.empty()) return {std::move(pushes), false, 0};

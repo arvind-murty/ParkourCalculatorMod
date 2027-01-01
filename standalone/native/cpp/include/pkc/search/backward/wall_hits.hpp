@@ -37,9 +37,8 @@ public:
 
     // Every wall the move's tick can end on: at the height the tick ends at, wall parts in one plane that touch being one. From the
     // ground and on a landing tick the game also tries to go from up to 0.6 higher than the tick starts, less under a ceiling, so there
-    // the wall has to stop the player at those heights too. One that does so only because of a ceiling is a hit for each block of that
-    // ceiling, with what the tick has to do for it (`under`, `ends_under`, `past`). On a tick that steps only those heights count.
-    // A wall the game can step over is one too for each taller wall beside it that may keep the game from that (`may_step`).
+    // the wall has to stop the player at those heights too. Where that depends on the tick it is one hit for each box of ticks it is so for
+    // (`starts`, `ends`), and where it depends on the path the hit says on what (`lifted`). On a tick that steps only those heights count.
     std::vector<PlaceMove::Hit> on_tick(const PlaceMove& move, std::int64_t tick);
 
     // Each hit that alone makes the run work, a run that is impossible or always hits something from every way to arrive on its first

@@ -268,39 +268,36 @@ far as there is room over the whole way, also under the upper part of the wall i
 heights as well: else they go over a low one, under one that begins above their head, or into a gap between two parts. On a tick that
 steps only those heights count.
 
-A wall that stops the player only because of a ceiling, such as one half a block high under a ceiling 0.2 above the head, is a hit for
-each block whose underside is that low (`WallHits::Asking::under_a_ceiling`), under the conditions that make it one:
+A wall that stands at every height the game may lift the player to stops them from anywhere. For the others it depends on the tick: on
+ceilings over its start and over its way, and on what the lifted player meets. All of that is asked as the game does it, cell by cell
+(`ticks_stopped_at`, `backward/stopped_ticks`):
 
-- **The tick starts under it**, or in front of it: from there the lifted player runs into its side (`Hit::under`).
-- **The tick ends under it**, though it starts beside it (`Hit::ends_under`): the game's second height is under anything over the way.
-  That also keeps the player out of a gap in the wall.
-- **It begins behind the wall's plane:** then the tick has to be so fast that it would go that far past the wall (`Hit::past`, which the
-  contact takes along to every solver).
+- **The cells.** At given heights the game's answer depends on four numbers: where the tick starts and where it would end without
+  walls, in x and in z. Cut wherever a block near begins or ends, they make cells in which the two lifts are the same everywhere, and so
+  is what stops the plain move and each lifted one.
+- **The answer of a cell.** Lifted no farther on either axis than the plain move: the tick ends at the wall. Farther on one and at
+  least as far on the other: it steps, and there is no hit. Farther on one and less far on the other: it depends on the path, see
+  the low walls below.
+- **The hits.** Cells with one answer are put together to boxes, and each box is a hit: the tick starts within `Hit::starts` and would
+  end within `Hit::ends`. On the wall's own axis that end is how far past the wall the tick has to go, at least and at most, which the
+  contact takes along to every solver.
+
+So a half block under a ceiling 0.2 above the head is a hit for ticks that start or end under that ceiling, and two ceilings that only
+together keep the player down need no rule of their own.
 
 **In an inner corner** both walls can stop the player in one tick, and often only both together save anything: a player who slides into
 it and has to go back the other way on both axes. So two walls that meet are asked for as one more hit, besides each alone. X moves
-first, so the player comes to the wall facing z where the other one has its plane. From then on they are at rest on both axes.
+first, so the player comes to the wall facing z where the other one has its plane. From then on they are at rest on both axes. Its
+cells are those of both walls, as the lifted player can get past either.
 
 **A low wall the game steps over** stops the player after all where the step would get them less far: lifted they get past it, but a
-taller wall or a ceiling's side then stops them on the other axis. That depends on the path, so it is settled in two parts:
-
-- **The hit** (`WallHits::Asking::beside_a_taller_wall`) is offered for each taller wall that can stop the lifted tick on the other
-  axis, 0.6 up or at the height of a ceiling near both walls, which may hold the lift down. It says so (`Hit::may_step`). The tick
-  starts in front of that wall and would go past it, and goes as far past the low one as the taller one begins.
-- **Piece by piece:** touching parts of a wall can have other heights, or hang, and the game does something else at each. So both walls
-  are cut wherever a block near begins or ends, and each pair of pieces is asked for itself. Where the taller piece hangs, the game tries
-  the way under it too, so the low piece has to reach that high. Asked as one, a path along a part where the game steps could hide one
-  along a part where it doesn't.
-- **The path** (`ListSolver::unstepped`, `low_walls.hpp` has the rule): the game compares x² + z² of both ways, which is no limit a
-  solve can take. For a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that
-  ratio either find a path on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with such a hit: no path means that way is closed.
-  What isn't settled after 40 solves, or is stepped up on all the same, is dropped, not followed like other undecided lists: two small
-  scenes never ended by those. On eight real courses it is one repair (2026-12-31).
-
-**Two low ceilings** can make a wall a hit that neither does alone, when the higher one begins in front of the wall: the lower one holds
-the lift over the whole way down, so that it meets the wall, and the lift over the start runs into the higher one's side before it comes
-to the wall. So the tick starts in front of that side and starts or ends under the lower ceiling
-(`WallHits::Asking::under_two_ceilings`). Where that side is level with the wall the two are one wall.
+taller wall or a ceiling's side then stops them on the other axis. That depends on the path, so such a hit says what the lifted player
+meets (`Hit::lifted`, one for each of the two heights that gets past the wall), and each path is settled by it
+(`ListSolver::unstepped`, `low_walls.hpp` has the rule). The game compares x² + z² of both ways, which is no limit a solve can take. For
+a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that ratio either find a path
+on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with
+such a hit: no path means that way is closed. What isn't settled after 40 solves, or is stepped up on all the same, is dropped, not
+followed like other undecided lists: two small scenes never ended by those. On eight real courses there is none (2026-12-31).
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 
