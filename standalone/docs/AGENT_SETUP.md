@@ -41,7 +41,7 @@ tasks. `standalone/.agents/rules/` mirrors the path-scoped rules using
 Antigravity's `trigger: model_decision` frontmatter (kept separate from
 `standalone/.claude/rules/` because Claude reads `paths:` while Antigravity CLI
 exposes `model_decision` rules by `description:`), and `standalone/.agents/skills/` holds
-the canonical progressive-disclosure workflows (`solve-and-report`,
+the canonical progressive-disclosure workflows (`open-pr`, `solve-and-report`,
 `standalone-checks`, `trip-the-bug`), with per-skill relative symlinks from
 `standalone/.claude/skills/<name>` to `../../.agents/skills/<name>` for Claude Code.
 When `standalone/` is the sole sandboxed workspace in `agy`, `git` commands
@@ -58,6 +58,10 @@ an unsandboxed/root-terminal run.
   Java movement compiler adapters only for table regeneration or replay/export; their
   outputs hold absolute paths, so moving a worktree means rebuilding them.
 - Retired branches are kept as pushed annotated tags `archive/<branch>`.
+- The [pre-push hook](../tools/git-hooks/pre-push) refuses a push that changes the solver's sources but not the
+  [changelog](../CHANGELOG.md). Turn it on once per clone, for all its worktrees, with
+  `git config core.hooksPath standalone/tools/git-hooks`. A worktree whose branch doesn't have that directory yet
+  pushes without it.
 - Large HTTPS pushes to the fork can fail with HTTP 400; retry that push with
   `git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 push ...`.
 
