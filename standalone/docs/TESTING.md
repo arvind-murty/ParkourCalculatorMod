@@ -51,7 +51,7 @@ without failing a unit test: run a set after it.
 | --- | --- | --- |
 | `BackwardCoursesTests` in the suite | about 10 seconds | with the suite |
 | `pkc_backward_courses quick` | about a minute and a half | after such a change |
-| `pkc_backward_courses full` | 10 to 20 minutes | before such a change is merged or pushed |
+| `pkc_backward_courses full` | about 25 minutes | before such a change is merged or pushed |
 | either with `--anchors` | about the same | as well, when the change touches anchors |
 
 **Without anchors is what counts** (owner, 2026-12-30): anchors aren't of much use, so the sets and checks leave out those of
