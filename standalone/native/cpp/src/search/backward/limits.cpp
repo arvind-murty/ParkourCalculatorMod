@@ -116,7 +116,7 @@ std::set<int> moves_that_hit_alone(const Scene& scene, const PlaceMoves& all, co
             alone.tries = tried.tries_left(id);
             const RepairedList repaired = repair_list(scene, all, solver, alone, check);
             tried.add(id, arrivals[i], repaired.verdict, repaired.tries);
-            count_undecided(tried.undecided, alone.moves, repaired);
+            tried.undecided.add(all, alone.moves, repaired);
             hits = repaired.verdict == Verdict::hits;
         }
         if (hits) out.insert(id);

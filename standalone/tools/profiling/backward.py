@@ -17,6 +17,22 @@ UNDECIDED = dict(out_of_tries='out of tries', moves_dont_compose="its moves don'
                  scene_query='the replay failed')
 
 
+UNDECIDED_SHOWN = 10
+
+
+def undecided_text(repairs, solves):
+    """What the undecided repairs of one run of moves cost. A list may have several such runs in it and is counted for each."""
+    why, tick = repairs['why'], repairs['firstTick']
+    out = (f'- Undecided: {plural(repairs["repairs"], "repair")} of "{repairs["moves"]}" '
+           +('ran out of tries' if why == 'out_of_tries' else f'ended without an answer, {UNDECIDED.get(why, why)}')
+           +('' if tick is None else f' (first on tick {tick})')+f' ({repairs["solves"]:,} solves).')
+    if not repairs['lists']:
+        return out+' No list was followed with them.'
+    share = 100*repairs['listSolves']/max(1, solves)
+    return out+(f' {repairs["lists"]:,} {"list was" if repairs["lists"] == 1 else "lists were"} followed with them '
+                f'({repairs["listSolves"]:,} solves, {share:.0f}% of all).')
+
+
 def place_text(place):
     height = place.get('keepsHeight')
     return face_text(place['face'])+(f' (height kept at {height:.3f})' if height is not None else '')
@@ -120,9 +136,10 @@ def render(report):
         [[face_text(f['face'])]+[f[c] for c in columns] for f in search['byFace']]
         +[['**All**']+[sum(f[c] for f in search['byFace']) for c in columns]])
     if undecided := search.get('undecidedRepairs'):
-        lines += ['Repairs without an answer, whose moves are kept:', '']+table(
-            ['Why', 'Repairs', 'The first one\'s moves', 'Its tick'],
-            [[UNDECIDED.get(u['why'], u['why']), u['repairs'], u['firstMoves'], '' if u['firstTick'] is None else u['firstTick']] for u in undecided])
+        lines += ['Repairs without an answer, the dearest first:', '']+[undecided_text(u, search['solves']) for u in undecided[:UNDECIDED_SHOWN]]
+        if more := undecided[UNDECIDED_SHOWN:]:
+            lines += [f'- {plural(sum(u["repairs"] for u in more), "more repair")} of {plural(len(more), "other run")} of moves ({sum(u["solves"] for u in more):,} solves).']
+        lines += ['']
     names = block_names((result.get('task') or {}).get('scene'))
     if names:
         lines += ['## Blocks', '', 'Collision boxes in world coordinates, exact.', '']+table(

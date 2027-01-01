@@ -516,10 +516,35 @@ RepairedList repair_list(const Scene& scene, const PlaceMoves& all, ListSolver& 
     return out;
 }
 
-void count_undecided(UndecidedByReason& all, const std::vector<int>& moves, const RepairedList& repaired) {
+void UndecidedRepairs::add(const PlaceMoves& all, const std::vector<int>& moves, const RepairedList& repaired) {
     if (repaired.verdict != Verdict::undecided) return;
-    UndecidedRepairs& of = all[repaired.undecided_by];
-    if (!of.repairs++) of.moves = moves, of.tick = repaired.undecided_at;
+    By by{repaired.undecided_by, moves};
+    for (int& id : by.second)
+        if (const int plain = all.move(id).plain; plain >= 0) id = plain;
+    Cost& cost = all_[by];
+    if (!cost.repairs++) cost.tick = repaired.undecided_at;
+    cost.solves += repaired.tries;
+    runs_[moves.front()][moves].insert(std::move(by));
+}
+
+void UndecidedRepairs::Cost::add(const Cost& o) {
+    if (!repairs) tick = o.tick;
+    repairs += o.repairs, solves += o.solves, lists += o.lists, list_solves += o.list_solves;
+}
+void UndecidedRepairs::add(const UndecidedRepairs& others) {
+    for (const auto& [by, cost] : others.all_) all_[by].add(cost);
+}
+
+std::vector<UndecidedRepairs::Cost*> UndecidedRepairs::in(const std::vector<int>& list) {
+    std::set<Cost*> found;
+    for (auto at = list.begin(); at != list.end(); ++at) {
+        const auto runs = runs_.find(*at);
+        if (runs == runs_.end()) continue;
+        for (const auto& [run, by] : runs->second)
+            if (static_cast<std::size_t>(list.end() - at) >= run.size() && std::equal(run.begin(), run.end(), at))
+                for (const By& one : by) found.insert(&all_.at(one));
+    }
+    return {found.begin(), found.end()};
 }
 
 }  // namespace pkc::backward

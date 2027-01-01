@@ -35,14 +35,30 @@ struct RepairedList {
     std::optional<std::int64_t> undecided_at;
 };
 
-// The repairs that ended undecided, by why, for the report.
-struct UndecidedRepairs {
-    std::int64_t repairs = 0;
-    std::vector<int> moves;            // the first one's
-    std::optional<std::int64_t> tick;  // its RepairedList::undecided_at
+// The repairs that ended undecided and what they cost, for the report: by why, and by their moves without wall hits and weaker presses.
+class UndecidedRepairs {
+public:
+    struct Cost {
+        std::int64_t repairs = 0, solves = 0;
+        std::optional<std::int64_t> tick;  // the first one's RepairedList::undecided_at
+        // The lists judged later that have the moves of one of these repairs in them, and the solves that took. No more than following
+        // them cost, as some would have been judged anyway.
+        std::int64_t lists = 0, list_solves = 0;
+        void add(const Cost& o);
+    };
+    using By = std::pair<std::string, std::vector<int>>;
+
+    // Counts a repair of `moves`, if it ended undecided.
+    void add(const PlaceMoves& all, const std::vector<int>& moves, const RepairedList& repaired);
+    void add(const UndecidedRepairs& others);
+    // Those with a repair so far whose moves, with the same hits and presses, are in the list in a row. They stay where they are.
+    std::vector<Cost*> in(const std::vector<int>& list);
+    const std::map<By, Cost>& all() const { return all_; }
+
+private:
+    std::map<By, Cost> all_;
+    std::map<int, std::map<std::vector<int>, std::set<By>>> runs_;  // by the first move, as repaired
 };
-using UndecidedByReason = std::map<std::string, UndecidedRepairs>;
-void count_undecided(UndecidedByReason& all, const std::vector<int>& moves, const RepairedList& repaired);
 
 // A clear path solved at full strength within the rows its repair ended with, by the program's states; none when that fails.
 using FullStrength = std::function<std::optional<Path>(const Path& relaxed, const std::vector<ConstraintRow>& rows)>;

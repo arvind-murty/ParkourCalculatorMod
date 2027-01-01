@@ -54,6 +54,44 @@ TEST(BackwardRepairTests, AListThatAlwaysHitsIsDropped) {
     EXPECT_GT(repaired.checks, 0);
 }
 
+TEST(BackwardRepairTests, UndecidedRepairsAreCountedWithTheListsThatHaveThem) {
+    const Scene scene = course({{"start", {-3, 0, -2, 2, 1, 2}}, {"post", {3, 0, -12, 3.5, 5, 12}}, {"goal", {4.5, 0, -2, 7, 1, 2}}});
+    const PlaceMap map(scene, "start", "goal", [] {});
+    MoveLister lister(scene, {"start", "goal"}, map, [] {});
+    const PlaceMoves& all = lister.all();
+    lister.list(all.start);
+    const int run = test::run_tick(all, all.start);
+    int jump = -1;
+    for (const int id : moves_between(all, all.start, all.goal))
+        if (all.move(id).name == "jump") jump = id;
+    ASSERT_GE(jump, 0);
+    const int with_hit = lister.with_hit(jump, PlaceMove::Hit{3, 0, 1, 2.7, -12.3, 12.3, "post"}), other = lister.with_hit(jump, PlaceMove::Hit{4, 0, 1, 2.7, -12.3, 12.3, "post"});
+    RepairedList open;
+    open.verdict = Verdict::undecided, open.undecided_by = "out_of_tries", open.tries = 7;
+    UndecidedRepairs undecided;
+    undecided.add(all, {run, with_hit}, open);
+    undecided.add(all, {run, other}, open);  // the same moves, another hit
+    undecided.add(all, {jump}, open);
+    RepairedList clear;
+    clear.verdict = Verdict::clear;
+    undecided.add(all, {run}, clear);
+    ASSERT_EQ(2u, undecided.all().size());
+    const UndecidedRepairs::Cost& both = undecided.all().at({"out_of_tries", {run, jump}});
+    EXPECT_EQ(2, both.repairs);
+    EXPECT_EQ(14, both.solves);
+    // In a list its moves are there in a row, with that hit.
+    EXPECT_EQ(std::vector<UndecidedRepairs::Cost*>{const_cast<UndecidedRepairs::Cost*>(&both)}, undecided.in({run, run, with_hit}));
+    EXPECT_EQ(1u, undecided.in({run, with_hit, run, other}).size());  // once for both
+    EXPECT_TRUE(undecided.in({with_hit, run}).empty());
+    EXPECT_TRUE(undecided.in({run}).empty());
+    EXPECT_EQ(7, undecided.in({run, jump}).at(0)->solves);
+    undecided.in({run, run, with_hit}).at(0)->lists = 3;
+    UndecidedRepairs sum;
+    sum.add(undecided), sum.add(undecided);
+    EXPECT_EQ(4, sum.all().at({"out_of_tries", {run, jump}}).repairs);
+    EXPECT_EQ(6, sum.all().at({"out_of_tries", {run, jump}}).lists);
+}
+
 TEST(BackwardRepairTests, AListThatGetsRoundAWallIsClear) {
     Course c = gap_with_post(.5);
     const ListRepair list{{c.jump(c.all.start, c.all.goal)}, {c.all.start, .4}};

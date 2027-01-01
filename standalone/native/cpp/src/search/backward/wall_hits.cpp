@@ -482,7 +482,7 @@ private:
         ++counts_.repairs;
         const RepairedList repaired = repair_list(scene_, all_, solver_, wanted, before_solve_);
         counts_.repair_seconds += seconds_now() - began;
-        count_undecided(counts_.undecided, moves, repaired);
+        counts_.undecided.add(all_, moves, repaired);
         // At a low wall undecided nearly always means that the game steps, and following those lists costs far more than it finds.
         const auto may_step = [&](int id) { return std::any_of(all_.move(id).hits.begin(), all_.move(id).hits.end(), [](const Hit& h) { return h.may_step(); }); };
         const bool follows = repaired.verdict == Verdict::undecided && std::none_of(moves.begin(), moves.end(), may_step);

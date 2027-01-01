@@ -94,7 +94,9 @@ missing floor are hits alike. Three verdicts:
   moves, but for [what is left to the generator](#what-can-lose-a-route).
 - **Undecided:** the tries ran out (5,000 solves, 400 for a whole route at full strength), a check failed for another reason
   than a hit, or the moves don't compose. An undecided list is kept. `RepairedList::undecided_by` says which of these it was, and
-  a report counts all such repairs by it, with the first one's moves and tick (`undecidedRepairs`).
+  a report counts all such repairs by it and by their moves without hits and presses (`undecidedRepairs`), the dearest first: the
+  solves they took, and the lists judged later that have those moves in them, with theirs. That is no more than following them cost,
+  as some of those lists would have been judged anyway. Where it is a large part of a run's solves, settle them sooner.
 
 **The sides of what was hit, at that tick:** a way past a hit says on which of its four sides the player is on the hit's tick,
 and nothing of any other tick (`ArrivalRepair::sides`). Every path that doesn't meet it on that tick is on one of the four, so
