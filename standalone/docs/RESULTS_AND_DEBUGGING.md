@@ -161,14 +161,15 @@ function of the saved search state, so regenerating it never changes a run.
 A [backward solve](design/BACKWARD_SEARCH.md) (`--search backward`) has no tree of partial routes. Its report holds the answer
 where a forward one does (`best`, `task`, `faces`, `work`, `termination`), a null `searchState`, and `backwardSearch`: the
 answer's moves (`route`), each anchor's earliest tick, the whole routes left open, the counts of what was tried, also by face,
-and the seconds. The seconds, `solves` and `work` include what went into [faces on the way](design/BACKWARD_SEARCH.md#faces-on-the-way),
-the other counts don't. `termination` is `first_feasible` with a route, `search_exhausted` with nothing left, or what stopped it.
+the [repairs that ended undecided](design/BACKWARD_SEARCH.md#repairing-a-list) (`undecidedRepairs`), the dearest first, and the
+seconds. The seconds, `solves`, `work` and `undecidedRepairs` include what went into
+[faces on the way](design/BACKWARD_SEARCH.md#faces-on-the-way), the other counts don't. `termination` is `first_feasible` with a route, `search_exhausted` with nothing left, or what stopped it.
 
 `tools.profiling.run` and `tools.profiling.trace` write for it (`tools/profiling/backward.py`):
 
 | File | Contents |
 | --- | --- |
-| `report.md` | One page: the outcome and what keeps it from being a proof, the route move by move with its anchors' earliest ticks, the faces it is kept off, the whole routes not settled, what was tried by face, and the blocks. |
+| `report.md` | One page: the outcome and what keeps it from being a proof, the route move by move with its anchors' earliest ticks, the faces it is kept off, the whole routes not settled, what was tried by face, the repairs without an answer, and the blocks. |
 | `routes.json` | The answer's moves and every tick of it, and the open routes. The facings are the solver's own, not exact enough to play. |
 | `summary.json` | As for a forward solve, with `backwardSearch`'s counts. |
 

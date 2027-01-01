@@ -66,13 +66,28 @@ TEST(BackwardCoursesTests, TheSearchAgreesWithItselfWithoutItsShortcuts) {
 }
 
 TEST(BackwardCoursesTests, SoItDoesWithPlannedWallHits) {
-    for (const int seed : {0, 6, 9, 95, 100002, 100017}) {
-        const RandomCourse course = random_course(seed);
+    std::vector<RandomCourse> courses;
+    for (const int seed : {0, 6, 9, 95, 100002, 100017}) courses.push_back(random_course(seed));
+    // Hits are asked for on those, but no route of theirs has one. On these each does: in the air, on the first tick, past a corner and
+    // into an inner corner (the scenes of BackwardWallHitTests.AHitSavesTicks).
+    const std::size_t random = courses.size();
+    courses.push_back({{{"start", {0, -2, 0, 1, 1, 1}}, {"aside", {-4, .5, 0, -3, 1.5, 1}}, {"up", {-1, 1.5, 1, 0, 2, 2}}, {"goal", {-2, 1, 3, -1, 1.5, 4}},
+                        {"wall", {-2, 3, 1, -1, 6, 2}}, {"tall", {0, 1.5, 1, 1, 4.5, 2}}},
+                       {"start", "goal"}, {.6587841469990847, .41351302922153355}});
+    courses.push_back({{{"start", {0, 0, 0, 1, 1, 1}}, {"beside", {1, .5, 0, 2, 1, 1}}, {"step", {2, -1.5, 4, 3, 1.5, 5}}, {"goal", {3, -1, 4, 4, 2, 5}},
+                        {"behind", {0, 1, -1, 1, 3, 0}}, {"over", {4, 3, 4, 5, 3.5, 5}}, {"before", {4, .5, 3, 5, 2, 4}}},
+                       {"start", "goal"}, {.4033176462900448, .3247586274768112}, 1., {-.08651217288803363, -.180525189695055}});
+    courses.push_back({{{"start", {0, -2, 0, 1, 1, 1}}, {"up", {-4, 1, -1, -3, 2, 0}}, {"goal", {-3, 2.5, 2, -2, 3, 3}}, {"taller", {-4, 1.5, 2, -3, 3.5, 3}}, {"over", {-3, 3, 0, -2, 5, 1}}},
+                       {"start", "goal"}, {.7426135784713424, .6127518950587711}, 1., {-.10023550545650294, -.01613672894676892}});
+    courses.push_back({{{"start", {0, 0, 0, 1, 1, 1}}, {"wallx", {1, 1, -1, 2, 4, 2}}, {"wallz", {-1, 1, 1, 1, 4, 2}}, {"goal", {-3, 0, -3, -2, 1, -2}}}, {"start", "goal"}, {.65, .65}, 1., {.3, .2}});
+    for (std::size_t n = 0; n < courses.size(); ++n) {
+        const RandomCourse& course = courses[n];
         const std::optional<std::int64_t> without = compare_with_plain(course, course.strength, kSolves).ticks;
         const Compared compared = compare_with_plain(course, course.strength, kSolves, true);
-        EXPECT_TRUE(compared.finished) << seed;
-        EXPECT_TRUE(compared.wrong.empty()) << seed << in_lines(compared.wrong);
-        if (without) EXPECT_LE(compared.ticks.value(), *without) << seed;
+        EXPECT_TRUE(compared.finished) << n;
+        EXPECT_TRUE(compared.wrong.empty()) << n << in_lines(compared.wrong);
+        if (without) EXPECT_LE(compared.ticks.value(), *without) << n;
+        if (n >= random) EXPECT_GT(compared.hits, 0u) << n;
     }
 }
 
@@ -105,7 +120,7 @@ TEST(BackwardCoursesTests, SoItDoesWithWeakerPresses) {
     EXPECT_GE(with_press, 5);
 }
 
-TEST(BackwardCoursesTests, WhatFailsAtFullStrengthFromAnywhereIsFixedOnceForAllRoutes) {
+TEST(BackwardCoursesTests, MovesImpossibleAtFullStrengthFromAnywhereAreLearnedAndPressed) {
     // Eleven blocks of Real11, b18 to b21. With wall hits the search is a tick faster, and on the way it learns moves in a row that are
     // impossible at full strength from anywhere, which a press makes work.
     const std::vector<std::pair<std::string, std::array<double, 6>>> blocks{

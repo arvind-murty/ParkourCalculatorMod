@@ -13,6 +13,7 @@
 #include "pkc/search/application.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "schema.hpp"
+#include "support/backward.hpp"
 #include "support/process.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -207,9 +208,18 @@ TEST(SolveToolTests, SearchBackwardSavesAReport) {
         arguments.insert(arguments.end(), more.begin(), more.end());
         EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, arguments).code) << more.front();
     }
+    // A course whose fastest route needs both (BackwardSearchTests.AWallHitSavesATickWhereNoPressDoes).
+    write(case_path, object({{"request", test::course_request({{"start", {0, .5, 0, 1, 1, 1}}, {"up", {-1, 1.5, -1, 0, 2, 0}}, {"post", {-1, 0, 3, 0, 3, 4}}, {"goal", {-1, 3, 5, 0, 4, 6}}},
+                                                              {.37895709083340556, .2097405621869166}, {.15415975626610223, -.03703329234935535})},
+                             {"anchorSearch", test::json("{}")},
+                             {"settings", test::json(R"({"work_only": true})")}}));
+    const auto ticks = [&](std::vector<std::string> more) {
+        more.insert(more.end(), {"--search", "backward", "--input", case_path, "--output", report});
+        return as_int(key(key(key(solved(more, report), "result"), "backwardSearch"), "totalTicks"));
+    };
+    EXPECT_EQ(27, ticks({}));
     for (const char* flag : {"--no-wall-hits", "--no-weaker-presses"}) {
-        const Value without = solved({"--search", "backward", flag, "--input", case_path, "--output", report}, report);
-        EXPECT_FALSE(is_null(key(key(without, "result"), "best"))) << flag;
+        EXPECT_EQ(28, ticks({flag})) << flag;
         // The forward search has neither.
         EXPECT_EQ(2, test::run(PKC_SOLVE_BINARY, {flag, "--input", case_path, "--output", report}).code) << flag;
     }

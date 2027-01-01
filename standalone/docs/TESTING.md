@@ -75,8 +75,8 @@ A set runs all four checks, which can also be run alone on any course (`pkc_back
   ends `out of solves` says nothing; one that begins or stops doing so shows a change in cost.
 - **Random courses** (`support/random_courses.hpp`) are named by their seed, and a seed's course never changes. From 100000 on
   they have ceilings.
-- **`plain` and `played` put a relaxed solve in place of the one at full strength,** and `plain` gives it less push on every
-  fifth seed so that some whole routes fail.
+- **`plain` puts a relaxed solve in place of the one at full strength,** with less push on every fifth seed so that some whole
+  routes fail. `played` has the proof at full strength, as weaker presses need it.
 - **Speed:** compare instructions, not seconds, with the [ledger](PERFORMANCE.md#instructions-per-solve).
 
 ## Writing tests
