@@ -433,6 +433,42 @@ TEST(BackwardWallHitTests, ALowWallIsOfferedWhereTheGameStaysDown) {
     EXPECT_GT(landing, 100);
 }
 
+TEST(BackwardWallHitTests, NoHitAtALowWallThatTheGameLiftsThePlayerPast) {
+    // Beside the low wall X+ of the start is another one that keeps the game from stepping only when it reaches high enough, or down to the
+    // low one. One half a block high the .6 lift goes over, also with a ceiling .3 over the head far off. Under one that hangs .2 over
+    // the head it goes at .2, past a low wall of .1875 but not past half a block.
+    struct Case {
+        double low, from, to;  // the low wall's height, and where the other one begins and ends above the floor
+        bool hits;
+    };
+    for (const Case& k : {Case{.5, 0., 3., true}, Case{.5, 0., .5, false}, Case{.1875, 2., 4., false}, Case{.5, 2., 4., true}})
+        for (const bool turned : {false, true}) {
+            // At a low wall facing z the x has moved before, so the other one is beside the player already, and only a hanging one lets the
+            // plain move pass.
+            if (turned && k.from == 0.) continue;
+            std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {0, 0, -2, 1, 1, 2}}, {"low", {1, 1, -3, 2, 1 + k.low, 0}}, {"other", {turned ? -1. : 1., 1 + k.from, 0, 2, 1 + k.to, 3}},
+                                                                              {"goal", {-5, 0, -2, -3, 1, 2}}, {"far", {-5, 3.1, -2, -3, 4, 2}}};
+            if (turned)
+                for (auto& [name, box] : blocks) std::swap(box[0], box[2]), std::swap(box[3], box[5]);
+            Course c(course(blocks));
+            const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
+            const std::size_t a = turned ? 2 : 0, b = 2 - a;
+            int kept = 0, offered = 0;
+            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(test::run_tick(c.all, c.all.start)), 0)) offered += h.may_step;
+            for (const double before : {.01, .1, .3})
+                for (const double past : {.005, .05, .15, .3})
+                    for (const double in_front : {.01, .1, .3})
+                        for (const double slides : {.05, .2, .35}) {
+                            Vector at{0., 1., 0.}, by{0., -.0784, 0.};
+                            at[a] = .7 - before, at[b] = -.3 - in_front, by[a] = before + past, by[b] = slides;
+                            const Motion moved = game.move(at, by, true, false, game.every_face());
+                            kept += !moved.stepped && std::abs(moved.position[a] - .7) < 1e-6 && std::abs(moved.position[b] - at[b] - slides) < 1e-9 && slides > in_front;
+                        }
+            EXPECT_EQ(k.hits, kept > 0) << k.low << " " << k.from << " " << k.to;
+            EXPECT_EQ(k.hits, offered > 0) << k.low << " " << k.from << " " << k.to << (turned ? " turned" : "");
+        }
+}
+
 // A half block X+ of the start (or turned, Z+) under two ceilings. `low`, .2 over the head, is over the half block only, or also over the
 // start but only for z from .6375 to 1.9875. `high`, .5125 over the head, begins `side` from the start's X- edge. The goal lies back.
 std::vector<std::pair<std::string, std::array<double, 6>>> two_ceilings(bool low, bool high, bool over_the_start, double side, bool turned) {

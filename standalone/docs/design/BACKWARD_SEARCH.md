@@ -285,13 +285,14 @@ first, so the player comes to the wall facing z where the other one has its plan
 taller wall or a ceiling's side then stops them on the other axis. That depends on the path, so it is settled in two parts:
 
 - **The hit** (`WallHits::Asking::beside_a_taller_wall`) is offered once for each taller wall that can stop the lifted tick on the other
-  axis, at 0.6 up or at any ceiling's height below that, which may hold the lift down, and says so (`Hit::may_step`). The tick starts in front of that wall and would go past it, and goes as far past the low one as
-  the taller one begins.
+  axis, 0.6 up or at the height of a ceiling near both walls, which may hold the lift down. It says so (`Hit::may_step`). The tick
+  starts in front of that wall and would go past it, and goes as far past the low one as the taller one begins. A taller wall that hangs
+  above the feet is a ceiling itself: the game tries the way under it too, so the low wall has to reach that high.
 - **The path** (`ListSolver::unstepped`, `low_walls.hpp` has the rule): the game compares x² + z² of both ways, which is no limit a
   solve can take. For a fixed ratio between how far the tick goes past the two walls it is two that can. So solves for ranges of that
   ratio either find a path on which the game keeps the plain move, or prove for each range that there is none. The repair asks this of each path of a list with such a hit: no path means that way is closed.
-  What isn't settled after 40 solves is dropped, not followed like other undecided lists: two small scenes never ended by those, and on
-  real courses they are a handful (11 repairs on eight of them, 2026-12-31).
+  What isn't settled after 40 solves, or is stepped up on all the same, is dropped, not followed like other undecided lists: two small
+  scenes never ended by those. On eight real courses it is one repair (2026-12-31).
 
 **Two low ceilings** can make a wall a hit that neither does alone, when the higher one begins in front of the wall: the lower one holds
 the lift over the whole way down, so that it meets the wall, and the lift over the start runs into the higher one's side before it comes

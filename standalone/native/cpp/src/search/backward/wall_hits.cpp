@@ -215,16 +215,40 @@ public:
         }
     }
 
-    // The hits on `low`, which the game lifts the player past: one for each wall of those at that height, `lifted`, that can take more from
+    // Whether the game may leave the player down at `low`, as `tall` stops them at the height `lift`. Lower than .6 that takes a ceiling
+    // near both walls. And a taller wall that hangs above the feet is a ceiling itself: the game tries the way under it too, or under a
+    // lower one near, where the low wall has to stop the player.
+    bool may_keep_down(const Hit& low, const Hit& tall, double from, double lift) {
+        const auto a = static_cast<std::size_t>(low.axis), b = 1 - a;
+        const auto near = [&](const Rect& r) {
+            const double tick = reach_radius(Takeoff::jump, 1);
+            return r[a] < low.plane + tick && low.plane - tick < r[a + 2] && r[b] < tall.plane + tick && tall.plane - tick < r[b + 2];
+        };
+        const auto of_the_tall_one = [&](const Rect& r) { return r[tall.direction > 0 ? b : b + 2] == tall.plane && r[a] < tall.high && tall.low < r[a + 2]; };
+        if (lift < from + kStepHeight && std::none_of(ceilings_.at(lift).begin(), ceilings_.at(lift).end(), near)) return false;
+        bool stops = false;  // the low wall, at a ceiling so far
+        for (auto under = ceilings_.lower_bound(from); under != ceilings_.end() && under->first < lift; ++under) {
+            const std::vector<Hit>& there = lines_at(under->first);
+            const bool low_stands = std::any_of(there.begin(), there.end(), [&](const Hit& h) {
+                return h.axis == low.axis && h.direction == low.direction && h.plane == low.plane && h.low < low.high && low.low < h.high;
+            });
+            stops = stops || (low_stands && std::any_of(under->second.begin(), under->second.end(), near));
+            if (!stops && std::any_of(under->second.begin(), under->second.end(), of_the_tall_one)) return false;
+        }
+        return true;
+    }
+
+    // The hits on `low`, which the game lifts the player past from `from`: one for each wall at the height `lift` that can take more from
     // them on the other axis then. X moves before Z, so one facing z is met at the x past the low wall, one facing x at the z the tick
     // starts with. The tick starts in front of that wall too and would go past it.
-    static void beside_a_taller_wall(const Hit& low, const std::vector<Hit>& lifted, std::vector<Hit>& out) {
+    void beside_a_taller_wall(const Hit& low, double from, double lift, std::vector<Hit>& out) {
         const auto a = static_cast<std::size_t>(low.axis), b = 1 - a;
         const double tick = reach_radius(Takeoff::jump, 1);
         const double across = low.plane + (a == 0 ? low.direction : -low.direction) * tick;  // as far as it can be from the low wall there
-        for (const Hit& tall : lifted) {
+        for (const Hit& tall : lines_at(lift)) {
             if (tall.axis == low.axis || tall.low >= std::max(low.plane, across) || tall.high <= std::min(low.plane, across)) continue;
             if (tall.plane <= low.low - tick || low.high + tick <= tall.plane) continue;
+            if (!may_keep_down(low, tall, from, lift)) continue;
             Hit h = low;
             Region under{-kOpen, -kOpen, kOpen, kOpen};
             under[tall.direction > 0 ? b : b + 2] = tall.plane;
@@ -322,7 +346,7 @@ public:
                 std::vector<Hit> low;
                 for (const Hit& wall : lines_at(to))
                     if (!stops_anyway(wall))
-                        for (const double lift : lifts) beside_a_taller_wall(wall, lines_at(lift), low);
+                        for (const double lift : lifts) beside_a_taller_wall(wall, from, lift, low);
                 std::sort(low.begin(), low.end());
                 const auto same = [](const Hit& h, const Hit& o) { return !(h < o) && !(o < h); };
                 out.insert(out.end(), low.begin(), std::unique(low.begin(), low.end(), same));
