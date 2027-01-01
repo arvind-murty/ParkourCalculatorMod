@@ -433,6 +433,53 @@ TEST(BackwardWallHitTests, ALowWallIsOfferedWhereTheGameStaysDown) {
     EXPECT_GT(landing, 100);
 }
 
+// A half block X+ of the start (or turned, Z+) under two ceilings. `low`, .2 over the head, is over the half block only, or also over the
+// start but only for z from .6375 to 1.9875. `high`, .5125 over the head, begins `side` from the start's X- edge. The goal lies back.
+std::vector<std::pair<std::string, std::array<double, 6>>> two_ceilings(bool low, bool high, bool over_the_start, double side, bool turned) {
+    std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {0, 0, -1, 1, 1, 2}}, {"half", {1, 1, -2, 2, 1.5, 3}}, {"goal", {-2, 0, 3, -1, 1, 4}}};
+    if (low && over_the_start) blocks.push_back({"low", {-1, 3, .9375, 3, 7, 1.6875}});
+    if (low && !over_the_start) blocks.push_back({"low", {1.0625, 3, -1, 3, 7, 3}});
+    if (high) blocks.push_back({"high", {side, 3.3125, -1, 3, 7, 3}});
+    if (turned)
+        for (auto& [name, box] : blocks) std::swap(box[0], box[2]), std::swap(box[3], box[5]);
+    return blocks;
+}
+
+TEST(BackwardWallHitTests, TwoCeilingsMakeAWallAHitThatNeitherDoesAlone) {
+    // From in front of `high`, `low` holds the lift over the whole way down and `high`'s side stops the lift over the start. A run tick
+    // from many places: on_tick has a hit exactly where the game's own move ends at the half block, but for those that say the game may step.
+    std::array<std::array<int, 2>, 2> kept{};  // by `low`, `high`
+    int stepped = 0;
+    for (const bool turned : {false, true})
+        for (const bool over_the_start : {false, true})
+            for (const double side : {.8125, .9375})
+                for (const bool low : {false, true})
+                    for (const bool high : {false, true}) {
+                        Course c(course(two_ceilings(low, high, over_the_start, side, turned)));
+                        const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
+                        const std::size_t a = turned ? 2 : 0, b = 2 - a;
+                        const std::vector<PlaceMove::Hit> hits = c.hits.on_tick(c.all.move(test::run_tick(c.all, c.all.start)), 0);
+                        for (const double from : {.2, .35, .45, .5, .6})
+                            for (const double to : {.71, .75, .8, .9, 1.})
+                                for (const double beside : {.3, .5, .6, .7, 1.2})
+                                    for (const double slides : {0., .1, -.1}) {
+                                        Vector at{0., 1., 0.}, by{0., -.0784, 0.};
+                                        at[a] = from, at[b] = beside, by[a] = to - from, by[b] = slides;
+                                        const Motion moved = game.move(at, by, true, false, game.every_face());
+                                        const bool stops = !moved.stepped && std::abs(moved.position[a] - .7) < 1e-6 && std::abs(moved.position[b] - beside - slides) < 1e-9;
+                                        EXPECT_EQ(stops, std::any_of(hits.begin(), hits.end(), [&](const PlaceMove::Hit& h) {
+                                            return (stops || !h.may_step) && h.axis == (a == 0 ? 0 : 1) && h.direction == 1 && std::abs(h.plane - .7) < 1e-6 && takes(h, at, moved.position, to - .7);
+                                        })) << (low ? "low " : "") << (high ? "high " : "") << (turned ? "turned " : "") << (over_the_start ? "over the start, " : "") << side << ": from " << from << " to " << to
+                                            << " beside " << beside << " by " << slides;
+                                        kept[low][high] += stops, stepped += moved.stepped;
+                                    }
+                    }
+    EXPECT_EQ(0, kept[false][false]);
+    EXPECT_EQ(0, kept[false][true]);
+    EXPECT_GT(kept[true][true], kept[true][false] + 100);
+    EXPECT_GT(stepped, 1000);
+}
+
 // The player slides along a half block's face into a tall one, and the goal lies back the other way.
 Scene along_a_half_block(bool turned) {
     std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {0, 0, -1, 1, 1, 2}}, {"half", {1, 1, -2, 2, 1.5, 0}}, {"tall", {1, 1, 0, 2, 4, 3}}, {"goal", {-2, 0, 4, -1, 1, 5}}};
@@ -743,7 +790,8 @@ TEST(BackwardWallHitTests, AHitSavesTicks) {
         std::int64_t without, with;
     };
     for (const Case& c : {Case{stopped_in_the_air(), 17, 16}, Case{into_the_wall_first(), 21, 17}, Case{round_the_corner(), 27, 26}, Case{into_the_wall_under_a_ceiling(), 16, 14},
-                          Case{into_an_inner_corner(), 24, 15}, Case{along_a_half_block(false), 24, 14}, Case{along_a_half_block(true), 24, 14}}) {
+                          Case{into_an_inner_corner(), 24, 15}, Case{along_a_half_block(false), 24, 14}, Case{along_a_half_block(true), 24, 14},
+                          Case{course(two_ceilings(true, true, false, .9375, false), {.6, .4}, {.3, .4}), 12, 9}, Case{course(two_ceilings(true, true, false, .9375, true), {.4, .6}, {.4, .3}), 12, 9}}) {
         const BackwardResult without = search(c.scene, false), with = search(c.scene, true);
         ASSERT_TRUE(without.route);
         ASSERT_TRUE(with.route);

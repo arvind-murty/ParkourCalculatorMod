@@ -242,6 +242,28 @@ public:
         }
     }
 
+    // The hits on `wall`, which only two ceilings together make one: the one over `r` holds the lift over the whole way down, so that it
+    // meets the wall, and the lift over the start, .6 up, runs into the side of another before it comes to the wall, one of `sides`. So the
+    // tick starts in front of that side and level with it, and starts or ends under the first ceiling.
+    static void under_two_ceilings(const Hit& wall, const std::vector<Hit>& sides, const Rect& r, std::vector<Hit>& out) {
+        const auto a = static_cast<std::size_t>(wall.axis);
+        const bool up = wall.direction > 0;
+        for (const Hit& side : sides) {
+            const double in_front = wall.direction * (wall.plane - side.plane);
+            if (side.axis != wall.axis || side.direction != wall.direction || in_front <= 0 || in_front > reach_radius(Takeoff::jump, 1)) continue;
+            Hit h = wall;
+            h.low = std::max(wall.low, side.low), h.high = std::min(wall.high, side.high);
+            if (h.low >= h.high) continue;
+            const double behind = up ? r[a] - wall.plane : wall.plane - r[a + 2];  // where the first ceiling begins, behind the wall's plane
+            if (behind > 0) h.past = behind + kSolverMargin;
+            Region under = r;
+            under[up ? a : a + 2] = up ? -kOpen : kOpen;
+            under[up ? a + 2 : a] = up ? std::min(side.plane, r[a + 2]) : std::max(side.plane, r[a]);
+            h.under = under;
+            for (const bool ends : {false, true}) h.ends_under = ends, out.push_back(h);
+        }
+    }
+
     std::vector<Hit> on_tick(const PlaceMove& move, std::int64_t tick) {
         const Profile& p = move.choice->profile;
         const auto s = static_cast<std::size_t>(tick);
@@ -287,7 +309,10 @@ public:
                     std::vector<Hit> tall = also_at({wall}, from + kStepHeight);
                     // Under a ceiling the tick falls below, no lift is held down by it: a gap in the wall counts there too.
                     if (below) tall.clear(), std::copy_if(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(anywhere), std::back_inserter(tall), [&](const Hit& h) { return same_wall(h, wall); });
-                    for (const Rect& r : over->second) under_a_ceiling(wall, tall, r, below, over->first < to, out);
+                    for (const Rect& r : over->second) {
+                        under_a_ceiling(wall, tall, r, below, over->first < to, out);
+                        if (!below) under_two_ceilings(wall, lines_at(from + kStepHeight), r, out);
+                    }
                 }
             }
             if (!steps) {

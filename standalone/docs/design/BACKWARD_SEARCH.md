@@ -293,11 +293,10 @@ taller wall or a ceiling's side then stops them on the other axis. That depends 
   What isn't settled after 40 solves is dropped, not followed like other undecided lists: two small scenes never ended by those, and on
   real courses they are a handful (8 on six of them, all of one jump, 2026-12-31).
 
-One kind is left out:
-
-- **Two low ceilings, one of them in front of the wall:** the lower one holds the first lift down, so it meets the wall, and the second
-  lift runs into the other's side before it comes to the wall. Neither ceiling does that alone. Where that side is level with the wall
-  the two are one wall, and the hit is planned.
+**Two low ceilings** can make a wall a hit that neither does alone, when the higher one begins in front of the wall: the lower one holds
+the lift over the whole way down, so that it meets the wall, and the lift over the start runs into the higher one's side before it comes
+to the wall. So the tick starts in front of that side and starts or ends under the lower ceiling
+(`WallHits::Asking::under_two_ceilings`). Where that side is level with the wall the two are one wall.
 
 **A move with a hit** (`MoveLister::with_hit`) is the move with a contact on that tick:
 
