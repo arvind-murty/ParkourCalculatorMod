@@ -13,7 +13,6 @@
 #include "pkc/search/backward/list_repair.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
-#include "pkc/work.hpp"
 #include "stopped_ticks.hpp"
 
 namespace pkc::backward {
@@ -210,7 +209,7 @@ public:
                 for (auto under = undersides_.lower_bound(from); under != undersides_.end() && *under < top; ++under)
                     for (const Hit& wall : lines_at(*under)) walls.push_back(wall);
                 std::sort(walls.begin(), walls.end());
-                walls.erase(std::unique(walls.begin(), walls.end(), [](const Hit& a, const Hit& b) { return !(a < b) && !(b < a) && a.high == b.high; }), walls.end());
+                walls.erase(std::unique(walls.begin(), walls.end(), [](const Hit& a, const Hit& b) { return !(a < b) && !(b < a); }), walls.end());
                 anywhere = lines_at(top);
             }
             // Stretches of walls that stand at every height the game may lift the player to: they stop every tick that comes to them.
@@ -276,15 +275,11 @@ public:
         Answer& known = answers_[{begin.players_start, run}];
         const int newest = newest_arrival(begin);
         if (known.speed == begin.speed && known.newest == newest) return known.by;
-        const double began = seconds_now();
-        const bool first = known.speed < 0;
+        counts_.runs += known.speed < 0;  // for the first time
         std::vector<Rescue> out;
         const bool by_the_scene = solver_.possible(run, begin);
         for (const Rescue& r : in_the_open(run, begin))
             if (by_the_scene ? past_the_scene_in_parts(run, r, begin) : past_the_scene(rescued(run, r), begin)) out.push_back(r);
-        counts_.runs += first;
-        if (first) counts_.rescued += !out.empty();
-        counts_.seconds += seconds_now() - began;
         known = {begin.speed, newest, out};
         return out;
     }
@@ -292,9 +287,7 @@ public:
         Answer& known = open_answers_[{begin.players_start, run}];
         const int newest = newest_arrival(begin);
         if (known.speed == begin.speed && known.newest == newest) return known.by;
-        const double began = seconds_now();
         known = {begin.speed, newest, in_the_open(run, begin)};
-        counts_.seconds += seconds_now() - began;
         return known.by;
     }
     bool hopeless(const std::vector<int>& run, const Begin& begin) const {
@@ -403,7 +396,6 @@ private:
             proof = &proofs_[std::move(plain)];
             if (!proof->empty() && proves_impossible(problem.ticks, *proof)) return ++counts_.proven, false;
         }
-        ++counts_.solves;
         TickAnswer answer = solve_list(problem, around);
         if (answer.verdict != TickVerdict::infeasible) return true;
         if (proof) *proof = std::move(answer.proof);
@@ -478,10 +470,7 @@ private:
         ListRepair wanted;
         wanted.moves = moves, wanted.begin = begin, wanted.tries = kTries;
         wanted.unfinished = !begin.players_start;  // nothing comes in front of the player's own start
-        const double began = seconds_now();
-        ++counts_.repairs;
         const RepairedList repaired = repair_list(scene_, all_, solver_, wanted, before_solve_);
-        counts_.repair_seconds += seconds_now() - began;
         counts_.undecided.add(all_, moves, repaired);
         // At a low wall undecided nearly always means that the game steps, and following those lists costs far more than it finds.
         const auto may_step = [&](int id) { return std::any_of(all_.move(id).hits.begin(), all_.move(id).hits.end(), [](const Hit& h) { return h.may_step(); }); };
@@ -577,9 +566,8 @@ private:
 };
 
 void WallHits::Asking::raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone) {
-    const double began = seconds_now(), between = std::cos(kPi / kDirections);  // a direction between two of them gives up to this much more
+    const double between = std::cos(kPi / kDirections);  // a direction between two of them gives up to this much more
     const auto at = [](int i) { return static_cast<std::size_t>(i); };
-    const std::vector<double> plain = fastest;
     // Of one move from a group of ways to arrive, down to the single ones: the most in one direction when it is over `limit`, else 0.
     const auto over = [&](int move, const Groups& of, std::vector<int> groups, double start, int direction, double limit) {
         double most = 0.;
@@ -636,8 +624,6 @@ void WallHits::Asking::raise(std::vector<double>& fastest, const std::set<int>& 
             if (const double to = std::min(kFastest, speed); to > fastest[at(place)]) fastest[at(place)] = to, from.insert(place);
     }
     if (!from.empty()) fastest.assign(fastest.size(), kFastest);  // still rising: no limit is known to hold
-    for (std::size_t i = 0; i < plain.size(); ++i) counts_.raised += fastest[i] > plain[i] + 1e-5;
-    counts_.raise_seconds += seconds_now() - began;
 }
 
 WallHits::WallHits(const Scene& scene, MoveLister& lister, ListSolver& solver, std::function<double(int)> fastest, std::function<void()> check,

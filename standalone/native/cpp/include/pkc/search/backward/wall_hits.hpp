@@ -60,13 +60,9 @@ public:
     void raise(std::vector<double>& fastest, const std::set<int>& without, const std::map<int, std::vector<int>>& alone);
 
     struct Counts {
-        std::int64_t runs = 0, rescued = 0;                   // asked, and those a hit makes work
-        std::int64_t solves = 0, repairs = 0;                 // of lists with a hit
-        std::int64_t proven = 0;                              // impossible by an earlier one's proof, without a solve
-        UndecidedRepairs undecided;                           // of those repairs
-        double seconds = 0, repair_seconds = 0;               // all, and of it the repairs
-        std::int64_t raised = 0;                              // places reached faster with a hit, at each limit
-        double raise_seconds = 0;
+        std::int64_t runs = 0;       // asked
+        std::int64_t proven = 0;     // lists with a hit, impossible by an earlier one's proof without a solve
+        UndecidedRepairs undecided;  // of the repairs of lists with a hit
     };
     const Counts& counts() const { return counts_; }
     UndecidedRepairs& undecided() { return counts_.undecided; }  // for what following their lists costs

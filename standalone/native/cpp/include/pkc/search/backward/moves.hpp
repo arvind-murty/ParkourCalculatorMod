@@ -99,7 +99,8 @@ struct PlaceMove {
         double least() const;
         double most() const;  // infinite: any
         bool operator<(const Hit& o) const {
-            return std::tie(tick, axis, direction, plane, low, starts, ends, lifted) < std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.starts, o.ends, o.lifted);
+            return std::tie(tick, axis, direction, plane, low, high, starts, ends, lifted) <
+                   std::tie(o.tick, o.axis, o.direction, o.plane, o.low, o.high, o.starts, o.ends, o.lifted);
         }
     };
     std::vector<Hit> hits;             // by tick

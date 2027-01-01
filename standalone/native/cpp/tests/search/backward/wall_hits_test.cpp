@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <optional>
-#include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -21,6 +20,7 @@
 #include "search/backward/arrival_groups.hpp"
 #include "support/backward.hpp"
 #include "support/backward_checks.hpp"
+#include "support/random.hpp"
 
 namespace pkc::backward {
 namespace {
@@ -338,6 +338,27 @@ TEST(BackwardWallHitTests, AHitUnderACeilingStartsUnderIt) {
     }
 }
 
+TEST(BackwardWallHitTests, HitsOnAWallAndOnAStretchOfItAreTwo) {
+    // A wall three blocks high up to z 0 and half a block from there on, where a ceiling .2 above the head makes it a hit too. So there
+    // is one on the tall part and one on the whole wall, which begin at the same end. The player is beside the low part.
+    Course c(course({{"start", {-2, 0, -2, 2, 1, 2}}, {"tall", {1, 1, -2, 2, 4, 0}}, {"half", {1, 1, 0, 2, 1.5, 2}}, {"low", {-2, 3, 0, 4, 4, 2}}, {"goal", {-7, 0, -2, -5, 1, 2}}},
+                    {.4, 1.5}, {.3, 0.}));
+    const int run = test::run_tick(c.all, c.all.start);
+    std::set<int> with;
+    std::size_t hits = 0;
+    int clear = 0;
+    for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run), 0)) {
+        if (h.axis != 0 || std::abs(h.plane - .7) > 1e-6) continue;
+        ++hits;
+        ListRepair wanted;
+        wanted.moves = {c.lister.with_hit(run, h)}, wanted.begin = players_begin(c.all);
+        clear += with.insert(wanted.moves.front()).second && repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict == Verdict::clear;
+    }
+    EXPECT_GT(hits, 1u);
+    EXPECT_EQ(hits, with.size());
+    EXPECT_EQ(1, clear);
+}
+
 TEST(BackwardWallHitTests, AHitMayNeedTheTickToEndUnderACeiling) {
     // Two closed trapdoors X+ of the player, or turned Z+, a block over the first with its underside 2 above the floor, a top trapdoor
     // over the second with its own at 1.8125. From in front of the first they step up through the gap, unless the tick goes on under
@@ -463,9 +484,9 @@ TEST(BackwardWallHitTests, WallsOfPartsThatStandAndHangLoseNoHit) {
     // quarter block wide; also turned. Run ticks from many places: wherever the game stops the player at one wall or at both of a corner
     // there is a hit for it, and where there is a sure one it does. And each hit that some of them show to be real gets a clear path, so no
     // path of a part where the game steps hides it.
-    std::mt19937 random(5);
-    const auto pick = [&](std::initializer_list<double> of) { return *(of.begin() + static_cast<std::ptrdiff_t>(random() % of.size())); };
-    const auto any = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+    test::Random random(5);
+    const auto pick = [&](std::initializer_list<double> of) { return *(of.begin() + static_cast<std::ptrdiff_t>(random.randbelow(static_cast<std::int64_t>(of.size())))); };
+    const auto any = [&](double low, double high) { return random.uniform(low, high); };
     int stopped = 0, only_low = 0, in_corners = 0, real = 0;
     for (int n = 0; n < 250; ++n) {
         std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {0, 0, 0, 1, 1, 1}}, {"goal", {-8, 0, -8, -7, 1, -7}}};
@@ -585,8 +606,8 @@ Scene along_a_half_block(bool turned) {
 TEST(BackwardWallHitTests, WhatIsSettledAtALowWallIsWhatTheGameDoes) {
     // One or two run ticks with a hit on a half block's side, from many small places in front of it, each at nearly one speed. A path that comes
     // back is one the game ends at the wall, with its own move. Where there is proven to be none, no random pushes are one.
-    std::mt19937 random(7);
-    const auto any = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+    test::Random random(7);
+    const auto any = [&](double low, double high) { return random.uniform(low, high); };
     int paths = 0, none = 0, open = 0, kept_at_random = 0;
     for (const bool turned : {false, true}) {
         Course c(along_a_half_block(turned));
@@ -670,8 +691,8 @@ TEST(BackwardWallHitTests, ARealTickAtALowWallIsNeverSaidToBeNone) {
     const std::vector<std::pair<std::string, std::array<double, 6>>> half{{"start", {0, 0, -3, 1, 1, 2}}, {"low", {1, 1, -3, 2, 1.1875, 0}}, {"half", {1, 1, 0, 2, 1.5, 2}}, {"ceiling", {-2, 3.1, -3, .1, 4, 2}}, {"goal", {-6, 0, -2, -4, 1, 2}}},
         behind{{"start", {0, 0, -3, 1, 1, 2}}, {"low", {1, 1, -3, 1.1, 1.1875, 0}}, {"tall", {1, 1, 0, 2, 4, 2}}, {"behind", {1.1, 1, -3, 2, 4, 0}}, {"goal", {-6, 0, -2, -4, 1, 2}}};
     for (const auto& blocks : {half, behind}) {
-        std::mt19937 random(3);
-        const auto any = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+        test::Random random(3);
+        const auto any = [&](double low, double high) { return random.uniform(low, high); };
         Course c(course(blocks));
         const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
         const int run = test::run_tick(c.all, c.all.start);
