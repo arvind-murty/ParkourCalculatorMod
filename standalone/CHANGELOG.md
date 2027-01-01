@@ -11,7 +11,7 @@ The backward search came with #32. Sections before that have the shared changes 
 
 **Search**
 - The walls a tick can hit are listed once for all moves and ticks at the same heights, not copied for each. The whole map to B22
-  peaks at 2.7 GB, not 32.6, and smaller courses at about half or three quarters of what they did. Routes, ticks and solves are the
+  peaks at 2.7 GB, not 32.6, and smaller courses at half to three quarters of what they did. Routes, ticks and solves are the
   same. (0d50e3b4e)
 
 ## 2027-01-01: wall hits on purpose and weaker key presses ([#38](https://github.com/arvind-murty/ParkourCalculatorMod/pull/38))
