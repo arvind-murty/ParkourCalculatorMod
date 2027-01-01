@@ -22,7 +22,7 @@ namespace {
 using Hit = PlaceMove::Hit;
 
 constexpr double kRound = 1e-7;       // room for rounding in the arithmetic, so it never says no too soon
-constexpr int kTries = 1000;          // ListRepair::tries with a hit: undecided counts as working, and the search judges it on
+constexpr int kTries = 2000;         // ListRepair::tries with a hit: undecided counts as working, and the search judges it on
 constexpr int kMostRounds = 40;       // of raising arrivals
 
 // Where a player can be on one axis, or how fast.

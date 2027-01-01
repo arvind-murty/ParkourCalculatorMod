@@ -92,8 +92,8 @@ missing floor are hits alike. Three verdicts:
 - **Clear:** one arrival gives a path that gets past the scene.
 - **Always hits:** the loop ended without one. The ways past a hit leave none out, so nobody gets past the scene with these
   moves, but for [what is left to the generator](#what-can-lose-a-route).
-- **Undecided:** the tries ran out (5,000 solves, 400 for a whole route at full strength), a check failed for another reason
-  than a hit, or the moves don't compose. An undecided list is kept. `RepairedList::undecided_by` says which of these it was, and
+- **Undecided:** the tries ran out (5,000 solves, 2,000 when asking whether a [wall hit](#planned-wall-hits) helps, 400 for a whole
+  route at full strength), a check failed for another reason than a hit, or the moves don't compose. An undecided list is kept. `RepairedList::undecided_by` says which of these it was, and
   a report counts all such repairs by it and by their moves without hits and presses (`undecidedRepairs`), the dearest first: the
   solves they took, and the lists judged later that have those moves in them, with theirs. That is no more than following them cost,
   as some of those lists would have been judged anyway. Where it is a large part of a run's solves, settle them sooner.
