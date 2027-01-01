@@ -77,6 +77,13 @@ struct TransferTargets::Known {
         if (fresh) known->second = options_of(entered(face, y, 0, "", After::top, kAnyReach));
         return known->second;
     }
+    // For a step and a slab boost, which any block's side starts, also that of a lower one that covers the top's (transfer_table's
+    // `step_variants`): by edge, whatever the feet's height.
+    const Options& steps_onto(const Face& face) {
+        const auto [known, fresh] = steps_onto_.try_emplace(&face);
+        if (fresh) known->second = options_of(entered_by_edge(face, std::nullopt, 0, "", kAnyReach));
+        return known->second;
+    }
     const Options& corners(const Face& face, double y) {
         const auto [known, fresh] = corners_.try_emplace({&face, same_sides(face, y)});
         if (fresh) known->second = options_of(cornered_rows(face, y, 0));
@@ -106,7 +113,7 @@ private:
     std::map<const Face*, TopsAbove> above_;
     std::map<const Face*, SideHeights> sides_;
     std::map<std::pair<const Face*, double>, Options> ways_in_, corners_;
-    std::map<const Face*, Options> rectangles_, ways_off_;
+    std::map<const Face*, Options> rectangles_, ways_off_, steps_onto_;
     std::map<std::tuple<const Face*, const Face*, double, bool, double>, Options> blip_ends_;
 };
 
@@ -177,7 +184,7 @@ std::map<Launch, std::int64_t> TransferTargets::of(const Launch& launch, double 
             for (HeldRegions& held : options) held = later(std::move(held), start.hit.value());
         }
         if (start.kind == StartKind::grind) options = known.ways_in(*start.via, start.via->plane);
-        if (start.kind == StartKind::slab_boost) options = known.ways_in(*start.via, top);
+        if (start.kind == StartKind::slab_boost) options = known.steps_onto(*start.via);
         if (start.kind == StartKind::corner_jump_cancel) options = known.corners(*start.via, top);
         options.erase(std::remove_if(options.begin(), options.end(), [&](const HeldRegions& held) {
             return !travel.from_launch(from, held) || !travel.all_along(held);
@@ -231,7 +238,7 @@ std::map<Launch, std::int64_t> TransferTargets::of(const Launch& launch, double 
         if (!sooner(end, ticks)) continue;
         // On its first input's state it is beside the face it steps onto, and off the launch too when it doesn't rise.
         const Options beside = kind == GroundKind::level_step || over ? known.ways_off(from) : Options{{}};
-        const Options& in = known.ways_in(*onto, top);
+        const Options& in = over ? known.ways_in(*onto, top) : known.steps_onto(*onto);
         if (std::any_of(in.begin(), in.end(), [&](const HeldRegions& held) {
                 return travel.from_launch(from, held) && std::any_of(beside.begin(), beside.end(), [&](const HeldRegions& way) {
                     return hold_together(way, held) && travel.all_along(held_by_both(way, held));

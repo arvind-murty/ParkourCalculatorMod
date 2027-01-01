@@ -61,6 +61,9 @@ TEST(TransferTargetsTests, TheTargetsAreTheTablesOwn) {
                 {"lid", {-2, 3.2, -2, 0, 4, 0}}, {"lowlid", {2, 3, 1, 4, 4, 3}}, {"tall", {5, 0, 0, 6, 2, 3}}, {"goal", {8, 0, 0, 10, 2, 2}}}),
         course({{"start", {-2, 0, -2, 2, 1, 2}}, {"under", {-6, -1, -6, 8, 0, 6}}, {"slab", {2, 0, -2, 4, 1.5, 0}}, {"level", {2.7, 0, .7, 4, 1, 2}},
                 {"sunk", {-2, 0, 2.6, 0, .95, 4}}, {"post", {4.5, 0, -1, 5, 3, 1}}, {"goal", {6, 0, -2, 8, 1.2, 2}}}),
+        // Lower blocks that cover the side a step or a slab boost goes over, in front of it and beside it: theirs starts it as well.
+        course({{"start", {-3, 0, -4, 1.875, 1, 4}}, {"stair", {1.875, 0, -4, 2, 1.25, 0}}, {"half", {2, 0, -4, 4, 1.5, 0}}, {"third", {2, 0, 1, 3, 1.375, 2}},
+                {"beside", {2, 0, 2, 3, 1.0625, 4}}, {"low", {-5, 0, -4, -3, .5625, 4}}, {"edge", {2, 1.5, -5, 4, 2, -4}}, {"goal", {6, 0, -4, 8, 2, 0}}}),
         // Corners to clip, from a tenth of a block to more than a jump above the floor beside them.
         course({{"start", {-2, 0, -2, 1, 1, 2}}, {"floor", {1, 0, -4, 9, .5, 4}}, {"tenth", {3, 0, 2, 4, .6, 3}}, {"half", {5, 0, 2, 6, 1, 3}},
                 {"one", {3, 0, -2, 4, 1.5, -1}}, {"most", {5, 0, -2, 6, 1.7, -1}}, {"more", {7, 0, -2, 8, 2, -1}}, {"goal", {7, 0, 2, 8, 1.25, 3}}}),
