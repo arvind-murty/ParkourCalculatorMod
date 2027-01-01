@@ -609,6 +609,23 @@ TEST(BackwardSearchTests, AWallInLineWithTheGoalsOwnSideIsPassed) {
     EXPECT_EQ(25, second.route->ticks);
 }
 
+TEST(BackwardSearchTests, AGrindGetsUnderACeilingBehindAGap) {
+    // A tunnel .1 higher than the player, whose floor and ceiling begin .75 or more past the floor in front of it. The jump starts past
+    // the edge, where the tick before it ended, and its own tick ends under the ceiling. Nothing but a grind gets in.
+    for (const double away : {.75, .875})
+        for (const bool turned : {false, true}) {
+            const double in = .6 + away;
+            std::vector<std::pair<std::string, std::array<double, 6>>> blocks{{"start", {-8, 0, 0, 0, 1, 1}}, {"goal", {in, 0, 0, in + 3, 1, 1}}, {"roof", {in, 2.9, 0, in + 3, 4, 1}}};
+            if (turned)
+                for (auto& [name, b] : blocks) b = {b[2], b[1], -b[3], b[5], b[4], -b[0]};
+            const Scene scene = turned ? course(blocks, {.5, 4.}) : course(blocks, {-4., .5});
+            const BackwardResult result = search(scene);
+            ASSERT_TRUE(result.route) << away << turned;
+            EXPECT_EQ("grind", result.moves.move(result.route->moves.back()).name) << away << turned;
+            EXPECT_TRUE(test::replays(scene, *result.route)) << away << turned;
+        }
+}
+
 TEST(BackwardSearchTests, AGoalReachedByAStepIsStoodOn) {
     // The goal is a slab on `ledge`, and a post before its near end leaves a corner of it without floor. The shortest way up
     // from the ledge ends over that corner, and the replay alone doesn't mind.
