@@ -130,6 +130,21 @@ is asked only about what the ones above it let through):
 
 The run finds no route, so the bounds that need a finish never rule anything out there.
 
+## Memory of the backward search
+
+It keeps nearly all it works out to the end, so what it keeps for each move, or each tick of one, decides its size on a large map.
+Keep one list for all that have the same, as `WallHits::hits_of` does: a copy of the walls for each move and tick took 30 GB on the
+whole map, where this table is from (`linkcraft2/map-to-b22.json` without anchors, 251,368 moves, peak memory footprint 2.7 GB):
+
+| Kept | Memory in use |
+| --- | --- |
+| Moves with planned wall hits and weaker presses, each with a whole record of its own (`MovementChoice`) | 1.60 GB |
+| The records of the other moves | 0.52 GB |
+| Limits, pushes and names of all moves | 0.21 GB |
+| Walls by the heights of a tick | 0.15 GB |
+| Answers about wall hits | 0.15 GB |
+| Everything else | 0.20 GB |
+
 ## Cost levers in place
 
 - In-process movement compiler: coefficient, scene and footprint checks run without a JVM

@@ -164,41 +164,50 @@ public:
           player_({all_.player_start}) {
         for (Face& f : scene_geometry(scene).all_faces())
             if (f.axis != 1 && !f.floor_edge) walls_.push_back(std::move(f));
+        for (const Face& f : walls_)
+            for (const Rect& r : f.cover)
+                for (const std::size_t side : {0, 2}) wall_ends_.push_back(r[height_of(f) + side]);
+        std::sort(wall_ends_.begin(), wall_ends_.end());
+        wall_ends_.erase(std::unique(wall_ends_.begin(), wall_ends_.end()), wall_ends_.end());
         for (const NumBox& b : scene_geometry(scene).boxes()) undersides_.insert(b[1]);
     }
 
     std::vector<Hit> on_tick(const PlaceMove& move, std::int64_t tick) {
         std::vector<Hit> out;
         for (const TickHits& h : hits_of(move, tick))
-            if (!h.corner) out.push_back(h.one);
+            if (!h.corner && leaves_free(move, tick, h)) out.push_back(on(tick, h).one);
         return out;
     }
 
-    // Each wall the tick can end on, and then each two that meet in an inner corner in front of the player, by what the move has still free.
-    std::vector<TickHits> hits_of(const PlaceMove& move, std::int64_t tick) {
+    // Each wall the tick can end on, and then each two that meet in an inner corner in front of the player. All moves and ticks at the
+    // same heights share the list, as a copy for each takes some 30 GB on a large map: so its hits are on tick 0 (`on`), and some are
+    // on an axis the move has a hit on already (`leaves_free`).
+    const std::vector<TickHits>& hits_of(const PlaceMove& move, std::int64_t tick) {
         const Profile& p = move.choice->profile;
         const auto s = static_cast<std::size_t>(tick);
         const auto event = std::find_if(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input == tick; });
         const bool any = event != p.case_events.end();
         const bool steps = any && event->movement_case != MovementCase::ceiling_hit && event->movement_case != MovementCase::grind;
-        const auto taken = [&](const Hit& h) {
-            return std::any_of(move.hits.begin(), move.hits.end(), [&](const Hit& o) { return o.tick == tick && o.axis == h.axis; });
-        };
-        std::vector<TickHits> out;
-        for (TickHits h : hits_between(p.position.at(s), p.position.at(s + 1), steps, steps || p.grounded.at(s) || p.grounded.at(s + 1))) {
-            if (taken(h.one) || (h.corner && taken(*h.corner))) continue;
-            h.one.tick = tick;
-            if (h.corner) h.corner->tick = tick;
-            out.push_back(std::move(h));
-        }
-        return out;
+        return hits_between(p.position.at(s), p.position.at(s + 1), steps, steps || p.grounded.at(s) || p.grounded.at(s + 1));
+    }
+    static bool leaves_free(const PlaceMove& move, std::int64_t tick, const TickHits& h) {
+        return std::none_of(move.hits.begin(), move.hits.end(), [&](const Hit& o) { return o.tick == tick && (h.corner || o.axis == h.one.axis); });
+    }
+    static TickHits on(std::int64_t tick, TickHits h) {
+        h.one.tick = tick;
+        if (h.corner) h.corner->tick = tick;
+        return h;
     }
 
-    // The same by the tick's two heights alone, on tick 0, worked out once. `may_step`: from the ground or landing the game also tries to go
-    // from higher up; `steps`: the tick is a planned step, which ends where that way does.
+    // The same by the tick's two heights alone, worked out once. `may_step`: from the ground or landing the game also tries to go from
+    // higher up; `steps`: the tick is a planned step, which ends where that way does. Else only the walls at its end count.
     const std::vector<TickHits>& hits_between(double from, double to, bool steps, bool may_step) {
-        const auto [known, fresh] = between_.try_emplace({from, to, steps, may_step});
-        std::vector<TickHits>& out = known->second;
+        const auto place_in = [](auto& lists, const auto& key) {
+            const auto [known, fresh] = lists.try_emplace(key);
+            return std::pair{&known->second, fresh};
+        };
+        const auto [list, fresh] = may_step ? place_in(between_, std::tuple{from, to, steps}) : place_in(in_the_air_, stretch_of(to));
+        std::vector<TickHits>& out = *list;
         if (!fresh) return out;
         std::vector<Hit> walls = lines_at(to), anywhere = walls;
         const std::vector<NumBox>& blocks = scene_geometry(scene_).boxes();
@@ -255,6 +264,7 @@ public:
                     out.push_back({std::move(one), std::move(other)});
                 }
             }
+        out.shrink_to_fit();  // kept to the end, and up to a thousand long on a large map
         return out;
     }
     static bool same_wall(const Hit& h, const Hit& o) { return h.axis == o.axis && h.direction == o.direction && h.plane == o.plane; }
@@ -319,13 +329,23 @@ private:
     };
     using Key = std::pair<bool, std::vector<int>>;  // from the player's own start; the moves
 
+    // Which number of a wall's rectangles is the height.
+    static std::size_t height_of(const Face& wall) { return wall.axis == 0 ? 0 : 1; }
+
+    // Heights with one number have the same walls: all between the same two ends of wall parts, or the same end, which a part may reach
+    // or not (Face::closed).
+    std::size_t stretch_of(double feet) const {
+        const auto next = std::lower_bound(wall_ends_.begin(), wall_ends_.end(), feet);
+        return 2 * static_cast<std::size_t>(next - wall_ends_.begin()) + (next != wall_ends_.end() && *next == feet);
+    }
+
     // Wall parts in one plane that touch at this height, as hits on tick 0.
     const std::vector<Hit>& lines_at(double feet) {
-        const auto [known, fresh] = lines_.try_emplace(feet);
+        const auto [known, fresh] = lines_.try_emplace(stretch_of(feet));
         if (!fresh) return known->second;
         std::vector<Hit> parts;
         for (const Face& f : walls_) {
-            const std::size_t y = f.axis == 0 ? 0 : 1, along = 1 - y;
+            const std::size_t y = height_of(f), along = 1 - y;
             for (std::size_t i = 0; i < f.cover.size(); ++i) {
                 // Exactly at a closed edge the player touches it: feet on a floor the wall stands on.
                 const Rect& r = f.cover[i];
@@ -353,12 +373,6 @@ private:
         return out;
     }
 
-    // hits_of a listed move, worked out once.
-    const std::vector<TickHits>& hits_on(int id, std::int64_t tick) {
-        const auto [known, fresh] = on_ticks_.try_emplace({id, tick});
-        if (fresh) known->second = hits_of(all_.move(id), tick);
-        return known->second;
-    }
     int with_hits(int move, const TickHits& h) {
         const int with = lister_.with_hit(move, h.one);
         return h.corner ? lister_.with_hit(with, *h.corner) : with;
@@ -434,8 +448,8 @@ public:
             for (std::int64_t t = 0; t < m.ticks; ++t) {
                 const std::size_t T = start + static_cast<std::size_t>(t);
                 if (std::none_of(bases.begin(), bases.end(), [&](const Base& b) { return b.reach[0].dead > T && b.reach[1].dead > T; })) break;
-                for (const TickHits& h : hits_on(run[j], t))
-                    if (std::any_of(bases.begin(), bases.end(), [&](const Base& b) { return may_hit(all_, run, b, T, h); })) asked.push_back({j, h});
+                for (const TickHits& h : hits_of(m, t))
+                    if (leaves_free(m, t, h) && std::any_of(bases.begin(), bases.end(), [&](const Base& b) { return may_hit(all_, run, b, T, h); })) asked.push_back({j, on(t, h)});
             }
             start += static_cast<std::size_t>(m.ticks);
         }
@@ -510,7 +524,8 @@ private:
         std::vector<Fast> out;
         for (std::int64_t t = 0; t < all_.move(id).ticks; ++t) {
             const std::size_t T = kMadeUp + static_cast<std::size_t>(t);
-            for (const TickHits& h : hits_on(id, t)) {
+            for (const TickHits& h : hits_of(all_.move(id), t)) {
+                if (!leaves_free(all_.move(id), t, h)) continue;
                 const auto a = static_cast<std::size_t>(h.one.axis), b = 1 - a;
                 std::array<std::vector<int>, kDirections> groups;
                 for (const Base& base : bases) {
@@ -534,7 +549,7 @@ private:
                     }
                 }
                 for (int d = 0; d < kDirections; ++d)
-                    if (std::vector<int>& some = groups[static_cast<std::size_t>(d)]; !some.empty()) out.push_back({with_hits(id, h), d, std::move(some)});
+                    if (std::vector<int>& some = groups[static_cast<std::size_t>(d)]; !some.empty()) out.push_back({with_hits(id, on(t, h)), d, std::move(some)});
             }
         }
         return out;
@@ -550,9 +565,10 @@ private:
     const Groups player_;  // the player's own start
     std::vector<Face> walls_;
     std::set<double> undersides_;  // the heights the blocks begin at: how far the game may lift the player
-    std::map<std::tuple<double, double, bool, bool>, std::vector<TickHits>> between_;  // hits_between
-    std::map<std::pair<int, std::int64_t>, std::vector<TickHits>> on_ticks_;  // by move and tick
-    std::map<double, std::vector<Hit>> lines_;               // by the feet's height
+    std::vector<double> wall_ends_;  // the heights at which a part of a wall begins or ends, rising
+    std::map<std::tuple<double, double, bool>, std::vector<TickHits>> between_;  // hits_between, where the tick may step
+    std::map<std::size_t, std::vector<TickHits>> in_the_air_;  // and where not, by stretch_of its end
+    std::map<std::size_t, std::vector<Hit>> lines_;          // by stretch_of the feet
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
     std::map<std::vector<int>, std::vector<TickProofTerm>> proofs_;  // by the moves without hits: of the last found impossible with one
     std::map<Key, Known> parts_, whole_, scene_known_;       // of lists with hits
