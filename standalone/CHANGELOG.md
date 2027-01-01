@@ -7,6 +7,13 @@ and has the rules for them; the hashes are the commits to read for more.
 
 The backward search came with #32. Sections before that have the shared changes it still builds on, not ones replaced since.
 
+## 2027-01-01: wall hits without the memory ([#39](https://github.com/arvind-murty/ParkourCalculatorMod/pull/39))
+
+**Search**
+- The walls a tick can hit are listed once for all moves and ticks at the same heights, not copied for each. The whole map to B22
+  peaks at 2.7 GB, not 32.6, and smaller courses at half to three quarters of what they did. Routes, ticks and solves are the
+  same. (0d50e3b4e)
+
 ## 2027-01-01: wall hits on purpose and weaker key presses ([#38](https://github.com/arvind-murty/ParkourCalculatorMod/pull/38))
 
 Five of eight real courses get 1 or 2 ticks faster, for 24% more instructions over all eight. Without hits and presses they take

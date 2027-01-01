@@ -275,6 +275,10 @@ far as there is room over the whole way, also under the upper part of the wall i
 heights as well: else they go over a low one, under one that begins above their head, or into a gap between two parts. On a tick that
 steps only those heights count.
 
+Which walls these are depends on the tick's two heights alone, so the list for them is kept once and shared by every move and tick
+(`WallHits::hits_of`; [memory](../PERFORMANCE.md#memory-of-the-backward-search)). In mid-air only the walls at the tick's end count, so
+there it is shared by all heights between the same two ends of walls.
+
 A wall that stands at every height the game may lift the player to stops them from anywhere. For the others it depends on the tick: on
 ceilings over its start and over its way, and on what the lifted player meets. All of that is asked as the game does it, cell by cell
 (`ticks_stopped_at`, `backward/stopped_ticks`):

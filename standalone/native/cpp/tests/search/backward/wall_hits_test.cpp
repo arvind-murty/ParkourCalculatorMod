@@ -773,6 +773,90 @@ TEST(BackwardWallHitTests, PartsThatTouchAreOneWallAndAGapPartsThem) {
     }
 }
 
+TEST(BackwardWallHitTests, HeightsThatShareTheirWallsHaveTheSameOnes) {
+    // Beside the way, blocks whose tops and undersides are right at the heights of a jump's ticks on its way up. On the way down its feet
+    // are between two of them. Asked after all other ticks each has the walls it has when asked first, and in mid-air those are the
+    // ones at its exact height.
+    const auto beside = [](const std::vector<double>& heights) {
+        std::vector<std::pair<std::string, NumBox>> blocks{{"start", {-9, 0, -2, 1, 1, 2}}, {"goal", {3, 0, -2, 5, 1, 2}}};
+        for (std::size_t i = 0; i < heights.size(); ++i) {
+            const double x = -9. + static_cast<double>(i), y = heights[i];  // too far apart for their sides to be one wall
+            blocks.push_back({"top" + std::to_string(i), {x, y - 1, 2, x + .25, y, 3}});
+            blocks.push_back({"under" + std::to_string(i), {x, y, -3, x + .25, y + 1, -2}});
+        }
+        return course(blocks);
+    };
+    std::vector<double> heights;
+    {
+        const Course c(beside({}));
+        const std::vector<double> feet = c.all.move(c.named("start", "goal", "jump").front()).choice->profile.position;
+        heights.assign(feet.begin() + 2, feet.begin() + 5);
+    }
+    Course c(beside(heights));
+    const auto same = [](const PlaceMove::Hit& a, const PlaceMove::Hit& b) { return !(a < b) && !(b < a); };
+    std::set<double> ends, right_at_one;
+    for (const Face& f : scene_geometry(c.scene).all_faces())
+        if (f.axis != 1)
+            for (const Rect& r : f.cover) ends.insert({r[f.axis == 0 ? 0 : 1], r[f.axis == 0 ? 2 : 3]});
+    int in_the_air = 0;
+    std::vector<int> moves = c.all.out_of[static_cast<std::size_t>(c.all.start)];
+    for (int pass = 0; pass < 2; ++pass, std::reverse(moves.begin(), moves.end())) {  // whichever of the heights comes first
+        const auto none_asked = [&] { return WallHits(c.scene, c.lister, c.solver, [](int) { return kFastest; }, nothing, nothing); };
+        WallHits after_others = none_asked();
+        for (const int id : moves) {
+            const PlaceMove& m = c.all.move(id);
+            const Profile& p = m.choice->profile;
+            for (std::int64_t t = 0; t < m.ticks; ++t) {
+                const auto s = static_cast<std::size_t>(t);
+                const std::vector<PlaceMove::Hit> hits = after_others.on_tick(m, t), first = none_asked().on_tick(m, t);
+                ASSERT_TRUE(std::equal(hits.begin(), hits.end(), first.begin(), first.end(), same)) << m.name << " tick " << t << " to " << p.position[s + 1];
+                if (p.grounded[s] || p.grounded[s + 1] || !p.case_events.empty()) continue;
+                const double feet = p.position[s + 1];
+                std::set<std::tuple<int, int, double>> planes, there;
+                for (const PlaceMove::Hit& h : hits) planes.insert({h.axis, h.direction, h.plane});
+                for (const Face& f : scene_geometry(c.scene).all_faces())
+                    for (std::size_t k = 0; f.axis != 1 && !f.floor_edge && k < f.cover.size(); ++k) {
+                        const std::size_t y = f.axis == 0 ? 0 : 1;
+                        const double low = f.cover[k][y], high = f.cover[k][y + 2];
+                        if ((low < feet && feet < high) || (feet == low && f.closed[k][y]) || (feet == high && f.closed[k][y + 2]))
+                            there.insert({f.axis == 0 ? 0 : 1, static_cast<int>(-f.sign), f.plane});
+                    }
+                ASSERT_EQ(there, planes) << m.name << " tick " << t << " to " << feet;
+                ++in_the_air;
+                if (ends.count(feet)) right_at_one.insert(feet);
+            }
+        }
+    }
+    EXPECT_GT(in_the_air, 50);
+    EXPECT_EQ(heights.size(), right_at_one.size());
+}
+
+TEST(BackwardWallHitTests, AMoveWithAHitIsOnlyOfferedWhatItLeavesFree) {
+    // In an inner corner, a run tick that hits the wall facing x: on that tick still the one facing z, but neither another facing x nor
+    // both of the corner. On the run tick behind it, all of them.
+    Course c(into_an_inner_corner());
+    const int run = c.named("start", "start", "run").front();
+    const auto axes = [&](int move, std::int64_t tick) {
+        std::set<int> out;
+        for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(move), tick)) out.insert(h.axis);
+        return out;
+    };
+    const std::vector<PlaceMove::Hit> walls = c.hits.on_tick(c.all.move(run), 0);
+    const auto facing_x = std::find_if(walls.begin(), walls.end(), [](const PlaceMove::Hit& h) { return h.axis == 0 && std::abs(h.plane - .7) < 1e-6; });
+    ASSERT_NE(walls.end(), facing_x);
+    const int with = c.lister.with_hit(run, *facing_x);
+    EXPECT_EQ((std::set<int>{0, 1}), axes(run, 0));
+    EXPECT_EQ((std::set<int>{1}), axes(with, 0));
+    std::set<std::vector<int>> first, second;  // the axes of the hits each tick then has
+    for (const Rescue& r : c.hits.in_reach({with, run}, {c.all.start, kFastest})) {
+        std::vector<int> on;
+        for (const PlaceMove::Hit& h : c.all.move(r.with).hits) on.push_back(h.axis);
+        (r.at == 0 ? first : second).insert(on);
+    }
+    EXPECT_EQ((std::set<std::vector<int>>{{0, 1}}), first);
+    EXPECT_EQ((std::set<std::vector<int>>{{0}, {1}, {0, 1}}), second);
+}
+
 TEST(BackwardWallHitTests, NobodyHitsASideAndLandsPastIt) {
     // Down onto a face with a whole block more beside it: the landing tick may end against that block's side. Onto the block itself no
     // tick may, whose landing lies past the side, but one before the feet are over it.
