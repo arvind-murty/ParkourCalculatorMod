@@ -95,42 +95,58 @@ Span on_the_wall(const PlaceMoves& all, const std::vector<int>& run, std::size_t
     return out;
 }
 
-// Between the wall's two ends when the tick meets it, on the other axis (Lister::add_hit).
-std::optional<Span> along_the_wall(const Base& base, std::size_t T, const Hit& h) {
-    const auto b = static_cast<std::size_t>(1 - h.axis), state = h.axis == 0 ? T : T + 1;
-    if (base.reach[b].dead <= state) return std::nullopt;
-    const Span& at = base.reach[b].by_state[state].at;
-    const double from = base.problem.origin[b];
-    const Span out{std::max(at.low, h.low + kSolverMargin - from), std::min(at.high, h.high - kSolverMargin - from)};
+// Where between `low` and `high` the player can be on an axis, when tick T begins (`state` T) or ends (T + 1). `corner`: the tick's other
+// hit, in an inner corner. Ending on a wall, the player is right where the other one ends, no margin off (RowHits::on_the_walls).
+std::optional<Span> may_be(const Base& base, std::size_t T, std::size_t state, std::size_t axis, double low, double high, const Hit* corner) {
+    const double from = base.problem.origin[axis];
+    const auto stops_here = [&](const TickProblem::Stop& s) { return s.tick == static_cast<std::int64_t>(T) && s.axis == static_cast<int>(axis); };
+    const std::vector<TickProblem::Stop>& stops = base.problem.ticks.stops;  // of the hits the run has already
+    const bool meets = state == T + 1 && corner && corner->axis == static_cast<int>(axis);
+    if (!meets && base.reach[axis].dead <= state) return std::nullopt;
+    const bool on_a_wall = meets || (state == T + 1 && std::any_of(stops.begin(), stops.end(), stops_here));
+    const Span at = meets ? Span{corner->plane - from, corner->plane - from} : base.reach[axis].by_state[state].at;
+    const double margin = on_a_wall ? 0. : kSolverMargin;
+    const Span out{std::max(at.low, low + margin - from), std::min(at.high, high - margin - from)};
     return out.empty() ? std::nullopt : std::optional(out);
 }
 
+// Between the wall's two ends when the tick meets it, on the other axis (Lister::add_hit).
+std::optional<Span> along_the_wall(const Base& base, std::size_t T, const Hit& h, const Hit* corner = nullptr) {
+    return may_be(base, T, h.axis == 0 ? T : T + 1, static_cast<std::size_t>(1 - h.axis), h.low, h.high, corner);
+}
+
 // Whether the tick can start or end under the ceiling the hit needs, if any (Lister::add_hit).
-bool under_the_ceiling(const Base& base, std::size_t T, const Hit& h) {
-    for (std::size_t a = 0; h.under && a < 2; ++a) {
-        const std::size_t state = T + static_cast<std::size_t>(h.under_at(static_cast<int>(a)) - h.tick);
-        if (base.reach[a].dead <= state) return false;
-        const Span& at = base.reach[a].by_state[state].at;
-        const double from = base.problem.origin[a];
-        if (Span{std::max(at.low, (*h.under)[a] + kSolverMargin - from), std::min(at.high, (*h.under)[a + 2] - kSolverMargin - from)}.empty()) return false;
-    }
+bool under_the_ceiling(const Base& base, std::size_t T, const Hit& h, const Hit* corner) {
+    for (std::size_t a = 0; h.under && a < 2; ++a)
+        if (!may_be(base, T, T +static_cast<std::size_t>(h.under_at(static_cast<int>(a)) - h.tick), a, (*h.under)[a], (*h.under)[a + 2], corner)) return false;
     return true;
 }
 
-// Each axis for itself: can the player get past the plane on tick T of a run, and from rest there meet the later limits?
-bool may_hit(const PlaceMoves& all, const std::vector<int>& run, const Base& base, std::size_t T, const Hit& h) {
+// Each axis for itself: can the player get past the plane on tick T of a run, and from rest there meet the later limits? With `corner`
+// the tick's other hit stops the other axis, which then is that one's to ask.
+bool may_hit(const PlaceMoves& all, const std::vector<int>& run, const Base& base, std::size_t T, const Hit& h, const Hit* corner = nullptr) {
     const TickProblem& p = base.problem.ticks;
     const auto a = static_cast<std::size_t>(h.axis);
-    if (base.reach[1 - a].dead <= p.radius.size() || base.reach[a].dead <= T) return false;
+    if (base.reach[1 - a].dead <= (corner ? T : p.radius.size()) || base.reach[a].dead <= T) return false;
     const double plane = h.plane - base.problem.origin[a];
     if (!gets_past(base.reach[a].by_state[T], p.radius[T], h.direction, plane, h.past.value_or(kSolverMargin))) return false;
-    if (!under_the_ceiling(base, T, h) || !along_the_wall(base, T, h)) return false;
+    if (!under_the_ceiling(base, T, h, corner) || !along_the_wall(base, T, h, corner)) return false;
     const Span wall = on_the_wall(all, run, T, h);  // last of these: it goes through the whole run's limits
     if (h.plane < wall.low - kRound || h.plane > wall.high + kRound) return false;
     Walk w{{plane, plane}, {0, 0}};
     for (std::size_t t = T + 1; t < p.radius.size(); ++t)
         if (!go_on(p, a, t, w)) return false;
     return true;
+}
+
+// A tick's hits that are asked for as one: one wall, or both of an inner corner.
+struct TickHits {
+    Hit one;
+    std::optional<Hit> corner;  // facing z, where `one` faces x
+};
+bool may_hit(const PlaceMoves& all, const std::vector<int>& run, const Base& base, std::size_t T, const TickHits& h) {
+    if (!h.corner) return may_hit(all, run, base, T, h.one);
+    return may_hit(all, run, base, T, h.one, &*h.corner) && may_hit(all, run, base, T, *h.corner, &h.one);
 }
 
 }  // namespace
@@ -342,11 +358,22 @@ private:
         return out;
     }
 
-    // on_tick of a listed move, worked out once.
-    const std::vector<Hit>& walls_on(int id, std::int64_t tick) {
+    // on_tick of a listed move, and its walls that meet in an inner corner in front of the player; worked out once.
+    const std::vector<TickHits>& hits_on(int id, std::int64_t tick) {
         const auto [known, fresh] = on_ticks_.try_emplace({id, tick});
-        if (fresh) known->second = on_tick(all_.move(id), tick);
+        if (!fresh) return known->second;
+        const std::vector<Hit> walls = on_tick(all_.move(id), tick);
+        for (const Hit& h : walls) known->second.push_back({h, std::nullopt});
+        // X moves first, so the player comes to the wall facing x in front of the other, and to that one where the first has its plane.
+        for (const Hit& x : walls)
+            for (const Hit& z : walls)
+                if (x.axis == 0 && z.axis == 1 && z.low - kRound <= x.plane && x.plane <= z.high + kRound && (z.direction > 0 ? x.low < z.plane : z.plane < x.high))
+                    known->second.push_back({x, z});
         return known->second;
+    }
+    int with_hits(int move, const TickHits& h) {
+        const int with = lister_.with_hit(move, h.one);
+        return h.corner ? lister_.with_hit(with, *h.corner) : with;
     }
 
     const Groups& groups_of(const Begin& begin) {
@@ -413,21 +440,21 @@ public:
         const Groups& ways = groups_of(begin);
         std::vector<Base> bases;
         for (const int group : ways.whole) bases.emplace_back(list_problem(all_, run, ways.groups[static_cast<std::size_t>(group)].around, begin.speed), group);
-        std::vector<std::pair<std::size_t, Hit>> asked;
+        std::vector<std::pair<std::size_t, TickHits>> asked;
         std::size_t start = kFront;
         for (std::size_t j = 0; j < run.size(); ++j) {
             const PlaceMove& m = all_.move(run[j]);
             for (std::int64_t t = 0; t < m.ticks; ++t) {
                 const std::size_t T = start + static_cast<std::size_t>(t);
                 if (std::none_of(bases.begin(), bases.end(), [&](const Base& b) { return b.reach[0].dead > T && b.reach[1].dead > T; })) break;
-                for (const Hit& h : walls_on(run[j], t))
+                for (const TickHits& h : hits_on(run[j], t))
                     if (std::any_of(bases.begin(), bases.end(), [&](const Base& b) { return may_hit(all_, run, b, T, h); })) asked.push_back({j, h});
             }
             start += static_cast<std::size_t>(m.ticks);
         }
         std::vector<Rescue> out;
         for (const auto& [j, h] : asked) {
-            const Rescue r{j, lister_.with_hit(run[j], h)};
+            const Rescue r{j, with_hits(run[j], h)};
             if (possible({r.with}, begin_of(run, j, begin), false)) out.push_back(r);
         }
         return out;
@@ -496,15 +523,18 @@ private:
         std::vector<Fast> out;
         for (std::int64_t t = 0; t < all_.move(id).ticks; ++t) {
             const std::size_t T = kFront + static_cast<std::size_t>(t);
-            for (const Hit& h : walls_on(id, t)) {
-                const auto a = static_cast<std::size_t>(h.axis), b = 1 - a;
+            for (const TickHits& h : hits_on(id, t)) {
+                const auto a = static_cast<std::size_t>(h.one.axis), b = 1 - a;
                 std::array<std::vector<int>, kDirections> groups;
                 for (const Base& base : bases) {
                     if (!may_hit(all_, alone, base, T, h)) continue;
                     const TickProblem& p = base.problem.ticks;
-                    const std::size_t beside = a == 0 ? T : T + 1;
-                    const double plane = h.plane - base.problem.origin[a];
-                    Walk on{{plane, plane}, {0, 0}}, other{*along_the_wall(base, T, h), base.reach[b].by_state[beside].speed};
+                    const auto at_rest = [&](const Hit& wall) {
+                        const double plane = wall.plane - base.problem.origin[static_cast<std::size_t>(wall.axis)];
+                        return Walk{{plane, plane}, {0, 0}};
+                    };
+                    const std::size_t beside = a == 0 && !h.corner ? T : T + 1;
+                    Walk on = at_rest(h.one), other = h.corner ? at_rest(*h.corner) : Walk{*along_the_wall(base, T, h.one), base.reach[b].by_state[beside].speed};
                     bool gets_there = true;
                     for (std::size_t s = T + 1; gets_there && s < p.radius.size(); ++s) gets_there = go_on(p, a, s, on);
                     for (std::size_t s = beside; gets_there && s < p.radius.size(); ++s) gets_there = go_on(p, b, s, other);
@@ -517,7 +547,7 @@ private:
                     }
                 }
                 for (int d = 0; d < kDirections; ++d)
-                    if (std::vector<int>& some = groups[static_cast<std::size_t>(d)]; !some.empty()) out.push_back({lister_.with_hit(id, h), d, std::move(some)});
+                    if (std::vector<int>& some = groups[static_cast<std::size_t>(d)]; !some.empty()) out.push_back({with_hits(id, h), d, std::move(some)});
             }
         }
         return out;
@@ -534,7 +564,7 @@ private:
     std::vector<Face> walls_;
     std::set<double> undersides_;  // the heights the walls' parts begin at
     std::map<double, std::vector<Rect>> ceilings_;  // every block's underside by height, as SceneGeometry::lowest_over sees them
-    std::map<std::pair<int, std::int64_t>, std::vector<Hit>> on_ticks_;  // by move and tick
+    std::map<std::pair<int, std::int64_t>, std::vector<TickHits>> on_ticks_;  // by move and tick
     std::map<double, std::vector<Hit>> lines_;               // by the feet's height
     std::map<int, std::pair<int, Groups>> groups_;           // by place, with newest_arrival when they were made
     std::map<std::vector<int>, std::vector<TickProofTerm>> proofs_;  // by the moves without hits: of the last found impossible with one

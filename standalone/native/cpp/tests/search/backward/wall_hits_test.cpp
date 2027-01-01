@@ -16,6 +16,7 @@
 #include "pkc/vertical.hpp"
 #include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
+#include "search/backward/arrival_groups.hpp"
 #include "support/backward.hpp"
 #include "support/backward_checks.hpp"
 
@@ -82,6 +83,11 @@ Scene into_the_wall_under_a_ceiling() {
 Scene round_the_corner() {
     return course({{"start", {0, -2, 0, 1, 1, 1}}, {"up", {-4, 1, -1, -3, 2, 0}}, {"goal", {-3, 2.5, 2, -2, 3, 3}}, {"taller", {-4, 1.5, 2, -3, 3.5, 3}}, {"over", {-3, 3, 0, -2, 5, 1}}},
                   {.7426135784713424, .6127518950587711}, {-.10023550545650294, -.01613672894676892});
+}
+
+// The player slides into an inner corner, and the goal lies the other way on both axes. `gap`: how much earlier the wall facing z ends.
+Scene into_an_inner_corner(double gap = 0.) {
+    return course({{"start", {0, 0, 0, 1, 1, 1}}, {"wallx", {1, 1, -1, 2, 4, 2}}, {"wallz", {-1, 1, 1, 1 - gap, 4, 2}}, {"goal", {-3, 0, -3, -2, 1, -2}}}, {.65, .65}, {.3, .2});
 }
 
 TEST(BackwardWallHitTests, ARowWithHitsIsTheSolversOwnProblem) {
@@ -430,28 +436,66 @@ TEST(BackwardWallHitTests, AMoveBackPastItsOwnFaceIsOnlyListedWithHits) {
     EXPECT_GT(backward(true), 0);
 }
 
-// Every single hit that makes a failing run work, each asked by itself: possible from some way to arrive, with a clear path.
+// Whether a tick of the move has both walls of an inner corner.
+bool hits_a_corner(const PlaceMove& move) {
+    for (std::size_t i = 1; i < move.hits.size(); ++i)
+        if (move.hits[i].tick == move.hits[i - 1].tick) return true;
+    return false;
+}
+
+TEST(BackwardWallHitTests, BothWallsOfAnInnerCornerStopThePlayerInOneTick) {
+    // A run tick from many places and speeds: a hit on both walls is asked for where the game stops the player on both, so not once the
+    // wall facing z ends before the other's plane.
+    for (const double gap : {0., .7}) {
+        Course c(into_an_inner_corner(gap));
+        const StaticScene game(scene_geometry(c.scene), c.scene.collision_scene.value());
+        int both = 0, one = 0;
+        for (const double x : {.1, .4, .69})
+            for (const double z : {.1, .4, .69})
+                for (const double by : {.1, .35, .65}) {
+                    const Motion moved = game.move({x, 1., z}, {by, -.0784, by}, true, false, game.every_face());
+                    both += moved.blocked_x && moved.blocked_z, one += moved.blocked_x != moved.blocked_z;
+                }
+        int corners = 0;
+        for (const int run : c.named("start", "start", "run"))
+            for (const Rescue& r : c.hits.in_reach({run}, {c.all.start, kFastest})) corners += hits_a_corner(c.all.move(r.with));
+        EXPECT_EQ(gap == 0., both > 0);
+        EXPECT_EQ(gap == 0., corners > 0);
+        EXPECT_GT(one, 0);
+    }
+}
+
+// Every hit, and every two on the walls of one tick, that make a failing run work, each asked by itself: possible from some way to arrive,
+// with a clear path.
 std::set<std::pair<std::size_t, int>> one_by_one(Course& c, const std::vector<int>& run, const Begin& begin) {
     std::set<std::pair<std::size_t, int>> out;
     for (std::size_t j = 0; j < run.size(); ++j)
-        for (std::int64_t t = 0; t < c.all.move(run[j]).ticks; ++t)
-            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(run[j]), t)) {
+        for (std::int64_t t = 0; t < c.all.move(run[j]).ticks; ++t) {
+            std::vector<int> asked;
+            const std::vector<PlaceMove::Hit> walls = c.hits.on_tick(c.all.move(run[j]), t);
+            for (const PlaceMove::Hit& h : walls) {
+                asked.push_back(c.lister.with_hit(run[j], h));
+                for (const PlaceMove::Hit& other : walls)
+                    if (h.axis == 0 && other.axis == 1) asked.push_back(c.lister.with_hit(c.lister.with_hit(run[j], h), other));
+            }
+            for (const int move : asked) {
                 std::vector<int> with = run;
-                with[j] = c.lister.with_hit(run[j], h);
+                with[j] = move;
                 if (!c.solver.possible(with, begin)) continue;
                 ListRepair wanted;
                 wanted.moves = with, wanted.begin = begin, wanted.unfinished = true;
                 if (repair_list(c.scene, c.all, c.solver, wanted, nothing).verdict == Verdict::clear) out.insert({j, with[j]});
             }
+        }
     return out;
 }
 
 TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
     // Rows of one and two moves that fail, from anywhere on their first place and from the player's own start. The small questions leave
     // out no hit, and what comes back is possible at least: a repair that ends undecided counts as working.
-    int impossible = 0, always_hit = 0, made_to_work = 0, only_in_the_open = 0;
+    int impossible = 0, always_hit = 0, made_to_work = 0, only_in_the_open = 0, corners = 0;
     std::int64_t proven = 0;
-    for (const Scene& scene : {stopped_in_the_air(), into_the_wall_first(), round_the_corner()}) {
+    for (const Scene& scene : {stopped_in_the_air(), into_the_wall_first(), round_the_corner(), into_an_inner_corner()}) {
         Course c(scene, false);
         c.fastest = test::fastest(c.all);
         std::vector<std::vector<int>> runs;
@@ -486,6 +530,7 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
                 for (const Rescue& r : c.hits.in_open_air(run, begin)) open.insert({r.at, r.with});
                 EXPECT_TRUE(std::includes(open.begin(), open.end(), by.begin(), by.end())) << in_words(c.all, run);
                 only_in_the_open += open.size() > by.size();
+                for (const auto& [at, move] : clear) corners += hits_a_corner(c.all.move(move));
                 made_to_work += !clear.empty();
             }
         proven += c.hits.counts().proven;
@@ -495,28 +540,44 @@ TEST(BackwardWallHitTests, ARunIsRescuedByEveryHitThatDoesAskedByItself) {
     EXPECT_GT(always_hit, 5);
     EXPECT_GE(made_to_work, 3);
     EXPECT_GT(only_in_the_open, 0);
+    EXPECT_GT(corners, 0);
 }
 
 TEST(BackwardWallHitTests, NoHitArrivesFasterThanTheRaisedLimit) {
-    // Every move onto each place with each hit in it, started as fast as the place before allows, in many directions.
-    Course c(stopped_in_the_air(), false);
-    c.fastest = test::fastest(c.all);
-    c.hits.raise(c.fastest, {}, {});
-    int faster_than_half = 0;
-    const std::size_t moves = c.all.moves.size();
-    for (std::size_t id = 0; id < moves; ++id) {
-        const int from = c.all.moves[id].from, to = c.all.moves[id].to;
-        if (to == c.all.goal) continue;
-        for (std::int64_t t = 0; t < c.all.move(static_cast<int>(id)).ticks; ++t)
-            for (const PlaceMove::Hit& h : c.hits.on_tick(c.all.move(static_cast<int>(id)), t)) {
-                const std::optional<ListEnd> end = c.solver.end_of({c.lister.with_hit(static_cast<int>(id), h)}, {from, c.fastest[static_cast<std::size_t>(from)]});
-                if (!end) continue;
-                const double speed = std::hypot(end->speed[0], end->speed[1]), limit = c.fastest[static_cast<std::size_t>(to)];
-                EXPECT_LE(speed, limit + 1e-9);
-                faster_than_half += speed > limit / 2;
+    // Every move onto each place with each hit in it, or both of an inner corner, started as fast as the place before allows and pushed to
+    // arrive as fast as it can, in many directions.
+    int faster_than_half = 0, corners = 0;
+    for (const Scene& scene : {stopped_in_the_air(), into_an_inner_corner()}) {
+        Course c(scene, false);
+        c.fastest = test::fastest(c.all);
+        c.hits.raise(c.fastest, {}, {});
+        const int moves = static_cast<int>(c.all.moves.size());
+        for (int id = 0; id < moves; ++id) {
+            const int from = c.all.move(id).from, to = c.all.move(id).to;
+            if (to == c.all.goal) continue;
+            const double start = c.fastest[static_cast<std::size_t>(from)], limit = c.fastest[static_cast<std::size_t>(to)];
+            for (std::int64_t t = 0; t < c.all.move(id).ticks; ++t) {
+                const std::vector<PlaceMove::Hit> walls = c.hits.on_tick(c.all.move(id), t);
+                std::vector<int> asked;
+                for (const PlaceMove::Hit& h : walls) {
+                    asked.push_back(c.lister.with_hit(id, h));
+                    for (const PlaceMove::Hit& other : walls)
+                        if (h.axis == 0 && other.axis == 1) asked.push_back(c.lister.with_hit(c.lister.with_hit(id, h), other));
+                }
+                for (const int move : asked)
+                    for (const Arrival& arrival : c.all.place(from).arrivals)
+                        for (int direction = 0; direction < 8; ++direction) {
+                            const auto [verdict, speed] = most_speed(c.all, move, arrival, start, direction * kPi / 4);
+                            if (verdict != TickVerdict::feasible) continue;
+                            EXPECT_LE(speed, limit + 1e-6) << c.all.move(move).name;
+                            faster_than_half += speed > limit / 2;
+                            corners += hits_a_corner(c.all.move(move));
+                        }
             }
+        }
     }
     EXPECT_GT(faster_than_half, 0);
+    EXPECT_GT(corners, 0);
 }
 
 BackwardResult search(const Scene& scene, bool wall_hits) {
@@ -530,7 +591,8 @@ TEST(BackwardWallHitTests, AHitSavesTicks) {
         Scene scene;
         std::int64_t without, with;
     };
-    for (const Case& c : {Case{stopped_in_the_air(), 17, 16}, Case{into_the_wall_first(), 21, 17}, Case{round_the_corner(), 27, 26}, Case{into_the_wall_under_a_ceiling(), 16, 14}}) {
+    for (const Case& c : {Case{stopped_in_the_air(), 17, 16}, Case{into_the_wall_first(), 21, 17}, Case{round_the_corner(), 27, 26}, Case{into_the_wall_under_a_ceiling(), 16, 14},
+                          Case{into_an_inner_corner(), 24, 15}}) {
         const BackwardResult without = search(c.scene, false), with = search(c.scene, true);
         ASSERT_TRUE(without.route);
         ASSERT_TRUE(with.route);

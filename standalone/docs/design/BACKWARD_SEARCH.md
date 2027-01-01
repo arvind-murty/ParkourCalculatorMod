@@ -277,10 +277,12 @@ each block whose underside is that low (`WallHits::Asking::under_a_ceiling`), un
 - **It begins behind the wall's plane:** then the tick has to be so fast that it would go that far past the wall (`Hit::past`, which the
   contact takes along to every solver).
 
-Three kinds are left out:
+**In an inner corner** both walls can stop the player in one tick, and often only both together save anything: a player who slides into
+it and has to go back the other way on both axes. So two walls that meet are asked for as one more hit, besides each alone. X moves
+first, so the player comes to the wall facing z where the other one has its plane. From then on they are at rest on both axes.
 
-- **An inner corner:** both walls can stop the player in one tick, which takes two hits
-  ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)).
+Two kinds are left out:
+
 - **A step that loses more sideways:** lifted, the player gets past the wall, but a taller wall or a ceiling's side then stops them on
   the other axis. They get less far in all, so the game keeps the plain move and the wall does stop them.
 - **Two low ceilings, one of them in front of the wall:** the lower one holds the first lift down, so it meets the wall, and the second
@@ -371,8 +373,8 @@ can leave out a possible route is listed here. The answer has the fewest ticks t
   launch rectangle seldom gets its backward ones. This holds for walk-offs, grinds, corner jump cancels and a slab boost
   that steps up again on its landing. The label ignores how long the fall is, so a long one that comes back past the face
   is left out. Kept as it is (owner, 2026-12-28), but for the search with [planned wall hits](#planned-wall-hits), which lists them all.
-- **Planned wall hits** find one hit per failing run: a run that needs two, neither enough alone, is lost
-  ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is, without weaker presses, a route that only a hit
+- **Planned wall hits** find one hit per failing run, or both walls of an inner corner: a run that needs two others, neither enough
+  alone, is lost ([S48](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)), and so is, without weaker presses, a route that only a hit
   makes possible at full strength ([S49](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)). A list that begins right
   behind a hit on a landing tick is judged from where plain moves land, which ends 0.0001 before the wall.
 - **The reach between faces is rounded** (`reach_radius`: 0.7 blocks for a jump tick, 0.5 for a run tick, 0.4 for an air
